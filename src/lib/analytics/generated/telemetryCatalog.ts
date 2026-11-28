@@ -1,16 +1,16 @@
 // GENERATED FILE - DO NOT EDIT.
-// telemetry-integrity: sha256 ead2076fa8b208408c68b077c92bd240659306ee4e5b7b7a71ce066253551174
+// telemetry-integrity: sha256 0af1d1e682a48128fe6c8309c75304d176052ba7baeeaff4ce0fbd7e43f7326e
 // Source of truth: OneHookBackend/packages/telemetry/src/catalog.ts
 // Regenerate: (OneHookBackend) npm run telemetry:generate && npm run telemetry:sync.
 // iOS / Android copies: pulled from onehook-api-client (telemetry/) by OneHookPlatform scripts/sync-api-specs.mjs.
-// Catalog version 1.34.0, hash 0a4b74a44815f7e0.
+// Catalog version 1.35.0, hash 38d323dfc1a7576c.
 //
 // HARD RULE: every user interaction MUST emit ui_interaction with an id from THIS file, and
 // ids are controlled by the backend. Read TELEMETRY_CONTRACT.txt (printed by every build).
 /* eslint-disable */
 
-export const TELEMETRY_CATALOG_VERSION = "1.34.0";
-export const TELEMETRY_CATALOG_HASH = "0a4b74a44815f7e0";
+export const TELEMETRY_CATALOG_VERSION = "1.35.0";
+export const TELEMETRY_CATALOG_HASH = "38d323dfc1a7576c";
 
 /** Every signal type the ingest accepts. */
 export const SignalType = {
@@ -522,6 +522,7 @@ export const UiElement = {
   CHAT_HISTORY_RESET_CONFIRM: "chat.history_reset_confirm",
   CHAT_ARCHIVE_CONFIRM: "chat.archive_confirm",
   CHAT_ARCHIVE_DELETE: "chat.archive_delete",
+  CHAT_ARCHIVE_EXTEND: "chat.archive_extend",
   CHAT_ARCHIVED_OPEN: "chat.archived_open",
   CHAT_UNARCHIVE_REQUEST_SEND: "chat.unarchive_request_send",
   CHAT_UNARCHIVE_REQUEST_RESPOND: "chat.unarchive_request_respond",
@@ -928,6 +929,7 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "chat.history_reset_confirm": { screen: "CHAT", kind: "dialog_button", actions: ["submit", "dismiss"], values: null, platforms: ["ios", "android"] },
   "chat.archive_confirm": { screen: "CHAT", kind: "button", actions: ["tap", "dismiss"], values: ["plan", "purchased"], platforms: ["ios"] },
   "chat.archive_delete": { screen: "CHAT", kind: "button", actions: ["tap"], values: null, platforms: ["ios"] },
+  "chat.archive_extend": { screen: "CHAT", kind: "button", actions: ["tap", "dismiss"], values: ["plan", "purchased", "buy"], platforms: ["ios"] },
   "chat.archived_open": { screen: "CHAT", kind: "list_item", actions: ["tap"], values: null, platforms: ["ios"] },
   "chat.unarchive_request_send": { screen: "CHAT", kind: "button", actions: ["tap"], values: null, platforms: ["ios"] },
   "chat.unarchive_request_respond": { screen: "CHAT", kind: "button", actions: ["tap"], values: ["accept", "decline"], platforms: ["ios"] },

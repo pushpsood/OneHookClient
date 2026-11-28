@@ -114,6 +114,7 @@ export const API_OPERATIONS: readonly ApiOperation[] = [
   { operationId: "SetTierOverride", method: "PUT", path: "/state/admin/users/{targetUserId}/tier-override", service: "state", auth: "iam" },
   { operationId: "ListArchives", method: "GET", path: "/state/archives", service: "state", auth: "cognito" },
   { operationId: "DeleteArchive", method: "DELETE", path: "/state/archives/{matchId}", service: "state", auth: "cognito" },
+  { operationId: "ExtendArchive", method: "POST", path: "/state/archives/{matchId}/extend", service: "state", auth: "cognito" },
   { operationId: "SendUnarchiveRequest", method: "POST", path: "/state/archives/{matchId}/request", service: "state", auth: "cognito" },
   { operationId: "RespondUnarchiveRequest", method: "POST", path: "/state/archives/{matchId}/respond", service: "state", auth: "cognito" },
   { operationId: "MarkUnarchiveRequestSeen", method: "POST", path: "/state/archives/{matchId}/seen", service: "state", auth: "cognito" },
