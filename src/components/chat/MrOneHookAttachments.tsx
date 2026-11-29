@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, FileText, Loader2, Paperclip, Sparkles, X } from 'lucide-react';
-import { MrOneHookPlan, type ChatAttachmentRef, type ExcerptSpeaker } from 'onehook-mr-onehook-client';
+import type { ChatAttachmentRef, ExcerptSpeaker } from 'onehook-mr-onehook-client';
 import {
   attachmentFailureCopy,
   attachmentProblemCopy,
@@ -12,7 +12,7 @@ import type {
   PendingAttachment,
 } from '../../lib/mr-onehook-attachments';
 import { isHeicFile, prepareAttachmentFiles } from '../../lib/heic-to-jpeg';
-import { askConfirmTitle, askCountPhrase, type AskShare } from '../../lib/mr-onehook-ask';
+import { askConfirmTitle, askCountPhrase, askExcerptOnlyNotes, type AskShare } from '../../lib/mr-onehook-ask';
 import type { SelectedExcerpt } from '../../lib/mr-onehook-excerpts';
 import { trackProps, trackUi, UiElement } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
@@ -225,59 +225,63 @@ export function SentAttachmentChips({
 
 /**
  * "Ask Mr OneHook" for the messages and files selected in a match chat. It opens the confirmation
- * (nothing is sent before the member confirms). Files need Mr OneHook Pro: on the Free plan, with files
- * among the selection, the selection stays and the button reads "Get Mr OneHook Pro" (opens the Pro
- * screen). Messages alone work on every plan.
+ * (nothing is sent before the member confirms). Every selection can be asked about on every plan: without
+ * Mr OneHook Pro an attachment goes as its excerpt only, and the confirmation offers Pro. Only when
+ * nothing of the selection can go without Pro (`proRequired`: files from a match whose history Mr
+ * OneHook may not use) does the button read "Get Mr OneHook Pro" and open the Pro screen.
  */
 export function AskMrOneHookButton({
-  plan,
+  proRequired,
   selectedCount,
-  fileCount,
   busy,
   onClick,
 }: {
-  plan: MrOneHookPlan;
+  proRequired: boolean;
   selectedCount: number;
-  /** How many of the selected are photos or files. */
-  fileCount: number;
   busy?: boolean;
   onClick: () => void;
 }) {
-  const getPro = plan !== MrOneHookPlan.PRO && fileCount > 0;
   return (
     <button
       type="button"
-      disabled={!getPro && (Boolean(busy) || selectedCount === 0)}
+      disabled={!proRequired && (Boolean(busy) || selectedCount === 0)}
       onClick={onClick}
-      data-action={getPro ? 'get_pro' : 'ask'}
-      {...(getPro
+      data-action={proRequired ? 'get_pro' : 'ask'}
+      {...(proRequired
         ? trackProps(UiElement.CHAT_MR_ONEHOOK_GET_PRO, { value: 'ask_from_chat' })
         : trackProps(UiElement.CHAT_SELECT_ASK_MR_ONEHOOK))}
       className="px-3 py-1.5 rounded-lg bg-accent text-bg text-xs font-semibold hover:opacity-90 disabled:opacity-40 cursor-pointer"
     >
-      {getPro ? 'Get Mr OneHook Pro' : busy ? 'Preparing…' : 'Ask Mr OneHook'}
+      {proRequired ? 'Get Mr OneHook Pro' : busy ? 'Preparing…' : 'Ask Mr OneHook'}
     </button>
   );
 }
 
 /**
  * The confirmation before anything leaves the device: every selected message exactly as it will be
- * sent (who, when, the text) and every file (who, when, the name). "Share & ask" opens this match's
- * Mr OneHook chat with them attached to the next question; "Don't share" sends nothing and ends the
- * selection.
+ * sent (who, when, the text `T(m)`), every file that will be uploaded (who, when, the name), and a note
+ * for each attachment whose file does not go (it is still shared as its excerpt). When a file needs Mr
+ * OneHook Pro the note offers "Get Mr OneHook Pro"; it never blocks the question. "Share & ask" opens
+ * this match's Mr OneHook chat with them attached to the next question; "Don't share" sends nothing and
+ * ends the selection.
  */
 export function AskMrOneHookConfirm({
   share,
   matchName,
   onConfirm,
   onCancel,
+  onGetPro,
   maxMessageCharacters,
+  maxFiles,
 }: {
   share: AskShare;
   matchName: string;
   onConfirm: () => void;
   onCancel: () => void;
+  /** Opens the Pro screen (the selection is kept). */
+  onGetPro: () => void;
   maxMessageCharacters: number;
+  maxFiles: number;
 }) {
   const who = (speaker: ExcerptSpeaker) => (speaker === 'self' ? 'You' : matchName);
   const total = share.excerpts.length + share.files.length;
@@ -287,6 +291,7 @@ export function AskMrOneHookConfirm({
         ? 'this message'
         : 'this file'
       : `these ${askCountPhrase(share.excerpts.length, share.files.length)}`;
+  const notes = askExcerptOnlyNotes(share, maxFiles);
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40"
@@ -312,6 +317,25 @@ export function AskMrOneHookConfirm({
           <p className="text-[11px] text-text-muted leading-relaxed">
             Long messages are shortened to {maxMessageCharacters.toLocaleString('en-US')} characters (marked …).
           </p>
+        )}
+        {notes.length > 0 && (
+          <div className="space-y-1.5" data-testid="ask-mr-onehook-confirm-notes">
+            {notes.map((note) => (
+              <div key={note.reason} className="flex items-start gap-2 text-[11px] text-text-muted leading-relaxed">
+                <p className="flex-1">{note.text}</p>
+                {note.reason === 'needs_pro' && (
+                  <button
+                    type="button"
+                    onClick={onGetPro}
+                    {...trackProps(UiElement.CHAT_MR_ONEHOOK_GET_PRO, { value: 'ask_from_chat' })}
+                    className="shrink-0 px-2 py-1 rounded-lg border border-accent/60 text-accent text-[11px] font-semibold hover:bg-accent/10 cursor-pointer"
+                  >
+                    Get Mr OneHook Pro
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
         )}
         <ul className="space-y-2 max-h-72 overflow-y-auto" data-testid="ask-mr-onehook-confirm-items">
           {share.excerpts.map((excerpt, i) => (

@@ -247,13 +247,14 @@ describe('the match chat: select mode', () => {
     expect(entry().textContent).not.toContain('files');
   });
 
-  it('only shareable messages get a checkbox: readable text and files; not locked, unreadable, failed or a location', () => {
+  it('every readable message gets a checkbox (text, a location, a file); not locked, unreadable or failed', () => {
     renderMatch();
     fireEvent.click(entry());
     const boxes = screen.getAllByRole('checkbox').map((b) => b.getAttribute('aria-label'));
     expect(boxes).toEqual([
       'Select the message “Hi Riya!” for Mr OneHook',
       'Select the message “Dinner at 8 on Friday?” for Mr OneHook',
+      'Select the message “[Location] 12.97,77.59” for Mr OneHook',
       'Select ticket.pdf for Mr OneHook',
     ]);
     expect(bar().textContent).toContain('Select messages, or up to 3 photos or files');
@@ -311,8 +312,27 @@ describe('the limits, in the bar', () => {
     expect(bar().textContent).toContain(askCharacterLimitCopy(12000));
   });
 
-  it('a file over 5 MB is refused with a notice', () => {
-    fake.messages = [view('big', 'me', frameAttachment(envelope({ name: 'video.mov', size: 6 * MiB })), T0)];
+  it('a file over 5 MB is still shared as its excerpt, and the confirmation says so', async () => {
+    fake.messages = [view('big', 'me', frameAttachment(envelope({ name: 'video.mov', mime: 'video/quicktime', size: 6 * MiB })), T0)];
+    renderMatch();
+    fireEvent.click(entry());
+    fireEvent.click(checkbox(/video\.mov/));
+    expect(checkbox(/video\.mov/).getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(askButton());
+    expect(within(dialog()).getByTestId('ask-mr-onehook-confirm-notes').textContent).toContain(
+      'video.mov is over 5 MB, so it is shared as its description only.'
+    );
+    await act(async () => {
+      fireEvent.click(within(dialog()).getByRole('button', { name: 'Share & ask' }));
+    });
+    expect(onAsk).toHaveBeenCalledWith({ items: [], excerpts: [{ speaker: 'self', sentAt: iso(T0), text: '[File: video.mov]' }] });
+    expect(uploadSpy).not.toHaveBeenCalled();
+    expect(fake.resolveBlob).not.toHaveBeenCalled();
+  });
+
+  it('with history not allowed, a file over 5 MB is refused with a notice', () => {
+    noteMessageHistoryNotAllowed(MATCH);
+    fake.messages = [view('big', 'me', frameAttachment(envelope({ name: 'video.mov', mime: 'video/quicktime', size: 6 * MiB })), T0)];
     renderMatch();
     fireEvent.click(entry());
     fireEvent.click(checkbox(/video\.mov/));
@@ -372,10 +392,55 @@ describe('Free plan', () => {
     expect(openMrOneHookPro).not.toHaveBeenCalled();
   });
 
-  it('with a file: "Get Mr OneHook Pro" (ask_from_chat) opens the Pro screen and keeps the selection', () => {
+  it('with a file: not blocked; the file goes as its excerpt and the confirmation offers Pro', async () => {
     renderMatch(FREE);
     fireEvent.click(entry());
     fireEvent.click(checkbox(/Dinner at 8/));
+    fireEvent.click(checkbox(/ticket\.pdf/));
+    expect(askButton().textContent).toBe('Ask Mr OneHook');
+    expect(uiInteractionFromTarget(askButton())).toEqual({ elementId: 'chat.select_ask_mr_onehook', action: 'tap' });
+    fireEvent.click(askButton());
+    expect(openMrOneHookPro).not.toHaveBeenCalled();
+    const confirm = dialog();
+    expect(within(confirm).getByRole('heading').textContent).toBe('Ask Mr OneHook about these 2 messages?');
+    const items = within(confirm).getByTestId('ask-mr-onehook-confirm-items').querySelectorAll('li');
+    expect([...items].map((li) => li.querySelector('p')!.textContent)).toEqual(['Dinner at 8 on Friday?', '[File: ticket.pdf]']);
+    expect(within(confirm).getByTestId('ask-mr-onehook-confirm-notes').textContent).toContain(
+      'ticket.pdf is shared as its description only (type, name and caption). Sharing the files themselves needs Mr OneHook Pro.'
+    );
+    const getPro = within(confirm).getByRole('button', { name: 'Get Mr OneHook Pro' });
+    expect(uiInteractionFromTarget(getPro)).toEqual({ elementId: 'chat.mr_onehook_get_pro', action: 'tap', value: 'ask_from_chat' });
+    await act(async () => {
+      fireEvent.click(within(confirm).getByRole('button', { name: 'Share & ask' }));
+    });
+    expect(onAsk).toHaveBeenCalledWith({
+      items: [],
+      excerpts: [
+        { speaker: 'match', sentAt: iso(T0 + 60_000), text: 'Dinner at 8 on Friday?' },
+        { speaker: 'match', sentAt: iso(T0 + 360_000), text: '[File: ticket.pdf]' },
+      ],
+    });
+    expect(uploadSpy).not.toHaveBeenCalled();
+    expect(fake.resolveBlob).not.toHaveBeenCalled();
+  });
+
+  it('"Get Mr OneHook Pro" in the confirmation opens the Pro screen, sends nothing and keeps the selection', () => {
+    renderMatch(FREE);
+    fireEvent.click(entry());
+    fireEvent.click(checkbox(/ticket\.pdf/));
+    fireEvent.click(askButton());
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Get Mr OneHook Pro' }));
+    expect(openMrOneHookPro).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(checkbox(/ticket\.pdf/).getAttribute('aria-checked')).toBe('true');
+    expect(onAsk).not.toHaveBeenCalled();
+    expect(uploadSpy).not.toHaveBeenCalled();
+  });
+
+  it('only files, with history not allowed: "Get Mr OneHook Pro" (ask_from_chat) opens the Pro screen', () => {
+    noteMessageHistoryNotAllowed(MATCH);
+    renderMatch(FREE);
+    fireEvent.click(entry());
     fireEvent.click(checkbox(/ticket\.pdf/));
     expect(askButton().textContent).toBe('Get Mr OneHook Pro');
     expect(uiInteractionFromTarget(askButton())).toEqual({
@@ -402,13 +467,15 @@ describe('the confirmation', () => {
     fireEvent.click(askButton());
 
     const confirm = dialog();
-    expect(within(confirm).getByRole('heading').textContent).toBe('Ask Mr OneHook about these 2 messages and 1 file?');
+    expect(within(confirm).getByRole('heading').textContent).toBe('Ask Mr OneHook about these 3 messages and 1 file?');
     const items = within(confirm).getByTestId('ask-mr-onehook-confirm-items').querySelectorAll('li');
     expect([...items].map((li) => li.querySelector('p')!.textContent)).toEqual([
       'Hi Riya!',
       'Dinner at 8 on Friday?',
+      '[File: ticket.pdf]',
       'ticket.pdf',
     ]);
+    expect(within(confirm).queryByTestId('ask-mr-onehook-confirm-notes')).toBeNull();
     expect(items[0].textContent).toContain('You');
     expect(items[1].textContent).toContain('Riya');
     expect(confirm.textContent).toContain('from your chat with Riya');
@@ -431,6 +498,7 @@ describe('the confirmation', () => {
     expect(handoff.excerpts).toEqual([
       { speaker: 'self', sentAt: iso(T0), text: 'Hi Riya!' },
       { speaker: 'match', sentAt: iso(T0 + 60_000), text: 'Dinner at 8 on Friday?' },
+      { speaker: 'match', sentAt: iso(T0 + 360_000), text: '[File: ticket.pdf]' },
     ]);
     expect(handoff.items).toHaveLength(1);
     expect(handoff.items[0]).toMatchObject({ attachmentId: 'att-1', status: 'ready', origin: { matchId: MATCH, sender: 'match' } });
@@ -483,6 +551,134 @@ describe('the confirmation', () => {
     const text = within(dialog()).getByTestId('ask-mr-onehook-confirm-items').querySelector('li p')!.textContent!;
     expect(text).toBe(`${'z'.repeat(4000)}…`);
     expect(dialog().textContent).toContain('Long messages are shortened to 4,000 characters');
+  });
+});
+
+describe('the message menu: Copy and Ask Mr.OneHook (required on web, catalog 1.36.0)', () => {
+  const openMenu = (index: number) => fireEvent.click(screen.getAllByRole('button', { name: 'Message actions' })[index]);
+  const menuItem = (name: string) => screen.getByRole('menuitem', { name });
+  let writeText: ReturnType<typeof vi.fn>;
+  let write: ReturnType<typeof vi.fn>;
+  const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  const originalItem = (globalThis as { ClipboardItem?: unknown }).ClipboardItem;
+
+  class FakeItem {
+    constructor(readonly items: Record<string, Blob | Promise<Blob>>) {}
+  }
+
+  beforeEach(() => {
+    writeText = vi.fn(async () => undefined);
+    write = vi.fn(async (items: FakeItem[]) => {
+      await Promise.all(items.flatMap((item) => Object.values(item.items)));
+    });
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText, write } });
+  });
+  afterEach(() => {
+    if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard);
+    else delete (navigator as { clipboard?: unknown }).clipboard;
+    (globalThis as { ClipboardItem?: unknown }).ClipboardItem = originalItem;
+  });
+
+  const contact = frameStructuredContent({
+    v: 1, type: 'contact', displayName: 'Asha Rao', organization: 'Acme Studio',
+    phones: [{ label: 'mobile', value: '+91 98765 43210' }], emails: [{ value: 'asha@example.com' }],
+  });
+  const photo = envelope({ kind: 'image', mime: 'image/png', name: 'sunset.png', caption: 'Sunset from the terrace', objectKey: `${MATCH}/obj-2` });
+  const kinds = (): View[] => [
+    view('text', 'me', 'Hi Riya!', T0),
+    view('place', 'peer-1', frameStructuredContent({ v: 1, type: 'location', lat: 12.9716, lon: 77.5946, name: 'Cafe Mocha' }), T0 + 1000),
+    view('card', 'peer-1', contact, T0 + 2000),
+    view('file', 'peer-1', frameAttachment(envelope({ name: 'Itinerary.pdf', caption: 'Our plan for Sunday' })), T0 + 3000),
+    view('photo', 'peer-1', frameAttachment(photo), T0 + 4000),
+  ];
+
+  it('Copy reports chat.message_copy and Ask Mr.OneHook reports chat.message_ask_mr_onehook, on every readable kind', () => {
+    fake.messages = kinds();
+    renderMatch();
+    for (let i = 0; i < fake.messages.length; i++) {
+      openMenu(i);
+      expect(uiInteractionFromTarget(menuItem('Copy'))).toEqual({ elementId: 'chat.message_copy', action: 'tap' });
+      expect(menuItem('Copy').hasAttribute('data-track-exempt')).toBe(false);
+      const ask = menuItem('Ask Mr.OneHook');
+      expect(uiInteractionFromTarget(ask)).toEqual({ elementId: 'chat.message_ask_mr_onehook', action: 'tap' });
+      expect(ask.hasAttribute('data-track-exempt')).toBe(false);
+      openMenu(i);
+    }
+  });
+
+  it('Ask Mr.OneHook on a location selects it, as its T(m)', () => {
+    fake.messages = kinds();
+    renderMatch();
+    openMenu(1);
+    fireEvent.click(menuItem('Ask Mr.OneHook'));
+    expect(checkbox(/Cafe Mocha/).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('Copy: text, a location with the Google Maps link, a contact and a file as T(m)', async () => {
+    fake.messages = kinds();
+    renderMatch();
+    const copy = async (index: number) => {
+      openMenu(index);
+      await act(async () => {
+        fireEvent.click(menuItem('Copy'));
+      });
+    };
+    await copy(0);
+    await copy(1);
+    await copy(2);
+    await copy(3);
+    expect(writeText.mock.calls.map((c) => c[0])).toEqual([
+      'Hi Riya!',
+      '[Location] Cafe Mocha · 12.9716,77.5946\nhttps://www.google.com/maps/search/?api=1&query=12.9716,77.5946',
+      '[Contact] Asha Rao · Acme Studio · +91 98765 43210 · asha@example.com',
+      '[File: Itinerary.pdf] Our plan for Sunday',
+    ]);
+    expect(fake.resolveBlob).not.toHaveBeenCalled();
+    expect(await screen.findAllByText('Message copied.')).not.toHaveLength(0);
+  });
+
+  it('Copy a photo: image/png plus T(m) as text/plain', async () => {
+    (globalThis as { ClipboardItem?: unknown }).ClipboardItem = FakeItem;
+    const png = new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' });
+    fake.resolveBlob.mockImplementation(async () => png);
+    fake.messages = kinds();
+    renderMatch();
+    openMenu(4);
+    await act(async () => {
+      fireEvent.click(menuItem('Copy'));
+    });
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+    expect(fake.resolveBlob).toHaveBeenCalledWith(photo, MATCH);
+    const item = (write.mock.calls[0][0] as FakeItem[])[0];
+    expect(await item.items['image/png']).toBe(png);
+    const plain = (await item.items['text/plain']) as Blob;
+    expect(plain.type).toBe('text/plain');
+    const read = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsText(plain);
+    });
+    expect(read).toBe('[Photo] Sunset from the terrace');
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it('Copy a photo where the browser cannot write images: T(m) as text', async () => {
+    (globalThis as { ClipboardItem?: unknown }).ClipboardItem = undefined;
+    fake.messages = kinds();
+    renderMatch();
+    openMenu(4);
+    await act(async () => {
+      fireEvent.click(menuItem('Copy'));
+    });
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('[Photo] Sunset from the terrace'));
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('no Copy for a failed message', () => {
+    fake.messages = [view('failed', 'me', 'this one did not send', T0, { status: 'FAILED' })];
+    renderMatch();
+    openMenu(0);
+    expect(screen.queryByRole('menuitem', { name: 'Copy' })).toBeNull();
   });
 });
 

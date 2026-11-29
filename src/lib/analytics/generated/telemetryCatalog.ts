@@ -1,16 +1,16 @@
 // GENERATED FILE - DO NOT EDIT.
-// telemetry-integrity: sha256 0af1d1e682a48128fe6c8309c75304d176052ba7baeeaff4ce0fbd7e43f7326e
+// telemetry-integrity: sha256 7c3af866ab1b1dd440b3b90eec2394a159ab58b3bfeadd8b079f174efe3722a1
 // Source of truth: OneHookBackend/packages/telemetry/src/catalog.ts
 // Regenerate: (OneHookBackend) npm run telemetry:generate && npm run telemetry:sync.
 // iOS / Android copies: pulled from onehook-api-client (telemetry/) by OneHookPlatform scripts/sync-api-specs.mjs.
-// Catalog version 1.35.0, hash 38d323dfc1a7576c.
+// Catalog version 1.36.0, hash 871819d9e018ddc2.
 //
 // HARD RULE: every user interaction MUST emit ui_interaction with an id from THIS file, and
 // ids are controlled by the backend. Read TELEMETRY_CONTRACT.txt (printed by every build).
 /* eslint-disable */
 
-export const TELEMETRY_CATALOG_VERSION = "1.35.0";
-export const TELEMETRY_CATALOG_HASH = "38d323dfc1a7576c";
+export const TELEMETRY_CATALOG_VERSION = "1.36.0";
+export const TELEMETRY_CATALOG_HASH = "871819d9e018ddc2";
 
 /** Every signal type the ingest accepts. */
 export const SignalType = {
@@ -805,7 +805,7 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "chat.reply_jump": { screen: "CHAT", kind: "button", actions: ["tap"], values: null, platforms: ["ios"] },
   "chat.message_react": { screen: "CHAT", kind: "menu_item", actions: ["tap"], values: ["add", "clear"], platforms: ["ios"] },
   "chat.reaction_picker_open": { screen: "CHAT", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["ios"] },
-  "chat.message_ask_mr_onehook": { screen: "CHAT", kind: "menu_item", actions: ["tap"], values: null, platforms: ["ios"] },
+  "chat.message_ask_mr_onehook": { screen: "CHAT", kind: "menu_item", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
   "chat.reaction_picker_category": { screen: "CHAT", kind: "tab", actions: ["select"], values: ["frequent", "smileys_people", "animals_nature", "food_drink", "activity", "travel_places", "objects", "symbols", "flags"], platforms: ["ios"] },
   "chat.select_open": { screen: "CHAT", kind: "button", actions: ["tap"], values: ["header", "menu"], platforms: ["web", "ios", "android"] },
   "chat.select_toggle": { screen: "CHAT", kind: "list_item", actions: ["tap"], values: ["selected", "deselected"], platforms: ["web", "ios", "android"] },
@@ -842,7 +842,7 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "chat.location_open": { screen: "CHAT", kind: "button", actions: ["tap"], values: ["in_app", "apple_maps", "google_maps"], platforms: ["web", "ios", "android"] },
   "chat.location_directions": { screen: "CHAT", kind: "button", actions: ["tap"], values: ["apple_maps", "google_maps"], platforms: ["web", "ios", "android"] },
   "chat.contact_open": { screen: "CHAT", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
-  "chat.message_copy": { screen: "CHAT", kind: "menu_item", actions: ["tap"], values: null, platforms: ["ios"] },
+  "chat.message_copy": { screen: "CHAT", kind: "menu_item", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
   "chat.message_info": { screen: "CHAT", kind: "menu_item", actions: ["tap", "dismiss"], values: null, platforms: ["ios"] },
   "chat.message_retry": { screen: "CHAT", kind: "button", actions: ["tap"], values: null, platforms: ["ios"] },
   "chat.jump_to_latest": { screen: "CHAT", kind: "button", actions: ["tap"], values: null, platforms: ["ios"] },

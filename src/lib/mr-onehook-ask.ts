@@ -1,11 +1,17 @@
 /**
  * "Ask Mr OneHook about messages and files" in a match chat (mirrors iOS `ChatMessageSelection` and
- * `MrOneHookAskContext`).
+ * `MrOneHookAskContext`; the contract is OneHookBackend/docs/chat-message-sharing.md, "Ask Mr.OneHook").
  *
- * The member switches the conversation into select mode, ticks text messages and (with Mr OneHook Pro
- * available in this environment) photos and files, sees exactly what would be shared, and confirms.
- * Only then does this match's Mr OneHook chat open with the messages attached to the next question as
- * `ephemeralMessageContext` (`userConfirmed: true`) and the files as `attachmentIds`.
+ * The member switches the conversation into select mode, ticks any readable messages (text, photos,
+ * videos, voice notes, files, locations, live locations, contacts), sees exactly what would be shared,
+ * and confirms. Only then does this match's Mr OneHook chat open with the messages attached to the next
+ * question as `ephemeralMessageContext` (`userConfirmed: true`) and, with Mr OneHook Pro, the files as
+ * `attachmentIds`.
+ *
+ * Every selected message is an excerpt whose text is the shared message text `T(m)` (chat-message-text.ts),
+ * so a photo without a caption is the excerpt `[Photo]`. With Pro the attachment file itself is uploaded
+ * too (at most 3, 5 MiB each, in a type Mr OneHook reads); a file that cannot go is still shared as its
+ * excerpt. Without Pro an attachment is shared as its excerpt only.
  *
  * The rules (what can be selected, the limits, what is sent) are pure and unit-tested here; ChatView
  * owns the mode and the telemetry. Nothing in this module touches the network or storage, except the
@@ -14,7 +20,8 @@
 import { useSyncExternalStore } from 'react';
 import type { ExcerptSpeaker } from 'onehook-mr-onehook-client';
 import { decodeMessagePlaintext, type AttachmentEnvelope } from './chat-attachments';
-import { DEFAULT_EXCERPT_BOUNDS, isReadableTextTurn, type SelectedExcerpt } from './mr-onehook-excerpts';
+import { readableMessageText, type LivePositionLookup } from './chat-message-text';
+import { DEFAULT_EXCERPT_BOUNDS, type SelectedExcerpt } from './mr-onehook-excerpts';
 
 /** The limits of one question: the excerpt limits mirror the server's (30 messages, 12,000 characters). */
 export interface AskLimits {
@@ -32,21 +39,26 @@ export const DEFAULT_ASK_LIMITS: Omit<AskLimits, 'maxFiles' | 'maxFileBytes'> = 
   maxMessageCharacters: DEFAULT_EXCERPT_BOUNDS.maxMessageCharacters,
 };
 
+/** Why an attachment cannot be uploaded to Mr OneHook even with Pro. */
+export type AskFileExclusion = 'too_large' | 'unsupported_type';
+
 /** One message of the conversation that can be selected. */
 export interface AskCandidate {
   messageId: string;
   speaker: ExcerptSpeaker;
   /** Epoch ms. */
   timestamp: number;
-  /** The text Mr OneHook would read: a text message, or a photo's or file's caption (trimmed, at most
-   * `maxMessageCharacters`). Absent when the match does not allow its history to be used. */
+  /** The excerpt Mr OneHook would read: `T(m)`, trimmed, at most `maxMessageCharacters`. Absent when
+   * the match does not allow its history to be used. */
   text?: string;
   /** The text was cut to `maxMessageCharacters`. */
   shortened?: boolean;
-  /** A photo or file of at most `maxFileBytes` (only when files can be selected). */
+  /** The message is a photo, video, voice note or file (its decrypted envelope). */
+  attachment?: AttachmentEnvelope;
+  /** The attachment Mr OneHook Pro can upload too (only when files are offered in this environment). */
   file?: AttachmentEnvelope;
-  /** A photo or file over `maxFileBytes` (only when files can be selected): it cannot be shared. */
-  oversizedFile?: AttachmentEnvelope;
+  /** Why the attachment cannot be uploaded (only when files are offered in this environment). */
+  fileExcluded?: AskFileExclusion;
 }
 
 /** The parts of a chat message (`useChatMessages`) the rules read. */
@@ -61,59 +73,85 @@ export interface AskMessageView {
 }
 
 export interface AskCandidateOptions {
-  /** The match allows Mr OneHook to use its messages. When false no text can be selected. */
+  /** The match allows Mr OneHook to use its messages. When false no excerpt can be selected. */
   historyAllowed: boolean;
-  /** Photos and files can be selected (Mr OneHook Pro is available in this environment). */
+  /** Attachment files can be uploaded (Mr OneHook Pro is available in this environment). */
   filesAllowed: boolean;
   limits: Pick<AskLimits, 'maxMessageCharacters' | 'maxFileBytes'>;
+  /** The newest live-share position this device holds, for a live location's `T(m)`. */
+  livePosition?: LivePositionLookup;
+}
+
+// The types Mr OneHook reads (mr-onehook-pro.md, "Attachments"): images, Office documents and PDF, text,
+// audio and video. Anything else is refused server-side (415), so it is shared as its excerpt only.
+const READABLE_MIME_TYPES = new Set([
+  'image/png', 'image/jpeg', 'image/jpg', 'image/pjpeg', 'image/gif', 'image/webp', 'image/heic', 'image/heif',
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'text/plain', 'text/markdown', 'text/x-markdown', 'text/csv', 'text/tab-separated-values', 'text/vtt',
+  'application/x-subrip', 'text/srt', 'application/json',
+  'audio/mpeg', 'audio/mp3', 'audio/mp4', 'audio/m4a', 'audio/x-m4a', 'audio/wav', 'audio/x-wav', 'audio/wave',
+  'audio/ogg', 'audio/flac', 'audio/x-flac', 'audio/webm',
+  'video/mp4', 'video/quicktime', 'video/webm',
+]);
+const READABLE_EXTENSIONS = new Set([
+  'png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'heif', 'pdf', 'docx', 'xlsx', 'pptx', 'txt', 'md', 'csv',
+  'tsv', 'vtt', 'srt', 'json', 'mp3', 'm4a', 'wav', 'ogg', 'flac', 'webm', 'mp4', 'mov',
+]);
+const GENERIC_MIME_TYPES = new Set(['', 'application/octet-stream', 'binary/octet-stream']);
+
+/** True when Mr OneHook reads this attachment's type (by its MIME type, or its extension when generic). */
+export function mrOneHookReadsAttachment(envelope: Pick<AttachmentEnvelope, 'mime' | 'name'>): boolean {
+  const mime = (envelope.mime ?? '').split(';')[0].trim().toLowerCase();
+  if (READABLE_MIME_TYPES.has(mime)) return true;
+  if (!GENERIC_MIME_TYPES.has(mime)) return false;
+  const dot = (envelope.name ?? '').lastIndexOf('.');
+  return dot >= 0 && READABLE_EXTENSIONS.has(envelope.name.slice(dot + 1).toLowerCase());
 }
 
 /**
  * The message as something that can be selected, or null when it has nothing Mr OneHook may see.
  *
- * Text, like every excerpt that leaves the device (`isReadableTextTurn`): a readable, settled text
- * message; never one this device could not decrypt, a failed or sending one, an empty one, a "can't be
- * shown" placeholder, a location or contact card. A photo's or file's caption counts as text (as on
- * iOS). Files are selectable as before: any photo or file this device decrypted (one over the size
- * limit is shown as selectable and refused with a notice). Call events are not messages and never
- * reach this function.
+ * Every readable message is a candidate, whatever its kind; never one this device could not decrypt, a
+ * failed or sending one, an empty one or a "can't be shown" placeholder (`readableMessageText`). Its
+ * excerpt is `T(m)`. When files are offered, an attachment also carries the file Pro would upload, or
+ * why it cannot be uploaded. When the match does not allow its history, only files can be selected (an
+ * attachment that could not be uploaded is still listed, and refused with a notice). Call events are not
+ * messages and never reach this function.
  */
 export function askCandidate(message: AskMessageView, options: AskCandidateOptions): AskCandidate | null {
-  if (message.undecryptable) return null;
-  let decoded: ReturnType<typeof decodeMessagePlaintext>;
+  const text = readableMessageText(message, options.livePosition);
+  if (text === null) return null;
+  let attachment: AttachmentEnvelope | undefined;
   try {
-    decoded = decodeMessagePlaintext(message.ciphertext);
+    const decoded = decodeMessagePlaintext(message.ciphertext);
+    if (decoded.type === 'attachment') attachment = decoded.envelope;
   } catch {
-    return null; // an attachment this build cannot read
+    attachment = undefined; // an attachment this build cannot read: its excerpt (`[Attachment]`) only
   }
   const speaker: ExcerptSpeaker = message.senderId === 'me' ? 'self' : 'match';
-  const base = { messageId: message.messageId, speaker, timestamp: message.timestamp };
-  const withText = (raw: string): Pick<AskCandidate, 'text' | 'shortened'> => {
-    const trimmed = raw.trim();
+  const candidate: AskCandidate = { messageId: message.messageId, speaker, timestamp: message.timestamp };
+  if (options.historyAllowed) {
+    const trimmed = text.trim();
     const max = options.limits.maxMessageCharacters;
-    return trimmed.length > max ? { text: trimmed.slice(0, max), shortened: true } : { text: trimmed };
-  };
-
-  if (decoded.type === 'text') {
-    if (!options.historyAllowed) return null;
-    const readable = isReadableTextTurn({
-      speaker,
-      text: decoded.text,
-      timestamp: message.timestamp,
-      status: message.status,
-    });
-    return readable ? { ...base, ...withText(decoded.text) } : null;
+    if (trimmed.length > max) {
+      candidate.text = trimmed.slice(0, max);
+      candidate.shortened = true;
+    } else if (trimmed) {
+      candidate.text = trimmed;
+    }
   }
-  if (decoded.type !== 'attachment') return null; // structured: never shared
-
-  const envelope = decoded.envelope;
-  const caption = options.historyAllowed ? (envelope.caption ?? '').trim() : '';
-  const candidate: AskCandidate = { ...base, ...(caption ? withText(caption) : {}) };
-  if (options.filesAllowed) {
-    if (envelope.size <= options.limits.maxFileBytes) candidate.file = envelope;
-    else candidate.oversizedFile = envelope;
+  if (attachment) {
+    candidate.attachment = attachment;
+    if (options.filesAllowed) {
+      if (attachment.size > options.limits.maxFileBytes) candidate.fileExcluded = 'too_large';
+      else if (!mrOneHookReadsAttachment(attachment)) candidate.fileExcluded = 'unsupported_type';
+      else candidate.file = attachment;
+    }
   }
-  return candidate.text || candidate.file || candidate.oversizedFile ? candidate : null;
+  return candidate.text || candidate.file || candidate.fileExcluded ? candidate : null;
 }
 
 /** The selectable messages of a conversation, by message id (in conversation order). */
@@ -131,24 +169,33 @@ export function askCandidates(
 
 /** What is selected, in numbers (for the bar and the limits). */
 export interface AskSelectionTotals {
+  /** Selected messages that are not attachments (text, locations, contacts). */
   messages: number;
+  /** Selected photos, videos, voice notes and files. */
   files: number;
+  /** Selected messages with an excerpt (the 30-message limit). */
+  excerpts: number;
+  /** Characters of those excerpts (the 12,000-character limit). */
   characters: number;
+  /** Selected attachments Pro can upload (the file limit). */
+  uploads: number;
 }
 
 export function askSelectionTotals(
   selected: readonly string[],
   candidates: ReadonlyMap<string, AskCandidate>,
 ): AskSelectionTotals {
-  const totals: AskSelectionTotals = { messages: 0, files: 0, characters: 0 };
+  const totals: AskSelectionTotals = { messages: 0, files: 0, excerpts: 0, characters: 0, uploads: 0 };
   for (const id of selected) {
     const candidate = candidates.get(id);
     if (!candidate) continue;
+    if (candidate.attachment) totals.files += 1;
+    else totals.messages += 1;
     if (candidate.text) {
-      totals.messages += 1;
+      totals.excerpts += 1;
       totals.characters += candidate.text.length;
     }
-    if (candidate.file) totals.files += 1;
+    if (candidate.file) totals.uploads += 1;
   }
   return totals;
 }
@@ -158,6 +205,7 @@ export const askCharacterLimitCopy = (max: number) =>
   `Mr OneHook can read up to ${max.toLocaleString('en-US')} characters of messages at a time. Deselect a message to add this one.`;
 export const askFileLimitCopy = (max: number) => `You can share up to ${max} files at a time.`;
 export const ASK_FILE_TOO_LARGE_COPY = 'Files over 5 MB can’t be shared with Mr OneHook.';
+export const ASK_FILE_TYPE_COPY = 'Mr OneHook can’t read this type of file.';
 
 /** Why message selection is off for a match whose history Mr OneHook may not use. */
 export const ASK_HISTORY_NOT_ALLOWED_COPY =
@@ -168,9 +216,10 @@ export type AskToggleResult =
   | { outcome: 'refused'; selected: string[]; notice: string };
 
 /**
- * Selects or deselects one message. Deselecting always works; selecting needs a selectable message
- * and room under every limit (messages, characters, files). A refusal leaves the selection unchanged
- * and says why.
+ * Selects or deselects one message. Deselecting always works; selecting needs a selectable message and
+ * room under the excerpt limits (messages, characters). A file with an excerpt is never refused for the
+ * file limit: past it, the file goes as its excerpt only (the confirmation says so). A refusal leaves
+ * the selection unchanged and says why.
  */
 export function toggleAskSelection(
   selected: readonly string[],
@@ -184,18 +233,18 @@ export function toggleAskSelection(
   const candidate = candidates.get(messageId);
   if (!candidate) return { outcome: 'refused', selected: [...selected], notice: 'This message can’t be selected.' };
   if (!candidate.text && !candidate.file) {
-    return { outcome: 'refused', selected: [...selected], notice: ASK_FILE_TOO_LARGE_COPY };
+    const notice = candidate.fileExcluded === 'unsupported_type' ? ASK_FILE_TYPE_COPY : ASK_FILE_TOO_LARGE_COPY;
+    return { outcome: 'refused', selected: [...selected], notice };
   }
   const totals = askSelectionTotals(selected, candidates);
   if (candidate.text) {
-    if (totals.messages >= limits.maxMessages) {
+    if (totals.excerpts >= limits.maxMessages) {
       return { outcome: 'refused', selected: [...selected], notice: askMessageLimitCopy(limits.maxMessages) };
     }
     if (totals.characters + candidate.text.length > limits.maxTotalCharacters) {
       return { outcome: 'refused', selected: [...selected], notice: askCharacterLimitCopy(limits.maxTotalCharacters) };
     }
-  }
-  if (candidate.file && totals.files >= limits.maxFiles) {
+  } else if (candidate.file && totals.uploads >= limits.maxFiles) {
     return { outcome: 'refused', selected: [...selected], notice: askFileLimitCopy(limits.maxFiles) };
   }
   return { outcome: 'selected', selected: [...selected, messageId] };
@@ -209,32 +258,108 @@ export interface AskShareFile {
   timestamp: number;
 }
 
+/**
+ * Why a selected attachment goes as its excerpt only:
+ *  - `needs_pro`: the member does not have Mr OneHook Pro;
+ *  - `unavailable`: files cannot be uploaded in this environment (Pro is not offered);
+ *  - `too_large` / `unsupported_type`: Mr OneHook cannot take this file, even with Pro;
+ *  - `over_limit`: more files than one question can carry (the oldest go).
+ */
+export type AskExcerptOnlyReason = 'needs_pro' | 'unavailable' | AskFileExclusion | 'over_limit';
+
+export interface AskExcerptOnly {
+  messageId: string;
+  /** The file's name, for the confirmation. */
+  name: string;
+  reason: AskExcerptOnlyReason;
+}
+
 /** Exactly what the confirmation shows and what is sent: the excerpts and files, oldest first. */
 export interface AskShare {
   excerpts: SelectedExcerpt[];
   files: AskShareFile[];
   /** Indexes (into `excerpts`) of the texts cut to the per-message limit. */
   shortened: number[];
+  /** Selected attachments whose file does not go (each is still shared as its excerpt). */
+  excerptOnly: AskExcerptOnly[];
+}
+
+export interface AskShareOptions {
+  /** The member has Mr OneHook Pro, so files can be uploaded. */
+  uploadFiles: boolean;
+  /** At most this many files go with one question. */
+  maxFiles: number;
 }
 
 export function buildAskShare(
   selected: readonly string[],
   candidates: ReadonlyMap<string, AskCandidate>,
+  options: AskShareOptions,
 ): AskShare {
   const picked = selected
     .map((id) => candidates.get(id))
     .filter((c): c is AskCandidate => Boolean(c))
     .sort((a, b) => a.timestamp - b.timestamp);
-  const share: AskShare = { excerpts: [], files: [], shortened: [] };
+  const share: AskShare = { excerpts: [], files: [], shortened: [], excerptOnly: [] };
   for (const c of picked) {
     if (c.text) {
       // Exactly the three fields the request carries.
       if (c.shortened) share.shortened.push(share.excerpts.length);
       share.excerpts.push({ speaker: c.speaker, sentAt: new Date(c.timestamp).toISOString(), text: c.text });
     }
-    if (c.file) share.files.push({ messageId: c.messageId, envelope: c.file, sender: c.speaker, timestamp: c.timestamp });
+    if (!c.attachment) continue;
+    let reason: AskExcerptOnlyReason | null = null;
+    if (c.fileExcluded) reason = c.fileExcluded;
+    else if (!c.file) reason = 'unavailable';
+    else if (!options.uploadFiles) reason = 'needs_pro';
+    else if (share.files.length >= options.maxFiles) reason = 'over_limit';
+    if (reason === null) {
+      share.files.push({ messageId: c.messageId, envelope: c.attachment, sender: c.speaker, timestamp: c.timestamp });
+    } else if (c.text) {
+      share.excerptOnly.push({ messageId: c.messageId, name: c.attachment.name || c.attachment.kind, reason });
+    }
   }
   return share;
+}
+
+/**
+ * True when nothing of the selection can go without Mr OneHook Pro: no excerpt at all (the match does not
+ * allow its history) and files only Pro can upload. "Ask" then opens the Pro screen instead.
+ */
+export function askNeedsPro(totals: Pick<AskSelectionTotals, 'excerpts' | 'uploads'>, isPro: boolean): boolean {
+  return !isPro && totals.excerpts === 0 && totals.uploads > 0;
+}
+
+/**
+ * What the confirmation says about the attachments that go as their excerpt only: one line per reason,
+ * in a fixed order. `needs_pro` is the line the "Get Mr OneHook Pro" action goes with.
+ */
+export function askExcerptOnlyNotes(
+  share: Pick<AskShare, 'excerptOnly'>,
+  maxFiles: number,
+): Array<{ reason: AskExcerptOnlyReason; text: string }> {
+  const byReason = new Map<AskExcerptOnlyReason, string[]>();
+  for (const item of share.excerptOnly) {
+    byReason.set(item.reason, [...(byReason.get(item.reason) ?? []), item.name]);
+  }
+  const list = (names: string[]) => names.join(', ');
+  const its = (names: string[]) => (names.length === 1 ? 'its description' : 'their descriptions');
+  const notes: Array<{ reason: AskExcerptOnlyReason; text: string }> = [];
+  const add = (reason: AskExcerptOnlyReason, text: (names: string[]) => string) => {
+    const names = byReason.get(reason);
+    if (names) notes.push({ reason, text: text(names) });
+  };
+  add('needs_pro', (names) =>
+    `${list(names)} ${names.length === 1 ? 'is' : 'are'} shared as ${its(names)} only (type, name and caption). Sharing the files themselves needs Mr OneHook Pro.`);
+  add('unavailable', (names) =>
+    `${list(names)} ${names.length === 1 ? 'is' : 'are'} shared as ${its(names)} only (type, name and caption), not the files themselves.`);
+  add('too_large', (names) =>
+    `${list(names)} ${names.length === 1 ? 'is' : 'are'} over 5 MB, so ${names.length === 1 ? 'it is' : 'they are'} shared as ${its(names)} only.`);
+  add('unsupported_type', (names) =>
+    `Mr OneHook can’t read the type of ${list(names)}, so ${names.length === 1 ? 'it is' : 'they are'} shared as ${its(names)} only.`);
+  add('over_limit', (names) =>
+    `Only ${maxFiles} files can go with one question, so ${list(names)} ${names.length === 1 ? 'is' : 'are'} shared as ${its(names)} only.`);
+  return notes;
 }
 
 /** "2 messages and 1 file" (empty when nothing). */

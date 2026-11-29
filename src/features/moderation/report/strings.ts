@@ -67,8 +67,9 @@ export const REPORT_STRINGS = {
   evidenceNudgeLine: 'Reports with the chat attached are resolved faster and more accurately.',
   evidencePanelHeading: 'What gets shared',
   evidencePanelWhat:
-    'The last 200 messages or the last 30 days of this chat — whichever is smaller. Each message includes its time, who sent it (you or them), and the text.',
-  evidencePanelNoMedia: 'No photos or media are shared in this version.',
+    'The last 200 messages or the last 30 days of this chat — whichever is smaller. Each message includes its time, who sent it (you or them), and its text.',
+  evidencePanelMedia:
+    'Photos, videos, voice notes and files are shared by type, name and caption, not the files themselves. Locations and contacts are shared in full.',
   evidencePanelNotNotified: 'The other person is not told that you shared the chat.',
   evidencePreviewButton: 'Preview what will be shared',
   evidencePreviewHeading: 'Exactly what will be shared',

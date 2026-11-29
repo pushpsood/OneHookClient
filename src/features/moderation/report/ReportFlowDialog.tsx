@@ -680,7 +680,7 @@ function FormStep({
               {S.evidencePanelHeading}
             </p>
             <p className="text-xs text-text-secondary leading-relaxed">{S.evidencePanelWhat}</p>
-            <p className="text-xs text-text-secondary leading-relaxed">{S.evidencePanelNoMedia}</p>
+            <p className="text-xs text-text-secondary leading-relaxed">{S.evidencePanelMedia}</p>
             <p className="text-xs text-text-secondary leading-relaxed">{S.evidencePanelNotNotified}</p>
           </div>
 

@@ -41,14 +41,14 @@ import {
   encodeKeyMaterial,
   encryptAttachment,
   frameAttachment,
-  decodeMessagePlaintext,
   type AttachmentEnvelope,
   type AttachmentKind,
 } from '../lib/chat-attachments';
 import { ChatApi } from '../api/chat';
 import type { ChatMessageExtended } from '../api/chat';
 import { collectWindowPages } from '../features/moderation/report/window-loader';
-import type { SourceMessage } from '../features/moderation/report/window-selection';
+import { evidenceSourceMessage, type SourceMessage } from '../features/moderation/report/window-selection';
+import type { LivePositionLookup } from '../lib/chat-message-text';
 import {
   Coordinates,
   isValidCoordinate,
@@ -726,7 +726,9 @@ export function useChatMessages(matchId: string, recipientId?: string) {
   // the live `messages` snapshot (a single page) can omit the most recent messages in a long chat.
   // This pages forward to completeness (capped) and decrypts locally with the SAME path the UI uses,
   // so the window the reporter previews/uploads is correct. Nothing leaves the device here.
-  const loadEvidenceWindow = useCallback(async (): Promise<SourceMessage[]> => {
+  // Every readable message is evidence with its `T(m)` text (chat-message-sharing.md); a live location
+  // uses the newest position `livePosition` holds when the member files the report.
+  const loadEvidenceWindow = useCallback(async (livePosition?: LivePositionLookup): Promise<SourceMessage[]> => {
     if (!matchId) return [];
     const raw = await collectWindowPages<ChatMessageExtended>(
       {
@@ -739,24 +741,19 @@ export function useChatMessages(matchId: string, recipientId?: string) {
     const out: SourceMessage[] = [];
     for (const m of raw) {
       const decrypted = await decryptInbound(m.ciphertext);
-      let text: string | null = null;
-      if (!decrypted.undecryptable) {
-        try {
-          const decoded = decodeMessagePlaintext(decrypted.text);
-          // Only typed text is evidence text; attachments and structured content (location, contact)
-          // never become a text excerpt.
-          text = decoded.type === 'text' ? decoded.text : null;
-        } catch {
-          text = null;
-        }
-      }
-      out.push({
-        messageId: m.messageId,
-        sentAtMs: Number(m.timestamp),
-        senderSide: m.senderId === myId ? 'reporter' : 'reported',
-        text,
-        undecryptable: decrypted.undecryptable,
-      });
+      out.push(
+        evidenceSourceMessage(
+          {
+            messageId: m.messageId,
+            timestamp: Number(m.timestamp),
+            ciphertext: decrypted.text,
+            undecryptable: decrypted.undecryptable,
+            status: m.status,
+          },
+          m.senderId === myId,
+          livePosition
+        )
+      );
     }
     return out;
   }, [matchId, myId, decryptInbound]);

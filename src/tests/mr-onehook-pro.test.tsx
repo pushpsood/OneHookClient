@@ -312,32 +312,32 @@ describe('plan context', () => {
 });
 
 describe('Free vs Pro gating of "Ask Mr OneHook" and the composer', () => {
-  it('Free with files selected: "Get Mr OneHook Pro", enabled', () => {
+  it('only files that need Pro selected (no excerpt can go): "Get Mr OneHook Pro", enabled', () => {
     const out = renderToStaticMarkup(
-      <AskMrOneHookButton plan="FREE" selectedCount={2} fileCount={1} onClick={() => undefined} />
+      <AskMrOneHookButton proRequired selectedCount={1} onClick={() => undefined} />
     );
     expect(out).toContain('Get Mr OneHook Pro');
     expect(out).toContain('data-action="get_pro"');
     expect(out).not.toContain('disabled=""');
   });
 
-  it('Free with only messages selected: "Ask Mr OneHook" (messages are not a Pro feature)', () => {
+  it('Free with messages and files selected: "Ask Mr OneHook" (files go as excerpts; never blocked)', () => {
     const out = renderToStaticMarkup(
-      <AskMrOneHookButton plan="FREE" selectedCount={2} fileCount={0} onClick={() => undefined} />
+      <AskMrOneHookButton proRequired={false} selectedCount={2} onClick={() => undefined} />
     );
     expect(out).toContain('Ask Mr OneHook');
     expect(out).toContain('data-action="ask"');
     expect(out).not.toContain('disabled=""');
   });
 
-  it('Pro: "Ask Mr OneHook", disabled until something is selected', () => {
+  it('"Ask Mr OneHook", disabled until something is selected', () => {
     const none = renderToStaticMarkup(
-      <AskMrOneHookButton plan="PRO" selectedCount={0} fileCount={0} onClick={() => undefined} />
+      <AskMrOneHookButton proRequired={false} selectedCount={0} onClick={() => undefined} />
     );
     expect(none).toContain('Ask Mr OneHook');
     expect(none).toContain('disabled=""');
     const some = renderToStaticMarkup(
-      <AskMrOneHookButton plan="PRO" selectedCount={1} fileCount={1} onClick={() => undefined} />
+      <AskMrOneHookButton proRequired={false} selectedCount={1} onClick={() => undefined} />
     );
     expect(some).toContain('data-action="ask"');
     expect(some).not.toContain('disabled=""');

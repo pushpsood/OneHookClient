@@ -162,6 +162,7 @@ import {
   DEFAULT_ASK_LIMITS,
   askCandidates,
   askCountPhrase,
+  askNeedsPro,
   askSelectionTotals,
   buildAskShare,
   noteMessageHistoryNotAllowed,
@@ -186,7 +187,9 @@ import {
   newLiveSessionId,
   withLocalEnds,
 } from '../../lib/live-location-sharing';
-import { formatClockTime, mergeLiveSession } from '../../lib/live-location';
+import { formatClockTime, liveSessionKey, mergeLiveSession } from '../../lib/live-location';
+import { messageCopyText, readableMessageText, type LivePositionLookup } from '../../lib/chat-message-text';
+import { copyImageWithText, copyPlainText } from '../../lib/message-clipboard';
 import {
   buildLiveLocationStartPayload,
   buildLocationPayload,
@@ -199,10 +202,11 @@ import { AttachmentComposer } from '../../components/chat/AttachmentComposer';
 import {
   decodeMessagePlaintext,
   AttachmentDecodeError,
+  type AttachmentEnvelope,
   type AttachmentKind,
 } from '../../lib/chat-attachments';
 import { ReportFlowDialog } from '../../features/moderation/report/ReportFlowDialog';
-import type { SourceMessage } from '../../features/moderation/report/window-selection';
+import { evidenceSourceMessage, type SourceMessage } from '../../features/moderation/report/window-selection';
 import { probeImage, probeVideo } from '../../lib/attachment-media';
 import type { AttachmentObjectUrlCache } from '../../lib/attachment-transport';
 import type { OutgoingAttachment, AttachmentTransferState } from '../../hooks/use-api';
@@ -230,8 +234,8 @@ export interface AskHandoff {
 
 /** The select-mode checkbox's accessible name: the file's name, or the start of the message. */
 function askCheckboxLabel(candidate: AskCandidate): string {
-  if (candidate.file || candidate.oversizedFile) {
-    return `Select ${(candidate.file ?? candidate.oversizedFile)!.name || 'this file'} for Mr OneHook`;
+  if (candidate.attachment) {
+    return `Select ${candidate.attachment.name || 'this file'} for Mr OneHook`;
   }
   const text = candidate.text ?? '';
   const snippet = text.length > 40 ? `${text.slice(0, 40)}…` : text;
@@ -1584,6 +1588,17 @@ export function MatchConversation({
     () => withLocalEnds(liveLocations.sessions, sharing.ended, matchId, currentUserId, Date.now(), mergeLiveSession),
     [liveLocations.sessions, sharing.ended, matchId, currentUserId]
   );
+  // The newest decrypted position this device holds for a live share (the bubble's pin), for the
+  // message text `T(m)` that Copy, Ask Mr OneHook and report evidence use.
+  const livePositionFor: LivePositionLookup = useCallback(
+    (sessionId: string, senderIsMe: boolean) => {
+      const ownerId = senderIsMe ? currentUserId : peerId;
+      return ownerId ? sessions[liveSessionKey(ownerId, sessionId)]?.position : undefined;
+    },
+    [sessions, currentUserId, peerId]
+  );
+  const livePositionRef = useRef(livePositionFor);
+  livePositionRef.current = livePositionFor;
   const stopShare = useCallback(
     (sessionId: string) => void liveSharing().stopRemote(matchId, sessionId),
     [matchId]
@@ -1633,8 +1648,9 @@ export function MatchConversation({
         historyAllowed,
         filesAllowed: pro.proVisible,
         limits: askLimits,
+        livePosition: livePositionFor,
       }),
-    [shareableMessages, historyAllowed, pro.proVisible, askLimits]
+    [shareableMessages, historyAllowed, pro.proVisible, askLimits, livePositionFor]
   );
   const [askMode, setAskMode] = useState(false);
   const [askSelected, setAskSelected] = useState<string[]>([]);
@@ -1660,16 +1676,27 @@ export function MatchConversation({
     setAskNotice(null);
     setAskConfirm(null);
   };
-  /** "Ask Mr OneHook" in the bar: Free with files opens the Pro screen; otherwise the confirmation. */
+  const isPro = pro.plan === MrOneHookPlan.PRO;
+  // Only files that need Pro and nothing else (a match whose history Mr OneHook may not use).
+  const askProRequired = askNeedsPro(askTotals, isPro);
+  /**
+   * "Ask Mr OneHook" in the bar opens the confirmation on every plan: without Pro, attachments go as
+   * their excerpts and the confirmation offers Pro. Only a selection nothing of which can go without Pro
+   * opens the Pro screen (the selection is kept).
+   */
   const askMrOneHook = () => {
-    if (askTotals.files > 0 && pro.plan !== MrOneHookPlan.PRO) {
-      // Free keeps the selection; the button reads "Get Mr OneHook Pro".
+    if (askProRequired) {
       openMrOneHookPro();
       return;
     }
     if (asking || askSelected.length === 0) return;
     setAskNotice(null);
-    setAskConfirm(buildAskShare(askSelected, candidates));
+    setAskConfirm(buildAskShare(askSelected, candidates, { uploadFiles: isPro, maxFiles: askLimits.maxFiles }));
+  };
+  /** "Get Mr OneHook Pro" in the confirmation: nothing is sent; the selection is kept. */
+  const askGetPro = () => {
+    setAskConfirm(null);
+    openMrOneHookPro();
   };
   /** The member confirmed: upload the files (Pro), then hand everything to the Mr OneHook chat. */
   const confirmAsk = async () => {
@@ -1712,30 +1739,14 @@ export function MatchConversation({
   const askFilesOffered = pro.proVisible;
 
   // Snapshot of decrypted messages for the optional evidence share. Text comes from the SAME local
-  // decrypt the chat UI uses (the E2EE hook); attachments/undecryptable/system messages map to a
-  // null/undecryptable entry so the window selector skips them. Never leaves the device unless the
-  // reporter ticks the (never pre-ticked) share box and submits.
+  // decrypt the chat UI uses (the E2EE hook), as the message text `T(m)` for every readable kind
+  // (chat-message-sharing.md); undecryptable/unreadable messages map to a null/undecryptable entry so
+  // the window selector skips them. Never leaves the device unless the reporter ticks the (never
+  // pre-ticked) share box and submits.
   const evidenceMessages: SourceMessage[] = useMemo(
     () =>
-      messages.map((m) => {
-        let text: string | null = null;
-        if (!m.undecryptable) {
-          try {
-            const decoded = decodeMessagePlaintext(m.ciphertext);
-            text = decoded.type === 'text' ? decoded.text : null;
-          } catch {
-            text = null;
-          }
-        }
-        return {
-          messageId: m.messageId,
-          sentAtMs: m.timestamp,
-          senderSide: m.senderId === 'me' ? 'reporter' : 'reported',
-          text,
-          undecryptable: m.undecryptable,
-        };
-      }),
-    [messages]
+      messages.map((m) => evidenceSourceMessage(m, m.senderId === 'me', livePositionFor)),
+    [messages, livePositionFor]
   );
   const { showToast } = useToast();
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -1813,7 +1824,8 @@ export function MatchConversation({
       return;
     }
     let cancelled = false;
-    void loadEvidenceWindow()
+    // A live location is rendered at the position this device holds when the report is filed.
+    void loadEvidenceWindow(livePositionRef.current)
       .then((w) => {
         if (!cancelled) setFullEvidence(w);
       })
@@ -2104,10 +2116,32 @@ export function MatchConversation({
     }
   };
 
+  /**
+   * Single-message Copy (chat-message-sharing.md, "Copy"): a photo as `image/png` plus `T(m)` as text
+   * (text only where the browser cannot write images, or where the partner does not allow saving
+   * media); a location or live location as `T(m)`, a newline and the Google Maps link; every other kind
+   * as `T(m)`.
+   */
   const handleCopyMessage = async (m: ChatMessageView) => {
-    const preview = messagePreviewText(m);
+    const text = readableMessageText(m, livePositionFor);
+    if (text === null) return;
+    let photo: AttachmentEnvelope | null = null;
     try {
-      await navigator.clipboard.writeText(preview);
+      const decoded = decodeMessagePlaintext(m.ciphertext);
+      if (decoded.type === 'attachment' && decoded.envelope.kind === 'image') photo = decoded.envelope;
+    } catch {
+      photo = null;
+    }
+    const mine = m.senderId === 'me';
+    try {
+      if (photo && PartnerRestrictionGate.canSaveMedia(mine, restrictions)) {
+        const envelope = photo;
+        await copyImageWithText(() => attachmentCache.resolveBlob(envelope, matchId), text);
+      } else {
+        await copyPlainText(
+          messageCopyText(m.ciphertext, { livePosition: (sessionId) => livePositionFor(sessionId, mine) })
+        );
+      }
       showToast('Message copied.', 'success');
     } catch {
       showToast('Could not copy message.', 'error');
@@ -2685,8 +2719,7 @@ export function MatchConversation({
                                 setAskMode(true);
                                 toggleAskSelected(m.messageId);
                               }}
-                              // TODO(telemetry-parity): switch to UiElement.CHAT_MESSAGE_ASK_MR_ONEHOOK once enabled on web.
-                              data-track-exempt="disabled: pending telemetry web parity enablement for chat.message_ask_mr_onehook"
+                              {...trackProps(UiElement.CHAT_MESSAGE_ASK_MR_ONEHOOK)}
                               className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-accent hover:bg-surface-hover rounded-lg cursor-pointer"
                             >
                               <Sparkles className={ICON_SECTION.composer.inlineActionIcon} /> Ask Mr.OneHook
@@ -2709,19 +2742,20 @@ export function MatchConversation({
                             <Star className={ICON_SECTION.composer.inlineActionIcon} /> {isStarred ? 'Unstar' : 'Star'}
                           </button>
 
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setMenuMessageId(null);
-                              void handleCopyMessage(m);
-                            }}
-                            // TODO(telemetry-parity): switch to UiElement.CHAT_MESSAGE_COPY once enabled on web.
-                            data-track-exempt="disabled: pending telemetry web parity enablement for chat.message_copy"
-                            className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-text hover:bg-surface-hover rounded-lg cursor-pointer"
-                          >
-                            <Copy className={ICON_SECTION.composer.inlineActionIcon} /> Copy
-                          </button>
+                          {readableMessageText(m) !== null && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setMenuMessageId(null);
+                                void handleCopyMessage(m);
+                              }}
+                              {...trackProps(UiElement.CHAT_MESSAGE_COPY)}
+                              className="w-full flex items-center gap-2 px-2.5 py-1.5 text-xs text-text hover:bg-surface-hover rounded-lg cursor-pointer"
+                            >
+                              <Copy className={ICON_SECTION.composer.inlineActionIcon} /> Copy
+                            </button>
+                          )}
 
                           <button
                             type="button"
@@ -2883,9 +2917,8 @@ export function MatchConversation({
             Cancel
           </button>
           <AskMrOneHookButton
-            plan={pro.plan}
+            proRequired={askProRequired}
             selectedCount={askSelected.length}
-            fileCount={askTotals.files}
             busy={asking}
             onClick={askMrOneHook}
           />
@@ -2896,7 +2929,9 @@ export function MatchConversation({
           share={askConfirm}
           matchName={peerName}
           maxMessageCharacters={askLimits.maxMessageCharacters}
+          maxFiles={askLimits.maxFiles}
           onCancel={exitAskMode}
+          onGetPro={askGetPro}
           onConfirm={() => void confirmAsk()}
         />
       )}

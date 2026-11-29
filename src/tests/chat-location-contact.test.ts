@@ -156,17 +156,17 @@ describe('structured-content framing (0x03)', () => {
     expect(c).toMatchObject({ name: 'Caf e Bar' });
   });
 
-  it('never offers a location or contact card to Mr.OneHook as an excerpt', () => {
+  it('offers a location or contact card to Mr.OneHook as its T(m) excerpt, never as the raw payload', () => {
     const messages = [
       { speaker: 'self' as const, text: frame({ v: 1, type: 'location', lat: 1, lon: 2 }), timestamp: T0 },
       { speaker: 'match' as const, text: frame({ v: 1, type: 'contact', displayName: 'X' }), timestamp: T0 + 1 },
       { speaker: 'match' as const, text: 'see you there', timestamp: T0 + 2 },
     ];
     const result = selectEphemeralExcerpts(messages, { maxMessages: 10 });
+    expect(result.excerpts.map((e) => e.text)).toEqual(['[Location] 1,2', '[Contact] X', 'see you there']);
     const serialized = JSON.stringify(result);
-    expect(serialized).toContain('see you there');
-    expect(serialized).not.toContain('location');
-    expect(serialized).not.toContain('contact');
+    expect(serialized).not.toContain('"type"');
+    expect(serialized).not.toContain('\\u0003');
   });
 });
 

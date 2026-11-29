@@ -3,10 +3,13 @@
  */
 import { describe, it, expect } from 'vitest';
 import {
+  evidenceSourceMessage,
   selectEvidenceWindow,
   toIsoUtcMillis,
   type SourceMessage,
 } from '../features/moderation/report/window-selection';
+import { frameAttachment } from '../lib/chat-attachments';
+import { frameStructuredContent } from '../lib/chat-structured';
 import {
   REPORT_CATEGORIES,
   getCategoryMeta,
@@ -50,7 +53,7 @@ describe('selectEvidenceWindow', () => {
     expect(out.map((m) => m.messageId)).toEqual(['a', 'b']);
   });
 
-  it('skips undecryptable and system/media (null text) messages', () => {
+  it('skips undecryptable and system (null text) messages', () => {
     const out = selectEvidenceWindow(
       [
         msg('ok', -1000, 'reporter', 'keep me'),
@@ -62,17 +65,80 @@ describe('selectEvidenceWindow', () => {
     expect(out.map((m) => m.messageId)).toEqual(['ok']);
   });
 
-  it('skips framed structured payloads (attachment / call signal) but keeps ordinary text', () => {
+  it('renders framed attachments and structured content as T(m), never the payload; skips call signals', () => {
     const out = selectEvidenceWindow(
       [
         msg('ok', -1000, 'reporter', 'line one\nline two \u{1F600}'),
         msg('att', -900, 'reported', '\u0001{"contentKey":"SECRET"}'),
         msg('call', -800, 'reported', '\u0002{"sdp":"v=0"}'),
         msg('ctl', -700, 'reported', '\u0003other'),
+        msg('photo', -600, 'reported', '\u0001{"v":1,"kind":"image","contentKey":"SECRET","caption":"look"}'),
+        msg('place', -500, 'reporter', '\u0003{"v":1,"type":"location","lat":12.9716,"lon":77.5946,"name":"Cafe Mocha"}'),
+        msg('ctrl', -400, 'reported', '\u0004binary'),
       ],
       { nowMs: NOW }
     );
-    expect(out.map((m) => m.messageId)).toEqual(['ok']);
+    expect(out.map((m) => [m.messageId, m.text])).toEqual([
+      ['ok', 'line one\nline two \u{1F600}'],
+      ['att', '[Attachment]'],
+      ['ctl', '[Unsupported message]'],
+      ['photo', '[Photo] look'],
+      ['place', '[Location] Cafe Mocha · 12.9716,77.5946'],
+    ]);
+    expect(JSON.stringify(out)).not.toContain('SECRET');
+  });
+
+  it('includes every readable kind with its T(m) text (as the chat maps it)', () => {
+    const out = selectEvidenceWindow(
+      [
+        msg('photo', -900, 'reported', '[Photo] Sunset from the terrace'),
+        msg('voice', -800, 'reporter', '[Voice note]'),
+        msg('file', -700, 'reported', '[File: Itinerary.pdf] Our plan for Sunday'),
+        msg('live', -600, 'reported', '[Live location] 12.971812,77.594901'),
+        msg('card', -500, 'reporter', '[Contact] Asha Rao · Acme Studio · +91 98765 43210 · asha@example.com'),
+      ],
+      { nowMs: NOW }
+    );
+    expect(out.map((m) => m.messageId)).toEqual(['photo', 'voice', 'file', 'live', 'card']);
+    for (const m of out) expect(Object.keys(m)).toEqual(['messageId', 'sentAt', 'senderSide', 'text']);
+  });
+
+  it('evidenceSourceMessage (loader and fallback): T(m) for every readable kind, null for none', () => {
+    const at = NOW - 1000;
+    const m = (messageId: string, ciphertext: string, over: Record<string, unknown> = {}) => ({
+      messageId,
+      timestamp: at,
+      ciphertext,
+      status: 'READ',
+      ...over,
+    });
+    const photo = frameAttachment({
+      v: 1, kind: 'image', objectKey: 'm/o', contentKey: 'SECRETKEY', nonce: 'bm9uY2U=', mime: 'image/jpeg', name: 'a.jpg', size: 1, caption: 'look',
+    });
+    const live = frameStructuredContent({
+      v: 1, type: 'live_location', sessionId: 'abcdefgh-1234', startedAt: at, expiresAt: at + 60_000, lat: 1, lon: 2,
+    });
+    const contact = frameStructuredContent({ v: 1, type: 'contact', displayName: 'Asha Rao', phones: [{ value: '+91 1' }] });
+    const newest = (id: string, mine: boolean) => (id === 'abcdefgh-1234' && !mine ? { lat: 1.5, lon: 2.5 } : undefined);
+    const rows = [
+      evidenceSourceMessage(m('t', 'hello'), true, newest),
+      evidenceSourceMessage(m('p', photo), false, newest),
+      evidenceSourceMessage(m('l', live), false, newest),
+      evidenceSourceMessage(m('c', contact), true, newest),
+      evidenceSourceMessage(m('x', '', { undecryptable: true }), false, newest),
+      evidenceSourceMessage(m('f', 'unsent', { status: 'FAILED' }), true, newest),
+    ];
+    expect(rows.map((r) => [r.messageId, r.senderSide, r.text])).toEqual([
+      ['t', 'reporter', 'hello'],
+      ['p', 'reported', '[Photo] look'],
+      ['l', 'reported', '[Live location] 1.5,2.5'],
+      ['c', 'reporter', '[Contact] Asha Rao · +91 1'],
+      ['x', 'reported', null],
+      ['f', 'reporter', null],
+    ]);
+    const out = selectEvidenceWindow(rows, { nowMs: NOW });
+    expect(out.map((r) => r.messageId)).toEqual(['c', 'l', 'p', 't']);
+    expect(JSON.stringify(out)).not.toContain('SECRETKEY');
   });
 
   it('applies the 30-day cap', () => {

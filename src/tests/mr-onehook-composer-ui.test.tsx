@@ -307,15 +307,15 @@ describe('Free plan', () => {
 });
 
 describe('"Ask Mr OneHook" for files selected in a match chat', () => {
-  it('Pro: chat.select_ask_mr_onehook; Free: chat.mr_onehook_get_pro = ask_from_chat', () => {
+  it('Ask: chat.select_ask_mr_onehook; Pro required: chat.mr_onehook_get_pro = ask_from_chat', () => {
     const onClick = vi.fn();
-    render(<AskMrOneHookButton plan={MrOneHookPlan.PRO} selectedCount={2} fileCount={2} onClick={onClick} />);
+    render(<AskMrOneHookButton proRequired={false} selectedCount={2} onClick={onClick} />);
     const ask = screen.getByRole('button', { name: 'Ask Mr OneHook' });
     expect(uiInteractionFromTarget(ask)).toEqual({ elementId: 'chat.select_ask_mr_onehook', action: 'tap' });
     fireEvent.click(ask);
     expect(onClick).toHaveBeenCalledTimes(1);
     cleanup();
-    render(<AskMrOneHookButton plan={MrOneHookPlan.FREE} selectedCount={2} fileCount={1} onClick={onClick} />);
+    render(<AskMrOneHookButton proRequired selectedCount={1} onClick={onClick} />);
     expect(uiInteractionFromTarget(screen.getByRole('button', { name: 'Get Mr OneHook Pro' }))).toEqual({
       elementId: 'chat.mr_onehook_get_pro',
       action: 'tap',

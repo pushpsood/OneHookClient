@@ -20,8 +20,8 @@ function msg(overrides: Partial<SelectableMessage> & { text: string; timestamp: 
 }
 
 describe('selectEphemeralExcerpts — eligibility', () => {
-  it('excludes undecryptable, attachment, empty, and failed/sending turns', () => {
-    const attachmentFrame = `${String.fromCharCode(1)}{"v":1,"kind":"image"}`;
+  it('excludes undecryptable, empty, and failed/sending turns; an attachment is its T(m), never the envelope', () => {
+    const attachmentFrame = `${String.fromCharCode(1)}{"v":1,"kind":"image","contentKey":"SECRET"}`;
     const messages: SelectableMessage[] = [
       msg({ text: 'readable one', timestamp: minutes(1) }),
       msg({ text: '', timestamp: minutes(2) }),
@@ -35,8 +35,42 @@ describe('selectEphemeralExcerpts — eligibility', () => {
 
     const result = selectEphemeralExcerpts(messages, { maxMessages: 30 });
 
-    expect(result.excerpts.map((e) => e.text)).toEqual(['readable one', 'readable two']);
+    expect(result.excerpts.map((e) => e.text)).toEqual(['readable one', '[Photo]', 'readable two']);
+    expect(JSON.stringify(result)).not.toContain('SECRET');
     expect(result.historyTruncated).toBe(false);
+  });
+
+  it('an attachment that is failed, sending or undecryptable stays excluded', () => {
+    const attachmentFrame = `${String.fromCharCode(1)}{"v":1,"kind":"image"}`;
+    const result = selectEphemeralExcerpts(
+      [
+        msg({ text: attachmentFrame, timestamp: minutes(1), status: 'FAILED' }),
+        msg({ text: attachmentFrame, timestamp: minutes(2), status: 'SENDING' }),
+        msg({ text: attachmentFrame, timestamp: minutes(3), undecryptable: true }),
+      ],
+      { maxMessages: 30 },
+    );
+    expect(result.excerpts).toEqual([]);
+  });
+
+  it('toSelectableMessages renders every kind as T(m), a live location at the newest position held', () => {
+    const live = `${String.fromCharCode(3)}${JSON.stringify({
+      v: 1, type: 'live_location', sessionId: 'abcdefgh-1234', startedAt: minutes(0), expiresAt: minutes(60), lat: 1, lon: 2,
+    })}`;
+    const views = [
+      { senderId: 'me', ciphertext: 'plain', timestamp: minutes(1), status: 'SENT' },
+      { senderId: 'peer', ciphertext: `${String.fromCharCode(1)}{"v":1,"kind":"file","name":"a.pdf","caption":"plan"}`, timestamp: minutes(2) },
+      { senderId: 'peer', ciphertext: `${String.fromCharCode(3)}{"v":1,"type":"location","lat":1.5,"lon":2.5,"name":"Cafe"}`, timestamp: minutes(3) },
+      { senderId: 'peer', ciphertext: live, timestamp: minutes(4) },
+    ];
+    const selectable = toSelectableMessages(views, (id, mine) => (id === 'abcdefgh-1234' && !mine ? { lat: 1.25, lon: 2.75 } : undefined));
+    expect(selectable.map((m) => m.text)).toEqual([
+      'plain',
+      '[File: a.pdf] plan',
+      '[Location] Cafe · 1.5,2.5',
+      '[Live location] 1.25,2.75',
+    ]);
+    expect(selectEphemeralExcerpts(selectable, { maxMessages: 30 }).excerpts).toHaveLength(4);
   });
 
   it('excludes the "[Unable to decrypt]" placeholder the chat shows for a message it could not read', () => {

@@ -8,8 +8,12 @@
  * isolation (no React, no network, no storage).
  *
  * Hard rules enforced here:
- *   • Only readable, plain-text turns are eligible — undecryptable messages, attachment envelopes,
- *     failed/sending sends, and empty bodies are excluded and can never become an excerpt.
+ *   • Only readable turns are eligible — undecryptable messages, failed/sending sends, and empty bodies
+ *     are excluded and can never become an excerpt.
+ *   • Every kind is rendered as the shared message text `T(m)` (chat-message-text.ts,
+ *     OneHookBackend/docs/chat-message-sharing.md): a photo is `[Photo]`, a location `[Location] …`.
+ *     A framed payload (attachment envelope, structured content) never leaves the device as is, and
+ *     this path carries text only, never files.
  *   • Nothing but `speaker`, `sentAt` and `text` ever appears on an excerpt. Message IDs, ciphertext,
  *     attachment keys, status and read receipts are intentionally dropped — they must NEVER be sent.
  *   • Count, per-message length and total length are bounded to mirror the server's limits
@@ -19,6 +23,7 @@
 
 import { isAttachmentFrame } from './chat-attachments';
 import { isStructuredFrame } from './chat-structured';
+import { isRenderableFrame, messageText, type LivePositionLookup } from './chat-message-text';
 
 /**
  * One already-decrypted candidate turn, normalized to the two facts the selector needs: who spoke
@@ -88,8 +93,8 @@ const EXCLUDED_STATUSES = new Set(['FAILED', 'SENDING']);
 export const UNREADABLE_MESSAGE_PLACEHOLDERS: ReadonlySet<string> = new Set(['[Unable to decrypt]']);
 
 /**
- * A readable, settled plain-text turn: the only kind of message that may become an excerpt (also used
- * by "Ask Mr OneHook about messages and files" to decide which messages can be selected).
+ * A readable, settled plain-text turn. Framed bodies are not text: the selector renders them as `T(m)`
+ * before this check (see {@link selectEphemeralExcerpts}), so a raw envelope can never pass it.
  */
 export function isReadableTextTurn(message: SelectableMessage): boolean {
   if (message.undecryptable) return false;
@@ -97,9 +102,9 @@ export function isReadableTextTurn(message: SelectableMessage): boolean {
   const text = message.text?.trim();
   if (!text) return false;
   if (UNREADABLE_MESSAGE_PLACEHOLDERS.has(text)) return false;
-  // An attachment envelope is framed plaintext, not conversation — it must never be shared as text.
+  // A raw attachment envelope or structured payload is never shared as is (it would carry the
+  // attachment's content key); callers render it as `T(m)` first.
   if (isAttachmentFrame(message.text)) return false;
-  // Nor is structured content: a location or contact card must never leave the device as an excerpt.
   if (isStructuredFrame(message.text)) return false;
   return true;
 }
@@ -144,7 +149,11 @@ export function selectEphemeralExcerpts(
   const requestedMax = Number.isFinite(request.maxMessages) ? Math.floor(request.maxMessages) : 0;
   const effectiveMax = Math.max(0, Math.min(requestedMax, bounds.maxMessages));
 
-  const eligible = messages.filter(isReadableTextTurn);
+  // Every kind becomes its `T(m)` first; a raw attachment envelope or structured payload never survives.
+  const rendered = messages.map((m) =>
+    typeof m.text === 'string' && isRenderableFrame(m.text) ? { ...m, text: messageText(m.text) } : m,
+  );
+  const eligible = rendered.filter(isReadableTextTurn);
   const inRange = eligible.filter((m) => withinRange(m.timestamp, request.dateRange));
   const terms = normalizeTerms(request.searchTerms);
 
@@ -185,7 +194,8 @@ export function selectEphemeralExcerpts(
  *
  * The chat view normalizes a sender to the literal `'me'` for the signed-in user and stores the
  * DECRYPTED plaintext in `ciphertext`. This adapter maps that to the selector's speaker/text/time
- * shape and drops everything else so no identifier can leak into an excerpt.
+ * shape, with the text as `T(m)` (a live location at the newest position `livePosition` holds), and
+ * drops everything else so no identifier can leak into an excerpt.
  */
 export function toSelectableMessages(
   views: readonly {
@@ -195,12 +205,20 @@ export function toSelectableMessages(
     undecryptable?: boolean;
     status?: string;
   }[],
+  livePosition?: LivePositionLookup,
 ): SelectableMessage[] {
-  return views.map((view) => ({
-    speaker: view.senderId === 'me' ? 'self' : 'match',
-    text: view.ciphertext ?? '',
-    timestamp: view.timestamp,
-    undecryptable: view.undecryptable,
-    status: view.status,
-  }));
+  return views.map((view) => {
+    const body = view.ciphertext ?? '';
+    const senderIsMe = view.senderId === 'me';
+    const text = isRenderableFrame(body)
+      ? messageText(body, { livePosition: livePosition ? (id) => livePosition(id, senderIsMe) : undefined })
+      : body;
+    return {
+      speaker: senderIsMe ? 'self' : 'match',
+      text,
+      timestamp: view.timestamp,
+      undecryptable: view.undecryptable,
+      status: view.status,
+    };
+  });
 }
