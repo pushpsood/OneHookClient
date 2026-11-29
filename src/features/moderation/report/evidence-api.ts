@@ -15,6 +15,7 @@
  * (SDK client, S3 fetch, token provider, sleep) so the orchestration is unit-testable without a
  * browser or the network. No message text or user ids are ever logged here.
  */
+import type { ModerationEvidence } from 'saha-equation-admin-portal-client';
 import { portalModerationBaseUrl } from '../../../utils/env.config';
 import {
   createModerationEvidenceClient,
@@ -58,17 +59,11 @@ export interface PresignRequest {
   includesMedia: boolean;
 }
 
-export interface PresignUpload {
-  url: string;
-  method: string;
-  headers: Record<string, string>;
-}
+/** The presigned PUT (the portal SDK's generated `EvidenceUpload`). */
+export type PresignUpload = ModerationEvidence.EvidenceUpload;
 
-export interface PresignResponse {
-  evidenceId: string;
-  upload: PresignUpload;
-  expiresAt: number;
-}
+/** The portal SDK's generated `PresignEvidenceResponse`. */
+export type PresignResponse = ModerationEvidence.PresignEvidenceResponse;
 
 export interface CompleteRequest {
   reportId: string;
@@ -80,11 +75,8 @@ export interface CompleteRequest {
   lastSentAt: number;
 }
 
-export interface CompleteResponse {
-  evidenceId: string;
-  status: string;
-  idempotent: boolean;
-}
+/** The portal SDK's generated `CompleteEvidenceResponse`. */
+export type CompleteResponse = ModerationEvidence.CompleteEvidenceResponse;
 
 export interface RetryOptions {
   /** Max additional attempts after the first on a retryable 503. Default 4. */
@@ -167,7 +159,7 @@ async function evidenceCall<T extends object>(call: () => Promise<T>): Promise<O
 /** Step 1: get a presigned PUT for the evidence object. */
 export function presignEvidence(t: EvidenceTransport, req: PresignRequest): Promise<PresignResponse> {
   const evidenceClient = clientOf(t);
-  return evidenceCall(() => evidenceClient.presignEvidence(req)) as Promise<PresignResponse>;
+  return evidenceCall(() => evidenceClient.presignEvidence(req));
 }
 
 /**
@@ -220,7 +212,7 @@ export async function completeEvidence(
   while (true) {
     try {
       const evidenceClient = clientOf(t);
-      return (await evidenceCall(() => evidenceClient.completeEvidence(req))) as CompleteResponse;
+      return await evidenceCall(() => evidenceClient.completeEvidence(req));
     } catch (err) {
       const retryable =
         err instanceof EvidenceError && err.status === 503 && err.code === FINALIZE_RETRY_CODE;

@@ -1,4 +1,8 @@
-import { appSyncClient } from './chat';
+import type {
+  KeyRecoverySession as GeneratedKeyRecoverySession,
+  KeyRecoveryStatus as GeneratedKeyRecoveryStatus,
+} from 'onehook-api-client/graphql';
+import { appSyncClient, subscribeToField } from './chat';
 import { hasGraphQLErrors, toGraphQLError } from './graphql-error';
 
 /**
@@ -9,29 +13,18 @@ import { hasGraphQLErrors, toGraphQLError } from './graphql-error';
  * public key, a random challenge, two device ids and a status. The sealed key bundle never does — it
  * is displayed as a QR code on one device and read by the other's camera.
  *
- * Types are declared locally rather than imported from `onehook-api-client/graphql`, because that
- * package is generated and published from the backend schema; declaring them here keeps the client
- * buildable in the same commit that adds the schema fields.
+ * Types are the backend's generated GraphQL types (onehook-api-client/graphql), with the status enum
+ * re-expressed as its string values so code keeps writing 'PENDING'.
  */
 
-export type KeyRecoveryStatus = 'PENDING' | 'DISPLAYING' | 'COMPLETED' | 'DECLINED';
+export type KeyRecoveryStatus = `${GeneratedKeyRecoveryStatus}`;
 
-export interface KeyRecoverySession {
-  userId: string;
-  sessionId: string;
-  /** The already-registered device asked to hand over the history key. */
-  sourceDeviceId: string;
-  /** The new device receiving it. */
-  targetDeviceId: string;
-  /** Base64 SPKI P-256 public key the target minted for this session only. */
-  targetEphemeralPublicKey: string;
-  /** Base64 32-byte challenge minted by the target; the transfer HKDF salt. */
-  challenge: string;
+/**
+ * A recovery session. `targetEphemeralPublicKey` is the base64 SPKI P-256 key the new device minted for
+ * this session only; `challenge` the base64 32-byte transfer HKDF salt; times are epoch milliseconds.
+ */
+export interface KeyRecoverySession extends Omit<GeneratedKeyRecoverySession, 'status'> {
   status: KeyRecoveryStatus;
-  /** Epoch milliseconds. */
-  createdAt: number;
-  /** Epoch milliseconds. After this the session is dead on both sides. */
-  expiresAt: number;
 }
 
 const SESSION_FIELDS = `
@@ -118,13 +111,6 @@ async function graphql<T>(query: string, variables: Record<string, unknown>): Pr
   return (res as { data: T }).data;
 }
 
-type Subscribable<T> = {
-  subscribe: (observer: {
-    next: (value: { data?: T }) => void;
-    error: (error: unknown) => void;
-  }) => { unsubscribe: () => void };
-};
-
 export const KeyRecoveryApi = {
   /**
    * Opens a session from the NEW device. Idempotent per device pair server-side: calling it again
@@ -193,18 +179,7 @@ export const KeyRecoveryApi = {
     sourceDeviceId: string,
     onRequest: (session: KeyRecoverySession) => void
   ): (() => void) => {
-    const sub = (
-      appSyncClient().graphql({
-        query: ON_KEY_RECOVERY_REQUESTED,
-        variables: { userId, sourceDeviceId },
-      }) as unknown as Subscribable<{ onKeyRecoveryRequested?: KeyRecoverySession }>
-    ).subscribe({
-      next: ({ data }) => {
-        if (data?.onKeyRecoveryRequested) onRequest(data.onKeyRecoveryRequested);
-      },
-      error: (err) => console.error('[recovery] onKeyRecoveryRequested subscription error', err),
-    });
-    return () => sub.unsubscribe();
+    return subscribeToField(ON_KEY_RECOVERY_REQUESTED, { userId, sourceDeviceId }, 'onKeyRecoveryRequested', onRequest, 'recovery');
   },
 
   /** TARGET device: status changes on its own request (notably the moment the QR goes up). */
@@ -213,17 +188,6 @@ export const KeyRecoveryApi = {
     targetDeviceId: string,
     onUpdate: (session: KeyRecoverySession) => void
   ): (() => void) => {
-    const sub = (
-      appSyncClient().graphql({
-        query: ON_KEY_RECOVERY_UPDATED,
-        variables: { userId, targetDeviceId },
-      }) as unknown as Subscribable<{ onKeyRecoveryUpdated?: KeyRecoverySession }>
-    ).subscribe({
-      next: ({ data }) => {
-        if (data?.onKeyRecoveryUpdated) onUpdate(data.onKeyRecoveryUpdated);
-      },
-      error: (err) => console.error('[recovery] onKeyRecoveryUpdated subscription error', err),
-    });
-    return () => sub.unsubscribe();
+    return subscribeToField(ON_KEY_RECOVERY_UPDATED, { userId, targetDeviceId }, 'onKeyRecoveryUpdated', onUpdate, 'recovery');
   },
 };

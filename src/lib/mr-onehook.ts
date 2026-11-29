@@ -31,7 +31,7 @@ import {
   MrOneHookPlan,
   type ChatAttachment,
   type ChatAttachmentRef,
-  type ProductConnectionChatCommandInput,
+  type ProductConnectionChatCommandOutput,
 } from 'onehook-mr-onehook-client';
 import { fetchIdToken, mrOneHookClient, sdkFailure, withoutMetadata } from '../api/external-sdk-clients';
 import {
@@ -455,7 +455,7 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
       // One generated-SDK call (ProductConnectionChat). An HTTP failure comes back as {status, body} so
       // the session and availability rules below can read the error code; a network error throws.
       type Attempt =
-        | { ok: true; data: unknown }
+        | { ok: true; data: Omit<ProductConnectionChatCommandOutput, '$metadata'> }
         | { ok: false; status: number; body: { error?: unknown } & Record<string, unknown> };
       const attempt = async (useSession: boolean): Promise<Attempt> => {
         const body = buildMemberChatRequestBody({
@@ -473,7 +473,7 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
             : {}),
         });
         try {
-          const out = await mrOneHookClient.productConnectionChat(body as ProductConnectionChatCommandInput);
+          const out = await mrOneHookClient.productConnectionChat(body);
           return { ok: true, data: withoutMetadata(out) };
         } catch (err) {
           const failure = sdkFailure(err);
@@ -516,7 +516,7 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
         if (outcome) throw new MemberChatTerminalError(outcome);
         throw new Error('SERVER_ERROR');
       }
-      return parseMemberChatResponse((response as { data: unknown }).data);
+      return parseMemberChatResponse(response.data);
     },
     // scope captured via key + matchId.
     // eslint-disable-next-line react-hooks/exhaustive-deps
