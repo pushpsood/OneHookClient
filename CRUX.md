@@ -85,8 +85,10 @@ voice and video calls; media and signaling are encrypted end to end.
 
 Mr OneHook is OneHook's AI assistant (Azure OpenAI). On the website it answers product questions. In
 the apps, a signed-in member can ask about OneHook, about one of their connections, or for help writing
-a reply. Chat messages are only ever shared with Mr OneHook as excerpts the member reviews and confirms
-first; the excerpts are used for that one answer and are not stored. Every member can save Mr OneHook
+a reply. Chat messages are only ever shared with Mr OneHook as messages the member reviews and confirms
+first, certified by the Chat service (message franking), so their text and sender cannot be forged and a
+partner who keeps their messages out of Mr OneHook is respected; they are used for that one answer and
+are not stored. Every member can save Mr OneHook
 conversations (their own questions and Mr OneHook's answers): 1 on the Free plan, 3 with Mr OneHook
 Pro. Mr OneHook Pro is a separate subscription (or included with Infinity) with unlimited messages and
 files (photos, documents, voice notes and videos, including ones the member selects from a match chat). In a

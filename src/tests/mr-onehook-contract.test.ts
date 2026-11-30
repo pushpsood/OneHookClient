@@ -6,19 +6,15 @@ import {
   parseMemberChatResponse,
   matchSuggestionNote,
 } from '../lib/mr-onehook-contract';
-import type { SelectedExcerpt } from '../lib/mr-onehook-excerpts';
 
 /**
- * Contract tests for the Mr.OneHook member endpoint. The request builder is also the enforcement
- * point for "never send message IDs/keys" and "product-only can never carry excerpts", so those are
- * asserted here rather than left to the server to reject.
+ * Contract tests for the Mr.OneHook member endpoint. Match messages travel only as Chat message
+ * certificates (message franking), and "product-only can never carry match messages" is asserted here
+ * rather than left to the server to reject.
  */
 
-const excerpt: SelectedExcerpt = {
-  speaker: 'match',
-  sentAt: '2026-10-04T10:00:00.000Z',
-  text: 'I would really like to visit Japan.',
-};
+/** A compact JWS as Chat returns it (the content is irrelevant to the builder: it is passed on unchanged). */
+const certificate = 'eyJhbGciOiJFUzI1NiJ9.eyJpdGVtcyI6W119.c2ln';
 
 describe('classifyMemberChatAvailability — entitlement/auth gating', () => {
   it('classifies 402 MESSAGE_LIMIT_REACHED as LIMIT_REACHED (free tier daily allowance)', () => {
@@ -72,8 +68,8 @@ describe('buildMemberChatRequestBody — product-only', () => {
     expect('sessionOptions' in body).toBe(false);
   });
 
-  it('never attaches excerpts without a matchId, even if excerpts are supplied', () => {
-    const body = buildMemberChatRequestBody({ message: 'hi', excerpts: [excerpt] });
+  it('never attaches match messages without a matchId, even if certificates are supplied', () => {
+    const body = buildMemberChatRequestBody({ message: 'hi', certificates: [certificate] });
     expect('ephemeralMessageContext' in body).toBe(false);
   });
 
@@ -89,12 +85,12 @@ describe('buildMemberChatRequestBody — product-only', () => {
   });
 });
 
-describe('buildMemberChatRequestBody — connection + excerpts', () => {
-  it('attaches reviewed excerpts for an authorized match', () => {
+describe('buildMemberChatRequestBody — connection + certified messages', () => {
+  it('sends the Chat certificates unchanged as ephemeralMessageContext, never excerpt text', () => {
     const body = buildMemberChatRequestBody({
       message: 'What did they say about travel?',
       matchId: 'match-1',
-      excerpts: [excerpt],
+      certificates: [certificate, 'a.b.c'],
       historyTruncated: true,
       userConfirmed: true,
       contextRequestId: '33333333-3333-4333-8333-333333333333',
@@ -102,37 +98,24 @@ describe('buildMemberChatRequestBody — connection + excerpts', () => {
     expect(body.matchId).toBe('match-1');
     expect(body.contextRequestId).toBe('33333333-3333-4333-8333-333333333333');
     expect(body.ephemeralMessageContext).toEqual({
-      excerpts: [excerpt],
+      certificates: [certificate, 'a.b.c'],
       historyTruncated: true,
       userConfirmed: true,
     });
+    expect(Object.keys(body.ephemeralMessageContext!).sort()).toEqual(['certificates', 'historyTruncated', 'userConfirmed']);
   });
 
-  it('reduces each excerpt to exactly speaker/sentAt/text (strips any extra fields)', () => {
-    const dirty = {
-      ...excerpt,
-      messageId: 'should-not-leak',
-      contentKey: 'secret',
-      senderId: 'peer-123',
-    } as unknown as SelectedExcerpt;
-    const body = buildMemberChatRequestBody({
-      message: 'q',
-      matchId: 'match-1',
-      excerpts: [dirty],
-      userConfirmed: true,
-    });
-    const sent = body.ephemeralMessageContext!.excerpts[0];
-    expect(Object.keys(sent).sort()).toEqual(['sentAt', 'speaker', 'text']);
-    expect(JSON.stringify(body)).not.toContain('should-not-leak');
-    expect(JSON.stringify(body)).not.toContain('secret');
+  it('no certificates: no ephemeralMessageContext', () => {
+    const body = buildMemberChatRequestBody({ message: 'q', matchId: 'match-1', certificates: [], userConfirmed: true });
+    expect('ephemeralMessageContext' in body).toBe(false);
   });
 
-  it('suppresses excerpts when message history is disabled', () => {
+  it('suppresses match messages when message history is disabled', () => {
     const body = buildMemberChatRequestBody({
       message: 'q',
       matchId: 'match-1',
       includeMessageHistory: false,
-      excerpts: [excerpt],
+      certificates: [certificate],
       userConfirmed: true,
     });
     expect('ephemeralMessageContext' in body).toBe(false);
@@ -359,7 +342,8 @@ describe('Mr OneHook errors through the generated SDK', () => {
           contentType: 'image/png',
           fileName: encodeURIComponent('é photo.png'),
           matchId: 'm1',
-          sender: 'match',
+          messageId: 'msg-1',
+          certificate,
         });
       } catch (err) {
         const f = sdkFailure(err);
@@ -373,6 +357,8 @@ describe('Mr OneHook errors through the generated SDK', () => {
     ]);
     expect(seen[0]['x-attachment-name']).toBe('%C3%A9%20photo.png');
     expect(seen[0]['x-attachment-match-id']).toBe('m1');
-    expect(seen[0]['x-attachment-sender']).toBe('match');
+    expect(seen[0]['x-attachment-message-id']).toBe('msg-1');
+    expect(seen[0]['x-attachment-certificate']).toBe(certificate);
+    expect(seen[0]).not.toHaveProperty('x-attachment-sender');
   });
 });

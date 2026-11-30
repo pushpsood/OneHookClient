@@ -3,7 +3,7 @@
  * selected, the limits (30 messages, 12,000 characters, files), what is sent, and the per-match record
  * of a refused history.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ASK_FILE_TOO_LARGE_COPY,
   ASK_FILE_TYPE_COPY,
@@ -24,9 +24,15 @@ import {
   noteMessageHistoryNotAllowed,
   resetMessageHistoryPolicy,
   toggleAskSelection,
+  askCertifiable,
+  certifyForMrOneHook,
+  ownMessagesOnly,
+  isEmptyShare,
   type AskLimits,
   type AskMessageView,
 } from '../lib/mr-onehook-ask';
+import { CANT_BE_VERIFIED_COPY } from '../lib/message-certify';
+import { fakeFranking } from './support/franking';
 import { frameAttachment, type AttachmentEnvelope } from '../lib/chat-attachments';
 import { frameStructuredContent } from '../lib/chat-structured';
 import { PartnerRestrictionGate } from '../lib/chat-timeline';
@@ -53,7 +59,20 @@ const envelope = (over: Partial<AttachmentEnvelope> = {}): AttachmentEnvelope =>
 let n = 0;
 const msg = (over: Partial<AskMessageView> = {}): AskMessageView => {
   n += 1;
-  return { messageId: `m${n}`, senderId: 'me', ciphertext: `hello ${n}`, timestamp: T0 + n * 60_000, status: 'SENT', ...over };
+  const view: AskMessageView = {
+    messageId: `m${n}`,
+    senderId: 'me',
+    ciphertext: `hello ${n}`,
+    timestamp: T0 + n * 60_000,
+    status: 'SENT',
+    ...over,
+  };
+  // Verifiable unless the test says otherwise (its franking commitment checked out on this device).
+  if (over.verifiable === undefined) {
+    view.verifiable = true;
+    view.franking = over.franking ?? fakeFranking(view.ciphertext);
+  }
+  return view;
 };
 
 afterEach(() => resetMessageHistoryPolicy());
@@ -65,6 +84,7 @@ describe('what can be selected', () => {
       speaker: 'self',
       timestamp: T0,
       text: 'see you at 7',
+      certifiable: { messageId: 'a', timestamp: T0, franking: fakeFranking('  see you at 7  ') },
     });
     expect(askCandidate(msg({ senderId: 'peer-1' }), OPTS)?.speaker).toBe('match');
   });
@@ -104,15 +124,27 @@ describe('what can be selected', () => {
     expect(unreadable?.attachment).toBeUndefined();
   });
 
-  it('a live location uses the newest position this device holds for its sender', () => {
+  it('a live location is its START point (only messages can be certified), whatever this device holds since', () => {
     const start = frameStructuredContent({
       v: 1, type: 'live_location', sessionId: 'abcdefgh-1234', startedAt: T0, expiresAt: T0 + 60_000, lat: 1, lon: 2,
     });
-    const livePosition = (id: string, mine: boolean) => (id === 'abcdefgh-1234' && !mine ? { lat: 1.000001, lon: 2.5 } : undefined);
-    expect(askCandidate(msg({ ciphertext: start, senderId: 'peer-1' }), { ...OPTS, livePosition })?.text).toBe(
-      '[Live location] 1.000001,2.5'
-    );
-    expect(askCandidate(msg({ ciphertext: start }), { ...OPTS, livePosition })?.text).toBe('[Live location] 1,2');
+    expect(askCandidate(msg({ ciphertext: start, senderId: 'peer-1' }), OPTS)?.text).toBe('[Live location] 1,2');
+    expect(askCandidate(msg({ ciphertext: start }), OPTS)?.text).toBe('[Live location] 1,2');
+  });
+
+  it('a readable message that cannot be verified is listed but refused: "This message can’t be verified"', () => {
+    const unverified = msg({ messageId: 'old', ciphertext: 'sent before franking', verifiable: false });
+    const verified = msg({ messageId: 'new', ciphertext: 'franked' });
+    const map = askCandidates([unverified, verified], OPTS);
+    expect(map.get('old')?.text).toBe('sent before franking');
+    expect(map.get('old')?.certifiable).toBeUndefined();
+    expect(toggleAskSelection([], 'old', map, LIMITS)).toEqual({ outcome: 'refused', selected: [], notice: CANT_BE_VERIFIED_COPY });
+    expect(toggleAskSelection([], 'new', map, LIMITS).outcome).toBe('selected');
+    // A verifiable flag without the bytes is not enough either.
+    const noBytes = askCandidate({ ...msg({ messageId: 'x' }), franking: undefined }, OPTS);
+    expect(noBytes?.certifiable).toBeUndefined();
+    // Even if it got into a selection, it is never shared.
+    expect(buildAskShare(['old', 'new'], map, PRO_SHARE).excerpts.map((e) => e.messageId)).toEqual(['new']);
   });
 
   it('a photo or file: its excerpt is T(m) (caption included), and it is a file when files are allowed', () => {
@@ -283,11 +315,11 @@ describe('what is sent', () => {
     const map = askCandidates([earlier, file, later], OPTS);
     const share = buildAskShare(['later', 'file', 'earlier'], map, PRO_SHARE);
     expect(share.excerpts).toEqual([
-      { speaker: 'self', sentAt: new Date(T0).toISOString(), text: 'Hi!' },
-      { speaker: 'match', sentAt: new Date(T0 + 60_000).toISOString(), text: '[File: ticket.pdf]' },
-      { speaker: 'match', sentAt: new Date(T0 + 120_000).toISOString(), text: 'Dinner at 8?' },
+      { messageId: 'earlier', speaker: 'self', sentAt: new Date(T0).toISOString(), text: 'Hi!' },
+      { messageId: 'file', speaker: 'match', sentAt: new Date(T0 + 60_000).toISOString(), text: '[File: ticket.pdf]' },
+      { messageId: 'later', speaker: 'match', sentAt: new Date(T0 + 120_000).toISOString(), text: 'Dinner at 8?' },
     ]);
-    for (const e of share.excerpts) expect(Object.keys(e).sort()).toEqual(['sentAt', 'speaker', 'text']);
+    for (const e of share.excerpts) expect(Object.keys(e).sort()).toEqual(['messageId', 'sentAt', 'speaker', 'text']);
     expect(share.files).toEqual([
       { messageId: 'file', envelope: envelope(), sender: 'match', timestamp: T0 + 60_000 },
     ]);
@@ -359,7 +391,7 @@ describe('what is sent', () => {
   });
 
   it('titles and count phrases', () => {
-    const e = { speaker: 'self' as const, sentAt: new Date(T0).toISOString(), text: 'x' };
+    const e = { messageId: 'e', speaker: 'self' as const, sentAt: new Date(T0).toISOString(), text: 'x' };
     const f = { messageId: 'f', envelope: envelope(), sender: 'self' as const, timestamp: T0 };
     expect(askConfirmTitle({ excerpts: [e], files: [] })).toBe('Ask Mr OneHook about this message?');
     expect(askConfirmTitle({ excerpts: [e, e], files: [] })).toBe('Ask Mr OneHook about these 2 messages?');
@@ -367,6 +399,50 @@ describe('what is sent', () => {
     expect(askConfirmTitle({ excerpts: [e, e], files: [f] })).toBe('Ask Mr OneHook about these 2 messages and 1 file?');
     expect(askCountPhrase(0, 2)).toBe('2 files');
     expect(askCountPhrase(1, 0)).toBe('1 message');
+  });
+});
+
+describe('certifying the confirmed messages (message franking)', () => {
+  it('askCertifiable lists the excerpts’ messages, oldest first, as Chat certifies them', () => {
+    const a = msg({ messageId: 'a', ciphertext: 'first', timestamp: T0 });
+    const b = msg({ messageId: 'b', senderId: 'peer-1', ciphertext: 'second', timestamp: T0 + 1 });
+    const map = askCandidates([b, a], OPTS);
+    const share = buildAskShare(['b', 'a'], map, PRO_SHARE);
+    expect(askCertifiable(share, map)).toEqual([
+      { messageId: 'a', timestamp: T0, franking: fakeFranking('first') },
+      { messageId: 'b', timestamp: T0 + 1, franking: fakeFranking('second') },
+    ]);
+  });
+
+  it('certifyForMrOneHook sends purpose mr_onehook with the exact proofs and returns the certificates', async () => {
+    const certify = vi.fn(async () => ({ certificate: 'h.p.s', expiresAt: 1, items: [] }));
+    const out = await certifyForMrOneHook(
+      'match-1',
+      [{ messageId: 'a', timestamp: T0, franking: { plaintext: new Uint8Array([0xef, 0xbb, 0xbf, 0x68]), frankingKey: new Uint8Array(32).fill(255) } }],
+      { certify }
+    );
+    expect(out).toEqual({ certificates: ['h.p.s'], dropped: [] });
+    expect(certify).toHaveBeenCalledWith({
+      matchId: 'match-1',
+      purpose: 'mr_onehook',
+      proofs: [{ messageId: 'a', timestamp: T0, plaintext: '77u/aA==', frankingKey: '_'.repeat(42) + '8' }],
+    });
+  });
+
+  it('ownMessagesOnly keeps the member’s own messages and files (after RESTRICTED_BY_PARTNER)', () => {
+    const mine = msg({ messageId: 'mine', ciphertext: 'my message', timestamp: T0 });
+    const theirs = msg({ messageId: 'theirs', senderId: 'peer-1', ciphertext: 'y'.repeat(5000), timestamp: T0 + 1 });
+    const myFile = msg({ messageId: 'my-file', ciphertext: frameAttachment(envelope()), timestamp: T0 + 2 });
+    const theirFile = msg({ messageId: 'their-file', senderId: 'peer-1', ciphertext: frameAttachment(envelope({ name: 'b.pdf' })), timestamp: T0 + 3 });
+    const map = askCandidates([mine, theirs, myFile, theirFile], OPTS);
+    const share = buildAskShare(['mine', 'theirs', 'my-file', 'their-file'], map, PRO_SHARE);
+    expect(share.shortened).toEqual([1]);
+    const own = ownMessagesOnly(share);
+    expect(own.excerpts.map((e) => e.messageId)).toEqual(['mine', 'my-file']);
+    expect(own.files.map((f) => f.messageId)).toEqual(['my-file']);
+    expect(own.shortened).toEqual([]);
+    expect(isEmptyShare(own)).toBe(false);
+    expect(isEmptyShare(ownMessagesOnly(buildAskShare(['theirs'], map, PRO_SHARE)))).toBe(true);
   });
 });
 

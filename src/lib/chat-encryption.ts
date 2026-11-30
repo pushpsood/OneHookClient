@@ -18,10 +18,14 @@ import {
   encryptV2,
   historyTargetId,
   isV2Envelope,
+  openV2,
   parseV2Envelope,
+  sealV2,
+  type OpenedV2,
   type WireRecipient,
   type WireTarget,
 } from './chat-wire-v2';
+import { frankMessage, type FrankingMaterial } from './message-franking';
 import {
   assertBundleMatchesRegistry,
   derivePublicKeySpki,
@@ -444,6 +448,49 @@ export class ChatEncryptionManager {
       );
     }
     return encryptV2(plaintext, matchId, targets);
+  }
+
+  /**
+   * Encrypts one CHAT MESSAGE and franks it (OneHookBackend/docs/message-franking.md §4): the
+   * plaintext's exact UTF-8 bytes are sealed with a fresh content key, and the commitment is computed
+   * from that content key, this user as the sender, the matchId and the same bytes. `sendMessage` must
+   * carry `commitment`; `franking` is what this device keeps so it can certify its own message later.
+   *
+   * `options.contentKey` is for the shared test vectors only (see `sealV2`).
+   *
+   * @throws like {@link encryptMessage}.
+   */
+  async sealMessage(
+    peerId: string,
+    matchId: string,
+    plaintext: string,
+    options: { contentKey?: Uint8Array } = {}
+  ): Promise<{ ciphertext: string; commitment: string; franking: FrankingMaterial }> {
+    if (!peerId) throw new Error('A peer id is required to encrypt a message.');
+    if (!matchId) throw new Error('A matchId is required to encrypt a message.');
+
+    const targets = await this.collectV2Targets(peerId, matchId);
+    if (!targets.length) {
+      throw new Error(
+        'This person has no device set up for encrypted chat yet, so your message cannot be delivered securely.'
+      );
+    }
+    const sealed = await sealV2(new TextEncoder().encode(plaintext), matchId, targets, options);
+    const { commitment, franking } = await frankMessage(sealed.contentKey, matchId, this.userId, sealed.plaintext);
+    return { ciphertext: sealed.envelope, commitment, franking };
+  }
+
+  /**
+   * Opens one message from a match to its exact plaintext BYTES and content key (for message franking:
+   * see `openInboundMessage` in chat-inbound.ts). Same errors as {@link decryptMessage}.
+   */
+  async openMessage(matchId: string, ciphertext: string): Promise<OpenedV2> {
+    if (!isV2Envelope(ciphertext)) {
+      throw new Error('This message uses an old encryption format that is no longer supported.');
+    }
+    parseV2Envelope(ciphertext);
+    const recipients = await this.v2Recipients();
+    return openV2(ciphertext, matchId, recipients);
   }
 
   /**

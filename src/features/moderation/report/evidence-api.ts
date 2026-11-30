@@ -11,7 +11,9 @@
  *
  * Steps 1 and 3 use the admin portal's published client (`saha-equation-admin-portal-client`), bound to the OneHook
  * tenant. `complete` is
- * retried on `503 EVIDENCE_FINALIZE_RETRY` with bounded backoff. Everything is dependency-injected
+ * retried on `503 EVIDENCE_FINALIZE_RETRY` and `503 EVIDENCE_CERTIFICATE_KEYS_UNAVAILABLE` (the portal
+ * could not get the Chat verifying keys; nothing was recorded) with bounded backoff. A
+ * `400 EVIDENCE_CERTIFICATE_INVALID` is handled by the caller (submit.ts), which certifies again once. Everything is dependency-injected
  * (SDK client, S3 fetch, token provider, sleep) so the orchestration is unit-testable without a
  * browser or the network. No message text or user ids are ever logged here.
  */
@@ -88,6 +90,20 @@ export interface RetryOptions {
 }
 
 const FINALIZE_RETRY_CODE = 'EVIDENCE_FINALIZE_RETRY';
+
+/** 503 from `complete`: the portal could not get Chat's verifying keys. Nothing recorded; retryable. */
+export const EVIDENCE_CERTIFICATE_KEYS_UNAVAILABLE_CODE = 'EVIDENCE_CERTIFICATE_KEYS_UNAVAILABLE';
+
+/**
+ * 400 from `complete`: a certificate in the bundle was refused (expired, wrong reporter or match, an
+ * item outside the window, ...). The caller certifies the window again once, then gives up.
+ */
+export const EVIDENCE_CERTIFICATE_INVALID_CODE = 'EVIDENCE_CERTIFICATE_INVALID';
+
+const COMPLETE_RETRY_CODES: ReadonlySet<string> = new Set([
+  FINALIZE_RETRY_CODE,
+  EVIDENCE_CERTIFICATE_KEYS_UNAVAILABLE_CODE,
+]);
 
 /**
  * Evidence for this report is already recorded server-side (presign returns `409` with this code
@@ -194,8 +210,9 @@ export async function putEvidenceBytes(
 const defaultSleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 /**
- * Step 3: record the upload. Retries on `503 EVIDENCE_FINALIZE_RETRY` with bounded exponential
- * backoff; any other error propagates immediately.
+ * Step 3: record the upload. Retries on `503 EVIDENCE_FINALIZE_RETRY` and
+ * `503 EVIDENCE_CERTIFICATE_KEYS_UNAVAILABLE` with bounded exponential backoff (`complete` is idempotent
+ * on evidenceId); any other error propagates immediately.
  */
 export async function completeEvidence(
   t: EvidenceTransport,
@@ -215,7 +232,7 @@ export async function completeEvidence(
       return await evidenceCall(() => evidenceClient.completeEvidence(req));
     } catch (err) {
       const retryable =
-        err instanceof EvidenceError && err.status === 503 && err.code === FINALIZE_RETRY_CODE;
+        err instanceof EvidenceError && err.status === 503 && !!err.code && COMPLETE_RETRY_CODES.has(err.code);
       if (!retryable || attempt >= maxRetries) throw err;
       const delay = Math.min(baseDelayMs * 2 ** attempt, maxDelayMs);
       attempt += 1;

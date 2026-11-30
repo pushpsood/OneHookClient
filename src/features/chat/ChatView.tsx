@@ -129,6 +129,8 @@ import {
   useMrOneHookAttachments,
   useMrOneHookChat,
   type MrOneHookMessage,
+  type ConfirmedMessages,
+  type MatchChatFile,
   type MrOneHookScope,
   type PendingExcerptReview,
   MESSAGE_HISTORY_NOT_ALLOWED_COPY,
@@ -146,6 +148,7 @@ import {
   AskingAboutBar,
   AskMrOneHookButton,
   AskMrOneHookConfirm,
+  AskRestrictedByPartner,
   composerSendLabel,
   MrOneHookAttachButton,
   PendingAttachmentChips,
@@ -164,14 +167,24 @@ import {
   askCountPhrase,
   askNeedsPro,
   askSelectionTotals,
+  askCertifiable,
   buildAskShare,
+  certifyForMrOneHook,
+  isEmptyShare,
   noteMessageHistoryNotAllowed,
+  ownMessagesOnly,
   toggleAskSelection,
   useMessageHistoryNotAllowed,
   type AskCandidate,
   type AskLimits,
   type AskShare,
 } from '../../lib/mr-onehook-ask';
+import {
+  CANT_BE_VERIFIED_COPY,
+  certifiableMessage,
+  isCertifyError,
+  type CertifiableMessage,
+} from '../../lib/message-certify';
 import { ChatSettingsSheet } from '../../components/chat/ChatSettingsSheet';
 import { AttachmentBubble } from '../../components/chat/AttachmentBubble';
 import {
@@ -226,10 +239,15 @@ const BLOCK_REASONS: { value: BlockReason; label: string }[] = [
 ];
 
 /** A current hook as chat shows it: State's hook plus the partner's chat profile once it loads. */
-/** "Ask Mr OneHook" from a match chat: the confirmed messages and the uploaded files for the next question. */
+/**
+ * "Ask Mr OneHook" from a match chat: the confirmed messages and the uploaded files for the next
+ * question. `excerpts` is what the member confirmed (shown above the composer); `context` is what is
+ * sent: Chat's certificates of those messages (message franking).
+ */
 export interface AskHandoff {
   items: PendingAttachment[];
   excerpts: SelectedExcerpt[];
+  context?: ConfirmedMessages;
 }
 
 /** The select-mode checkbox's accessible name: the file's name, or the start of the message. */
@@ -1589,7 +1607,8 @@ export function MatchConversation({
     [liveLocations.sessions, sharing.ended, matchId, currentUserId]
   );
   // The newest decrypted position this device holds for a live share (the bubble's pin), for the
-  // message text `T(m)` that Copy, Ask Mr OneHook and report evidence use.
+  // message text `T(m)` that Copy uses. Ask Mr OneHook and report evidence use the start point: only
+  // messages can be certified (message-franking.md §6).
   const livePositionFor: LivePositionLookup = useCallback(
     (sessionId: string, senderIsMe: boolean) => {
       const ownerId = senderIsMe ? currentUserId : peerId;
@@ -1597,8 +1616,6 @@ export function MatchConversation({
     },
     [sessions, currentUserId, peerId]
   );
-  const livePositionRef = useRef(livePositionFor);
-  livePositionRef.current = livePositionFor;
   const stopShare = useCallback(
     (sessionId: string) => void liveSharing().stopRemote(matchId, sessionId),
     [matchId]
@@ -1642,21 +1659,27 @@ export function MatchConversation({
     () => PartnerRestrictionGate.shareableWithMrOneHook(messages, restrictions),
     [messages, restrictions]
   );
+  // Messages Chat answered PROOF_INVALID for (dropped from a certification): they can't be verified.
+  const [unverifiedIds, setUnverifiedIds] = useState<ReadonlySet<string>>(() => new Set());
   const candidates = useMemo(
     () =>
-      askCandidates(shareableMessages, {
-        historyAllowed,
-        filesAllowed: pro.proVisible,
-        limits: askLimits,
-        livePosition: livePositionFor,
-      }),
-    [shareableMessages, historyAllowed, pro.proVisible, askLimits, livePositionFor]
+      askCandidates(
+        // A message Chat refused to certify is no longer offered as verifiable.
+        unverifiedIds.size > 0
+          ? shareableMessages.map((m) => (unverifiedIds.has(m.messageId) ? { ...m, verifiable: false } : m))
+          : shareableMessages,
+        { historyAllowed, filesAllowed: pro.proVisible, limits: askLimits }
+      ),
+    [shareableMessages, historyAllowed, pro.proVisible, askLimits, unverifiedIds]
   );
   const [askMode, setAskMode] = useState(false);
   const [askSelected, setAskSelected] = useState<string[]>([]);
   const [asking, setAsking] = useState(false);
   const [askNotice, setAskNotice] = useState<string | null>(null);
   const [askConfirm, setAskConfirm] = useState<AskShare | null>(null);
+  // Chat refused the share because the partner doesn't allow their messages with Mr OneHook
+  // (RESTRICTED_BY_PARTNER): offer to go on with only the member's own messages, or cancel.
+  const [askRestricted, setAskRestricted] = useState<AskShare | null>(null);
   // A selected message that is no longer selectable (deleted, or the history became unavailable) drops out.
   useEffect(() => {
     setAskSelected((prev) => {
@@ -1675,6 +1698,7 @@ export function MatchConversation({
     setAskSelected([]);
     setAskNotice(null);
     setAskConfirm(null);
+    setAskRestricted(null);
   };
   const isPro = pro.plan === MrOneHookPlan.PRO;
   // Only files that need Pro and nothing else (a match whose history Mr OneHook may not use).
@@ -1698,55 +1722,120 @@ export function MatchConversation({
     setAskConfirm(null);
     openMrOneHookPro();
   };
-  /** The member confirmed: upload the files (Pro), then hand everything to the Mr OneHook chat. */
-  const confirmAsk = async () => {
-    const share = askConfirm;
+  /** Notes messages Chat could not verify, so they are no longer selectable. */
+  const noteUnverified = (ids: readonly string[]) => {
+    if (ids.length === 0) return;
+    setUnverifiedIds((prev) => new Set([...prev, ...ids]));
+  };
+  /**
+   * The member confirmed: Chat certifies the messages (message franking), the files (Pro) are uploaded
+   * with a certificate for their message each, then everything goes to the Mr OneHook chat. Chat
+   * enforces the partner's Mr OneHook setting: RESTRICTED_BY_PARTNER offers to share only the
+   * member's own messages.
+   */
+  const confirmAsk = async (confirmed: AskShare | null = askConfirm) => {
+    const share = confirmed;
     if (!share || asking) return;
     setAskConfirm(null);
-    if (share.files.length === 0) {
+    setAskRestricted(null);
+    if (isEmptyShare(share)) {
       exitAskMode();
-      onAskMrOneHook({ items: [], excerpts: share.excerpts });
       return;
     }
     setAsking(true);
     try {
-      const files = [];
-      for (const file of share.files) {
-        const blob = await attachmentCache.resolveBlob(file.envelope, matchId);
-        files.push({
-          name: file.envelope.name || `${file.envelope.kind}-${file.messageId}`,
-          size: blob.size,
-          type: file.envelope.mime,
-          blob,
-          origin: { matchId, sender: file.sender },
-        });
+      let excerpts = share.excerpts;
+      let context: ConfirmedMessages | undefined;
+      const messagesToCertify = askCertifiable(share, candidates);
+      if (messagesToCertify.length > 0) {
+        const certified = await certifyForMrOneHook(matchId, messagesToCertify);
+        noteUnverified(certified.dropped);
+        excerpts = excerpts.filter((e) => !certified.dropped.includes(e.messageId));
+        const kept = messagesToCertify.filter((m) => !certified.dropped.includes(m.messageId));
+        if (certified.certificates.length > 0 && kept.length > 0) {
+          context = {
+            certificates: certified.certificates,
+            // A few messages out of the conversation, so the context is partial (as on iOS).
+            historyTruncated: true,
+            recertify: async () => (await certifyForMrOneHook(matchId, kept)).certificates,
+          };
+        }
+        if (certified.dropped.length > 0) setAskNotice(CANT_BE_VERIFIED_COPY);
       }
-      const result = await uploadMatchChatAttachments(files);
-      if (result.ok === false) {
-        if (result.problem.kind === 'MESSAGE_CONTEXT_NOT_ALLOWED') noteMessageHistoryNotAllowed(matchId);
-        setAskNotice(attachmentProblemCopy(result.problem));
-        if (result.problem.kind === 'PRO_REQUIRED') openMrOneHookPro();
+
+      let items: PendingAttachment[] = [];
+      if (share.files.length > 0) {
+        const files: MatchChatFile[] = [];
+        for (const file of share.files) {
+          const certifiable: CertifiableMessage | undefined = candidates.get(file.messageId)?.certifiable;
+          if (!certifiable) continue;
+          // The original decrypted bytes, unconverted: Mr OneHook checks them against the certified
+          // `attachment.sha256` (no HEIC to JPEG for a match-chat file).
+          const blob = await attachmentCache.resolveBlob(file.envelope, matchId);
+          files.push({
+            name: file.envelope.name || `${file.envelope.kind}-${file.messageId}`,
+            size: blob.size,
+            type: file.envelope.mime,
+            blob,
+            origin: { matchId, sender: file.sender, messageId: file.messageId },
+            certify: async () => {
+              const one = await certifyForMrOneHook(matchId, [certifiable]);
+              if (one.certificates.length === 0) throw new Error('NOT_CERTIFIED');
+              return one.certificates[0];
+            },
+          });
+        }
+        const result = await uploadMatchChatAttachments(files);
+        if (result.ok === false) {
+          if (result.problem.kind === 'MESSAGE_CONTEXT_NOT_ALLOWED') noteMessageHistoryNotAllowed(matchId);
+          setAskNotice(attachmentProblemCopy(result.problem));
+          if (result.problem.kind === 'PRO_REQUIRED') openMrOneHookPro();
+          return;
+        }
+        items = result.items;
+      }
+      if (!context && items.length === 0) {
+        setAskNotice(CANT_BE_VERIFIED_COPY);
         return;
       }
       exitAskMode();
-      onAskMrOneHook({ items: result.items, excerpts: share.excerpts });
-    } catch {
-      setAskNotice('Those files couldn’t be opened on this device. Try again.');
+      onAskMrOneHook({ items, excerpts: context ? excerpts : [], ...(context ? { context } : {}) });
+    } catch (err) {
+      if (isCertifyError(err, 'RESTRICTED_BY_PARTNER')) {
+        setAskRestricted(share);
+      } else if (isCertifyError(err)) {
+        noteUnverified(err.dropped);
+        setAskNotice(
+          err.code === 'UNAVAILABLE'
+            ? 'Mr OneHook can’t be asked about these messages right now. Try again in a moment.'
+            : err.code === 'NOT_A_PARTICIPANT'
+              ? 'This conversation is no longer available.'
+              : CANT_BE_VERIFIED_COPY
+        );
+      } else {
+        setAskNotice('Those files couldn’t be opened on this device. Try again.');
+      }
     } finally {
       setAsking(false);
     }
+  };
+  /** After RESTRICTED_BY_PARTNER: go on with only the member's own messages and files. */
+  const shareOwnOnly = () => {
+    const share = askRestricted;
+    if (!share) return;
+    void confirmAsk(ownMessagesOnly(share));
   };
   const askFilesOffered = pro.proVisible;
 
   // Snapshot of decrypted messages for the optional evidence share. Text comes from the SAME local
   // decrypt the chat UI uses (the E2EE hook), as the message text `T(m)` for every readable kind
-  // (chat-message-sharing.md); undecryptable/unreadable messages map to a null/undecryptable entry so
-  // the window selector skips them. Never leaves the device unless the reporter ticks the (never
-  // pre-ticked) share box and submits.
+  // (chat-message-sharing.md; a live location is its start point, as Chat certifies it), with each
+  // message's franking material; undecryptable/unreadable messages map to a null/undecryptable entry
+  // so the window selector skips them. Never leaves the device unless the reporter ticks the (never
+  // pre-ticked) share box and submits, and then only to be certified by Chat.
   const evidenceMessages: SourceMessage[] = useMemo(
-    () =>
-      messages.map((m) => evidenceSourceMessage(m, m.senderId === 'me', livePositionFor)),
-    [messages, livePositionFor]
+    () => messages.map((m) => evidenceSourceMessage(m, m.senderId === 'me')),
+    [messages]
   );
   const { showToast } = useToast();
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -1824,8 +1913,8 @@ export function MatchConversation({
       return;
     }
     let cancelled = false;
-    // A live location is rendered at the position this device holds when the report is filed.
-    void loadEvidenceWindow(livePositionRef.current)
+    // Evidence is certified by Chat, so a live location is its start point (message-franking.md §6).
+    void loadEvidenceWindow()
       .then((w) => {
         if (!cancelled) setFullEvidence(w);
       })
@@ -2935,6 +3024,14 @@ export function MatchConversation({
           onConfirm={() => void confirmAsk()}
         />
       )}
+      {askRestricted && (
+        <AskRestrictedByPartner
+          matchName={peerName}
+          hasOwn={!isEmptyShare(ownMessagesOnly(askRestricted))}
+          onShareOwn={shareOwnOnly}
+          onCancel={exitAskMode}
+        />
+      )}
 
       {/* Decision window bar above composer */}
       {!suspended && (
@@ -3349,15 +3446,49 @@ function MrOneHookMatchScope({
 }) {
   const { messages } = useChatMessages(match.matchId, match.peerId || undefined);
   const [mrPrefs] = useMrOneHookPrefs(currentUser.id);
+  // The partner's Mr OneHook setting, as in the match chat's select mode: their messages are never
+  // offered while they restrict Mr OneHook (Chat enforces it too: RESTRICTED_BY_PARTNER).
+  const [restrictions, setRestrictions] = useState<PartnerChatRestrictions>(EMPTY_PARTNER_RESTRICTIONS);
+  useEffect(() => {
+    if (!match.peerId) return;
+    let active = true;
+    PartnerRestrictionsApi.get(match.peerId, match.matchId)
+      .then((res) => {
+        if (active) setRestrictions(res);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [match.peerId, match.matchId]);
 
-  // Stable snapshot of the decrypted turns for the pure selector; recomputed as history changes.
-  const selectable = useMemo(() => toSelectableMessages(messages), [messages]);
+  // Stable snapshot of the decrypted turns for the pure selector; recomputed as history changes. Only
+  // verifiable messages can be chosen (they are certified before anything is sent).
+  const shareable = useMemo(
+    () => PartnerRestrictionGate.shareableWithMrOneHook(messages, restrictions),
+    [messages, restrictions],
+  );
+  const selectable = useMemo(() => toSelectableMessages(shareable), [shareable]);
   const selectableRef = useRef(selectable);
   selectableRef.current = selectable;
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
 
   const resolveLocalExcerpts = useCallback(
     (request: ExcerptSelectionRequest) => selectEphemeralExcerpts(selectableRef.current, request),
     [],
+  );
+  const certifyContext = useCallback(
+    async (messageIds: readonly string[]) => {
+      const byId = new Map<string, ChatMessageView>(messagesRef.current.map((m) => [m.messageId, m] as const));
+      const certifiable = messageIds
+        .map((id) => byId.get(id))
+        .map((m) => (m ? certifiableMessage(m) : null))
+        .filter((m): m is CertifiableMessage => m !== null)
+        .sort((a, b) => a.timestamp - b.timestamp);
+      return certifyForMrOneHook(match.matchId, certifiable);
+    },
+    [match.matchId],
   );
 
   const chat = useMrOneHookChat({
@@ -3365,6 +3496,7 @@ function MrOneHookMatchScope({
     scope: { type: 'match', matchId: match.matchId },
     onPlan: notePlanFromChat,
     resolveLocalExcerpts: mrPrefs.answersContextRequests ? resolveLocalExcerpts : undefined,
+    certifyContext,
     onOpenScope,
   });
 
@@ -3447,12 +3579,21 @@ export function MrOneHookChatBody({
   const { adopt } = attachments;
   const adoptedHandoff = useRef<AskHandoff | undefined>(undefined);
   const [askExcerpts, setAskExcerpts] = useState<SelectedExcerpt[]>([]);
+  // Chat's certificates of those messages: what actually goes with the question.
+  const [askContext, setAskContext] = useState<ConfirmedMessages | undefined>(undefined);
+  const clearAsk = () => {
+    setAskExcerpts([]);
+    setAskContext(undefined);
+  };
   useEffect(() => {
     if (!handoff || adoptedHandoff.current === handoff) return;
-    if (handoff.items.length === 0 && handoff.excerpts.length === 0) return;
+    if (handoff.items.length === 0 && !handoff.context) return;
     adoptedHandoff.current = handoff;
     if (handoff.items.length > 0) adopt(handoff.items);
-    if (scopeType === 'connection') setAskExcerpts(handoff.excerpts);
+    if (scopeType === 'connection' && handoff.context) {
+      setAskExcerpts(handoff.excerpts);
+      setAskContext(handoff.context);
+    }
     onHandoffTaken?.();
   }, [handoff, adopt, onHandoffTaken, scopeType]);
 
@@ -3480,14 +3621,13 @@ export function MrOneHookChatBody({
     if (action !== 'SEND' || loading || pendingReview || unavailable) return;
     const text = input;
     const turn = attachments.items.length > 0 ? attachments.turnAttachments() : undefined;
-    const shared = askExcerpts.length > 0 ? askExcerpts : undefined;
+    const shared = askContext;
     setInput('');
     setComposerNotice(null);
-    // Confirmed messages are a few out of the conversation, so the context is partial (as on iOS).
-    const outcome = await send(text, turn, shared ? { excerpts: shared, historyTruncated: true } : undefined);
+    const outcome = await send(text, turn, shared);
     if (outcome.status === 'sent') {
       if (turn) attachments.clear();
-      if (shared) setAskExcerpts([]);
+      if (shared) clearAsk();
       return;
     }
     if (outcome.status !== 'attachment_problem') return;
@@ -3496,7 +3636,7 @@ export function MrOneHookChatBody({
     const problem: AttachmentProblem = outcome.problem;
     if (problem.kind === 'MESSAGE_CONTEXT_NOT_ALLOWED' && shared) {
       // The match does not allow its messages to be used: take them out; the files stay.
-      setAskExcerpts([]);
+      clearAsk();
       setComposerNotice(MESSAGE_HISTORY_NOT_ALLOWED_COPY);
       return;
     }
@@ -3686,7 +3826,7 @@ export function MrOneHookChatBody({
             <ExcerptReviewPanel
               review={pendingReview}
               matchName={matchName}
-              onConfirm={() => void confirmReview()}
+              onConfirm={() => void confirmReview({ ownOnly: pendingReview.restricted })}
               onCancel={cancelReview}
               disabled={loading}
             />
@@ -3713,7 +3853,7 @@ export function MrOneHookChatBody({
         disabled={loading || pendingReview !== null || unavailable}
         above={
           <>
-            <AskingAboutBar excerpts={askExcerpts} matchName={matchName} onRemove={() => setAskExcerpts([])} />
+            <AskingAboutBar excerpts={askExcerpts} matchName={matchName} onRemove={clearAsk} />
             <PendingAttachmentChips items={attachments.items} onRemove={attachments.remove} />
             {composerNotice && (
               <p role="status" className="pb-2 text-[11px] text-orange-600 dark:text-orange-400">
@@ -3785,21 +3925,29 @@ function ExcerptReviewPanel({
   onCancel: () => void;
   disabled?: boolean;
 }) {
+  // After RESTRICTED_BY_PARTNER only the member's own messages can go.
+  const shown = review.restricted ? review.excerpts.filter((e) => e.speaker === 'self') : review.excerpts;
   return (
     <div className="max-w-md rounded-2xl border border-accent/40 bg-accent/5 p-4 space-y-3">
       <div className="flex items-center gap-2">
         <Sparkles className="w-4 h-4 text-accent shrink-0" />
         <p className="text-xs font-semibold text-text">
-          Share these {review.excerpts.length} message
-          {review.excerpts.length === 1 ? '' : 's'}
-          {matchName ? ` with ${matchName}'s chat` : ''} with Mr.OneHook?
+          {review.restricted
+            ? shown.length > 0
+              ? `Share only your ${shown.length === 1 ? 'message' : `${shown.length} messages`} with Mr.OneHook?`
+              : 'Nothing can be shared with Mr.OneHook'
+            : `Share these ${review.excerpts.length} message${review.excerpts.length === 1 ? '' : 's'}${
+                matchName ? ` with ${matchName}'s chat` : ''
+              } with Mr.OneHook?`}
         </p>
       </div>
       <p className="text-[11px] text-text-muted leading-relaxed">
-        Only the excerpts below are sent, just for this answer. They&rsquo;re never stored or logged.
+        {review.restricted
+          ? PartnerRestrictionGate.mrOneHookNotice(matchName || 'Your match')
+          : 'Only the messages below are shared, just for this answer. OneHook verifies them first. They’re never stored or logged.'}
       </p>
       <ul className="space-y-2 max-h-56 overflow-y-auto">
-        {review.excerpts.map((excerpt, i) => (
+        {shown.map((excerpt, i) => (
           <li
             key={`${excerpt.sentAt}-${i}`}
             className="rounded-xl bg-surface border border-border/60 p-3 text-xs"
@@ -3828,8 +3976,9 @@ function ExcerptReviewPanel({
           disabled={disabled}
           {...trackProps(UiElement.CHAT_MR_ONEHOOK_CONTEXT_SHARE)}
           className="flex-1 py-2 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity disabled:opacity-40 cursor-pointer"
+          hidden={review.restricted && shown.length === 0}
         >
-          Share &amp; continue
+          {review.restricted ? 'Share only mine' : 'Share & continue'}
         </button>
       </div>
     </div>

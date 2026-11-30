@@ -1,7 +1,12 @@
 /**
- * Report submit orchestration + evidence transport (OneHook moderation Phase 2).
+ * Report submit orchestration + evidence transport (OneHook moderation Phase 2 with message franking).
  *
  * Covers: submit with and without evidence send IDENTICAL report fields except `evidenceOffered`;
+ * the evidence is CERTIFIED (CertifyMessages, purpose report, chunks of 50) BEFORE ReportMember
+ * (alsoBlock releases the match and Chat deletes its messages); the bundle is version 2 with the
+ * certificates, reproducing the portal golden fixture byte for byte through the real SDK calls;
+ * presign messageCount = items, complete = exactly the certified ids / first / last sentAt;
+ * EVIDENCE_CERTIFICATE_INVALID certifies again once; EVIDENCE_CERTIFICATE_KEYS_UNAVAILABLE is retried;
  * evidence failure leaves the report filed; the 503 EVIDENCE_FINALIZE_RETRY backoff; MINOR_SAFETY
  * (evidenceAllowed:false) never uploads; and telemetry carries no text / user ids.
  */
@@ -22,6 +27,9 @@ import {
 import { ReportCategory } from '../features/moderation/report/categories';
 import type { CreateReportRequest, CreateReportResponse } from '../api/rest';
 import type { SourceMessage } from '../features/moderation/report/window-selection';
+import { fakeCertify, fakeFranking, type CertifyCall } from './support/franking';
+import { loadEvidenceFixture } from './support/evidence-fixtures';
+import { CertifyMessagesBadRequestError, ForbiddenError } from 'onehook-api-client';
 
 const NOW = Date.parse('2026-10-26T12:00:00.000Z');
 
@@ -49,6 +57,16 @@ interface FetchLog {
   put: number;
   complete: number;
   putHeaders: Record<string, string>[];
+  /** Request bodies in order: presign / complete JSON, PUT bytes. */
+  bodies: Array<{ kind: 'presign' | 'put' | 'complete'; body: unknown }>;
+  /** Shared ordering log (certify, report, presign, put, complete). */
+  order?: string[];
+}
+
+function bodyText(body: unknown): string {
+  if (typeof body === 'string') return body;
+  if (body instanceof Uint8Array) return new TextDecoder().decode(body);
+  return String(body);
 }
 
 function makeTransport(
@@ -61,15 +79,21 @@ function makeTransport(
     const method = init?.method ?? 'GET';
     if (url.endsWith('/evidence/presign')) {
       log.presign++;
+      log.order?.push('presign');
+      log.bodies.push({ kind: 'presign', body: JSON.parse(bodyText(init?.body)) });
       return jsonResponse(200, PRESIGN_BODY);
     }
     if (url.endsWith('/evidence/complete')) {
       log.complete++;
+      log.order?.push('complete');
+      log.bodies.push({ kind: 'complete', body: JSON.parse(bodyText(init?.body)) });
       return completeResponder();
     }
     if (method === 'PUT') {
       log.put++;
+      log.order?.push('put');
       log.putHeaders.push({ ...(init?.headers as Record<string, string>) });
+      log.bodies.push({ kind: 'put', body: init?.body });
       return putResponder();
     }
     throw new Error(`unexpected fetch ${method} ${url}`);
@@ -88,8 +112,8 @@ function makeTransport(
   };
 }
 
-function newLog(): FetchLog {
-  return { presign: 0, put: 0, complete: 0, putHeaders: [] };
+function newLog(order?: string[]): FetchLog {
+  return { presign: 0, put: 0, complete: 0, putHeaders: [], bodies: [], ...(order ? { order } : {}) };
 }
 
 const okReport = (over: Partial<CreateReportResponse> = {}): CreateReportResponse => ({
@@ -111,8 +135,8 @@ const baseSubmission = (over: Partial<ReportSubmission> = {}): ReportSubmission 
 });
 
 const sampleMessages = (): SourceMessage[] => [
-  { messageId: 'm2', sentAtMs: NOW - 1000, senderSide: 'reported', text: 'stop messaging me' },
-  { messageId: 'm1', sentAtMs: NOW - 2000, senderSide: 'reporter', text: 'hello' },
+  { messageId: 'm2', sentAtMs: NOW - 1000, senderSide: 'reported', text: 'stop messaging me', franking: fakeFranking('stop messaging me') },
+  { messageId: 'm1', sentAtMs: NOW - 2000, senderSide: 'reporter', text: 'hello', franking: fakeFranking('hello') },
 ];
 
 describe('buildReportBody', () => {
@@ -143,6 +167,7 @@ describe('submitReport — no evidence', () => {
       },
       evidence: makeTransport(() => jsonResponse(200, { evidenceId: 'ev_test', status: 'recorded', idempotent: false }), log),
       nowMs: () => NOW,
+      certify: fakeCertify(),
     };
     const res = await submitReport(baseSubmission({ shareEvidence: false }), deps);
     expect(res.evidenceOutcome).toBe('skipped');
@@ -160,6 +185,7 @@ describe('submitReport — with evidence', () => {
       createReport: async () => okReport(),
       evidence: makeTransport(() => jsonResponse(200, { evidenceId: 'ev_test', status: 'recorded', idempotent: false }), log),
       nowMs: () => NOW,
+      certify: fakeCertify(),
     };
     const res = await submitReport(baseSubmission({ shareEvidence: true, messages: sampleMessages() }), deps);
     expect(res.evidenceOutcome).toBe('attached');
@@ -178,6 +204,7 @@ describe('submitReport — with evidence', () => {
       createReport: async () => okReport({ evidenceAllowed: false }),
       evidence: makeTransport(() => jsonResponse(200, { evidenceId: 'ev_test', status: 'recorded', idempotent: false }), log),
       nowMs: () => NOW,
+      certify: fakeCertify(),
     };
     const res = await submitReport(
       baseSubmission({ category: ReportCategory.MINOR_SAFETY, shareEvidence: true, messages: sampleMessages() }),
@@ -197,6 +224,7 @@ describe('submitReport — with evidence', () => {
         () => new Response('denied', { status: 403 }) // PUT fails
       ),
       nowMs: () => NOW,
+      certify: fakeCertify(),
     };
     const res = await submitReport(baseSubmission({ shareEvidence: true, messages: sampleMessages() }), deps);
     // Report succeeded; evidence failed, non-blocking.
@@ -304,6 +332,7 @@ describe('report telemetry carries no text / user ids', () => {
       evidence: makeTransport(() => jsonResponse(200, { evidenceId: 'ev_test', status: 'recorded', idempotent: false }), log),
       telemetry: ((event: string, attrs: Record<string, unknown>) => events.push({ event, attrs })) as SubmitDeps['telemetry'],
       nowMs: () => NOW,
+      certify: fakeCertify(),
     };
     const sub = baseSubmission({
       shareEvidence: true,
@@ -327,5 +356,283 @@ describe('report telemetry carries no text / user ids', () => {
     // the submit + upload success were both reported
     expect(events.map((e) => e.event)).toContain('report.submit_with_evidence');
     expect(events.map((e) => e.event)).toContain('report.evidence_upload_succeeded');
+  });
+});
+
+// ── Message franking: certified evidence (bundle v2) ────────────────────────────────────────────────
+
+const toHex = (bytes: Uint8Array) => Buffer.from(bytes).toString('hex');
+const recorded = () => jsonResponse(200, { evidenceId: 'ev_test', status: 'recorded', idempotent: false });
+
+describe('submitReport — certified evidence reproduces the portal golden fixture', () => {
+  it('bundle-basic: certify → ReportMember → presign / PUT / complete, byte for byte', async () => {
+    const fx = loadEvidenceFixture('bundle-basic.json');
+    const order: string[] = [];
+    const log = newLog(order);
+    const calls: CertifyCall[] = [];
+    const messages: SourceMessage[] = [
+      { messageId: 'msg-0002', sentAtMs: fx.items[1].sentAt, senderSide: 'reported', text: fx.items[1].text, franking: fakeFranking(fx.items[1].text) },
+      { messageId: 'msg-0001', sentAtMs: fx.items[0].sentAt, senderSide: 'reporter', text: fx.items[0].text, franking: fakeFranking(fx.items[0].text) },
+    ];
+    const deps: SubmitDeps = {
+      certify: async (req) => {
+        calls.push(req as CertifyCall);
+        order.push('certify');
+        return { certificate: fx.input.certificates[0], expiresAt: fx.verifyAt + 3_000_000, items: fx.items, $metadata: {} };
+      },
+      createReport: async (body) => {
+        order.push(`report:${body.alsoBlock ? 'block' : 'noblock'}`);
+        return okReport({ reportId: fx.input.reportId });
+      },
+      evidence: makeTransport(recorded, log),
+      nowMs: () => fx.verifyAt,
+    };
+    const res = await submitReport(
+      baseSubmission({ shareEvidence: true, alsoBlock: true, conversationId: fx.input.conversationId, messages }),
+      deps
+    );
+
+    expect(res.evidenceOutcome).toBe('attached');
+    // The order fix: certification happens BEFORE ReportMember (which blocks and releases the match).
+    expect(order).toEqual(['certify', 'report:block', 'presign', 'put', 'complete']);
+    // Proofs oldest first, purpose report, for the conversation.
+    expect(calls).toHaveLength(1);
+    expect(calls[0].matchId).toBe(fx.input.conversationId);
+    expect(calls[0].purpose).toBe('report');
+    expect(calls[0].proofs.map((p) => [p.messageId, p.timestamp])).toEqual([
+      ['msg-0001', fx.items[0].sentAt],
+      ['msg-0002', fx.items[1].sentAt],
+    ]);
+    // Presign: exactly the fixture's body (messageCount = the certified items).
+    expect(log.bodies[0]).toEqual({ kind: 'presign', body: fx.presign });
+    // PUT: exactly the canonical v2 bytes.
+    expect(toHex(log.bodies[1].body as Uint8Array)).toBe(fx.canonicalBytesHex);
+    // Complete: exactly the certified ids and their first / last sentAt.
+    expect(log.bodies[2]).toEqual({ kind: 'complete', body: { ...fx.complete, evidenceId: 'ev_test' } });
+  });
+
+  it('without alsoBlock the order is the same: certify first', async () => {
+    const order: string[] = [];
+    const deps: SubmitDeps = {
+      certify: fakeCertify([], order),
+      createReport: async () => {
+        order.push('report');
+        return okReport();
+      },
+      evidence: makeTransport(recorded, newLog(order)),
+      nowMs: () => NOW,
+    };
+    await submitReport(baseSubmission({ shareEvidence: true, alsoBlock: false, messages: sampleMessages() }), deps);
+    expect(order).toEqual(['certify:report:2', 'report', 'presign', 'put', 'complete']);
+  });
+
+  it('nothing is certified when the reporter does not share evidence', async () => {
+    const certify = vi.fn(fakeCertify());
+    await submitReport(baseSubmission({ shareEvidence: false, messages: sampleMessages() }), {
+      certify,
+      createReport: async () => okReport(),
+      nowMs: () => NOW,
+    });
+    expect(certify).not.toHaveBeenCalled();
+  });
+
+  it('only verifiable messages are certified; none at all is "empty" and uploads nothing', async () => {
+    const calls: CertifyCall[] = [];
+    const log = newLog();
+    const res = await submitReport(
+      baseSubmission({
+        shareEvidence: true,
+        messages: [
+          { messageId: 'old', sentAtMs: NOW - 5000, senderSide: 'reported', text: 'sent before franking' },
+          ...sampleMessages(),
+        ],
+      }),
+      { certify: fakeCertify(calls), createReport: async () => okReport(), evidence: makeTransport(recorded, log), nowMs: () => NOW }
+    );
+    expect(res.evidenceOutcome).toBe('attached');
+    expect(calls[0].proofs.map((p) => p.messageId)).toEqual(['m1', 'm2']);
+    expect((log.bodies[2].body as { messageIds: string[] }).messageIds).toEqual(['m1', 'm2']);
+
+    const none = await submitReport(
+      baseSubmission({ shareEvidence: true, messages: [{ messageId: 'old', sentAtMs: NOW, senderSide: 'reported', text: 'x' }] }),
+      { certify: fakeCertify(), createReport: async () => okReport(), evidence: makeTransport(recorded, newLog()), nowMs: () => NOW }
+    );
+    expect(none.evidenceOutcome).toBe('empty');
+  });
+
+  it('certifies 120 messages in chunks of 50 and bundles the certificates in certification order', async () => {
+    const calls: CertifyCall[] = [];
+    const log = newLog();
+    const messages: SourceMessage[] = Array.from({ length: 120 }, (_, i) => ({
+      messageId: `m${String(i).padStart(3, '0')}`,
+      sentAtMs: NOW - (120 - i) * 1000,
+      senderSide: i % 2 ? 'reported' : 'reporter',
+      text: `message ${i}`,
+      franking: fakeFranking(`message ${i}`),
+    }));
+    const res = await submitReport(baseSubmission({ shareEvidence: true, messages }), {
+      certify: fakeCertify(calls),
+      createReport: async () => okReport(),
+      evidence: makeTransport(recorded, log),
+      nowMs: () => NOW,
+    });
+    expect(res.evidenceOutcome).toBe('attached');
+    expect(calls.map((c) => c.proofs.length)).toEqual([50, 50, 20]);
+    expect(calls.flatMap((c) => c.proofs.map((p) => p.messageId))).toEqual(messages.map((m) => m.messageId));
+    const bundle = JSON.parse(new TextDecoder().decode(log.bodies[1].body as Uint8Array));
+    expect(bundle.v).toBe(2);
+    expect(Object.keys(bundle)).toEqual(['v', 'reportId', 'conversationId', 'window', 'certificates']);
+    expect(bundle.certificates.map((c: string) => c.slice(-5))).toEqual(['c2ln1', 'c2ln2', 'c2ln3']);
+    expect((log.bodies[0].body as { messageCount: number }).messageCount).toBe(120);
+    const complete = log.bodies[2].body as { messageIds: string[]; firstSentAt: number; lastSentAt: number };
+    expect(complete.messageIds).toHaveLength(120);
+    expect(complete.firstSentAt).toBe(NOW - 120_000);
+    expect(complete.lastSentAt).toBe(NOW - 1000);
+  });
+
+  it('keeps only the newest 200 verifiable messages of the window', async () => {
+    const calls: CertifyCall[] = [];
+    const messages: SourceMessage[] = Array.from({ length: 230 }, (_, i) => ({
+      messageId: `m${String(i).padStart(3, '0')}`,
+      sentAtMs: NOW - (230 - i) * 1000,
+      senderSide: 'reporter',
+      text: `message ${i}`,
+      franking: fakeFranking(`message ${i}`),
+    }));
+    await submitReport(baseSubmission({ shareEvidence: true, messages }), {
+      certify: fakeCertify(calls),
+      createReport: async () => okReport(),
+      evidence: makeTransport(recorded, newLog()),
+      nowMs: () => NOW,
+    });
+    const ids = calls.flatMap((c) => c.proofs.map((p) => p.messageId));
+    expect(ids).toHaveLength(200);
+    expect(ids[0]).toBe('m030');
+    expect(calls.map((c) => c.proofs.length)).toEqual([50, 50, 50, 50]);
+  });
+
+  it('PROOF_INVALID drops that message and retries once; the bundle has only the certified ones', async () => {
+    const calls: CertifyCall[] = [];
+    const inner = fakeCertify();
+    let first = true;
+    const certify = async (req: CertifyCall) => {
+      calls.push(JSON.parse(JSON.stringify(req)));
+      if (first) {
+        first = false;
+        throw new CertifyMessagesBadRequestError({
+          $metadata: { httpStatusCode: 400 },
+          message: 'proof invalid',
+          error: 'proof invalid',
+          code: 'PROOF_INVALID',
+          index: 0,
+        });
+      }
+      return inner(req);
+    };
+    const log = newLog();
+    const res = await submitReport(baseSubmission({ shareEvidence: true, messages: sampleMessages() }), {
+      certify,
+      createReport: async () => okReport(),
+      evidence: makeTransport(recorded, log),
+      nowMs: () => NOW,
+    });
+    expect(res.evidenceOutcome).toBe('attached');
+    expect(calls.map((c) => c.proofs.map((p) => p.messageId))).toEqual([['m1', 'm2'], ['m2']]);
+    expect((log.bodies[2].body as { messageIds: string[] }).messageIds).toEqual(['m2']);
+  });
+
+  it('400 EVIDENCE_CERTIFICATE_INVALID certifies again once and uploads a new bundle', async () => {
+    const calls: CertifyCall[] = [];
+    let completes = 0;
+    const log = newLog();
+    const res = await submitReport(baseSubmission({ shareEvidence: true, messages: sampleMessages() }), {
+      certify: fakeCertify(calls),
+      createReport: async () => okReport(),
+      evidence: makeTransport(() => {
+        completes += 1;
+        return completes === 1
+          ? jsonResponse(400, { error: { code: 'EVIDENCE_CERTIFICATE_INVALID', message: 'expired', retryable: false } })
+          : recorded();
+      }, log),
+      nowMs: () => NOW,
+    });
+    expect(res.evidenceOutcome).toBe('attached');
+    expect(calls).toHaveLength(2);
+    expect([log.presign, log.put, log.complete]).toEqual([2, 2, 2]);
+    const first = new TextDecoder().decode(log.bodies[1].body as Uint8Array);
+    const second = new TextDecoder().decode(log.bodies[4].body as Uint8Array);
+    expect(second).not.toBe(first);
+  });
+
+  it('a second EVIDENCE_CERTIFICATE_INVALID gives up: the report is filed, Retry is offered', async () => {
+    const calls: CertifyCall[] = [];
+    const log = newLog();
+    const res = await submitReport(baseSubmission({ shareEvidence: true, messages: sampleMessages() }), {
+      certify: fakeCertify(calls),
+      createReport: async () => okReport(),
+      evidence: makeTransport(
+        () => jsonResponse(400, { error: { code: 'EVIDENCE_CERTIFICATE_INVALID', message: 'bad', retryable: false } }),
+        log
+      ),
+      nowMs: () => NOW,
+    });
+    expect(res.reportId).toBeTruthy();
+    expect(res.evidenceOutcome).toBe('failed');
+    expect(calls).toHaveLength(2);
+    expect(log.complete).toBe(2);
+  });
+
+  it('503 EVIDENCE_CERTIFICATE_KEYS_UNAVAILABLE (retryable) retries the complete', async () => {
+    let completes = 0;
+    const log = newLog();
+    const res = await submitReport(baseSubmission({ shareEvidence: true, messages: sampleMessages() }), {
+      certify: fakeCertify(),
+      createReport: async () => okReport(),
+      evidence: makeTransport(() => {
+        completes += 1;
+        return completes === 1
+          ? jsonResponse(503, { error: { code: 'EVIDENCE_CERTIFICATE_KEYS_UNAVAILABLE', message: 'keys', retryable: true } })
+          : recorded();
+      }, log),
+      evidenceRetry: { baseDelayMs: 1 },
+      nowMs: () => NOW,
+    });
+    expect(res.evidenceOutcome).toBe('attached');
+    expect([log.presign, log.put, log.complete]).toEqual([1, 1, 2]);
+  });
+
+  it('a certification failure before the report never stops it; the upload certifies once more', async () => {
+    const order: string[] = [];
+    let n = 0;
+    const inner = fakeCertify();
+    const res = await submitReport(baseSubmission({ shareEvidence: true, messages: sampleMessages() }), {
+      certify: async (req) => {
+        n += 1;
+        order.push(`certify#${n}`);
+        if (n === 1) throw Object.assign(new Error('unavailable'), { $metadata: { httpStatusCode: 503 } });
+        return inner(req as CertifyCall);
+      },
+      createReport: async () => {
+        order.push('report');
+        return okReport();
+      },
+      evidence: makeTransport(recorded, newLog(order)),
+      nowMs: () => NOW,
+    });
+    expect(res.evidenceOutcome).toBe('attached');
+    expect(order).toEqual(['certify#1', 'report', 'certify#2', 'presign', 'put', 'complete']);
+  });
+
+  it('NOT_A_PARTICIPANT is terminal (no Retry); the report is still filed', async () => {
+    const res = await submitReport(baseSubmission({ shareEvidence: true, messages: sampleMessages() }), {
+      certify: async () => {
+        throw new ForbiddenError({ $metadata: { httpStatusCode: 403 }, message: 'no', error: 'no', code: 'NOT_A_PARTICIPANT' });
+      },
+      createReport: async () => okReport(),
+      evidence: makeTransport(recorded, newLog()),
+      nowMs: () => NOW,
+    });
+    expect(res.reportId).toBeTruthy();
+    expect(res.evidenceOutcome).toBe('terminal');
   });
 });

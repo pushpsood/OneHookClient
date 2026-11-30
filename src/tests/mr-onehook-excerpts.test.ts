@@ -7,16 +7,19 @@ import {
 } from '../lib/mr-onehook-excerpts';
 
 /**
- * The excerpt selector is the single gate that decides what locally-decrypted match history leaves
- * the device. These tests pin the privacy-critical behaviour: exclusion rules, hard bounds, and that
- * only speaker/sentAt/text ever appear on an excerpt.
+ * The context-request selector decides which locally-decrypted, VERIFIABLE messages the member is asked
+ * to share (they are then certified by Chat; only certificates reach Mr OneHook). These tests pin the
+ * privacy-critical behaviour: exclusion rules (including unverifiable messages), hard bounds, and the
+ * exact fields of a reviewed excerpt.
  */
 
 const BASE = Date.parse('2026-10-01T00:00:00.000Z');
 const minutes = (n: number) => BASE + n * 60_000;
 
+let nextId = 0;
 function msg(overrides: Partial<SelectableMessage> & { text: string; timestamp: number }): SelectableMessage {
-  return { speaker: 'match', status: 'SENT', ...overrides };
+  nextId += 1;
+  return { messageId: `m-${nextId}`, speaker: 'match', status: 'SENT', verifiable: true, ...overrides };
 }
 
 describe('selectEphemeralExcerpts — eligibility', () => {
@@ -40,6 +43,19 @@ describe('selectEphemeralExcerpts — eligibility', () => {
     expect(result.historyTruncated).toBe(false);
   });
 
+  it('a message that cannot be verified (no valid franking commitment) is never chosen', () => {
+    const result = selectEphemeralExcerpts(
+      [
+        msg({ text: 'verified', timestamp: minutes(1) }),
+        msg({ text: 'not verified', timestamp: minutes(2), verifiable: false }),
+        msg({ text: 'unknown', timestamp: minutes(3), verifiable: undefined }),
+      ],
+      { maxMessages: 30 },
+    );
+    expect(result.excerpts.map((e) => e.text)).toEqual(['verified']);
+    expect(result.historyTruncated).toBe(false);
+  });
+
   it('an attachment that is failed, sending or undecryptable stays excluded', () => {
     const attachmentFrame = `${String.fromCharCode(1)}{"v":1,"kind":"image"}`;
     const result = selectEphemeralExcerpts(
@@ -53,22 +69,22 @@ describe('selectEphemeralExcerpts — eligibility', () => {
     expect(result.excerpts).toEqual([]);
   });
 
-  it('toSelectableMessages renders every kind as T(m), a live location at the newest position held', () => {
+  it('toSelectableMessages renders every kind as T(m) as Chat certifies it, a live location at its start point', () => {
     const live = `${String.fromCharCode(3)}${JSON.stringify({
       v: 1, type: 'live_location', sessionId: 'abcdefgh-1234', startedAt: minutes(0), expiresAt: minutes(60), lat: 1, lon: 2,
     })}`;
     const views = [
-      { senderId: 'me', ciphertext: 'plain', timestamp: minutes(1), status: 'SENT' },
-      { senderId: 'peer', ciphertext: `${String.fromCharCode(1)}{"v":1,"kind":"file","name":"a.pdf","caption":"plan"}`, timestamp: minutes(2) },
-      { senderId: 'peer', ciphertext: `${String.fromCharCode(3)}{"v":1,"type":"location","lat":1.5,"lon":2.5,"name":"Cafe"}`, timestamp: minutes(3) },
-      { senderId: 'peer', ciphertext: live, timestamp: minutes(4) },
+      { messageId: 'a', senderId: 'me', ciphertext: 'plain', timestamp: minutes(1), status: 'SENT', verifiable: true },
+      { messageId: 'b', senderId: 'peer', ciphertext: `${String.fromCharCode(1)}{"v":1,"kind":"file","name":"a.pdf","caption":"plan"}`, timestamp: minutes(2), verifiable: true },
+      { messageId: 'c', senderId: 'peer', ciphertext: `${String.fromCharCode(3)}{"v":1,"type":"location","lat":1.5,"lon":2.5,"name":"Cafe"}`, timestamp: minutes(3), verifiable: true },
+      { messageId: 'd', senderId: 'peer', ciphertext: live, timestamp: minutes(4), verifiable: true },
     ];
-    const selectable = toSelectableMessages(views, (id, mine) => (id === 'abcdefgh-1234' && !mine ? { lat: 1.25, lon: 2.75 } : undefined));
+    const selectable = toSelectableMessages(views);
     expect(selectable.map((m) => m.text)).toEqual([
       'plain',
       '[File: a.pdf] plan',
       '[Location] Cafe · 1.5,2.5',
-      '[Live location] 1.25,2.75',
+      '[Live location] 1,2',
     ]);
     expect(selectEphemeralExcerpts(selectable, { maxMessages: 30 }).excerpts).toHaveLength(4);
   });
@@ -81,14 +97,15 @@ describe('selectEphemeralExcerpts — eligibility', () => {
     expect(result.excerpts.map((e) => e.text)).toEqual(['real one']);
   });
 
-  it('emits ONLY speaker, sentAt and text — never ids/status/keys', () => {
+  it('a reviewed excerpt is exactly messageId (what Chat certifies), speaker, sentAt and text', () => {
     const result = selectEphemeralExcerpts(
-      [msg({ speaker: 'self', text: 'hello there', timestamp: minutes(1), status: 'READ' })],
+      [msg({ messageId: 'msg-7', speaker: 'self', text: 'hello there', timestamp: minutes(1), status: 'READ' })],
       { maxMessages: 30 },
     );
     expect(result.excerpts).toHaveLength(1);
-    expect(Object.keys(result.excerpts[0]).sort()).toEqual(['sentAt', 'speaker', 'text']);
+    expect(Object.keys(result.excerpts[0]).sort()).toEqual(['messageId', 'sentAt', 'speaker', 'text']);
     expect(result.excerpts[0]).toEqual({
+      messageId: 'msg-7',
       speaker: 'self',
       sentAt: new Date(minutes(1)).toISOString(),
       text: 'hello there',
@@ -185,14 +202,14 @@ describe('selectEphemeralExcerpts — relevance, dates, ordering', () => {
 describe('toSelectableMessages', () => {
   it("maps the signed-in user's 'me' sender to self and others to match", () => {
     const result = toSelectableMessages([
-      { senderId: 'me', ciphertext: 'mine', timestamp: minutes(1), status: 'SENT' },
-      { senderId: 'peer-123', ciphertext: 'theirs', timestamp: minutes(2), status: 'READ' },
-      { senderId: 'peer-123', ciphertext: '', timestamp: minutes(3), undecryptable: true },
+      { messageId: '1', senderId: 'me', ciphertext: 'mine', timestamp: minutes(1), status: 'SENT', verifiable: true },
+      { messageId: '2', senderId: 'peer-123', ciphertext: 'theirs', timestamp: minutes(2), status: 'READ' },
+      { messageId: '3', senderId: 'peer-123', ciphertext: '', timestamp: minutes(3), undecryptable: true },
     ]);
     expect(result).toEqual([
-      { speaker: 'self', text: 'mine', timestamp: minutes(1), status: 'SENT', undecryptable: undefined },
-      { speaker: 'match', text: 'theirs', timestamp: minutes(2), status: 'READ', undecryptable: undefined },
-      { speaker: 'match', text: '', timestamp: minutes(3), status: undefined, undecryptable: true },
+      { messageId: '1', speaker: 'self', text: 'mine', timestamp: minutes(1), status: 'SENT', undecryptable: undefined, verifiable: true },
+      { messageId: '2', speaker: 'match', text: 'theirs', timestamp: minutes(2), status: 'READ', undecryptable: undefined, verifiable: false },
+      { messageId: '3', speaker: 'match', text: '', timestamp: minutes(3), status: undefined, undecryptable: true, verifiable: false },
     ]);
   });
 });

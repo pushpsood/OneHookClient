@@ -175,7 +175,7 @@ in Settings), Chat, Profile and Settings, and nothing that calls `/matching/*` i
 - **Mr OneHook chatbot**: `mrOneHookClient` from `onehook-mr-onehook-client` (published by
   OneHookUXEnhancement) at `chatbotUrl` (Azure App Service, see "Mr OneHook member chat"), in
   `src/api/external-sdk-clients.ts`.
-- **Admin portal moderation gateway**: report evidence presign/complete through
+- **Admin portal moderation gateway**: report evidence (see "Report evidence" below) presign/complete through
   `saha-equation-admin-portal-client` (published by OneHookAdminPortal for every tenant).
   `createModerationEvidenceClient` binds OneHook's tenant (`{service, stage}` from
   `portalModerationBaseUrl`) and sends the member ID token (`src/features/moderation/report/`).
@@ -253,6 +253,28 @@ been removed; a v1 envelope fails with an "old encryption format" error.
     translucent controls that auto-hide on inactivity.
 - There is no forward secrecy and no safety-number verification of peer keys; history recovery shows
   a 6-digit code to compare across devices.
+- **Message franking** (OneHookBackend `docs/message-franking.md`; `src/lib/message-franking.ts`). Every
+  chat message is sent with a `commitment`: `frankingKey = HKDF-SHA256(contentKey, salt = empty,
+  info = "onehook/franking/v1")` and `commitment = HMAC-SHA256(frankingKey, label 0x00 matchId 0x00
+  senderId 0x00 plaintext)` over the exact UTF-8 bytes that were sealed, frame byte included.
+  `ChatEncryptionManager.sealMessage` seals with `sealV2` (which returns the per-message content key)
+  and computes it; `ChatMessagingApi.sendMessage` requires it, and every `Message` selection
+  (`getMessages`, `sendMessage`, `onNewMessage`) includes `commitment`. New attachment envelopes carry
+  `sha256` (unpadded base64url SHA-256 of the plaintext file bytes). On receipt,
+  `openInboundMessage` (`src/lib/chat-inbound.ts`, used by the history load, the subscription and the
+  report evidence loader) opens the envelope with `openV2` to its exact bytes and content key,
+  recomputes the commitment with the message's real `senderId` and the `matchId`, and compares it in
+  constant time. On a match the message is `verifiable` and keeps `franking` (the exact bytes and the
+  franking key) next to its decrypted text in the hook's in-memory message store (the web keeps no
+  messages on disk; a reload opens them again). The displayed text is decoded separately, so
+  `TextDecoder`'s BOM stripping never touches the bytes. A missing or different commitment (a message
+  sent before franking) displays normally but can't be verified. Verifiable messages are certified by
+  the Chat service for Mr OneHook and report evidence (`CertifyMessages` through the generated SDK,
+  `src/lib/message-certify.ts`: proofs `{messageId, timestamp, plaintext (base64), frankingKey
+  (base64url)}`, chunks of 50, a `PROOF_INVALID` drops that message and retries once,
+  `RESTRICTED_BY_PARTNER` and `NOT_A_PARTICIPANT` stop). The shared vectors
+  (`onehook-api-client/fixtures/message-franking-vectors.json`) and a storage round trip of every case
+  through the real seal, open, store, reload and proof path are in `src/tests/message-franking.test.ts`.
 
 ## Mr OneHook member chat
 
@@ -261,9 +283,16 @@ Cognito **ID token** (the member route verifies `aud` and reads the member's `ro
 the access token does not carry). `chatbotUrl` is `https://chatbot.gamma.onehook.club`, an Azure App
 Service from OneHookUXEnhancement. Members can choose product-only mode or one active match. Match
 messages remain end-to-end encrypted and are searched only after local decryption; when the service
-returns `needsMoreContext`, the browser selects bounded readable excerpts, displays the exact excerpt
-review panel, and sends them only after confirmation. Excerpts carry only `speaker`, `sentAt`, and
-`text` and are never persisted in the local Mr OneHook transcript.
+returns `needsMoreContext` with a `contextRequest`, the browser selects bounded readable, verifiable
+messages (`src/lib/mr-onehook-excerpts.ts`, after the partner's Mr OneHook restriction), shows them in
+the review panel as their `T(m)`, and only after confirmation has the Chat service certify them
+(`CertifyMessages`, purpose `mr_onehook`). Match messages reach Mr OneHook only as those certificates
+(`ephemeralMessageContext.certificates`); Mr OneHook verifies them and builds the excerpts itself, so the
+app cannot forge a message or its sender. Chat enforces the partner's "don't share my messages with
+Mr OneHook" setting: a 403 `RESTRICTED_BY_PARTNER` offers to go on with only the member's own messages
+(or not to share). A certificate Mr OneHook refuses (403 `MESSAGE_CERTIFICATE_INVALID`, e.g. expired
+after 15 minutes) is certified again once, then the chat shows an error. Nothing of the messages is
+persisted in the local Mr OneHook transcript.
 
 **Plans.** Mr OneHook has two plans, separate from the membership tiers: Free (Must and Super: 10
 messages per UTC day, 1 saved chat, no files) and Pro (a Mr OneHook Pro subscription, or a membership
@@ -296,24 +325,32 @@ chips; uploaded ones open through `GetChatAttachmentContent`, match-chat ones ar
 chat". Once every file is `READY`, Send works without text: the turn is sent as `message: ""` with
 `attachmentIds`, and the server saves it as "Please look at the attached files." (shown the same way
 right away). A HEIC/HEIF photo (by type or `.heic`/`.heif` name) picked in the composer is converted to
-JPEG in the browser with `heic2any` before the 5 MB check and the upload (`src/lib/heic-to-jpeg.ts`);
+JPEG in the browser with `heic2any` before the 5 MB check and the upload (`src/lib/heic-to-jpeg.ts`;
+a file from a match chat is never converted, see below);
 the library is loaded only on demand with `import('heic2any')`, so it is a separate chunk outside the
 main bundle, and if it fails to load or convert the original file is uploaded unchanged. heic2any (MIT)
 bundles libheif (LGPL-3.0); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 **Ask Mr OneHook about messages and files.** In a match chat, "Ask Mr OneHook about messages and files"
-(just "about messages" while Pro is off in the environment) opens a select mode, as on iOS. Text
-messages can be selected on every plan; photos and files (up to 3, at most 5 MB each) while Pro is
-available. Only messages this device decrypted can be selected, by the same rules as every excerpt
-(`isReadableTextTurn` in `src/lib/mr-onehook-excerpts.ts`): never a locked or "[Unable to decrypt]"
-message, a failed or sending one, a location or contact card, or a call event; a photo's or file's
-caption counts as text. The bar enforces the excerpt limits (30 messages, 12,000 characters; a message
-over 4,000 characters is shortened). "Ask Mr OneHook" then shows exactly what will be shared (each text
-with who sent it and when, and each file) and nothing leaves the device until the member taps "Share &
-ask"; "Don't share" sends nothing. On confirming, files are decrypted on the device
-(`AttachmentObjectUrlCache.resolveBlob`) and uploaded with `X-Attachment-Match-Id` /
-`X-Attachment-Sender`, and that match's Mr OneHook chat opens with the messages shown above the composer;
-they go with the next question as `ephemeralMessageContext` (`historyTruncated: true`,
+(just "about messages" while Pro is off in the environment) opens a select mode, as on iOS. Every
+readable message kind can be selected (text, photos, videos, voice notes, files, locations, live
+locations, contacts) as its `T(m)` (`src/lib/chat-message-text.ts`; a live location as its start point,
+the only position Chat can certify); never a locked or "[Unable to decrypt]" message, a failed or
+sending one, or a call event. Only verifiable messages (message franking) can be selected: any other
+readable message is listed and refused with "This message can't be verified". The partner's Mr OneHook
+restriction leaves their messages out (`PartnerRestrictionGate.shareableWithMrOneHook`). The bar
+enforces the excerpt limits (30 messages, 12,000 characters; a message over 4,000 characters is
+shortened). "Ask Mr OneHook" then shows exactly what will be shared (each `T(m)` with who sent it and
+when, and each file) and nothing leaves the device until the member taps "Share & ask"; "Don't share"
+sends nothing. On confirming, the Chat service certifies the messages (`purpose: mr_onehook`); a
+`PROOF_INVALID` drops that message, and a 403 `RESTRICTED_BY_PARTNER` opens "Share only your messages?"
+("Share only mine" / "Cancel", `chat.mr_onehook_context_share` submit / dismiss). With Pro, each file is
+decrypted on the device (`AttachmentObjectUrlCache.resolveBlob`), its one message is certified, and the
+ORIGINAL bytes are uploaded (no HEIC to JPEG) with `X-Attachment-Match-Id`, `X-Attachment-Message-Id`
+and `X-Attachment-Certificate`; Mr OneHook checks the bytes against the certified `attachment.sha256`
+(400 `ATTACHMENT_HASH_MISMATCH` and a twice-refused certificate read "This file couldn't be uploaded.").
+That match's Mr OneHook chat then opens with the messages shown above the composer; they go with the
+next question as `ephemeralMessageContext` (`certificates`, `historyTruncated: true`,
 `userConfirmed: true`), the files as `attachmentIds`. With files selected on the Free plan the button
 reads "Get Mr OneHook Pro". The browser cannot read a match's `messageHistoryAllowed` ahead of a request,
 so an archived match, or a match for which the server answered 403 `MESSAGE_CONTEXT_NOT_ALLOWED` (remembered
@@ -332,6 +369,27 @@ classifies terminal availability with `classifyMemberChatAvailability`
 only when no code is present. The UI shows a clear message and disables the composer rather than
 showing a retryable error. A recognised-but-unrelated code (e.g. a session or per-request validation
 code, including any 403) is handled on its own path and never gates the feature.
+
+## Report evidence
+
+The report flow (`src/features/moderation/report/`) can attach the chat, never pre-ticked. The evidence
+is the Chat service's message certificates, not text the app wrote (OneHookBackend
+`docs/message-franking.md` §8, OneHookAdminPortal `features/moderation/README.md`):
+
+1. `window-selection.ts` picks the newest 200 verifiable messages of the last 30 days
+   (`T(m)`, a live location as its start point); the preview says when some can't be verified.
+2. `submit.ts` certifies them with `CertifyMessages` (`purpose: report`, chunks of 50) BEFORE it files
+   the report (`ReportMember`): with "Also block" the report releases the match and Chat then deletes
+   its messages, after which they cannot be certified. A certification failure never stops the report;
+   the upload certifies once more.
+3. Once the report is filed and the server allows evidence, `evidence-bundle.ts` builds the canonical
+   bundle version 2 `{"v":2,"reportId","conversationId","window","certificates":[JWS…]}` (byte for byte
+   the portal's golden fixtures, read from the installed `saha-equation-admin-portal-client` in
+   `src/tests/report-evidence-bundle.test.ts`), presigns with `messageCount` = the certified items, PUTs
+   the exact bytes and completes with exactly the certified `messageIds` and their earliest / latest
+   `sentAt`. A 400 `EVIDENCE_CERTIFICATE_INVALID` certifies again once and uploads a new bundle; a 503
+   `EVIDENCE_CERTIFICATE_KEYS_UNAVAILABLE` (retryable) retries the complete like
+   `EVIDENCE_FINALIZE_RETRY`; Chat's `NOT_A_PARTICIPANT` is final (no Retry).
 
 ## Telemetry Contract
 

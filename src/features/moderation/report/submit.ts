@@ -1,16 +1,27 @@
 /**
- * Report submit orchestration (OneHook moderation Phase 2).
+ * Report submit orchestration (OneHook moderation Phase 2, with message franking:
+ * OneHookBackend/docs/message-franking.md §8).
  *
- * Files the report, then — only if the reporter opted in AND the server allows it — decrypts the
- * chat window locally, builds the canonical bundle, and uploads it. The two hard rules:
+ * Order (the reason for it is that `alsoBlock` releases the match, and Chat deletes the conversation's
+ * messages when it processes the release, after which nothing can be certified):
+ *
+ *  1. Only if the reporter opted in: CERTIFY the evidence window with the Chat service
+ *     (`CertifyMessages`, `purpose: "report"`, chunks of 50) — BEFORE the report is filed.
+ *  2. File the report (`ReportMember`, `POST /state/reports`), which may also block.
+ *  3. Only if the server allows evidence: build the canonical bundle version 2 from the certificates,
+ *     presign (`messageCount` = the certified items), PUT the exact bytes, complete with exactly the
+ *     certified `messageIds` and their earliest / latest `sentAt`. A `400 EVIDENCE_CERTIFICATE_INVALID`
+ *     certifies again once and re-uploads.
+ *
+ * The two hard rules:
  *
  *  1. The report fields are IDENTICAL whether or not evidence is shared, except `evidenceOffered`
  *     (no dark patterns: declining is treated exactly like sharing).
- *  2. Evidence failure must NEVER fail the report: the report is already filed, so an upload error
- *     is swallowed into a non-blocking outcome the UI surfaces with a Retry action.
+ *  2. Evidence failure must NEVER fail the report: a certification or upload error is swallowed into a
+ *     non-blocking outcome the UI surfaces with a Retry action.
  *
- * Fully dependency-injected (report API, evidence transport, telemetry, clock) so it is unit-testable
- * without a browser or the network.
+ * Fully dependency-injected (report API, certification, evidence transport, telemetry, clock) so it is
+ * unit-testable without a browser or the network.
  */
 import type { CreateReportRequest, CreateReportResponse, ReportCategoryCode } from '../../../api/rest';
 import { StateApi } from '../../../api/state';
@@ -21,19 +32,27 @@ import {
   bundleSha256Hex,
   hexToBase64,
   EVIDENCE_WINDOW,
-  type BundleMessage,
 } from './evidence-bundle';
-import { selectEvidenceWindow, type SourceMessage } from './window-selection';
+import { selectEvidenceWindow, type EvidenceWindowItem, type SourceMessage } from './window-selection';
 import {
   presignEvidence,
   putEvidenceBytes,
   completeEvidence,
   classifyEvidenceError,
+  EvidenceError,
+  EVIDENCE_CERTIFICATE_INVALID_CODE,
   type EvidenceTransport,
   type RetryOptions,
 } from './evidence-api';
 import { getMemberIdToken } from './member-auth';
 import { trackReport, ReportEvent, type ReportCategory, type ReportSource } from './telemetry';
+import {
+  CertificatePurpose,
+  certifyMessages,
+  isCertifyError,
+  type CertifiedMessage,
+  type CertifyDeps,
+} from '../../../lib/message-certify';
 
 /**
  * Outcome of the optional decrypted-chat evidence attach:
@@ -64,6 +83,8 @@ export interface ReportSubmission {
 
 export interface SubmitDeps {
   createReport?: (body: CreateReportRequest) => Promise<CreateReportResponse>;
+  /** `CertifyMessages` (defaults to the generated SDK through `ChatApi.certifyMessages`). */
+  certify?: CertifyDeps['certify'];
   evidence?: EvidenceTransport;
   evidenceRetry?: RetryOptions;
   telemetry?: typeof trackReport;
@@ -96,75 +117,137 @@ export function buildReportBody(sub: ReportSubmission): CreateReportRequest {
   return body;
 }
 
+/** The Chat service's certificates of the evidence window (purpose `report`), in certification order. */
+export interface CertifiedEvidence {
+  certificates: string[];
+  /** Every certified item, in order: the bundle's messages. */
+  items: CertifiedMessage[];
+  /** Messages Chat could not verify (dropped). */
+  dropped: string[];
+}
+
 /**
- * Upload the decrypted-chat evidence for an already-filed report. Builds the window + canonical
- * bundle, hashes it, presigns, PUTs the exact bytes, and completes (with 503 retry).
+ * Certifies the evidence window for a report (`purpose: "report"`, chunks of 50, oldest first).
+ * @throws {CertifyError}
+ */
+export async function certifyEvidence(
+  conversationId: string,
+  window: readonly EvidenceWindowItem[],
+  deps: Pick<SubmitDeps, 'certify'> = {}
+): Promise<CertifiedEvidence> {
+  const result = await certifyMessages(
+    conversationId,
+    CertificatePurpose.REPORT,
+    window.map((w) => w.certifiable),
+    deps.certify ? { certify: deps.certify } : {}
+  );
+  return {
+    certificates: result.certificates.map((c) => c.certificate),
+    items: result.items,
+    dropped: result.dropped,
+  };
+}
+
+/** Presign, PUT and complete one certified bundle. */
+async function uploadCertifiedBundle(
+  reportId: string,
+  conversationId: string,
+  certified: CertifiedEvidence,
+  transport: EvidenceTransport,
+  retry: RetryOptions | undefined
+): Promise<void> {
+  const bundle = buildBundle({
+    reportId,
+    conversationId,
+    window: EVIDENCE_WINDOW,
+    certificates: certified.certificates,
+  });
+  const sha256 = await bundleSha256Hex(bundle);
+  const sizeBytes = canonicalByteLength(bundle);
+  const bytes = canonicalBytes(bundle);
+
+  const presign = await presignEvidence(transport, {
+    reportId,
+    sizeBytes,
+    sha256,
+    // The certified messages: the items of all the bundle's certificates together.
+    messageCount: certified.items.length,
+    includesMedia: false, // no media in this release (docs/MODERATION.md §9.3)
+  });
+
+  // The presigned PUT requires the exact checksum header; if the server didn't echo it, compute it
+  // from our hash so S3's enforcement still matches our bytes.
+  const headers = { ...presign.upload.headers };
+  if (!headers['x-amz-checksum-sha256']) headers['x-amz-checksum-sha256'] = hexToBase64(sha256);
+
+  await putEvidenceBytes(transport.fetchImpl, { ...presign.upload, headers }, bytes);
+
+  // Exactly the certified items: the portal requires messageIds = the items' ids and first / last =
+  // their earliest / latest sentAt.
+  const sentAts = certified.items.map((i) => i.sentAt);
+  await completeEvidence(
+    transport,
+    {
+      reportId,
+      evidenceId: presign.evidenceId,
+      messageIds: certified.items.map((i) => i.messageId),
+      firstSentAt: Math.min(...sentAts),
+      lastSentAt: Math.max(...sentAts),
+    },
+    retry
+  );
+}
+
+/**
+ * Upload the certified chat evidence for an already-filed report: certifies the window (unless
+ * `certified` was done before the report was filed), builds the canonical v2 bundle, hashes it,
+ * presigns, PUTs the exact bytes, and completes (with 503 retry). A `400 EVIDENCE_CERTIFICATE_INVALID`
+ * (e.g. the certificates expired before a Retry) certifies again once and uploads a new bundle.
  *
  * Returns the outcome:
  *   - `'attached'` : recorded (also when presign returns 409 EVIDENCE_ALREADY_COMPLETED, or complete
  *                    is idempotent — the evidence already exists server-side).
- *   - `'empty'`    : there was nothing in the window to share.
- *   - `'terminal'` : the server will never accept evidence here — the caller hides Retry.
+ *   - `'empty'`    : nothing in the window could be certified (no verifiable message).
+ *   - `'terminal'` : the server will never accept evidence here (including Chat's NOT_A_PARTICIPANT) —
+ *                    the caller hides Retry.
  *
  * Throws only on a transient/retryable failure (network, 5xx, S3 PUT rejection, exhausted finalize
- * retry); the caller must NOT let that fail the already-filed report, and may offer Retry.
+ * retry, a refused certification); the caller must NOT let that fail the already-filed report, and may
+ * offer Retry.
  */
 export async function uploadEvidence(
   reportId: string,
   conversationId: string,
   messages: SourceMessage[],
-  deps: SubmitDeps = {}
+  deps: SubmitDeps = {},
+  certified?: CertifiedEvidence
 ): Promise<Extract<EvidenceOutcome, 'attached' | 'empty' | 'terminal'>> {
   const nowMs = deps.nowMs ?? (() => Date.now());
   const transport = deps.evidence ?? defaultEvidenceTransport();
-  const includesMedia = false; // no media in this release (docs/MODERATION.md §9.3)
 
-  const window: BundleMessage[] = selectEvidenceWindow(messages, {
+  const window = selectEvidenceWindow(messages, {
     maxMessages: EVIDENCE_WINDOW.maxMessages,
     maxDays: EVIDENCE_WINDOW.maxDays,
     nowMs: nowMs(),
   });
-  if (window.length === 0) return 'empty';
+  if (!certified && window.length === 0) return 'empty';
 
   try {
-    const bundle = buildBundle({
-      reportId,
-      conversationId,
-      messages: window,
-      attachments: [],
-    });
-    const sha256 = await bundleSha256Hex(bundle);
-    const sizeBytes = canonicalByteLength(bundle);
-    const bytes = canonicalBytes(bundle);
-
-    const presign = await presignEvidence(transport, {
-      reportId,
-      sizeBytes,
-      sha256,
-      messageCount: window.length,
-      includesMedia,
-    });
-
-    // The presigned PUT requires the exact checksum header; if the server didn't echo it, compute it
-    // from our hash so S3's enforcement still matches our bytes.
-    const headers = { ...presign.upload.headers };
-    if (!headers['x-amz-checksum-sha256']) headers['x-amz-checksum-sha256'] = hexToBase64(sha256);
-
-    await putEvidenceBytes(transport.fetchImpl, { ...presign.upload, headers }, bytes);
-
-    const messageIds = window.map((m) => m.messageId);
-    const firstSentAt = Date.parse(window[0].sentAt);
-    const lastSentAt = Date.parse(window[window.length - 1].sentAt);
-
-    // `complete` is idempotent on evidenceId: a success (idempotent:true or false) means the evidence
-    // is recorded, i.e. attached.
-    await completeEvidence(
-      transport,
-      { reportId, evidenceId: presign.evidenceId, messageIds, firstSentAt, lastSentAt },
-      deps.evidenceRetry
-    );
-    return 'attached';
+    let current = certified ?? (await certifyEvidence(conversationId, window, deps));
+    for (let attempt = 0; ; attempt += 1) {
+      if (current.items.length === 0) return 'empty';
+      try {
+        await uploadCertifiedBundle(reportId, conversationId, current, transport, deps.evidenceRetry);
+        return 'attached';
+      } catch (err) {
+        const refused = err instanceof EvidenceError && err.code === EVIDENCE_CERTIFICATE_INVALID_CODE;
+        if (!refused || attempt > 0 || window.length === 0) throw err;
+        current = await certifyEvidence(conversationId, window, deps);
+      }
+    }
   } catch (err) {
+    // Not this member's conversation: retrying cannot help.
+    if (isCertifyError(err, 'NOT_A_PARTICIPANT')) return 'terminal';
     // 409 EVIDENCE_ALREADY_COMPLETED => attached; terminal codes => terminal (no Retry). Anything
     // else is transient and rethrows so the caller can offer Retry.
     const classified = classifyEvidenceError(err);
@@ -194,7 +277,22 @@ export async function submitReport(sub: ReportSubmission, deps: SubmitDeps = {})
 
   const evidenceOffered = sub.shareEvidence;
 
-  // File the report FIRST. Telemetry for the submit outcome is emitted only once the result is
+  // Certify the evidence BEFORE filing: with `alsoBlock` the report releases the match and Chat then
+  // deletes its messages, after which they cannot be certified. A failure here never stops the report;
+  // the upload below certifies once more.
+  let certified: CertifiedEvidence | undefined;
+  if (evidenceOffered && sub.conversationId) {
+    const window = selectEvidenceWindow(sub.messages ?? [], { nowMs: deps.nowMs ? deps.nowMs() : Date.now() });
+    if (window.length > 0) {
+      try {
+        certified = await certifyEvidence(sub.conversationId, window, deps);
+      } catch {
+        certified = undefined;
+      }
+    }
+  }
+
+  // Then file the report. Telemetry for the submit outcome is emitted only once the result is
   // known: submit_with/without_evidence after the report is created (201), submit_failed otherwise.
   let response: CreateReportResponse;
   try {
@@ -229,7 +327,8 @@ export async function submitReport(sub: ReportSubmission, deps: SubmitDeps = {})
       response.reportId,
       sub.conversationId ?? '',
       sub.messages ?? [],
-      deps
+      deps,
+      certified
     );
     // Only a genuine attach is a telemetry success; 'empty'/'terminal' uploaded nothing and are
     // not failures either, so they emit no upload event.

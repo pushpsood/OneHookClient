@@ -120,8 +120,11 @@ Chat (web)" and in `src/lib/chat-encryption.ts`.
   chats end-to-end encrypted.
 
 In this client, decrypted message text leaves the device in two cases, both started by the member:
-a chat copy attached to a report (Privacy §5), and excerpts the member confirms in the Mr OneHook
-member chat (README, "Mr OneHook member chat").
+a chat copy attached to a report (Privacy §5), and messages the member confirms in the Mr OneHook
+member chat (README, "Mr OneHook member chat"). In both cases the messages first go to OneHook's Chat
+service, which checks them against the commitment stored when they were sent (message franking) and
+signs a certificate; it uses the text in memory only and does not store or log it (README,
+"End-to-End Encrypted Chat (web)", "Report evidence").
 
 ## Statements that do not match the implementation
 

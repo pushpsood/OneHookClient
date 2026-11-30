@@ -47,7 +47,7 @@ import {
   stepForCategory,
   type ConfirmationView,
 } from './dialog-logic';
-import { selectEvidenceWindow, type SourceMessage } from './window-selection';
+import { selectEvidenceWindow, unverifiableInWindow, type SourceMessage } from './window-selection';
 
 type Step = 'category' | 'not_reportable' | 'self_harm' | 'form' | 'preview' | 'confirmation';
 
@@ -122,8 +122,13 @@ export function ReportFlowDialog({
   // Evidence is only offered from a chat, with a non-MINOR_SAFETY category, when there is chat to share.
   const evidenceEligible = isEvidenceEligible({ source, conversationId, meta });
 
+  // Only verifiable messages can be certified, so only they are previewed (and shared).
   const previewWindow = useMemo(
     () => (evidenceEligible ? selectEvidenceWindow(sourceMessages ?? []) : []),
+    [evidenceEligible, sourceMessages]
+  );
+  const previewUnverifiable = useMemo(
+    () => (evidenceEligible ? unverifiableInWindow(sourceMessages ?? []) : 0),
     [evidenceEligible, sourceMessages]
   );
 
@@ -372,7 +377,7 @@ export function ReportFlowDialog({
             )}
 
             {step === 'preview' && (
-              <PreviewStep window={previewWindow} />
+              <PreviewStep window={previewWindow} unverifiable={previewUnverifiable} />
             )}
 
             {step === 'confirmation' && result && (
@@ -702,10 +707,18 @@ function FormStep({
   );
 }
 
-function PreviewStep({ window }: { window: { messageId: string; sentAt: string; senderSide: string; text: string }[] }) {
+function PreviewStep({
+  window,
+  unverifiable,
+}: {
+  window: { messageId: string; sentAt: string; senderSide: string; text: string }[];
+  /** Readable messages in the window that can't be verified, so won't be shared. */
+  unverifiable: number;
+}) {
   return (
     <div className="space-y-3">
       <h3 className="text-base font-bold text-text">{S.evidencePreviewHeading}</h3>
+      {unverifiable > 0 && <p className="text-xs text-text-secondary">{S.evidencePreviewUnverifiable}</p>}
       {window.length === 0 ? (
         <p className="text-xs text-text-secondary">{S.evidencePreviewEmpty}</p>
       ) : (

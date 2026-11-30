@@ -9,8 +9,16 @@
  *
  * A conversation has one scope: product-only (no matchId) or exactly one authorized match. Match
  * scope can ground answers in locally-decrypted history, but ONLY after the model asks for more
- * context (`needsMoreContext`) AND the user explicitly approves the excerpts the device selected.
- * Excerpts are never persisted — not in the transcript, not in the session payload, not in logs.
+ * context (`needsMoreContext`) AND the user explicitly approves the messages the device selected, or
+ * when the member picked and confirmed messages in the match chat ("Ask Mr OneHook").
+ *
+ * Match messages go to Mr OneHook only as Chat message certificates (message franking, OneHookBackend
+ * docs/message-franking.md §7): the confirmed messages are revealed to the Chat service
+ * (`CertifyMessages`, purpose `mr_onehook`), which checks them against their commitments, refuses the
+ * partner's while the partner restricts Mr OneHook (403 `RESTRICTED_BY_PARTNER`: the member may go on
+ * with only their own messages), and signs. A certificate Mr OneHook refuses (403
+ * `MESSAGE_CERTIFICATE_INVALID`, e.g. expired after 15 minutes) is certified again once. Nothing about
+ * the messages is persisted — not in the transcript, not in the session payload, not in logs.
  *
  * Plans (from `GET /api/member/mr-onehook-pro` and `plan` in every reply): Free (Must and Super) gets
  * 10 messages per UTC day and 1 saved chat; Pro (a Pro subscription, or a membership that includes it)
@@ -55,8 +63,9 @@ import {
   parseSessionList,
   type SessionListItem,
 } from './mr-onehook-contract';
-import type { ExcerptSelectionRequest, ExcerptSelectionResult, SelectedExcerpt } from './mr-onehook-excerpts';
+import type { ExcerptSelectionRequest, ExcerptSelectionResult } from './mr-onehook-excerpts';
 import { noteMessageHistoryNotAllowed } from './mr-onehook-ask';
+import { isCertifyError } from './message-certify';
 import {
   ATTACHMENT_POLL_MIN_GAP_MS,
   createPollGate,
@@ -86,6 +95,12 @@ async function sessionCall(call: () => Promise<object>): Promise<SessionCallResu
 }
 
 export type { MrOneHookMessage, MrOneHookMood, SessionListItem } from './mr-onehook-contract';
+
+/** Mr OneHook refused the message certificates even after they were certified again once. */
+export const MESSAGE_CERTIFICATE_INVALID_COPY =
+  'Those messages couldn’t be verified, so they weren’t shared. Select them again and try once more.';
+/** Chat would not certify the messages (they can't be verified, or the match is no longer active). */
+export const MESSAGES_NOT_CERTIFIED_COPY = 'Those messages can’t be verified, so they weren’t shared.';
 
 // Mirrors ChatbotWidget's failure copy so the AI voice is consistent across surfaces.
 const SERVER_ERROR_COPY =
@@ -145,13 +160,22 @@ export interface TurnAttachments {
 
 /**
  * Messages the member picked in a match chat ("Ask Mr OneHook about messages and files") and confirmed
- * after seeing exactly what would be shared. Sent once, with the next question, as
- * `ephemeralMessageContext` with `userConfirmed: true`. Match scope only; never stored.
+ * after seeing exactly what would be shared, already certified by Chat. Sent once, with the next
+ * question, as `ephemeralMessageContext` with `userConfirmed: true`. Match scope only; never stored.
  */
-export interface ConfirmedExcerpts {
-  excerpts: SelectedExcerpt[];
+export interface ConfirmedMessages {
+  /** Chat message certificates (`purpose: "mr_onehook"`), 1 to 8. */
+  certificates: string[];
   historyTruncated: boolean;
+  /** Certifies the same messages again (Mr OneHook refused a certificate). @throws {CertifyError} */
+  recertify?: () => Promise<string[]>;
 }
+
+/**
+ * Certifies messages chosen for a `contextRequest` (match scope). Resolves with the certificates and the
+ * ids Chat could not verify. @throws {CertifyError} (RESTRICTED_BY_PARTNER, ...)
+ */
+export type ContextCertifier = (messageIds: readonly string[]) => Promise<{ certificates: string[]; dropped: string[] }>;
 
 /** Shown when a match does not allow its messages to be shared with Mr OneHook (403 MESSAGE_CONTEXT_NOT_ALLOWED). */
 export const MESSAGE_HISTORY_NOT_ALLOWED_COPY =
@@ -172,6 +196,11 @@ export interface PendingExcerptReview {
   /** Carried so the confirmed retry re-asks the original question with the approved excerpts. */
   message: string;
   contextRequestId?: string;
+  /**
+   * Chat refused the selection because the partner doesn't allow sharing their messages with Mr OneHook
+   * (`RESTRICTED_BY_PARTNER`): the review offers to go on with only the member's own messages.
+   */
+  restricted?: boolean;
 }
 
 export interface UseMrOneHookChatOptions {
@@ -181,6 +210,8 @@ export interface UseMrOneHookChatOptions {
   onPlan?: (plan: MrOneHookPlan) => void;
   /** Supplied for match scope so a `needsMoreContext` turn can search local history. */
   resolveLocalExcerpts?: LocalExcerptResolver;
+  /** Supplied with `resolveLocalExcerpts`: certifies the messages the member approved. */
+  certifyContext?: ContextCertifier;
   /**
    * Super and above: a saved chat from another scope (a match chat while on the product chat, or the
    * reverse) was chosen in the tabs. The host switches to that scope; the session is already remembered.
@@ -204,8 +235,9 @@ export interface UseMrOneHookChat {
   /** Free plan: messages left today, from the last reply (undefined on Pro or before the first reply). */
   remainingMessages?: number;
   /** `confirmed`: messages the member picked and confirmed in the match chat (match scope only). */
-  send: (text: string, attachments?: TurnAttachments, confirmed?: ConfirmedExcerpts) => Promise<SendOutcome>;
-  confirmReview: () => Promise<void>;
+  send: (text: string, attachments?: TurnAttachments, confirmed?: ConfirmedMessages) => Promise<SendOutcome>;
+  /** Approves the review. `ownOnly`: after RESTRICTED_BY_PARTNER, share only the member's own messages. */
+  confirmReview: (options?: { ownOnly?: boolean }) => Promise<void>;
   cancelReview: () => void;
   clear: () => void;
   /** The member's saved chats (all scopes; the plan caps the total server-side: Free 1, Pro 3). */
@@ -383,6 +415,8 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
   const sessionIdRef = useRef<string | undefined>(persistAllowed ? loadSessionId(userId, scope) : undefined);
   const resolveRef = useRef<LocalExcerptResolver | undefined>(resolveLocalExcerpts);
   resolveRef.current = resolveLocalExcerpts;
+  const certifyRef = useRef<ContextCertifier | undefined>(options.certifyContext);
+  certifyRef.current = options.certifyContext;
 
   // Reload when the user or scope changes so transcripts/sessions never bleed across accounts/scopes.
   useEffect(() => {
@@ -421,6 +455,14 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
         pushError(MESSAGE_HISTORY_NOT_ALLOWED_COPY);
         return;
       }
+      if (err instanceof Error && err.message === 'MESSAGE_CERTIFICATE_INVALID') {
+        pushError(MESSAGE_CERTIFICATE_INVALID_COPY);
+        return;
+      }
+      if (isCertifyError(err)) {
+        pushError(err.code === 'UNAVAILABLE' ? SERVER_ERROR_COPY : MESSAGES_NOT_CERTIFIED_COPY);
+        return;
+      }
       if (err instanceof MemberChatTerminalError) {
         setAvailability(err.outcome);
         pushError(availabilityCopy(err.outcome));
@@ -443,7 +485,9 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
   const postOnce = useCallback(
     async (init: {
       message: string;
-      excerpts?: ExcerptSelectionResult['excerpts'];
+      certificates?: string[];
+      /** Certifies the same messages again after a 403 MESSAGE_CERTIFICATE_INVALID (once). */
+      recertify?: () => Promise<string[]>;
       historyTruncated?: boolean;
       userConfirmed?: boolean;
       contextRequestId?: string;
@@ -457,13 +501,14 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
       type Attempt =
         | { ok: true; data: Omit<ProductConnectionChatCommandOutput, '$metadata'> }
         | { ok: false; status: number; body: { error?: unknown } & Record<string, unknown> };
+      let certificates = init.certificates;
       const attempt = async (useSession: boolean): Promise<Attempt> => {
         const body = buildMemberChatRequestBody({
           message: init.message,
           ...(matchId ? { matchId } : {}),
           includeProfile: true,
           includeMessageHistory: true,
-          ...(init.excerpts ? { excerpts: init.excerpts } : {}),
+          ...(certificates ? { certificates } : {}),
           ...(init.historyTruncated !== undefined ? { historyTruncated: init.historyTruncated } : {}),
           ...(init.userConfirmed !== undefined ? { userConfirmed: init.userConfirmed } : {}),
           ...(init.contextRequestId ? { contextRequestId: init.contextRequestId } : {}),
@@ -483,6 +528,20 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
       };
 
       let response = await attempt(persistAllowed);
+      if (
+        response.ok === false &&
+        response.body.error === 'MESSAGE_CERTIFICATE_INVALID' &&
+        certificates &&
+        certificates.length > 0
+      ) {
+        // Expired (15 minutes) or otherwise refused: certify the same messages again, once.
+        if (!init.recertify) throw new Error('MESSAGE_CERTIFICATE_INVALID');
+        certificates = await init.recertify();
+        response = await attempt(persistAllowed);
+        if (response.ok === false && response.body.error === 'MESSAGE_CERTIFICATE_INVALID') {
+          throw new Error('MESSAGE_CERTIFICATE_INVALID');
+        }
+      }
       if (response.ok === false && persistAllowed && isSessionLimitRace(response.status, response.body.error)) {
         // A rare race at save time: the server makes room on the next try.
         response = await attempt(true);
@@ -503,7 +562,7 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
         // The match does not allow its history to be used: remember it so message selection is not
         // offered again for this match.
         if (errorBody.error === 'MESSAGE_CONTEXT_NOT_ALLOWED') noteMessageHistoryNotAllowed(matchId);
-        if (init.excerpts && init.excerpts.length > 0 && errorBody.error === 'MESSAGE_CONTEXT_NOT_ALLOWED') {
+        if (certificates && certificates.length > 0 && errorBody.error === 'MESSAGE_CONTEXT_NOT_ALLOWED') {
           throw new AttachmentTurnError({ kind: 'MESSAGE_CONTEXT_NOT_ALLOWED' });
         }
         if (init.attachmentIds && init.attachmentIds.length > 0) {
@@ -590,7 +649,7 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
   );
 
   const send = useCallback(
-    async (text: string, attachments?: TurnAttachments, confirmed?: ConfirmedExcerpts): Promise<SendOutcome> => {
+    async (text: string, attachments?: TurnAttachments, confirmed?: ConfirmedMessages): Promise<SendOutcome> => {
       const trimmed = text.trim();
       const hasFiles = Boolean(attachments && attachments.ids.length > 0);
       // Files alone are a turn (Mr OneHook Pro): the request carries `message: ""` with the ids.
@@ -613,12 +672,17 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
       try {
         // Excerpts go only when the member picked and confirmed them in the match chat; otherwise the
         // first pass carries none and the model must ask for context before any is shared.
-        const shared = matchId && confirmed && confirmed.excerpts.length > 0 ? confirmed : undefined;
+        const shared = matchId && confirmed && confirmed.certificates.length > 0 ? confirmed : undefined;
         const result = await postOnce({
           message: trimmed,
           ...(attachments && attachments.ids.length > 0 ? { attachmentIds: attachments.ids } : {}),
           ...(shared
-            ? { excerpts: shared.excerpts, historyTruncated: shared.historyTruncated, userConfirmed: true }
+            ? {
+                certificates: shared.certificates,
+                historyTruncated: shared.historyTruncated,
+                userConfirmed: true,
+                ...(shared.recertify ? { recertify: shared.recertify } : {}),
+              }
             : {}),
         });
         // A follow-up excerpt review re-sends the question without the files, so it needs words.
@@ -640,29 +704,55 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
     [loading, pendingReview, availability, postOnce, handleResult, handleFailure, matchId],
   );
 
-  const confirmReview = useCallback(async () => {
-    if (!pendingReview || loading) return;
-    const review = pendingReview;
-    setPendingReview(null);
-    setLoading(true);
-    setHasError(false);
-    setMood('Thinking');
+  const confirmReview = useCallback(
+    async (opts: { ownOnly?: boolean } = {}) => {
+      if (!pendingReview || loading) return;
+      const review = pendingReview;
+      const excerpts = opts.ownOnly ? review.excerpts.filter((e) => e.speaker === 'self') : review.excerpts;
+      const certify = certifyRef.current;
+      setPendingReview(null);
+      // Nothing can be certified (no own message left, or no certifier): nothing is shared.
+      if (excerpts.length === 0 || !certify) return;
+      setLoading(true);
+      setHasError(false);
+      setMood('Thinking');
 
-    try {
-      const result = await postOnce({
-        message: review.message,
-        excerpts: review.excerpts,
-        historyTruncated: review.historyTruncated,
-        userConfirmed: true,
-        ...(review.contextRequestId ? { contextRequestId: review.contextRequestId } : {}),
-      });
-      handleResult(result, review.message);
-    } catch (err) {
-      handleFailure(err);
-    } finally {
-      setLoading(false);
-    }
-  }, [pendingReview, loading, postOnce, handleResult, handleFailure]);
+      try {
+        let ids = excerpts.map((e) => e.messageId);
+        let certified: { certificates: string[]; dropped: string[] };
+        try {
+          certified = await certify(ids);
+        } catch (err) {
+          if (isCertifyError(err, 'RESTRICTED_BY_PARTNER') && !opts.ownOnly) {
+            // Chat enforces the partner's setting: offer to go on with only the member's own messages.
+            setMood('Neutral');
+            setPendingReview({ ...review, restricted: true });
+            return;
+          }
+          throw err;
+        }
+        ids = ids.filter((id) => !certified.dropped.includes(id));
+        if (certified.certificates.length === 0 || ids.length === 0) {
+          pushError(MESSAGES_NOT_CERTIFIED_COPY);
+          return;
+        }
+        const result = await postOnce({
+          message: review.message,
+          certificates: certified.certificates,
+          recertify: async () => (await certify(ids)).certificates,
+          historyTruncated: review.historyTruncated || excerpts.length < review.excerpts.length || certified.dropped.length > 0,
+          userConfirmed: true,
+          ...(review.contextRequestId ? { contextRequestId: review.contextRequestId } : {}),
+        });
+        handleResult(result, review.message);
+      } catch (err) {
+        handleFailure(err);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [pendingReview, loading, postOnce, handleResult, handleFailure, pushError],
+  );
 
   const cancelReview = useCallback(() => {
     setPendingReview(null);
@@ -877,7 +967,8 @@ export function sdkAttachmentDeps(cancelled?: () => boolean): AttachmentDeps {
           contentType: input.contentType,
           fileName: input.fileName,
           ...(input.matchId ? { matchId: input.matchId } : {}),
-          ...(input.sender ? { sender: input.sender } : {}),
+          ...(input.messageId ? { messageId: input.messageId } : {}),
+          ...(input.certificate ? { certificate: input.certificate } : {}),
         }),
       ),
     get: async (attachmentId) => {
@@ -890,31 +981,55 @@ export function sdkAttachmentDeps(cancelled?: () => boolean): AttachmentDeps {
   };
 }
 
+/** A file from a match chat, decrypted on this device, and how to get its message certificate. */
+export interface MatchChatFile extends LocalFile {
+  origin: AttachmentOrigin & { messageId: string };
+  /**
+   * Certifies the file's one message for Mr OneHook (`CertifyMessages`, purpose `mr_onehook`) and
+   * returns the certificate. Called again once when Mr OneHook refuses the certificate.
+   * @throws {CertifyError}
+   */
+  certify: () => Promise<string>;
+}
+
 /**
- * Uploads files a member selected in a match chat ("Ask Mr OneHook"), decrypted on this device, with
- * `X-Attachment-Match-Id` / `X-Attachment-Sender`. Resolves with the uploaded items (status
- * `processing`, to be polled in the Mr OneHook chat), or the first refusal (e.g. 403
- * `MESSAGE_CONTEXT_NOT_ALLOWED`: the match does not allow its history to be used).
+ * Uploads files a member selected in a match chat ("Ask Mr OneHook"), decrypted on this device. Each
+ * goes with `X-Attachment-Match-Id`, `X-Attachment-Message-Id` and `X-Attachment-Certificate` (a
+ * certificate for that one message, whose `attachment.sha256` Mr OneHook checks against the bytes), so
+ * the ORIGINAL decrypted bytes are uploaded, never converted (no HEIC to JPEG). A 403
+ * `MESSAGE_CERTIFICATE_INVALID` certifies the message again once. Resolves with the uploaded items
+ * (status `processing`, to be polled in the Mr OneHook chat), or the first refusal (e.g. 403
+ * `MESSAGE_CONTEXT_NOT_ALLOWED`, 400 `ATTACHMENT_HASH_MISMATCH`).
+ *
+ * @throws {CertifyError} when Chat will not certify a file's message (e.g. RESTRICTED_BY_PARTNER).
  */
 export async function uploadMatchChatAttachments(
-  files: Array<LocalFile & { origin: AttachmentOrigin }>,
+  files: MatchChatFile[],
   deps: AttachmentDeps = sdkAttachmentDeps(),
 ): Promise<{ ok: true; items: PendingAttachment[] } | { ok: false; problem: AttachmentProblem }> {
   const items: PendingAttachment[] = [];
   for (const file of files) {
     const [selected] = selectAttachments([], [file], { maxAttachmentBytes: Number.MAX_SAFE_INTEGER, maxAttachmentsPerMessage: 1 }, file.origin).items;
-    let result: AttachmentCallResult;
-    try {
-      result = await deps.upload({
-        body: new Uint8Array(await file.blob.arrayBuffer()),
-        contentType: selected.contentType,
-        fileName: encodeAttachmentName(file.name),
-        matchId: file.origin.matchId,
-        sender: file.origin.sender,
-      });
-    } catch {
-      return { ok: false, problem: { kind: 'UNAVAILABLE' } };
+    const body = new Uint8Array(await file.blob.arrayBuffer());
+    let certificate = await file.certify();
+    let result: AttachmentCallResult | undefined;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        result = await deps.upload({
+          body,
+          contentType: selected.contentType,
+          fileName: encodeAttachmentName(file.name),
+          matchId: file.origin.matchId,
+          messageId: file.origin.messageId,
+          certificate,
+        });
+      } catch {
+        return { ok: false, problem: { kind: 'UNAVAILABLE' } };
+      }
+      if (result.ok === true || result.body.error !== 'MESSAGE_CERTIFICATE_INVALID' || attempt > 0) break;
+      certificate = await file.certify();
     }
+    if (!result) return { ok: false, problem: { kind: 'UNAVAILABLE' } };
     if (result.ok === false) return { ok: false, problem: classifyAttachmentError(result.status, result.body) };
     items.push({
       ...selected,

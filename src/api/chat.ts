@@ -1,5 +1,10 @@
 import { generateClient, type GraphQLSubscription } from 'aws-amplify/api';
-import type { MediaKind, Platform } from 'onehook-api-client';
+import type {
+  CertifyMessagesRequest,
+  CertifyMessagesResponse,
+  MediaKind,
+  Platform,
+} from 'onehook-api-client';
 import { callSdk, sdkClient } from './sdk-client';
 import { hasGraphQLErrors, toGraphQLError } from './graphql-error';
 import type {
@@ -74,6 +79,9 @@ export interface SendMessageOptions {
  *      DELETE /chat/devices/{deviceId}          -> revoke a device
  *      GET    /chat/registry/{userId}?matchId=  -> a peer's device registry
  *      DELETE /chat/match/{matchId}             -> hard-delete a match's messages
+ *      POST   /chat/messages/certify            -> message certificates (message franking)
+ *  - Every message carries a franking `commitment` (sent with `sendMessage`, returned on every
+ *    Message selection), see lib/message-franking.ts.
  */
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -87,6 +95,7 @@ const GET_MESSAGES = /* GraphQL */ `
       matchId
       senderId
       ciphertext
+      commitment
       timestamp
       status
       deliveredAt
@@ -104,6 +113,7 @@ const SEND_MESSAGE = /* GraphQL */ `
     $matchId: ID!
     $senderId: String!
     $ciphertext: String!
+    $commitment: String!
     $contentType: MessageContentType
     $replyToMessageId: ID
     $replyToTimestamp: AWSTimestamp
@@ -113,6 +123,7 @@ const SEND_MESSAGE = /* GraphQL */ `
       matchId: $matchId
       senderId: $senderId
       ciphertext: $ciphertext
+      commitment: $commitment
       contentType: $contentType
       replyToMessageId: $replyToMessageId
       replyToTimestamp: $replyToTimestamp
@@ -122,6 +133,7 @@ const SEND_MESSAGE = /* GraphQL */ `
       matchId
       senderId
       ciphertext
+      commitment
       timestamp
       status
       contentType
@@ -169,6 +181,7 @@ const ON_NEW_MESSAGE = /* GraphQL */ `
       matchId
       senderId
       ciphertext
+      commitment
       timestamp
       status
       contentType
@@ -394,16 +407,22 @@ export const ChatMessagingApi = {
     return (data.getMessages ?? []).filter((m): m is ChatMessageExtended => m != null);
   },
 
+  /**
+   * Sends one sealed message. `commitment` is its franking commitment (43 base64url characters, from
+   * `ChatEncryptionManager.sealMessage`); the resolver rejects a message without one (`BadRequest`).
+   */
   sendMessage: async (
     matchId: string,
     senderId: string,
     ciphertext: string,
+    commitment: string,
     options: SendMessageOptions = {}
   ): Promise<ChatMessageExtended> => {
     const data = await graphql<{ sendMessage: ChatMessageExtended }>(SEND_MESSAGE, {
       matchId,
       senderId,
       ciphertext,
+      commitment,
       contentType: options.contentType ?? null,
       replyToMessageId: options.replyToMessageId ?? null,
       replyToTimestamp: options.replyToTimestamp ?? null,
@@ -731,6 +750,16 @@ function body<T>(out: object): T {
 export const ChatApi = {
   /** Hard-delete all messages for a match (paid tiers, e.g. on unmatch). */
   deleteMatchMessages: (matchId: string) => sdkClient.deleteMatchMessages({ matchId }),
+
+  /**
+   * `POST /chat/messages/certify` (CertifyMessages): reveals up to 50 verifiable messages (plaintext +
+   * franking key) so the Chat service can check them against their stored commitments and sign a
+   * message certificate (OneHookBackend/docs/message-franking.md §6). Call it through
+   * lib/message-certify.ts, which chunks, drops a `PROOF_INVALID` proof and maps the errors. The
+   * request carries plaintext: never log it.
+   */
+  certifyMessages: (request: CertifyMessagesRequest): Promise<CertifyMessagesResponse> =>
+    callSdk(async () => body<CertifyMessagesResponse>(await sdkClient.certifyMessages(request))),
 
   // --- Attachment media (E2EE) ---
 

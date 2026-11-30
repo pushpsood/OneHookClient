@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ChatAttachment } from 'onehook-mr-onehook-client';
 import {
   ATTACHMENT_POLL_INTERVAL_MS,
@@ -157,12 +157,13 @@ describe('the attachment flow: upload -> poll -> READY / FAILED', () => {
     expect(sleeps).toEqual([ATTACHMENT_POLL_INTERVAL_MS, ATTACHMENT_POLL_INTERVAL_MS]);
   });
 
-  it('a file from a match chat carries matchId and sender', async () => {
+  it('a match-chat file is never uploaded here without its message certificate', async () => {
     const { deps, uploads } = fakeDeps({});
     const item = selectAttachments([], [file('p.jpg')], limits, { matchId: 'm1', sender: 'match' })
       .items[0];
-    await runAttachment(item, deps, () => undefined);
-    expect(uploads[0]).toMatchObject({ matchId: 'm1', sender: 'match' });
+    const final = await runAttachment(item, deps, () => undefined);
+    expect(uploads).toHaveLength(0);
+    expect(final).toMatchObject({ status: 'failed', problem: { kind: 'INVALID' } });
   });
 
   it('a FAILED status ends with its reason', async () => {
@@ -259,26 +260,40 @@ describe('the attachment flow: upload -> poll -> READY / FAILED', () => {
 });
 
 describe('Ask Mr OneHook from a match chat', () => {
-  it('uploads each decrypted file with matchId and sender, and hands over the ids', async () => {
+  const certifyAs = (certificate: string) => vi.fn(async () => certificate);
+
+  it('uploads each ORIGINAL decrypted file with matchId, messageId and its message certificate', async () => {
     const { uploadMatchChatAttachments } = await import('../lib/mr-onehook');
     const { deps, uploads } = fakeDeps({
       upload: { ok: true, attachment: attachment({ attachmentId: 'x1', source: 'match_chat' }) },
     });
+    // A HEIC photo goes as its original bytes: Mr OneHook checks them against the certified sha256.
+    const heic = new Uint8Array([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63]);
     const result = await uploadMatchChatAttachments(
       [
-        { ...file('mine.jpg'), origin: { matchId: 'm1', sender: 'self' } },
+        {
+          name: 'IMG_0001.HEIC',
+          size: heic.length,
+          type: 'image/heic',
+          blob: new Blob([heic]),
+          origin: { matchId: 'm1', sender: 'self', messageId: 'msg-1' },
+          certify: certifyAs('cert.one.x'),
+        },
         {
           ...file('theirs.pdf', 10, 'application/pdf'),
-          origin: { matchId: 'm1', sender: 'match' },
+          origin: { matchId: 'm1', sender: 'match', messageId: 'msg-2' },
+          certify: certifyAs('cert.two.x'),
         },
       ],
       deps
     );
     expect(result.ok).toBe(true);
-    expect(uploads.map((u) => [u.matchId, u.sender, u.contentType])).toEqual([
-      ['m1', 'self', 'image/png'],
-      ['m1', 'match', 'application/pdf'],
+    expect(uploads.map((u) => [u.matchId, u.messageId, u.certificate, u.contentType])).toEqual([
+      ['m1', 'msg-1', 'cert.one.x', 'image/heic'],
+      ['m1', 'msg-2', 'cert.two.x', 'application/pdf'],
     ]);
+    expect(Array.from(uploads[0].body)).toEqual(Array.from(heic));
+    expect(uploads[0]).not.toHaveProperty('sender');
     if (result.ok === true) {
       expect(result.items.map((i) => [i.attachmentId, i.status, i.origin?.sender])).toEqual([
         ['x1', 'processing', 'self'],
@@ -288,13 +303,77 @@ describe('Ask Mr OneHook from a match chat', () => {
     }
   });
 
+  it('403 MESSAGE_CERTIFICATE_INVALID certifies the message again once, then uploads with the new certificate', async () => {
+    const { uploadMatchChatAttachments } = await import('../lib/mr-onehook');
+    const results: AttachmentCallResult[] = [
+      { ok: false, status: 403, body: { error: 'MESSAGE_CERTIFICATE_INVALID' } },
+      { ok: true, attachment: attachment({ attachmentId: 'x2' }) },
+    ];
+    const seen: Array<string | undefined> = [];
+    const { deps } = fakeDeps({});
+    deps.upload = async (input) => {
+      seen.push(input.certificate);
+      return results.shift()!;
+    };
+    const certify = vi.fn().mockResolvedValueOnce('old.cert.x').mockResolvedValueOnce('new.cert.x');
+    const result = await uploadMatchChatAttachments(
+      [{ ...file('a.png'), origin: { matchId: 'm1', sender: 'self', messageId: 'msg-1' }, certify }],
+      deps
+    );
+    expect(result.ok).toBe(true);
+    expect(seen).toEqual(['old.cert.x', 'new.cert.x']);
+    expect(certify).toHaveBeenCalledTimes(2);
+  });
+
+  it('a second MESSAGE_CERTIFICATE_INVALID, or ATTACHMENT_HASH_MISMATCH, is the existing file error', async () => {
+    const { uploadMatchChatAttachments } = await import('../lib/mr-onehook');
+    const { attachmentProblemCopy } = await import('../lib/mr-onehook-contract');
+    const refused = fakeDeps({ upload: { ok: false, status: 403, body: { error: 'MESSAGE_CERTIFICATE_INVALID' } } });
+    const twice = await uploadMatchChatAttachments(
+      [{ ...file('a.png'), origin: { matchId: 'm1', sender: 'self', messageId: 'msg-1' }, certify: certifyAs('c.c.c') }],
+      refused.deps
+    );
+    expect(twice).toEqual({ ok: false, problem: { kind: 'INVALID' } });
+    expect(refused.uploads).toHaveLength(2);
+
+    const mismatch = fakeDeps({ upload: { ok: false, status: 400, body: { error: 'ATTACHMENT_HASH_MISMATCH' } } });
+    const bad = await uploadMatchChatAttachments(
+      [{ ...file('a.png'), origin: { matchId: 'm1', sender: 'self', messageId: 'msg-1' }, certify: certifyAs('c.c.c') }],
+      mismatch.deps
+    );
+    expect(bad).toEqual({ ok: false, problem: { kind: 'INVALID' } });
+    expect(mismatch.uploads).toHaveLength(1);
+    expect(attachmentProblemCopy({ kind: 'INVALID' })).toBe('This file couldn’t be uploaded.');
+  });
+
+  it('a certification Chat refuses (e.g. RESTRICTED_BY_PARTNER) uploads nothing and reaches the caller', async () => {
+    const { uploadMatchChatAttachments } = await import('../lib/mr-onehook');
+    const { CertifyError } = await import('../lib/message-certify');
+    const { deps, uploads } = fakeDeps({});
+    await expect(
+      uploadMatchChatAttachments(
+        [
+          {
+            ...file('theirs.jpg'),
+            origin: { matchId: 'm1', sender: 'match', messageId: 'msg-9' },
+            certify: async () => {
+              throw new CertifyError('RESTRICTED_BY_PARTNER', 403);
+            },
+          },
+        ],
+        deps
+      )
+    ).rejects.toMatchObject({ code: 'RESTRICTED_BY_PARTNER' });
+    expect(uploads).toHaveLength(0);
+  });
+
   it('403 MESSAGE_CONTEXT_NOT_ALLOWED: the match does not allow its history to be used', async () => {
     const { uploadMatchChatAttachments } = await import('../lib/mr-onehook');
     const { deps } = fakeDeps({
       upload: { ok: false, status: 403, body: { error: 'MESSAGE_CONTEXT_NOT_ALLOWED' } },
     });
     const result = await uploadMatchChatAttachments(
-      [{ ...file('theirs.jpg'), origin: { matchId: 'm1', sender: 'match' } }],
+      [{ ...file('theirs.jpg'), origin: { matchId: 'm1', sender: 'match', messageId: 'msg-3' }, certify: certifyAs('c.c.c') }],
       deps
     );
     expect(result).toEqual({ ok: false, problem: { kind: 'MESSAGE_CONTEXT_NOT_ALLOWED' } });

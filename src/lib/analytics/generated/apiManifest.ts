@@ -34,6 +34,8 @@ export const API_OPERATIONS: readonly ApiOperation[] = [
   { operationId: "DeleteMatchMessages", method: "DELETE", path: "/chat/match/{matchId}", service: "chat", auth: "cognito" },
   { operationId: "CreateMediaDownloadUrl", method: "POST", path: "/chat/media/download-url", service: "chat", auth: "cognito" },
   { operationId: "CreateMediaUploadUrl", method: "POST", path: "/chat/media/upload-url", service: "chat", auth: "cognito" },
+  { operationId: "GetMessageCertificateKeys", method: "GET", path: "/chat/message-certificates/keys", service: "chat", auth: "iam" },
+  { operationId: "CertifyMessages", method: "POST", path: "/chat/messages/certify", service: "chat", auth: "cognito" },
   { operationId: "GetParticipantRegistry", method: "GET", path: "/chat/registry/{userId}", service: "chat", auth: "cognito" },
   { operationId: "GetPartnerChatRestrictions", method: "GET", path: "/chat/restrictions/{userId}", service: "chat", auth: "cognito" },
   { operationId: "GetChatSettings", method: "GET", path: "/chat/settings", service: "chat", auth: "cognito" },

@@ -4,7 +4,8 @@
  *   selected ──upload──▶ uploading ──202──▶ processing ──poll every 1.5 s──▶ ready | failed
  *
  * then the turn is sent with the READY ids in `attachmentIds`. A file from a match chat (decrypted on
- * this device) is uploaded with its `matchId` and `sender`, and may arrive here already uploaded
+ * this device) is uploaded by `uploadMatchChatAttachments` (mr-onehook.ts) with its `matchId`,
+ * `messageId` and a Chat message certificate for that message, and arrives here already uploaded
  * (`attachmentId` set, `processing`), in which case only the polling runs.
  *
  * Free members can select files (client-side checks still apply), but the send button reads "Get Mr
@@ -35,7 +36,10 @@ export type PendingAttachmentStatus = 'selected' | 'uploading' | 'processing' | 
 
 export interface AttachmentOrigin {
   matchId: string;
+  /** Who sent it (from the confirmation; Mr OneHook takes it from the certificate). */
   sender: ExcerptSpeaker;
+  /** The chat message holding the file. */
+  messageId?: string;
 }
 
 export interface PendingAttachment {
@@ -159,8 +163,10 @@ export interface AttachmentDeps {
     contentType: string;
     /** Already percent-encoded. */
     fileName: string;
+    /** Match-chat files only, all three together (`X-Attachment-Match-Id` / `-Message-Id` / `-Certificate`). */
     matchId?: string;
-    sender?: ExcerptSpeaker;
+    messageId?: string;
+    certificate?: string;
   }) => Promise<AttachmentCallResult>;
   get: (attachmentId: string) => Promise<AttachmentCallResult>;
   sleep: (ms: number) => Promise<void>;
@@ -234,7 +240,9 @@ export async function runAttachment(
   };
 
   if (!item.attachmentId) {
-    if (!item.blob) {
+    // A match-chat file goes only with its message certificate (uploadMatchChatAttachments); one that
+    // reached here without being uploaded cannot be sent.
+    if (!item.blob || item.origin) {
       update({ ...item, status: 'failed', problem: { kind: 'INVALID' } });
       return item;
     }
@@ -245,7 +253,6 @@ export async function runAttachment(
         body: await blobBytes(item.blob),
         contentType: item.contentType,
         fileName: encodeAttachmentName(item.name),
-        ...(item.origin ? { matchId: item.origin.matchId, sender: item.origin.sender } : {}),
       });
     } catch {
       update({ ...item, status: 'failed', problem: { kind: 'UNAVAILABLE' } });

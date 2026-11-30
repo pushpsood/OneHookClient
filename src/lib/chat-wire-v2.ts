@@ -181,16 +181,31 @@ async function deriveWrapKey(
   );
 }
 
+/** What {@link sealV2} produced: the envelope plus the material message franking needs. */
+export interface SealedV2 {
+  /** The base64 v2 envelope (what `sendMessage` carries as `ciphertext`). */
+  envelope: string;
+  /** The fresh 32-byte content key that encrypted the body (the franking key is derived from it). */
+  contentKey: Uint8Array;
+  /** The exact plaintext bytes that were sealed. */
+  plaintext: Uint8Array;
+}
+
 /**
- * Encrypts a plaintext message for every target and produces the base64 v2 envelope.
+ * Encrypts the exact plaintext BYTES for every target and produces the base64 v2 envelope, returning
+ * the content key and the bytes too so the sender can frank the message (message-franking.ts).
+ *
+ * `options.contentKey` exists for the shared franking test vectors only (they fix the content key);
+ * the app always lets this function draw a fresh random key. A content key must never be reused.
  *
  * @throws if no targets are supplied — a message with no recipients would be silently unreadable.
  */
-export async function encryptV2(
-  plaintext: string,
+export async function sealV2(
+  plaintext: Uint8Array,
   matchId: string,
-  targets: WireTarget[]
-): Promise<string> {
+  targets: WireTarget[],
+  options: { contentKey?: Uint8Array } = {}
+): Promise<SealedV2> {
   if (!matchId) throw new Error('A matchId is required to encrypt a message.');
   if (!targets.length) throw new Error('At least one target device is required to encrypt.');
 
@@ -203,7 +218,12 @@ export async function encryptV2(
   }
   if (!uniqueTargets.size) throw new Error('No valid targets to encrypt to.');
 
-  const contentKeyBytes = globalThis.crypto.getRandomValues(new Uint8Array(CONTENT_KEY_BYTES));
+  if (options.contentKey && options.contentKey.length !== CONTENT_KEY_BYTES) {
+    throw new Error('A content key is 32 bytes.');
+  }
+  const contentKeyBytes = options.contentKey
+    ? new Uint8Array(options.contentKey)
+    : globalThis.crypto.getRandomValues(new Uint8Array(CONTENT_KEY_BYTES));
   const contentKey = await subtle().importKey('raw', contentKeyBytes, 'AES-GCM', false, [
     'encrypt',
   ]);
@@ -216,7 +236,7 @@ export async function encryptV2(
       additionalData: new TextEncoder().encode(MESSAGE_AAD_PREFIX + matchId),
     },
     contentKey,
-    new TextEncoder().encode(plaintext)
+    plaintext as unknown as ArrayBuffer
   );
 
   const ephemeral = (await subtle().generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, [
@@ -253,7 +273,20 @@ export async function encryptV2(
   const envelope = new Uint8Array(1 + json.length);
   envelope[0] = WIRE_VERSION_V2;
   envelope.set(json, 1);
-  return toBase64(envelope);
+  return { envelope: toBase64(envelope), contentKey: contentKeyBytes, plaintext };
+}
+
+/**
+ * Encrypts a plaintext string (UTF-8) for every target and produces the base64 v2 envelope. Used where
+ * nothing is franked (reactions, call signals, live-location updates); chat messages use
+ * {@link sealV2} through `ChatEncryptionManager.sealMessage`.
+ */
+export async function encryptV2(
+  plaintext: string,
+  matchId: string,
+  targets: WireTarget[]
+): Promise<string> {
+  return (await sealV2(new TextEncoder().encode(plaintext), matchId, targets)).envelope;
 }
 
 /** True when the base64 envelope carries the v2 version byte. */
@@ -293,18 +326,26 @@ export function parseV2Envelope(envelope: string): WirePayload {
   return payload;
 }
 
+/** What {@link openV2} recovered: the exact plaintext bytes and the content key that sealed them. */
+export interface OpenedV2 {
+  /** The exact decrypted bytes, untouched (no UTF-8 decoding, no BOM stripping). */
+  plaintext: Uint8Array;
+  /** The message's 32-byte content key (message franking derives the franking key from it). */
+  contentKey: Uint8Array;
+}
+
 /**
- * Decrypts a v2 envelope. Recipients are tried in the order supplied — callers pass the device key
- * first and the account-history key second, so a device decrypts with its own key when possible and
- * only falls back to shared history material otherwise.
+ * Decrypts a v2 envelope to its exact plaintext BYTES and content key. Recipients are tried in the
+ * order supplied — callers pass the device key first and the account-history key second, so a device
+ * decrypts with its own key when possible and only falls back to shared history material otherwise.
  *
  * @throws if the envelope is malformed, the version byte is wrong, or no recipient can unwrap it.
  */
-export async function decryptV2(
+export async function openV2(
   envelope: string,
   matchId: string,
   recipients: WireRecipient[]
-): Promise<string> {
+): Promise<OpenedV2> {
   const payload = parseV2Envelope(envelope);
 
   const ephemeralPublic = await importEcdhPublicKey(payload.e);
@@ -319,14 +360,16 @@ export async function decryptV2(
     // distinction. Only an authentication failure falls through to the next recipient.
     const wrapKey = await deriveWrapKey(recipient.privateKey, ephemeralPublic, matchId, wrap.i);
     try {
-      const contentKeyBytes = await subtle().decrypt(
-        {
-          name: 'AES-GCM',
-          iv: fromBase64(wrap.n),
-          additionalData: new TextEncoder().encode(WRAP_INFO_PREFIX + wrap.i),
-        },
-        wrapKey,
-        fromBase64(wrap.k)
+      const contentKeyBytes = new Uint8Array(
+        await subtle().decrypt(
+          {
+            name: 'AES-GCM',
+            iv: fromBase64(wrap.n),
+            additionalData: new TextEncoder().encode(WRAP_INFO_PREFIX + wrap.i),
+          },
+          wrapKey,
+          fromBase64(wrap.k)
+        )
       );
       const contentKey = await subtle().importKey('raw', contentKeyBytes, 'AES-GCM', false, [
         'decrypt',
@@ -340,11 +383,25 @@ export async function decryptV2(
         contentKey,
         fromBase64(payload.c)
       );
-      return new TextDecoder().decode(plaintext);
+      return { plaintext: new Uint8Array(plaintext), contentKey: contentKeyBytes };
     } catch {
       // Try the next recipient key (e.g. device key failed, fall back to history key).
     }
   }
 
   throw new UndecryptableMessageError();
+}
+
+/**
+ * Decrypts a v2 envelope to its display string (UTF-8; a leading BOM is dropped, as `TextDecoder`
+ * does by default). Message franking needs the bytes, not this string: see {@link openV2}.
+ *
+ * @throws if the envelope is malformed, the version byte is wrong, or no recipient can unwrap it.
+ */
+export async function decryptV2(
+  envelope: string,
+  matchId: string,
+  recipients: WireRecipient[]
+): Promise<string> {
+  return new TextDecoder().decode((await openV2(envelope, matchId, recipients)).plaintext);
 }

@@ -9,11 +9,10 @@
  *   • `.../mr-onehook-pro[/...]`                  — the Mr OneHook Pro plan and subscription
  *
  * Everything here is pure so the request builder and response parser can be unit-tested without a
- * network. The builder is also the enforcement point for "never send message IDs/keys": an excerpt
- * is reduced to exactly `{ speaker, sentAt, text }` on the way out.
+ * network. Match messages travel only as Chat message certificates (message franking: OneHookBackend
+ * docs/message-franking.md §7); the app never writes excerpt text or a speaker itself.
  */
 
-import type { SelectedExcerpt } from './mr-onehook-excerpts';
 import {
   AttachmentKind,
   AttachmentSource,
@@ -62,12 +61,15 @@ export const ATTACHMENTS_ONLY_TURN_TEXT = 'Please look at the attached files.';
 
 export interface MemberChatRequestInit {
   message: string;
-  /** Omit for a product-only question. Required to send excerpts or use connection context. */
+  /** Omit for a product-only question. Required to send match messages or use connection context. */
   matchId?: string;
   includeProfile?: boolean;
   includeMessageHistory?: boolean;
-  /** Already selected + user-approved excerpts. Ignored unless a matchId is present. */
-  excerpts?: readonly SelectedExcerpt[];
+  /**
+   * Chat message certificates (`CertifyMessages`, `purpose: "mr_onehook"`) for the messages the member
+   * confirmed, 1 to 8. Ignored unless a matchId is present.
+   */
+  certificates?: readonly string[];
   historyTruncated?: boolean;
   userConfirmed?: boolean;
   /** The `requestId` echoed back from a prior `needsMoreContext` response. */
@@ -85,7 +87,7 @@ export interface MemberChatRequestBody {
   matchId?: string;
   contextOptions: { includeProfile: boolean; includeMessageHistory: boolean };
   ephemeralMessageContext?: {
-    excerpts: SelectedExcerpt[];
+    certificates: string[];
     historyTruncated: boolean;
     userConfirmed: boolean;
   };
@@ -98,9 +100,10 @@ export interface MemberChatRequestBody {
  * Builds the wire body for the member endpoint.
  *
  * Guarantees:
- *   • Excerpts are reduced to `{ speaker, sentAt, text }` only — no IDs, keys, status or receipts.
+ *   • Match messages are only ever Chat certificates, passed on unchanged: Mr OneHook verifies them and
+ *     builds the excerpts (speaker, time, text) itself, so the app cannot forge or relabel a message.
  *   • `ephemeralMessageContext` is emitted ONLY with a matchId and message-history enabled, matching
- *     the server's validation so a product-only request can never carry match excerpts.
+ *     the server's validation so a product-only request can never carry match messages.
  *   • `sessionOptions` is omitted entirely for a non-persisted request; a sessionId always implies
  *     `persist: true` (the server rejects a sessionId with persistence disabled).
  *   • `replaceLeastRecent` is never sent: at the plan's cap the server always replaces the least
@@ -124,14 +127,9 @@ export function buildMemberChatRequestBody(init: MemberChatRequestInit): MemberC
 
   if (init.matchId) body.matchId = init.matchId;
 
-  if (init.matchId && includeMessageHistory && init.excerpts && init.excerpts.length > 0) {
+  if (init.matchId && includeMessageHistory && init.certificates && init.certificates.length > 0) {
     body.ephemeralMessageContext = {
-      // Reduce every excerpt to exactly the three permitted fields — this is the leak guard.
-      excerpts: init.excerpts.map((excerpt) => ({
-        speaker: excerpt.speaker,
-        sentAt: excerpt.sentAt,
-        text: excerpt.text,
-      })),
+      certificates: [...init.certificates],
       historyTruncated: init.historyTruncated === true,
       userConfirmed: init.userConfirmed === true,
     };
@@ -544,7 +542,8 @@ export function attachmentRefLabel(ref: ChatAttachmentRef): string {
  *   • NOT_USABLE                  — 400 `ATTACHMENT_NOT_USABLE` (failed processing, or another chat's)
  *   • NOT_CONFIGURED              — 404 `ENDPOINT_NOT_FOUND` / 503 `ATTACHMENTS_NOT_CONFIGURED`
  *   • NOT_AUTHENTICATED           — 401
- *   • INVALID                     — 400 `INVALID_ATTACHMENT_REQUEST`
+ *   • INVALID                     — 400 `INVALID_ATTACHMENT_REQUEST`, `ATTACHMENT_HASH_MISMATCH` (not the
+ *                                   certified file), 403 `MESSAGE_CERTIFICATE_INVALID` (after one re-certify)
  *   • UNAVAILABLE                 — anything else (503 temporarily unavailable, 500, unknown)
  */
 export type AttachmentProblemKind =
@@ -586,6 +585,10 @@ const ATTACHMENT_CODES: Readonly<Record<string, AttachmentProblemKind>> = {
   AUTH_REQUIRED: 'NOT_AUTHENTICATED',
   INVALID_ACCESS_TOKEN: 'NOT_AUTHENTICATED',
   INVALID_ATTACHMENT_REQUEST: 'INVALID',
+  // A match-chat file whose bytes are not the certified file, or whose certificate was refused even
+  // after certifying it again once: the file can't go ("This file couldn't be uploaded.").
+  ATTACHMENT_HASH_MISMATCH: 'INVALID',
+  MESSAGE_CERTIFICATE_INVALID: 'INVALID',
 };
 
 /** Classifies a failed attachment call (or an attachment-related chat-turn refusal). Code wins over status. */

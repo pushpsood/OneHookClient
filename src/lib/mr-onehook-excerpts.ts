@@ -1,29 +1,28 @@
 /**
- * Mr.OneHook ephemeral-excerpt selector.
+ * Mr.OneHook context-request selector (the server's `contextRequest`: "search the chat for …").
  *
  * This module is PURE and side-effect free: given a list of already-decrypted, locally-held match
- * messages it chooses a small, bounded set of excerpts to attach to a single authenticated
- * `POST /api/member/product-connection-chat` request. It is the only place that decides WHAT leaves
- * the device as conversational context, so the privacy guarantees live here and are unit-tested in
- * isolation (no React, no network, no storage).
+ * messages it chooses a small, bounded set of messages for the member to review. Nothing chosen here is
+ * sent as text: once the member confirms, the chosen messages are certified by the Chat service
+ * (`CertifyMessages`, purpose `mr_onehook`; OneHookBackend/docs/message-franking.md §7) and only the
+ * certificates go to Mr OneHook, which builds the excerpts itself. The `text` here is what the review
+ * shows: the same `T(m)` Chat certifies.
  *
  * Hard rules enforced here:
- *   • Only readable turns are eligible — undecryptable messages, failed/sending sends, and empty bodies
- *     are excluded and can never become an excerpt.
+ *   • Only readable, VERIFIABLE turns are eligible — undecryptable messages, failed/sending sends, empty
+ *     bodies and messages without a valid franking commitment can never be chosen.
  *   • Every kind is rendered as the shared message text `T(m)` (chat-message-text.ts,
- *     OneHookBackend/docs/chat-message-sharing.md): a photo is `[Photo]`, a location `[Location] …`.
- *     A framed payload (attachment envelope, structured content) never leaves the device as is, and
- *     this path carries text only, never files.
- *   • Nothing but `speaker`, `sentAt` and `text` ever appears on an excerpt. Message IDs, ciphertext,
- *     attachment keys, status and read receipts are intentionally dropped — they must NEVER be sent.
+ *     OneHookBackend/docs/chat-message-sharing.md): a photo is `[Photo]`, a location `[Location] …`,
+ *     a live location its start point (only messages can be certified). This path carries text only,
+ *     never files.
  *   • Count, per-message length and total length are bounded to mirror the server's limits
- *     (EPHEMERAL_CONTEXT_MAX_MESSAGES / _MAX_CHARACTERS / CONTEXT_MAX_INPUT_CHARACTERS) so a request
- *     is never rejected for being too large and the device never over-shares.
+ *     (EPHEMERAL_CONTEXT_MAX_MESSAGES / _MAX_CHARACTERS / CONTEXT_MAX_INPUT_CHARACTERS) so the review
+ *     shows what Mr OneHook will read and the device never over-shares.
  */
 
 import { isAttachmentFrame } from './chat-attachments';
 import { isStructuredFrame } from './chat-structured';
-import { isRenderableFrame, messageText, type LivePositionLookup } from './chat-message-text';
+import { isRenderableFrame, messageText } from './chat-message-text';
 
 /**
  * One already-decrypted candidate turn, normalized to the two facts the selector needs: who spoke
@@ -31,6 +30,7 @@ import { isRenderableFrame, messageText, type LivePositionLookup } from './chat-
  * UI stores decrypted text in a message's `ciphertext` field; see `useChatMessages`).
  */
 export interface SelectableMessage {
+  messageId: string;
   speaker: 'self' | 'match';
   text: string;
   /** Epoch milliseconds. */
@@ -39,10 +39,16 @@ export interface SelectableMessage {
   undecryptable?: boolean;
   /** MessageStatus wire value (e.g. 'SENT', 'FAILED'); FAILED/SENDING turns are excluded. */
   status?: string;
+  /** The message's franking commitment verified on this device; only verifiable turns are eligible. */
+  verifiable?: boolean;
 }
 
-/** A single excerpt exactly as it is serialised into the request — nothing else is ever added. */
+/**
+ * One chosen message as the member reviews it. The `messageId` says which message to certify; Mr
+ * OneHook never receives this object, only the Chat certificate of that message.
+ */
 export interface SelectedExcerpt {
+  messageId: string;
   speaker: 'self' | 'match';
   /** ISO-8601 timestamp. */
   sentAt: string;
@@ -98,6 +104,7 @@ export const UNREADABLE_MESSAGE_PLACEHOLDERS: ReadonlySet<string> = new Set(['[U
  */
 export function isReadableTextTurn(message: SelectableMessage): boolean {
   if (message.undecryptable) return false;
+  if (!message.verifiable) return false;
   if (message.status && EXCLUDED_STATUSES.has(message.status.toUpperCase())) return false;
   const text = message.text?.trim();
   if (!text) return false;
@@ -180,6 +187,7 @@ export function selectEphemeralExcerpts(
     .sort((a, b) => a.timestamp - b.timestamp)
     .map(
       (message): SelectedExcerpt => ({
+        messageId: message.messageId,
         speaker: message.speaker,
         sentAt: new Date(message.timestamp).toISOString(),
         text: message.text,
@@ -194,31 +202,30 @@ export function selectEphemeralExcerpts(
  *
  * The chat view normalizes a sender to the literal `'me'` for the signed-in user and stores the
  * DECRYPTED plaintext in `ciphertext`. This adapter maps that to the selector's speaker/text/time
- * shape, with the text as `T(m)` (a live location at the newest position `livePosition` holds), and
- * drops everything else so no identifier can leak into an excerpt.
+ * shape, with the text as `T(m)` (a live location at its start point, as Chat certifies it), and keeps
+ * whether the message is verifiable.
  */
 export function toSelectableMessages(
   views: readonly {
+    messageId: string;
     senderId: string;
     ciphertext: string;
     timestamp: number;
     undecryptable?: boolean;
     status?: string;
+    verifiable?: boolean;
   }[],
-  livePosition?: LivePositionLookup,
 ): SelectableMessage[] {
   return views.map((view) => {
     const body = view.ciphertext ?? '';
-    const senderIsMe = view.senderId === 'me';
-    const text = isRenderableFrame(body)
-      ? messageText(body, { livePosition: livePosition ? (id) => livePosition(id, senderIsMe) : undefined })
-      : body;
     return {
-      speaker: senderIsMe ? 'self' : 'match',
-      text,
+      messageId: view.messageId,
+      speaker: view.senderId === 'me' ? 'self' : 'match',
+      text: isRenderableFrame(body) ? messageText(body) : body,
       timestamp: view.timestamp,
       undecryptable: view.undecryptable,
       status: view.status,
+      verifiable: view.verifiable === true,
     };
   });
 }

@@ -63,17 +63,19 @@ export const REPORT_STRINGS = {
   alsoBlockHint: 'They won’t be able to contact you or see you.',
 
   // ── Evidence ──
-  evidenceCheckboxLabel: 'Share a decrypted copy of this chat with OneHook Safety',
+  evidenceCheckboxLabel: 'Share a verified copy of this chat with OneHook Safety',
   evidenceNudgeLine: 'Reports with the chat attached are resolved faster and more accurately.',
   evidencePanelHeading: 'What gets shared',
   evidencePanelWhat:
-    'The last 200 messages or the last 30 days of this chat — whichever is smaller. Each message includes its time, who sent it (you or them), and its text.',
+    'The last 200 messages or the last 30 days of this chat — whichever is smaller. OneHook verifies each message first, so our safety team sees exactly what was said, when, and who really sent it (you or them).',
   evidencePanelMedia:
-    'Photos, videos, voice notes and files are shared by type, name and caption, not the files themselves. Locations and contacts are shared in full.',
+    'Photos, videos, voice notes and files are shared by type, name and caption, not the files themselves. Locations and contacts are shared in full; a live location is shared as where it started.',
   evidencePanelNotNotified: 'The other person is not told that you shared the chat.',
   evidencePreviewButton: 'Preview what will be shared',
   evidencePreviewHeading: 'Exactly what will be shared',
-  evidencePreviewEmpty: 'There are no messages in this chat to share.',
+  evidencePreviewEmpty: 'There are no messages in this chat that can be shared.',
+  evidencePreviewUnverifiable:
+    "Some messages can't be verified (for example, ones sent before this update), so they won't be shared.",
   evidencePreviewYou: 'You',
   evidencePreviewThem: 'Them',
 

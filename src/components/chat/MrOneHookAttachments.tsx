@@ -16,6 +16,7 @@ import { askConfirmTitle, askCountPhrase, askExcerptOnlyNotes, type AskShare } f
 import type { SelectedExcerpt } from '../../lib/mr-onehook-excerpts';
 import { trackProps, trackUi, UiElement } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
+import { PartnerRestrictionGate } from '../../lib/chat-timeline';
 
 /**
  * The paperclip of the signed-in Mr OneHook chat. Opens the file picker; every member can select
@@ -380,6 +381,64 @@ export function AskMrOneHookConfirm({
           >
             Share &amp; ask
           </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Chat refused to certify the confirmed messages because the partner doesn't allow their messages with
+ * Mr OneHook (403 `RESTRICTED_BY_PARTNER`; Chat enforces the setting). The member can go on with only
+ * their own messages and files, or cancel. Nothing has been sent to Mr OneHook.
+ */
+export function AskRestrictedByPartner({
+  matchName,
+  hasOwn,
+  onShareOwn,
+  onCancel,
+}: {
+  matchName: string;
+  /** The selection has messages or files of the member's own. */
+  hasOwn: boolean;
+  onShareOwn: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="ask-mr-onehook-restricted-title"
+      data-testid="ask-mr-onehook-restricted"
+    >
+      <div className="w-full max-w-md rounded-2xl border border-accent/40 bg-surface-card p-5 space-y-3 shadow-xl">
+        <h2 id="ask-mr-onehook-restricted-title" className="text-sm font-semibold text-text">
+          {hasOwn ? 'Share only your messages?' : 'These messages can’t be shared'}
+        </h2>
+        <p className="text-[11px] text-text-muted leading-relaxed">
+          {PartnerRestrictionGate.mrOneHookNotice(matchName)}
+          {hasOwn ? ' You can still ask about the messages and files you sent.' : ''}
+        </p>
+        <div className="flex items-center gap-3 pt-1">
+          <button
+            type="button"
+            onClick={onCancel}
+            {...trackProps(UiElement.CHAT_MR_ONEHOOK_CONTEXT_SHARE, { action: 'dismiss' })}
+            className="flex-1 py-2 border border-border text-xs font-semibold rounded-xl hover:bg-surface-hover transition-colors text-text cursor-pointer"
+          >
+            Cancel
+          </button>
+          {hasOwn && (
+            <button
+              type="button"
+              onClick={onShareOwn}
+              {...trackProps(UiElement.CHAT_MR_ONEHOOK_CONTEXT_SHARE)}
+              className="flex-1 py-2 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity cursor-pointer"
+            >
+              Share only mine
+            </button>
+          )}
         </div>
       </div>
     </div>

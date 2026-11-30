@@ -25,6 +25,8 @@ import { dropHookPartners } from '../lib/app-mode';
 import { errorCode, errorMessage, errorStatus } from '../lib/api-errors';
 import { ChatEncryptionManager } from '../lib/chat-encryption';
 import { isUndecryptableMessageError } from '../lib/chat-wire-v2';
+import { inboundMessageView, openInboundMessage } from '../lib/chat-inbound';
+import { sha256Base64Url } from '../lib/message-franking';
 import {
   normalizeReactionSet,
   parseReactionsMap,
@@ -48,7 +50,6 @@ import { ChatApi } from '../api/chat';
 import type { ChatMessageExtended } from '../api/chat';
 import { collectWindowPages } from '../features/moderation/report/window-loader';
 import { evidenceSourceMessage, type SourceMessage } from '../features/moderation/report/window-selection';
-import type { LivePositionLookup } from '../lib/chat-message-text';
 import {
   Coordinates,
   isValidCoordinate,
@@ -521,6 +522,8 @@ interface PendingAttachmentUpload {
   ciphertext: Uint8Array;
   contentKey: string;
   nonce: string;
+  /** Unpadded base64url SHA-256 of the PLAINTEXT file bytes (the envelope's `sha256`). */
+  sha256: string;
   options?: {
     replyToMessageId?: string;
     replyToTimestamp?: number;
@@ -630,6 +633,20 @@ export function useChatMessages(matchId: string, recipientId?: string) {
     [encryptionManager, matchId]
   );
 
+  /**
+   * Opens a received chat MESSAGE: decrypts it and verifies its franking commitment against the real
+   * sender (lib/chat-inbound.ts). Reactions and live-location updates are not franked and keep using
+   * `decryptInbound`.
+   */
+  const openInbound = useCallback(
+    (message: Pick<ChatMessageExtended, 'senderId' | 'ciphertext' | 'commitment'>) =>
+      openInboundMessage(
+        encryptionManager ? (ciphertext) => encryptionManager.openMessage(matchId, ciphertext) : null,
+        { matchId, senderId: message.senderId, ciphertext: message.ciphertext, commitment: message.commitment }
+      ),
+    [encryptionManager, matchId]
+  );
+
   const openReactionsMap = useCallback(
     async (rawJson?: string | null): Promise<Record<string, string>> => {
       const cipherMap = parseReactionsMap(rawJson);
@@ -686,28 +703,14 @@ export function useChatMessages(matchId: string, recipientId?: string) {
       const nextReactions: Record<string, Record<string, string>> = {};
       const processed = await Promise.all(
         result.map(async (message) => {
-          const isMe = message.senderId === myId;
-          const decrypted = await decryptInbound(message.ciphertext);
+          const opened = await openInbound(message);
           if (message.reactions) {
-            const opened = await openReactionsMap(message.reactions);
-            if (Object.keys(opened).length > 0) {
-              nextReactions[message.messageId] = opened;
+            const reactions = await openReactionsMap(message.reactions);
+            if (Object.keys(reactions).length > 0) {
+              nextReactions[message.messageId] = reactions;
             }
           }
-          return {
-            messageId: message.messageId,
-            senderId: isMe ? 'me' : message.senderId,
-            ciphertext: decrypted.text,
-            undecryptable: decrypted.undecryptable,
-            timestamp: message.timestamp,
-            status: message.status,
-            deliveredAt: message.deliveredAt ?? undefined,
-            readAt: message.readAt ?? undefined,
-            contentType: message.contentType ?? undefined,
-            replyToMessageId: message.replyToMessageId ?? undefined,
-            replyToTimestamp: message.replyToTimestamp ?? undefined,
-            reactions: message.reactions ?? undefined,
-          } as ChatMessageView;
+          return inboundMessageView(message, opened, myId);
         })
       );
 
@@ -719,16 +722,16 @@ export function useChatMessages(matchId: string, recipientId?: string) {
     } finally {
       setLoading(false);
     }
-  }, [matchId, myId, decryptInbound, openReactionsMap, refreshChatSettings, encryptionManager, recipientId]);
+  }, [matchId, myId, openInbound, openReactionsMap, refreshChatSettings, encryptionManager, recipientId]);
 
   // Page the FULL evidence window (last 200 messages / 30 days — docs/MODERATION.md §2) for the
-  // optional decrypted-chat share. `getMessages` returns one oldest-first DynamoDB page per call, so
-  // the live `messages` snapshot (a single page) can omit the most recent messages in a long chat.
-  // This pages forward to completeness (capped) and decrypts locally with the SAME path the UI uses,
-  // so the window the reporter previews/uploads is correct. Nothing leaves the device here.
-  // Every readable message is evidence with its `T(m)` text (chat-message-sharing.md); a live location
-  // uses the newest position `livePosition` holds when the member files the report.
-  const loadEvidenceWindow = useCallback(async (livePosition?: LivePositionLookup): Promise<SourceMessage[]> => {
+  // optional chat share. `getMessages` returns one oldest-first DynamoDB page per call, so the live
+  // `messages` snapshot (a single page) can omit the most recent messages in a long chat. This pages
+  // forward to completeness (capped) and opens each message with the SAME path the UI uses, keeping its
+  // franking material: report evidence is the Chat service's certificates of these messages
+  // (message-franking.md §8), so only verifiable ones can go, and a live location is its start point.
+  // Nothing leaves the device here.
+  const loadEvidenceWindow = useCallback(async (): Promise<SourceMessage[]> => {
     if (!matchId) return [];
     const raw = await collectWindowPages<ChatMessageExtended>(
       {
@@ -740,23 +743,23 @@ export function useChatMessages(matchId: string, recipientId?: string) {
     );
     const out: SourceMessage[] = [];
     for (const m of raw) {
-      const decrypted = await decryptInbound(m.ciphertext);
+      const opened = await openInbound(m);
       out.push(
         evidenceSourceMessage(
           {
             messageId: m.messageId,
             timestamp: Number(m.timestamp),
-            ciphertext: decrypted.text,
-            undecryptable: decrypted.undecryptable,
+            ciphertext: opened.text,
+            undecryptable: opened.undecryptable,
             status: m.status,
+            ...(opened.franking ? { franking: opened.franking } : {}),
           },
-          m.senderId === myId,
-          livePosition
+          m.senderId === myId
         )
       );
     }
     return out;
-  }, [matchId, myId, decryptInbound]);
+  }, [matchId, myId, openInbound]);
 
   useEffect(() => {
     void fetchMessages();
@@ -769,31 +772,17 @@ export function useChatMessages(matchId: string, recipientId?: string) {
     const unsubMsg = ChatMessagingApi.subscribeToNewMessages(matchId, (m) => {
       void (async () => {
         const isMe = m.senderId === myId;
-        const decrypted = await decryptInbound(m.ciphertext);
+        const opened = await openInbound(m);
         if (!isMe) setPeerTyping(false);
         if (m.reactions) {
-          const opened = await openReactionsMap(m.reactions);
-          if (Object.keys(opened).length > 0) {
-            setReactionsByMessage((prev) => ({ ...prev, [m.messageId]: opened }));
+          const reactions = await openReactionsMap(m.reactions);
+          if (Object.keys(reactions).length > 0) {
+            setReactionsByMessage((prev) => ({ ...prev, [m.messageId]: reactions }));
           }
         }
         setMessages((prev) => {
           if (prev.some((p) => p.messageId === m.messageId)) return prev;
-          return [
-            ...prev,
-            {
-              messageId: m.messageId,
-              senderId: isMe ? 'me' : m.senderId,
-              ciphertext: decrypted.text,
-              undecryptable: decrypted.undecryptable,
-              timestamp: m.timestamp,
-              status: m.status,
-              contentType: m.contentType ?? undefined,
-              replyToMessageId: m.replyToMessageId ?? undefined,
-              replyToTimestamp: m.replyToTimestamp ?? undefined,
-              reactions: m.reactions ?? undefined,
-            } as ChatMessageView,
-          ];
+          return [...prev, inboundMessageView(m, opened, myId)];
         });
       })();
     });
@@ -861,7 +850,7 @@ export function useChatMessages(matchId: string, recipientId?: string) {
       unsubPresence();
       unsubScreenshots();
     };
-  }, [matchId, myId, decryptInbound, openReactionsMap]);
+  }, [matchId, myId, decryptInbound, openInbound, openReactionsMap]);
 
   // Publish ephemeral presence when open (honoring lastSeenVisibility).
   useEffect(() => {
@@ -891,8 +880,13 @@ export function useChatMessages(matchId: string, recipientId?: string) {
         options.expireSeconds ??
         (chatPrivacy.defaultDisappearingSeconds > 0 ? chatPrivacy.defaultDisappearingSeconds : undefined);
 
-      // Encrypt locally, optimistically render plaintext.
-      const ciphertext = await encryptionManager.encryptMessage(recipientId, matchId, plaintext);
+      // Encrypt and frank locally (the commitment travels with the message; this device keeps the exact
+      // bytes and franking key so it can certify its own message later), optimistically render plaintext.
+      const { ciphertext, commitment, franking } = await encryptionManager.sealMessage(
+        recipientId,
+        matchId,
+        plaintext
+      );
 
       const tempMessage: ChatMessageView = {
         messageId,
@@ -907,7 +901,7 @@ export function useChatMessages(matchId: string, recipientId?: string) {
       setMessages((prev) => [...prev, tempMessage]);
 
       try {
-        const sent = await ChatMessagingApi.sendMessage(matchId, myId || 'me', ciphertext, {
+        const sent = await ChatMessagingApi.sendMessage(matchId, myId || 'me', ciphertext, commitment, {
           ...options,
           ...(expireSeconds ? { expireSeconds } : {}),
         });
@@ -922,6 +916,8 @@ export function useChatMessages(matchId: string, recipientId?: string) {
                   messageId: sent.messageId,
                   timestamp: sent.timestamp,
                   status: MessageStatus.Sent,
+                  verifiable: true,
+                  franking,
                 }
               : m
           )
@@ -964,7 +960,7 @@ export function useChatMessages(matchId: string, recipientId?: string) {
       const pending = pendingUploadsRef.current.get(messageId);
       if (!encryptionManager || !recipientId || !matchId || !cache || !pending) return;
 
-      const { attachment, ciphertext, contentKey, nonce } = pending;
+      const { attachment, ciphertext, contentKey, nonce, sha256 } = pending;
       setAttachmentTransfers((prev) => ({
         ...prev,
         [messageId]: { phase: 'uploading', progress: 0 },
@@ -992,6 +988,7 @@ export function useChatMessages(matchId: string, recipientId?: string) {
           mime: attachment.mime,
           name: attachment.name,
           size: attachment.size,
+          sha256,
         };
         if (attachment.durationMs != null) envelope.durationMs = attachment.durationMs;
         if (attachment.width != null) envelope.width = attachment.width;
@@ -1018,15 +1015,11 @@ export function useChatMessages(matchId: string, recipientId?: string) {
           ...prev,
           [messageId]: { phase: 'sending', progress: 1 },
         }));
-        const messageCiphertext = await encryptionManager.encryptMessage(
-          recipientId,
-          matchId,
-          framed
-        );
+        const sealed = await encryptionManager.sealMessage(recipientId, matchId, framed);
         const expireSeconds =
           pending.options?.expireSeconds ??
           (chatPrivacy.defaultDisappearingSeconds > 0 ? chatPrivacy.defaultDisappearingSeconds : undefined);
-        const sent = await ChatMessagingApi.sendMessage(matchId, myId || 'me', messageCiphertext, {
+        const sent = await ChatMessagingApi.sendMessage(matchId, myId || 'me', sealed.ciphertext, sealed.commitment, {
           contentType:
             attachment.kind === 'image'
               ? 'IMAGE'
@@ -1051,6 +1044,8 @@ export function useChatMessages(matchId: string, recipientId?: string) {
                   messageId: sent.messageId,
                   timestamp: sent.timestamp,
                   status: MessageStatus.Sent,
+                  verifiable: true,
+                  franking: sealed.franking,
                 }
               : m
           )
@@ -1086,6 +1081,9 @@ export function useChatMessages(matchId: string, recipientId?: string) {
       if (!encryptionManager || !recipientId || !matchId) return;
 
       const bytes = new Uint8Array(await attachment.blob.arrayBuffer());
+      // The envelope's `sha256` lets Mr OneHook check that an uploaded match-chat file is exactly the
+      // one in the certified message (message-franking.md §4, §7).
+      const sha256 = await sha256Base64Url(bytes);
       const { ciphertext, contentKey, nonce } = await encryptAttachment(bytes);
       // Reject over-size BEFORE the optimistic bubble appears, so the user sees a clean error rather
       // than a bubble that starts uploading and then fails.
@@ -1098,6 +1096,7 @@ export function useChatMessages(matchId: string, recipientId?: string) {
         ciphertext,
         contentKey: keyMaterial.contentKey,
         nonce: keyMaterial.nonce,
+        sha256,
         options,
       });
 

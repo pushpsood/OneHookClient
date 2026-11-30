@@ -158,9 +158,9 @@ describe('structured-content framing (0x03)', () => {
 
   it('offers a location or contact card to Mr.OneHook as its T(m) excerpt, never as the raw payload', () => {
     const messages = [
-      { speaker: 'self' as const, text: frame({ v: 1, type: 'location', lat: 1, lon: 2 }), timestamp: T0 },
-      { speaker: 'match' as const, text: frame({ v: 1, type: 'contact', displayName: 'X' }), timestamp: T0 + 1 },
-      { speaker: 'match' as const, text: 'see you there', timestamp: T0 + 2 },
+      { messageId: 'a', speaker: 'self' as const, text: frame({ v: 1, type: 'location', lat: 1, lon: 2 }), timestamp: T0, verifiable: true },
+      { messageId: 'b', speaker: 'match' as const, text: frame({ v: 1, type: 'contact', displayName: 'X' }), timestamp: T0 + 1, verifiable: true },
+      { messageId: 'c', speaker: 'match' as const, text: 'see you there', timestamp: T0 + 2, verifiable: true },
     ];
     const result = selectEphemeralExcerpts(messages, { maxMessages: 10 });
     expect(result.excerpts.map((e) => e.text)).toEqual(['[Location] 1,2', '[Contact] X', 'see you there']);

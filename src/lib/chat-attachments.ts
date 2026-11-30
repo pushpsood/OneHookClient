@@ -91,6 +91,12 @@ export interface AttachmentEnvelope {
   thumbnail?: string;
   /** Shown under the media; also the accessible-label fallback when no better text exists. */
   caption?: string;
+  /**
+   * Unpadded base64url SHA-256 of the PLAINTEXT file bytes (before encryption). Every attachment this
+   * build sends carries it; Chat certifies it with the message so Mr OneHook can check that an uploaded
+   * match-chat file is the one in the certified message (OneHookBackend/docs/message-franking.md §4).
+   */
+  sha256?: string;
 }
 
 /** A decoded message body: plain text, an attachment envelope, or structured content (0x03). */
@@ -230,6 +236,7 @@ export function parseAttachmentEnvelope(json: string): AttachmentEnvelope {
   if (typeof raw.height === 'number' && raw.height > 0) envelope.height = raw.height;
   if (typeof raw.thumbnail === 'string' && raw.thumbnail.length > 0) envelope.thumbnail = raw.thumbnail;
   if (typeof raw.caption === 'string' && raw.caption.length > 0) envelope.caption = raw.caption;
+  if (typeof raw.sha256 === 'string' && raw.sha256.length > 0) envelope.sha256 = raw.sha256;
   if (Array.isArray(raw.waveform)) {
     // Defensive clamp: a peer (or a future/misbehaving client) could exceed the caps, and the renderer
     // must never be handed an over-long or out-of-range bucket set.

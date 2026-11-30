@@ -216,6 +216,7 @@ export {
 } from 'onehook-api-client/graphql';
 
 import type { Message } from 'onehook-api-client/graphql';
+import type { FrankingMaterial } from './lib/message-franking';
 
 /** Backward-compat alias — consumers should migrate to `Message`. */
 export type ChatMessageDTO = Message;
@@ -231,6 +232,14 @@ export type ChatMessageDTO = Message;
  */
 export type ChatMessageView = ChatMessageDTO & {
   undecryptable?: boolean;
+  /**
+   * Message franking (lib/message-franking.ts): true when the decrypted bytes match the message's
+   * `commitment` for its real sender and match, so Ask Mr OneHook and Report can have it certified.
+   * Missing or false: the message displays normally but can't be verified.
+   */
+  verifiable?: boolean;
+  /** The exact sealed plaintext bytes and the franking key; present only when `verifiable`. */
+  franking?: FrankingMaterial;
   contentType?: string | null;
   replyToMessageId?: string | null;
   replyToTimestamp?: number | null;

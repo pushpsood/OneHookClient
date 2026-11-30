@@ -1,14 +1,17 @@
 /**
- * Canonical evidence-bundle encoder — golden-vector parity (OneHook moderation Phase 2).
+ * Canonical evidence-bundle encoder, version 2 — golden-vector parity (OneHook moderation with message
+ * franking, OneHookBackend docs/message-franking.md §8).
  *
  * The web encoder MUST reproduce the portal reference's `canonical`, `canonicalBytesHex`,
  * `sha256Hex` and `sha256Base64` byte-for-byte for every contract fixture, or the SHA-256 the
- * client declares at presign won't match what the server and admin viewer recompute.
+ * client declares at presign won't match what the portal recomputes on complete and the admin viewer
+ * recomputes on read. The fixtures are read from the installed `saha-equation-admin-portal-client`.
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
 import {
+  BUNDLE_VERSION,
+  EVIDENCE_WINDOW,
+  buildBundle,
   canonicalString,
   canonicalByteLength,
   canonicalBytes,
@@ -16,26 +19,8 @@ import {
   bundleSha256Base64,
   hexToBase64,
   escapeCanonicalString,
-  type BundleInput,
 } from '../features/moderation/report/evidence-bundle';
-
-const FIXTURE_DIR = new URL('./fixtures/moderation/', import.meta.url).pathname;
-
-interface Fixture {
-  input: BundleInput;
-  canonical: string;
-  canonicalByteLength: number;
-  canonicalBytesHex: string;
-  sha256Hex: string;
-  sha256Base64: string;
-}
-
-function loadFixtures(): { name: string; fx: Fixture }[] {
-  return readdirSync(FIXTURE_DIR)
-    .filter((f) => f.startsWith('bundle-') && f.endsWith('.json'))
-    .sort()
-    .map((name) => ({ name, fx: JSON.parse(readFileSync(join(FIXTURE_DIR, name), 'utf8')) as Fixture }));
-}
+import { EVIDENCE_FIXTURE_DIR, certificateItems, loadEvidenceFixtures } from './support/evidence-fixtures';
 
 function toHex(bytes: Uint8Array): string {
   let out = '';
@@ -43,31 +28,37 @@ function toHex(bytes: Uint8Array): string {
   return out;
 }
 
-describe('canonical evidence bundle — golden fixtures', () => {
-  const fixtures = loadFixtures();
+describe('canonical evidence bundle v2 — golden fixtures from saha-equation-admin-portal-client', () => {
+  const fixtures = loadEvidenceFixtures();
 
-  it('finds all four contract fixtures', () => {
-    expect(fixtures.map((f) => f.name)).toEqual([
-      'bundle-basic.json',
-      'bundle-empty.json',
-      'bundle-escaping.json',
-      'bundle-tiebreak-media.json',
-    ]);
+  it('reads every bundle fixture from the installed portal SDK', () => {
+    expect(EVIDENCE_FIXTURE_DIR).toMatch(/node_modules\/saha-equation-admin-portal-client\/contract-fixtures\/moderation$/);
+    expect(fixtures.map((f) => f.name)).toEqual(['bundle-basic.json', 'bundle-escaping.json', 'bundle-kinds.json']);
   });
 
   for (const { name, fx } of fixtures) {
     describe(name, () => {
+      it('is version 2 with the certificates and no plain-text messages', () => {
+        expect(fx.bundle.v).toBe(BUNDLE_VERSION);
+        expect(Object.keys(fx.bundle)).toEqual(['v', 'reportId', 'conversationId', 'window', 'certificates']);
+        expect(fx.bundle.window).toEqual(EVIDENCE_WINDOW);
+      });
+      it('reproduces the bundle object', () => {
+        expect(buildBundle(fx.input)).toEqual(fx.bundle);
+      });
       it('reproduces the canonical string', () => {
         expect(canonicalString(fx.input)).toBe(fx.canonical);
       });
       it('reproduces the canonical byte length', () => {
         expect(canonicalByteLength(fx.input)).toBe(fx.canonicalByteLength);
+        expect(fx.presign.sizeBytes).toBe(fx.canonicalByteLength);
       });
       it('reproduces the canonical bytes (hex)', () => {
         expect(toHex(canonicalBytes(fx.input))).toBe(fx.canonicalBytesHex);
       });
       it('reproduces sha256Hex', async () => {
         expect(await bundleSha256Hex(fx.input)).toBe(fx.sha256Hex);
+        expect(fx.presign.sha256).toBe(fx.sha256Hex);
       });
       it('reproduces sha256Base64', async () => {
         expect(await bundleSha256Base64(fx.input)).toBe(fx.sha256Base64);
@@ -75,8 +66,21 @@ describe('canonical evidence bundle — golden fixtures', () => {
       it('hexToBase64(sha256Hex) === sha256Base64', () => {
         expect(hexToBase64(fx.sha256Hex)).toBe(fx.sha256Base64);
       });
+      it('presign messageCount and complete messageIds are the certified items', () => {
+        const items = fx.input.certificates.flatMap(certificateItems);
+        expect(items).toEqual(fx.items);
+        expect(fx.presign.messageCount).toBe(items.length);
+        expect(fx.complete.messageIds).toEqual(items.map((i) => i.messageId));
+      });
     });
   }
+
+  it('keeps the certificates in certification order (never re-sorted)', () => {
+    const kinds = fixtures.find((f) => f.name === 'bundle-kinds.json')!.fx;
+    expect(kinds.input.certificates).toHaveLength(2);
+    const reversed = { ...kinds.input, certificates: [...kinds.input.certificates].reverse() };
+    expect(canonicalString(reversed)).not.toBe(kinds.canonical);
+  });
 });
 
 describe('canonical string escaping', () => {

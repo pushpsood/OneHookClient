@@ -1,49 +1,37 @@
 /**
- * Canonical evidence-bundle format for the web client (OneHook moderation Phase 2).
+ * Canonical evidence-bundle format, version 2, for the web client (OneHook moderation Phase 2 with
+ * message franking: OneHookBackend/docs/message-franking.md §8).
  *
- * The reporter's device decrypts the last-N chat locally and uploads a copy (docs/MODERATION.md §2).
- * iOS, Android and web MUST all produce BYTE-IDENTICAL canonical JSON so the SHA-256 the client
- * declares at presign matches the hash the server recomputes on complete and the admin viewer
- * recomputes on read.
+ * The bundle no longer carries text the app wrote. It carries the Chat service's message certificates
+ * (`CertifyMessages`, `purpose: "report"`) for the evidence window, unchanged, so a reporter cannot make
+ * up messages or change what someone said. iOS, Android and web MUST all produce BYTE-IDENTICAL
+ * canonical JSON so the SHA-256 the client declares at presign matches the hash the portal recomputes
+ * on complete and the admin viewer recomputes on read.
  *
  * This is the web port of the portal reference implementation
  * (OneHookAdminPortal/features/moderation/api/evidence-bundle.ts). The ONLY difference is hashing:
  * the browser has no `node:crypto`, so SHA-256 is computed with the Web Crypto API (SubtleCrypto)
- * and is therefore asynchronous. The canonical string / escaping / sort logic is identical, and the
- * golden fixtures (features/moderation/contract-fixtures/*.json) are reused verbatim as test vectors.
+ * and is therefore asynchronous. The golden fixtures ship in `saha-equation-admin-portal-client`
+ * (`contract-fixtures/moderation/bundle-*.json`) and are the test vectors
+ * (src/tests/report-evidence-bundle.test.ts).
  *
- * CANONICAL RULES (identical across platforms):
+ * CANONICAL RULES (identical across platforms; features/moderation/README.md "Canonical bundle format,
+ * version 2"):
  *  - UTF-8 JSON, NO whitespace anywhere.
- *  - Object keys appear in a FIXED order (never alphabetical, never insertion order):
- *      top level : v, reportId, conversationId, window, messages, attachments
- *      window    : maxMessages, maxDays
- *      message   : messageId, sentAt, senderSide, text
- *  - `v` is the number 1; window.maxMessages / window.maxDays are JSON numbers (no quotes).
- *  - messages are sorted by sentAt (ISO-8601 UTC ms; lexicographic == chronological) then messageId
- *    (lexicographic by UTF-16 code unit). Sorting is applied canonically regardless of input order.
- *  - String escaping (STANDARD JSON, specified exactly so every platform agrees):
- *      escape only  "  and  \
- *      control chars < 0x20: use the short escapes \b \f \n \r \t; any OTHER control char is
- *        \u00XX with LOWERCASE hex (e.g. \u0000, \u001f).
- *      do NOT escape '/'; do NOT escape non-ASCII (emoji, accents travel as raw UTF-8); do NOT
- *        escape DEL (0x7f) or anything >= 0x20.
+ *  - Keys in THIS order: {"v":2,"reportId":…,"conversationId":…,"window":{"maxMessages":…,"maxDays":…},
+ *    "certificates":[…]}. No `messages`, no `attachments` (version 1 is removed).
+ *  - `v`, `window.maxMessages`, `window.maxDays` are JSON numbers.
+ *  - `certificates` are the `CertifyMessages` certificate strings, unchanged, in the order they were
+ *    certified (oldest chunk first). Never re-sorted.
+ *  - String escaping: escape only `"` and `\`; control chars < 0x20 use `\b \f \n \r \t`, any other is
+ *    `\u00XX` with LOWERCASE hex; do NOT escape '/', non-ASCII (raw UTF-8) or DEL (0x7f).
  */
 
 /** The evidence window (docs/MODERATION.md §9.3): last 200 messages OR 30 days, whichever is smaller. */
 export const EVIDENCE_WINDOW = { maxMessages: 200, maxDays: 30 } as const;
 
-/** Bundle format version. Bump only with a documented migration; clients pin on it. */
-export const BUNDLE_VERSION = 1 as const;
-
-export type SenderSide = 'reporter' | 'reported';
-
-export interface BundleMessage {
-  messageId: string;
-  /** ISO-8601 UTC with millisecond precision, e.g. "2026-10-26T12:34:56.789Z". */
-  sentAt: string;
-  senderSide: SenderSide;
-  text: string;
-}
+/** Bundle format version. Version 1 (plain-text messages) is removed. */
+export const BUNDLE_VERSION = 2 as const;
 
 export interface EvidenceWindow {
   maxMessages: number;
@@ -55,18 +43,17 @@ export interface EvidenceBundle {
   reportId: string;
   conversationId: string;
   window: EvidenceWindow;
-  messages: BundleMessage[];
-  attachments: string[];
+  /** Chat message certificates (compact JWS), in certification order. */
+  certificates: string[];
 }
 
 export interface BundleInput {
   reportId: string;
   conversationId: string;
-  messages: BundleMessage[];
+  /** Chat message certificates (`purpose: "report"`), in certification order. */
+  certificates: readonly string[];
   /** Defaults to EVIDENCE_WINDOW. */
   window?: EvidenceWindow;
-  /** Opaque attachment refs (empty unless the reporter opted into media). Default []. */
-  attachments?: string[];
 }
 
 const HEX = '0123456789abcdef';
@@ -94,18 +81,7 @@ export function escapeCanonicalString(s: string): string {
   return out + '"';
 }
 
-/** Canonical message order: sentAt then messageId, both lexicographic (UTF-16 code unit). */
-export function sortMessages(messages: readonly BundleMessage[]): BundleMessage[] {
-  return [...messages].sort((a, b) => {
-    if (a.sentAt < b.sentAt) return -1;
-    if (a.sentAt > b.sentAt) return 1;
-    if (a.messageId < b.messageId) return -1;
-    if (a.messageId > b.messageId) return 1;
-    return 0;
-  });
-}
-
-/** Build the fully-formed, canonically-ordered bundle object from loose input. */
+/** Build the fully-formed bundle object. Certificates keep their order. */
 export function buildBundle(input: BundleInput): EvidenceBundle {
   return {
     v: BUNDLE_VERSION,
@@ -114,8 +90,7 @@ export function buildBundle(input: BundleInput): EvidenceBundle {
     window: input.window
       ? { maxMessages: input.window.maxMessages, maxDays: input.window.maxDays }
       : { ...EVIDENCE_WINDOW },
-    messages: sortMessages(input.messages),
-    attachments: input.attachments ? [...input.attachments] : [],
+    certificates: [...input.certificates],
   };
 }
 
@@ -128,22 +103,13 @@ export function canonicalString(input: BundleInput | EvidenceBundle): string {
   const b = isBundle(input) ? input : buildBundle(input);
   const esc = escapeCanonicalString;
   const window = `{"maxMessages":${b.window.maxMessages},"maxDays":${b.window.maxDays}}`;
-  const messages = sortMessages(b.messages)
-    .map(
-      (m) =>
-        `{"messageId":${esc(m.messageId)},"sentAt":${esc(m.sentAt)},"senderSide":${esc(
-          m.senderSide
-        )},"text":${esc(m.text)}}`
-    )
-    .join(',');
-  const attachments = (b.attachments ?? []).map((a) => esc(a)).join(',');
+  const certificates = b.certificates.map((c) => esc(c)).join(',');
   return (
     `{"v":${BUNDLE_VERSION}` +
     `,"reportId":${esc(b.reportId)}` +
     `,"conversationId":${esc(b.conversationId)}` +
     `,"window":${window}` +
-    `,"messages":[${messages}]` +
-    `,"attachments":[${attachments}]}`
+    `,"certificates":[${certificates}]}`
   );
 }
 

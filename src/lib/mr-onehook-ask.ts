@@ -13,6 +13,13 @@
  * too (at most 3, 5 MiB each, in a type Mr OneHook reads); a file that cannot go is still shared as its
  * excerpt. Without Pro an attachment is shared as its excerpt only.
  *
+ * Message franking (OneHookBackend/docs/message-franking.md §7): only VERIFIABLE messages can be selected
+ * (their franking commitment checked out when this device opened them); any other readable message is
+ * listed but refused with "This message can't be verified". On confirm the messages are certified by
+ * the Chat service and only the certificates go to Mr OneHook; each match-chat file goes with a
+ * certificate for its one message. A live location is its start point, because only messages can be
+ * certified.
+ *
  * The rules (what can be selected, the limits, what is sent) are pure and unit-tested here; ChatView
  * owns the mode and the telemetry. Nothing in this module touches the network or storage, except the
  * small in-memory record of matches whose history Mr OneHook may not use (see the end of the file).
@@ -20,8 +27,17 @@
 import { useSyncExternalStore } from 'react';
 import type { ExcerptSpeaker } from 'onehook-mr-onehook-client';
 import { decodeMessagePlaintext, type AttachmentEnvelope } from './chat-attachments';
-import { readableMessageText, type LivePositionLookup } from './chat-message-text';
+import { readableMessageText } from './chat-message-text';
 import { DEFAULT_EXCERPT_BOUNDS, type SelectedExcerpt } from './mr-onehook-excerpts';
+import type { FrankingMaterial } from './message-franking';
+import {
+  CANT_BE_VERIFIED_COPY,
+  CertificatePurpose,
+  certifiableMessage,
+  certifyMessages,
+  type CertifiableMessage,
+  type CertifyDeps,
+} from './message-certify';
 
 /** The limits of one question: the excerpt limits mirror the server's (30 messages, 12,000 characters). */
 export interface AskLimits {
@@ -59,6 +75,11 @@ export interface AskCandidate {
   file?: AttachmentEnvelope;
   /** Why the attachment cannot be uploaded (only when files are offered in this environment). */
   fileExcluded?: AskFileExclusion;
+  /**
+   * What Chat certifies for this message. Absent: the message can't be verified (no valid commitment),
+   * so it is listed but cannot be selected.
+   */
+  certifiable?: CertifiableMessage;
 }
 
 /** The parts of a chat message (`useChatMessages`) the rules read. */
@@ -70,6 +91,9 @@ export interface AskMessageView {
   timestamp: number;
   undecryptable?: boolean;
   status?: string;
+  /** The franking commitment verified when this device opened the message. */
+  verifiable?: boolean;
+  franking?: FrankingMaterial;
 }
 
 export interface AskCandidateOptions {
@@ -78,8 +102,6 @@ export interface AskCandidateOptions {
   /** Attachment files can be uploaded (Mr OneHook Pro is available in this environment). */
   filesAllowed: boolean;
   limits: Pick<AskLimits, 'maxMessageCharacters' | 'maxFileBytes'>;
-  /** The newest live-share position this device holds, for a live location's `T(m)`. */
-  livePosition?: LivePositionLookup;
 }
 
 // The types Mr OneHook reads (mr-onehook-pro.md, "Attachments"): images, Office documents and PDF, text,
@@ -114,6 +136,10 @@ export function mrOneHookReadsAttachment(envelope: Pick<AttachmentEnvelope, 'mim
 /**
  * The message as something that can be selected, or null when it has nothing Mr OneHook may see.
  *
+ * Its text is `T(m)` exactly as Chat certifies it (a live location at its start point). A readable
+ * message that is not verifiable is still a candidate, without `certifiable`, so the select mode can say
+ * "This message can't be verified" instead of silently leaving it out.
+ *
  * Every readable message is a candidate, whatever its kind; never one this device could not decrypt, a
  * failed or sending one, an empty one or a "can't be shown" placeholder (`readableMessageText`). Its
  * excerpt is `T(m)`. When files are offered, an attachment also carries the file Pro would upload, or
@@ -122,7 +148,8 @@ export function mrOneHookReadsAttachment(envelope: Pick<AttachmentEnvelope, 'mim
  * messages and never reach this function.
  */
 export function askCandidate(message: AskMessageView, options: AskCandidateOptions): AskCandidate | null {
-  const text = readableMessageText(message, options.livePosition);
+  // No live-position lookup: a live location is its start point, the only position Chat can certify.
+  const text = readableMessageText(message);
   if (text === null) return null;
   let attachment: AttachmentEnvelope | undefined;
   try {
@@ -133,6 +160,8 @@ export function askCandidate(message: AskMessageView, options: AskCandidateOptio
   }
   const speaker: ExcerptSpeaker = message.senderId === 'me' ? 'self' : 'match';
   const candidate: AskCandidate = { messageId: message.messageId, speaker, timestamp: message.timestamp };
+  const certifiable = certifiableMessage(message);
+  if (certifiable) candidate.certifiable = certifiable;
   if (options.historyAllowed) {
     const trimmed = text.trim();
     const max = options.limits.maxMessageCharacters;
@@ -232,6 +261,7 @@ export function toggleAskSelection(
   }
   const candidate = candidates.get(messageId);
   if (!candidate) return { outcome: 'refused', selected: [...selected], notice: 'This message can’t be selected.' };
+  if (!candidate.certifiable) return { outcome: 'refused', selected: [...selected], notice: CANT_BE_VERIFIED_COPY };
   if (!candidate.text && !candidate.file) {
     const notice = candidate.fileExcluded === 'unsupported_type' ? ASK_FILE_TYPE_COPY : ASK_FILE_TOO_LARGE_COPY;
     return { outcome: 'refused', selected: [...selected], notice };
@@ -298,14 +328,19 @@ export function buildAskShare(
 ): AskShare {
   const picked = selected
     .map((id) => candidates.get(id))
-    .filter((c): c is AskCandidate => Boolean(c))
+    .filter((c): c is AskCandidate => Boolean(c?.certifiable))
     .sort((a, b) => a.timestamp - b.timestamp);
   const share: AskShare = { excerpts: [], files: [], shortened: [], excerptOnly: [] };
   for (const c of picked) {
     if (c.text) {
       // Exactly the three fields the request carries.
       if (c.shortened) share.shortened.push(share.excerpts.length);
-      share.excerpts.push({ speaker: c.speaker, sentAt: new Date(c.timestamp).toISOString(), text: c.text });
+      share.excerpts.push({
+        messageId: c.messageId,
+        speaker: c.speaker,
+        sentAt: new Date(c.timestamp).toISOString(),
+        text: c.text,
+      });
     }
     if (!c.attachment) continue;
     let reason: AskExcerptOnlyReason | null = null;
@@ -377,6 +412,48 @@ export function askConfirmTitle(share: Pick<AskShare, 'excerpts' | 'files'>): st
   if (f === 0) return m === 1 ? 'Ask Mr OneHook about this message?' : `Ask Mr OneHook about these ${m} messages?`;
   if (m === 0 && f === 1) return 'Ask Mr OneHook about this file?';
   return `Ask Mr OneHook about these ${askCountPhrase(m, f)}?`;
+}
+
+/** The share with only the member's own messages and files (the partner restricts Mr OneHook). */
+export function ownMessagesOnly(share: AskShare): AskShare {
+  const keep = share.excerpts.map((e, i) => ({ e, i })).filter(({ e }) => e.speaker === 'self');
+  const kept = new Set(keep.map(({ e }) => e.messageId));
+  return {
+    excerpts: keep.map(({ e }) => e),
+    shortened: keep.filter(({ i }) => share.shortened.includes(i)).map((_, j) => j),
+    files: share.files.filter((f) => f.sender === 'self'),
+    excerptOnly: share.excerptOnly.filter((x) => kept.has(x.messageId)),
+  };
+}
+
+/** True when nothing of the share is left to send. */
+export function isEmptyShare(share: Pick<AskShare, 'excerpts' | 'files'>): boolean {
+  return share.excerpts.length === 0 && share.files.length === 0;
+}
+
+/** The messages of `share.excerpts` as Chat certifies them, oldest first. */
+export function askCertifiable(
+  share: Pick<AskShare, 'excerpts'>,
+  candidates: ReadonlyMap<string, AskCandidate>,
+): CertifiableMessage[] {
+  return share.excerpts
+    .map((e) => candidates.get(e.messageId)?.certifiable)
+    .filter((c): c is CertifiableMessage => Boolean(c));
+}
+
+/**
+ * Certifies the confirmed messages for Mr OneHook (`purpose: "mr_onehook"`). At most 30 messages are
+ * selectable, so this is one certificate; `dropped` are messages Chat could not verify.
+ *
+ * @throws {CertifyError} (RESTRICTED_BY_PARTNER when the partner restricts Mr OneHook, and the rest).
+ */
+export async function certifyForMrOneHook(
+  matchId: string,
+  messages: readonly CertifiableMessage[],
+  deps: CertifyDeps = {},
+): Promise<{ certificates: string[]; dropped: string[] }> {
+  const result = await certifyMessages(matchId, CertificatePurpose.MR_ONEHOOK, messages, deps);
+  return { certificates: result.certificates.map((c) => c.certificate), dropped: result.dropped };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

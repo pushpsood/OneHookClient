@@ -1,13 +1,16 @@
 /**
- * Evidence window selection + category rules (OneHook moderation Phase 2).
+ * Evidence window selection + category rules (OneHook moderation Phase 2, with message franking: only
+ * verifiable messages can be certified, so only they are in the window).
  */
 import { describe, it, expect } from 'vitest';
 import {
   evidenceSourceMessage,
   selectEvidenceWindow,
   toIsoUtcMillis,
+  unverifiableInWindow,
   type SourceMessage,
 } from '../features/moderation/report/window-selection';
+import { fakeFranking } from './support/franking';
 import { frameAttachment } from '../lib/chat-attachments';
 import { frameStructuredContent } from '../lib/chat-structured';
 import {
@@ -22,8 +25,12 @@ const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.parse('2026-10-26T12:00:00.000Z');
 
 function msg(id: string, offsetMs: number, side: 'reporter' | 'reported', text: string | null): SourceMessage {
-  return { messageId: id, sentAtMs: NOW + offsetMs, senderSide: side, text };
+  return { messageId: id, sentAtMs: NOW + offsetMs, senderSide: side, text, franking: fakeFranking(text ?? '') };
 }
+
+/** What the preview shows of each window item (the proof material is checked separately). */
+const shown = (items: ReturnType<typeof selectEvidenceWindow>) =>
+  items.map(({ messageId, sentAt, senderSide, text }) => ({ messageId, sentAt, senderSide, text }));
 
 describe('selectEvidenceWindow', () => {
   it('sorts oldest-first by sentAt then messageId and maps to ISO-8601 UTC ms', () => {
@@ -35,12 +42,14 @@ describe('selectEvidenceWindow', () => {
       { nowMs: NOW }
     );
     expect(out.map((m) => m.messageId)).toEqual(['a', 'b']);
-    expect(out[0]).toEqual({
+    expect(shown(out)[0]).toEqual({
       messageId: 'a',
       sentAt: toIsoUtcMillis(NOW - 2000),
       senderSide: 'reporter',
       text: 'first',
     });
+    // What Chat certifies: the message's sort key and its franking material.
+    expect(out[0].certifiable).toEqual({ messageId: 'a', timestamp: NOW - 2000, franking: fakeFranking('first') });
     // ISO format has millisecond precision and a Z suffix
     expect(out[0].sentAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
   });
@@ -51,6 +60,13 @@ describe('selectEvidenceWindow', () => {
       { nowMs: NOW }
     );
     expect(out.map((m) => m.messageId)).toEqual(['a', 'b']);
+  });
+
+  it('skips messages that cannot be verified (no franking material), and counts them for the preview', () => {
+    const unverified: SourceMessage = { messageId: 'old', sentAtMs: NOW - 2000, senderSide: 'reported', text: 'before franking' };
+    const out = selectEvidenceWindow([unverified, msg('ok', -1000, 'reporter', 'keep me')], { nowMs: NOW });
+    expect(out.map((m) => m.messageId)).toEqual(['ok']);
+    expect(unverifiableInWindow([unverified, msg('ok', -1000, 'reporter', 'keep me')], { nowMs: NOW })).toBe(1);
   });
 
   it('skips undecryptable and system (null text) messages', () => {
@@ -100,16 +116,18 @@ describe('selectEvidenceWindow', () => {
       { nowMs: NOW }
     );
     expect(out.map((m) => m.messageId)).toEqual(['photo', 'voice', 'file', 'live', 'card']);
-    for (const m of out) expect(Object.keys(m)).toEqual(['messageId', 'sentAt', 'senderSide', 'text']);
+    for (const m of shown(out)) expect(Object.keys(m)).toEqual(['messageId', 'sentAt', 'senderSide', 'text']);
   });
 
-  it('evidenceSourceMessage (loader and fallback): T(m) for every readable kind, null for none', () => {
+  it('evidenceSourceMessage (loader and fallback): T(m) as Chat certifies it (live location = start point), with franking', () => {
     const at = NOW - 1000;
     const m = (messageId: string, ciphertext: string, over: Record<string, unknown> = {}) => ({
       messageId,
       timestamp: at,
       ciphertext,
       status: 'READ',
+      verifiable: true,
+      franking: fakeFranking(ciphertext),
       ...over,
     });
     const photo = frameAttachment({
@@ -119,23 +137,26 @@ describe('selectEvidenceWindow', () => {
       v: 1, type: 'live_location', sessionId: 'abcdefgh-1234', startedAt: at, expiresAt: at + 60_000, lat: 1, lon: 2,
     });
     const contact = frameStructuredContent({ v: 1, type: 'contact', displayName: 'Asha Rao', phones: [{ value: '+91 1' }] });
-    const newest = (id: string, mine: boolean) => (id === 'abcdefgh-1234' && !mine ? { lat: 1.5, lon: 2.5 } : undefined);
     const rows = [
-      evidenceSourceMessage(m('t', 'hello'), true, newest),
-      evidenceSourceMessage(m('p', photo), false, newest),
-      evidenceSourceMessage(m('l', live), false, newest),
-      evidenceSourceMessage(m('c', contact), true, newest),
-      evidenceSourceMessage(m('x', '', { undecryptable: true }), false, newest),
-      evidenceSourceMessage(m('f', 'unsent', { status: 'FAILED' }), true, newest),
+      evidenceSourceMessage(m('t', 'hello'), true),
+      evidenceSourceMessage(m('p', photo), false),
+      evidenceSourceMessage(m('l', live), false),
+      evidenceSourceMessage(m('c', contact), true),
+      evidenceSourceMessage(m('x', '', { undecryptable: true }), false),
+      evidenceSourceMessage(m('f', 'unsent', { status: 'FAILED' }), true),
+      evidenceSourceMessage(m('u', 'not verifiable', { verifiable: false }), false),
     ];
     expect(rows.map((r) => [r.messageId, r.senderSide, r.text])).toEqual([
       ['t', 'reporter', 'hello'],
       ['p', 'reported', '[Photo] look'],
-      ['l', 'reported', '[Live location] 1.5,2.5'],
+      ['l', 'reported', '[Live location] 1,2'],
       ['c', 'reporter', '[Contact] Asha Rao · +91 1'],
       ['x', 'reported', null],
       ['f', 'reporter', null],
+      ['u', 'reported', 'not verifiable'],
     ]);
+    expect(rows.find((r) => r.messageId === 'u')?.franking).toBeUndefined();
+    expect(rows.find((r) => r.messageId === 'f')?.franking).toBeUndefined();
     const out = selectEvidenceWindow(rows, { nowMs: NOW });
     expect(out.map((r) => r.messageId)).toEqual(['c', 'l', 'p', 't']);
     expect(JSON.stringify(out)).not.toContain('SECRETKEY');

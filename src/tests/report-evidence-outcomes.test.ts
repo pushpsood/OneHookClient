@@ -25,6 +25,7 @@ import {
 import { ReportCategory } from '../features/moderation/report/categories';
 import type { CreateReportResponse } from '../api/rest';
 import type { SourceMessage } from '../features/moderation/report/window-selection';
+import { fakeCertify, fakeFranking } from './support/franking';
 
 const NOW = Date.parse('2026-10-26T12:00:00.000Z');
 
@@ -40,8 +41,8 @@ const okReport = (over: Partial<CreateReportResponse> = {}): CreateReportRespons
 });
 
 const messages = (): SourceMessage[] => [
-  { messageId: 'm1', sentAtMs: NOW - 2000, senderSide: 'reporter', text: 'hello' },
-  { messageId: 'm2', sentAtMs: NOW - 1000, senderSide: 'reported', text: 'stop messaging me' },
+  { messageId: 'm1', sentAtMs: NOW - 2000, senderSide: 'reporter', text: 'hello', franking: fakeFranking('hello') },
+  { messageId: 'm2', sentAtMs: NOW - 1000, senderSide: 'reported', text: 'stop messaging me', franking: fakeFranking('stop messaging me') },
 ];
 
 const withEvidence = (over: Partial<ReportSubmission> = {}): ReportSubmission => ({
@@ -111,6 +112,7 @@ describe('submitReport — evidence outcomes (fix 1)', () => {
       evidence: presignFailingTransport(409, 'EVIDENCE_ALREADY_COMPLETED'),
       telemetry: ((e: string) => events.push(e)) as SubmitDeps['telemetry'],
       nowMs: () => NOW,
+      certify: fakeCertify(),
     };
     const res = await submitReport(withEvidence(), deps);
     expect(res.evidenceOutcome).toBe('attached');
@@ -123,6 +125,7 @@ describe('submitReport — evidence outcomes (fix 1)', () => {
       createReport: async () => okReport(),
       evidence: completeResultTransport(200, { evidenceId: 'ev', status: 'recorded', idempotent: true }),
       nowMs: () => NOW,
+      certify: fakeCertify(),
     };
     const res = await submitReport(withEvidence(), deps);
     expect(res.evidenceOutcome).toBe('attached');
@@ -140,6 +143,7 @@ describe('submitReport — evidence outcomes (fix 1)', () => {
       evidence: presignFailingTransport(status as number, code as string),
       telemetry: ((e: string) => events.push(e)) as SubmitDeps['telemetry'],
       nowMs: () => NOW,
+      certify: fakeCertify(),
     };
     const res = await submitReport(withEvidence(), deps);
     expect(res.evidenceOutcome).toBe('terminal');
@@ -152,6 +156,7 @@ describe('submitReport — evidence outcomes (fix 1)', () => {
       createReport: async () => okReport(),
       evidence: presignFailingTransport(500, 'INTERNAL'),
       nowMs: () => NOW,
+      certify: fakeCertify(),
     };
     const res = await submitReport(withEvidence(), deps);
     expect(res.reportId).toBeTruthy();
@@ -170,6 +175,7 @@ describe('submit telemetry ordering (fix 3)', () => {
       evidence: completeResultTransport(200, { evidenceId: 'ev', status: 'recorded', idempotent: false }),
       telemetry: ((e: string) => seq.push(e)) as SubmitDeps['telemetry'],
       nowMs: () => NOW,
+      certify: fakeCertify(),
     };
     await submitReport(withEvidence(), deps);
     expect(seq.indexOf('created')).toBeLessThan(seq.indexOf('report.submit_with_evidence'));
@@ -186,6 +192,7 @@ describe('submit telemetry ordering (fix 3)', () => {
       },
       telemetry: ((e: string) => seq.push(e)) as SubmitDeps['telemetry'],
       nowMs: () => NOW,
+      certify: fakeCertify(),
     };
     await submitReport(withEvidence({ shareEvidence: false, messages: undefined }), deps);
     expect(seq).toEqual(['created', 'report.submit_without_evidence']);
@@ -200,6 +207,7 @@ describe('submit telemetry ordering (fix 3)', () => {
       },
       telemetry: ((e: string) => seq.push(e)) as SubmitDeps['telemetry'],
       nowMs: () => NOW,
+      certify: fakeCertify(),
     };
     await expect(submitReport(withEvidence(), deps)).rejects.toBe(err);
     expect(seq).toEqual(['report.submit_failed']);

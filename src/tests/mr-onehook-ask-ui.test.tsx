@@ -6,18 +6,33 @@
  *     are faked): which messages can be selected, the limits, a match whose history may not be used,
  *     Free vs Pro, the confirmation (nothing is sent before it; "Don't share" sends nothing), the
  *     upload of files after confirming, and the hand-off to the Mr OneHook chat;
+ *   - message franking: only verifiable messages can be selected ("This message can't be verified");
+ *     on confirm the messages are certified by Chat (CertifyMessages, purpose mr_onehook) and each file
+ *     with a certificate for its one message; RESTRICTED_BY_PARTNER offers "Share only mine" or Cancel;
+ *     PROOF_INVALID drops the message;
  *   - the Mr OneHook chat with that hand-off (the real MrOneHookChatBody and useMrOneHookChat, only the
- *     network faked): the exact request body (`ephemeralMessageContext` with `userConfirmed: true`, plus
- *     `attachmentIds`), and a 403 MESSAGE_CONTEXT_NOT_ALLOWED;
+ *     network faked): the exact request body (`ephemeralMessageContext` with the certificates and
+ *     `userConfirmed: true`, plus `attachmentIds`), MESSAGE_CERTIFICATE_INVALID (certify again once), a
+ *     403 MESSAGE_CONTEXT_NOT_ALLOWED, and the server-requested context (`contextRequest`) answered with
+ *     certificates, RESTRICTED_BY_PARTNER included;
  *   - the telemetry id and value of every control (resolved as the delegated click listener does).
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AttachmentKind, AttachmentStatus, MrOneHookPlan } from 'onehook-mr-onehook-client';
 import { mrOneHookClient } from '../api/external-sdk-clients';
+import { ChatApi } from '../api/chat';
+import { CertifyMessagesBadRequestError, ForbiddenError, type CertifyMessagesRequest } from 'onehook-api-client';
+import { fakeFranking } from './support/franking';
+import { CANT_BE_VERIFIED_COPY } from '../lib/message-certify';
 import { MatchConversation, MrOneHookChatBody, type AskHandoff } from '../features/chat/ChatView';
 import { ToastProvider } from '../components/common/Toast';
-import { MESSAGE_HISTORY_NOT_ALLOWED_COPY, useMrOneHookChat } from '../lib/mr-onehook';
+import {
+  MESSAGE_CERTIFICATE_INVALID_COPY,
+  MESSAGE_HISTORY_NOT_ALLOWED_COPY,
+  useMrOneHookChat,
+  type ConfirmedMessages,
+} from '../lib/mr-onehook';
 import { CHAT_WALLPAPERS } from '../lib/chat-appearance';
 import { FREE_PLAN_FALLBACK_LIMITS, type MrOneHookPlanContext } from '../lib/mr-onehook-pro';
 import { uiInteractionFromTarget } from '../lib/analytics/uiTracking';
@@ -106,7 +121,7 @@ vi.mock('../api/calls', async (importOriginal) => {
 });
 vi.mock('../hooks/use-live-locations', () => {
   const state = { sessions: {} };
-  return { useLiveLocations: () => state };
+  return { useLiveLocations: () => state, useNow: () => Date.now() };
 });
 vi.mock('../hooks/use-live-sharing', () => {
   const snapshot = { shares: {}, ended: {}, lowPower: false };
@@ -144,7 +159,10 @@ type View = {
   timestamp: number;
   status: string;
   undecryptable?: boolean;
+  verifiable?: boolean;
+  franking?: ReturnType<typeof fakeFranking>;
 };
+/** A chat message as the hook holds it: verifiable (its franking commitment checked out) by default. */
 const view = (messageId: string, senderId: string, ciphertext: string, timestamp: number, over: Partial<View> = {}): View => ({
   messageId,
   matchId: MATCH,
@@ -152,6 +170,7 @@ const view = (messageId: string, senderId: string, ciphertext: string, timestamp
   ciphertext,
   timestamp,
   status: 'READ',
+  ...(over.undecryptable || over.verifiable === false ? {} : { verifiable: true, franking: fakeFranking(ciphertext) }),
   ...over,
 });
 
@@ -191,6 +210,11 @@ const dialog = () => screen.getByRole('dialog');
 
 let uploadSpy: ReturnType<typeof vi.spyOn>;
 let chatSpy: ReturnType<typeof vi.spyOn>;
+let certifySpy: ReturnType<typeof vi.spyOn>;
+/** The certificate the fake Chat returns for a list of message ids. */
+const certFor = (ids: string[]) => `eyJhbGciOiJFUzI1NiJ9.${ids.join('_')}.c2ln`;
+const certifiedIds = () =>
+  certifySpy.mock.calls.map((c) => (c[0] as CertifyMessagesRequest).proofs.map((p) => p.messageId));
 
 beforeAll(() => {
   Element.prototype.scrollIntoView = vi.fn();
@@ -221,6 +245,12 @@ beforeEach(() => {
       attachment: { attachmentId: `att-${n}`, status: AttachmentStatus.READY, kind: AttachmentKind.DOCUMENT },
     };
   }) as never);
+  certifySpy = vi.spyOn(ChatApi, 'certifyMessages').mockImplementation(async (req: CertifyMessagesRequest) => ({
+    $metadata: {},
+    certificate: certFor(req.proofs.map((p) => p.messageId)),
+    expiresAt: T0 + 900_000,
+    items: [],
+  }));
   chatSpy = vi.spyOn(mrOneHookClient, 'productConnectionChat').mockImplementation((async () => ({
     $metadata: {},
     reply: 'Sounds like a yes to Friday.',
@@ -325,7 +355,11 @@ describe('the limits, in the bar', () => {
     await act(async () => {
       fireEvent.click(within(dialog()).getByRole('button', { name: 'Share & ask' }));
     });
-    expect(onAsk).toHaveBeenCalledWith({ items: [], excerpts: [{ speaker: 'self', sentAt: iso(T0), text: '[File: video.mov]' }] });
+    expect(onAsk).toHaveBeenCalledWith({
+      items: [],
+      excerpts: [{ messageId: 'big', speaker: 'self', sentAt: iso(T0), text: '[File: video.mov]' }],
+      context: { certificates: [certFor(['big'])], historyTruncated: true, recertify: expect.any(Function) },
+    });
     expect(uploadSpy).not.toHaveBeenCalled();
     expect(fake.resolveBlob).not.toHaveBeenCalled();
   });
@@ -416,9 +450,10 @@ describe('Free plan', () => {
     expect(onAsk).toHaveBeenCalledWith({
       items: [],
       excerpts: [
-        { speaker: 'match', sentAt: iso(T0 + 60_000), text: 'Dinner at 8 on Friday?' },
-        { speaker: 'match', sentAt: iso(T0 + 360_000), text: '[File: ticket.pdf]' },
+        { messageId: 'reply', speaker: 'match', sentAt: iso(T0 + 60_000), text: 'Dinner at 8 on Friday?' },
+        { messageId: 'ticket', speaker: 'match', sentAt: iso(T0 + 360_000), text: '[File: ticket.pdf]' },
       ],
+      context: { certificates: [certFor(['reply', 'ticket'])], historyTruncated: true, recertify: expect.any(Function) },
     });
     expect(uploadSpy).not.toHaveBeenCalled();
     expect(fake.resolveBlob).not.toHaveBeenCalled();
@@ -482,6 +517,7 @@ describe('the confirmation', () => {
     expect(uploadSpy).not.toHaveBeenCalled();
     expect(fake.resolveBlob).not.toHaveBeenCalled();
     expect(chatSpy).not.toHaveBeenCalled();
+    expect(certifySpy).not.toHaveBeenCalled();
     expect(onAsk).not.toHaveBeenCalled();
 
     const share = within(confirm).getByRole('button', { name: 'Share & ask' });
@@ -493,13 +529,30 @@ describe('the confirmation', () => {
     // The file was decrypted on this device and uploaded once, as the match's file from Riya.
     expect(fake.resolveBlob).toHaveBeenCalledWith(envelope(), MATCH);
     expect(uploadSpy).toHaveBeenCalledTimes(1);
-    expect(uploadSpy.mock.calls[0][0]).toMatchObject({ matchId: MATCH, sender: 'match', fileName: 'ticket.pdf' });
+    // With the three match-chat headers: the match, the message and a certificate for that one message.
+    expect(uploadSpy.mock.calls[0][0]).toMatchObject({
+      matchId: MATCH,
+      messageId: 'ticket',
+      certificate: certFor(['ticket']),
+      fileName: 'ticket.pdf',
+    });
+    expect(uploadSpy.mock.calls[0][0]).not.toHaveProperty('sender');
+    // Chat certified the excerpts (purpose mr_onehook, oldest first), then the file's message on its own.
+    expect(certifiedIds()).toEqual([['hi', 'reply', 'ticket'], ['ticket']]);
+    expect((certifySpy.mock.calls[0][0] as CertifyMessagesRequest).purpose).toBe('mr_onehook');
+    expect((certifySpy.mock.calls[0][0] as CertifyMessagesRequest).proofs[0]).toEqual({
+      messageId: 'hi',
+      timestamp: T0,
+      plaintext: Buffer.from('Hi Riya!').toString('base64'),
+      frankingKey: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
+    });
     const handoff = onAsk.mock.calls[0][0] as AskHandoff;
     expect(handoff.excerpts).toEqual([
-      { speaker: 'self', sentAt: iso(T0), text: 'Hi Riya!' },
-      { speaker: 'match', sentAt: iso(T0 + 60_000), text: 'Dinner at 8 on Friday?' },
-      { speaker: 'match', sentAt: iso(T0 + 360_000), text: '[File: ticket.pdf]' },
+      { messageId: 'hi', speaker: 'self', sentAt: iso(T0), text: 'Hi Riya!' },
+      { messageId: 'reply', speaker: 'match', sentAt: iso(T0 + 60_000), text: 'Dinner at 8 on Friday?' },
+      { messageId: 'ticket', speaker: 'match', sentAt: iso(T0 + 360_000), text: '[File: ticket.pdf]' },
     ]);
+    expect(handoff.context?.certificates).toEqual([certFor(['hi', 'reply', 'ticket'])]);
     expect(handoff.items).toHaveLength(1);
     expect(handoff.items[0]).toMatchObject({ attachmentId: 'att-1', status: 'ready', origin: { matchId: MATCH, sender: 'match' } });
     // Still nothing asked: the question comes next, in the Mr OneHook chat.
@@ -518,7 +571,8 @@ describe('the confirmation', () => {
     });
     expect(onAsk).toHaveBeenCalledWith({
       items: [],
-      excerpts: [{ speaker: 'match', sentAt: iso(T0 + 60_000), text: 'Dinner at 8 on Friday?' }],
+      excerpts: [{ messageId: 'reply', speaker: 'match', sentAt: iso(T0 + 60_000), text: 'Dinner at 8 on Friday?' }],
+      context: { certificates: [certFor(['reply'])], historyTruncated: true, recertify: expect.any(Function) },
     });
     expect(uploadSpy).not.toHaveBeenCalled();
   });
@@ -540,6 +594,7 @@ describe('the confirmation', () => {
     expect(uploadSpy).not.toHaveBeenCalled();
     expect(fake.resolveBlob).not.toHaveBeenCalled();
     expect(chatSpy).not.toHaveBeenCalled();
+    expect(certifySpy).not.toHaveBeenCalled();
   });
 
   it('marks a shortened message', () => {
@@ -687,9 +742,16 @@ describe('the message menu: Copy and Ask Mr.OneHook (required on web, catalog 1.
 // ─────────────────────────────────────────────────────────────────────────────
 
 const EXCERPTS: SelectedExcerpt[] = [
-  { speaker: 'self', sentAt: iso(T0), text: 'Hi Riya!' },
-  { speaker: 'match', sentAt: iso(T0 + 60_000), text: 'Dinner at 8 on Friday?' },
+  { messageId: 'hi', speaker: 'self', sentAt: iso(T0), text: 'Hi Riya!' },
+  { messageId: 'reply', speaker: 'match', sentAt: iso(T0 + 60_000), text: 'Dinner at 8 on Friday?' },
 ];
+const CERT = certFor(['hi', 'reply']);
+const context = (over: Partial<ConfirmedMessages> = {}): ConfirmedMessages => ({
+  certificates: [CERT],
+  historyTruncated: true,
+  recertify: async () => [certFor(['hi', 'reply', 'again'])],
+  ...over,
+});
 const READY_FILE: PendingAttachment = {
   localId: 'l-1',
   name: 'ticket.pdf',
@@ -737,7 +799,7 @@ async function ask(text: string) {
 
 describe('the Mr OneHook chat: the confirmed messages go with the next question', () => {
   it('shows what goes with the question; needs a question; sends ephemeralMessageContext with userConfirmed: true once', async () => {
-    renderMrOneHook({ items: [], excerpts: EXCERPTS }, FREE);
+    renderMrOneHook({ items: [], excerpts: EXCERPTS, context: context() }, FREE);
     const about = await screen.findByTestId('mr-onehook-asking-about');
     expect(about.textContent).toContain('Asking about 2 messages');
     expect(about.textContent).toContain('Hi Riya! · Dinner at 8 on Friday?');
@@ -753,15 +815,14 @@ describe('the Mr OneHook chat: the confirmed messages go with the next question'
       message: 'Is she free on Friday?',
       matchId: MATCH,
       contextOptions: { includeProfile: true, includeMessageHistory: true },
+      // Only Chat's certificates: Mr OneHook builds the excerpts (speaker, time, text) from them.
       ephemeralMessageContext: {
-        excerpts: [
-          { speaker: 'self', sentAt: iso(T0), text: 'Hi Riya!' },
-          { speaker: 'match', sentAt: iso(T0 + 60_000), text: 'Dinner at 8 on Friday?' },
-        ],
+        certificates: [CERT],
         historyTruncated: true,
         userConfirmed: true,
       },
     });
+    expect(JSON.stringify(body)).not.toContain('Dinner at 8');
     await screen.findByText('Sounds like a yes to Friday.');
     expect(screen.queryByTestId('mr-onehook-asking-about')).toBeNull();
 
@@ -772,7 +833,7 @@ describe('the Mr OneHook chat: the confirmed messages go with the next question'
   });
 
   it('Pro: messages and files together send ephemeralMessageContext and attachmentIds', async () => {
-    renderMrOneHook({ items: [READY_FILE], excerpts: EXCERPTS }, PRO);
+    renderMrOneHook({ items: [READY_FILE], excerpts: EXCERPTS, context: context() }, PRO);
     await screen.findByTestId('mr-onehook-asking-about');
     expect(screen.getByTestId('mr-onehook-attachment-chips').textContent).toContain('ticket.pdf');
     await ask('What time is the flight?');
@@ -781,12 +842,12 @@ describe('the Mr OneHook chat: the confirmed messages go with the next question'
       message: 'What time is the flight?',
       matchId: MATCH,
       attachmentIds: ['att-9'],
-      ephemeralMessageContext: { excerpts: EXCERPTS, historyTruncated: true, userConfirmed: true },
+      ephemeralMessageContext: { certificates: [CERT], historyTruncated: true, userConfirmed: true },
     });
   });
 
   it('removing them (chat.mr_onehook_context_share dismiss) sends the question without them', async () => {
-    renderMrOneHook({ items: [], excerpts: EXCERPTS });
+    renderMrOneHook({ items: [], excerpts: EXCERPTS, context: context() });
     const remove = await screen.findByRole('button', { name: 'Remove the shared messages' });
     expect(uiInteractionFromTarget(remove)).toEqual({ elementId: 'chat.mr_onehook_context_share', action: 'dismiss' });
     fireEvent.click(remove);
@@ -799,12 +860,279 @@ describe('the Mr OneHook chat: the confirmed messages go with the next question'
     chatSpy.mockImplementationOnce((async () => {
       throw Object.assign(new Error('forbidden'), { $metadata: { httpStatusCode: 403 }, error: 'MESSAGE_CONTEXT_NOT_ALLOWED' });
     }) as never);
-    renderMrOneHook({ items: [], excerpts: EXCERPTS }, FREE);
+    renderMrOneHook({ items: [], excerpts: EXCERPTS, context: context() }, FREE);
     await screen.findByTestId('mr-onehook-asking-about');
     await ask('Is she free on Friday?');
     expect(await screen.findByText(MESSAGE_HISTORY_NOT_ALLOWED_COPY)).toBeTruthy();
     expect(screen.queryByTestId('mr-onehook-asking-about')).toBeNull();
     expect(field().value).toBe('Is she free on Friday?');
     expect(isMessageHistoryNotAllowed(MATCH)).toBe(true);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Message franking: what can be certified, and Chat's answers
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** How `callSdk` hands a Chat error to the app (ApiError with the SDK exception as details). */
+async function chatError(status: number, code: string, extra: Record<string, unknown> = {}) {
+  const { toApiError } = await import('../api/sdk-client');
+  const sdk =
+    status === 400
+      ? new CertifyMessagesBadRequestError({ $metadata: { httpStatusCode: 400 }, message: code, error: code, code, ...extra })
+      : new ForbiddenError({ $metadata: { httpStatusCode: status }, message: code, error: code, code });
+  return toApiError(sdk);
+}
+
+describe('message franking in the select mode', () => {
+  it('a message that can’t be verified is listed but refused, with "This message can’t be verified"', () => {
+    fake.messages = [
+      view('old', 'peer-1', 'sent before franking', T0, { verifiable: false }),
+      view('new', 'peer-1', 'franked', T0 + 1000),
+    ];
+    renderMatch();
+    fireEvent.click(entry());
+    fireEvent.click(checkbox(/sent before franking/));
+    expect(checkbox(/sent before franking/).getAttribute('aria-checked')).toBe('false');
+    expect(bar().textContent).toContain(CANT_BE_VERIFIED_COPY);
+    fireEvent.click(checkbox(/franked/));
+    expect(checkbox(/franked/).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('a live location is confirmed as its start point (what Chat certifies)', () => {
+    fake.messages = [
+      view(
+        'live',
+        'peer-1',
+        frameStructuredContent({ v: 1, type: 'live_location', sessionId: 'abcdefgh-1234', startedAt: T0, expiresAt: T0 + 3_600_000, lat: 12.97, lon: 77.59 }),
+        T0
+      ),
+    ];
+    renderMatch();
+    fireEvent.click(entry());
+    fireEvent.click(screen.getAllByRole('checkbox')[0]);
+    fireEvent.click(askButton());
+    const text = within(dialog()).getByTestId('ask-mr-onehook-confirm-items').querySelector('li p')!.textContent;
+    expect(text).toBe('[Live location] 12.97,77.59');
+  });
+
+  it('RESTRICTED_BY_PARTNER offers sharing only your own messages (chat.mr_onehook_context_share submit)', async () => {
+    const restricted = await chatError(403, 'RESTRICTED_BY_PARTNER');
+    certifySpy.mockImplementationOnce(async () => {
+      throw restricted;
+    });
+    renderMatch(FREE);
+    fireEvent.click(entry());
+    fireEvent.click(checkbox(/Hi Riya/));
+    fireEvent.click(checkbox(/Dinner at 8/));
+    fireEvent.click(askButton());
+    await act(async () => {
+      fireEvent.click(within(dialog()).getByRole('button', { name: 'Share & ask' }));
+    });
+    const offer = await screen.findByTestId('ask-mr-onehook-restricted');
+    expect(offer.textContent).toContain('Riya doesn’t allow sharing their messages or files with Mr.OneHook.');
+    expect(onAsk).not.toHaveBeenCalled();
+    const mine = within(offer).getByRole('button', { name: 'Share only mine' });
+    const cancel = within(offer).getByRole('button', { name: 'Cancel' });
+    expect(uiInteractionFromTarget(mine)).toEqual({ elementId: 'chat.mr_onehook_context_share', action: 'submit' });
+    expect(uiInteractionFromTarget(cancel)).toEqual({ elementId: 'chat.mr_onehook_context_share', action: 'dismiss' });
+    await act(async () => {
+      fireEvent.click(mine);
+    });
+    await waitFor(() => expect(onAsk).toHaveBeenCalledTimes(1));
+    expect(certifiedIds()).toEqual([['hi', 'reply'], ['hi']]);
+    expect(onAsk.mock.calls[0][0]).toMatchObject({
+      excerpts: [{ messageId: 'hi', speaker: 'self', text: 'Hi Riya!' }],
+      context: { certificates: [certFor(['hi'])] },
+    });
+  });
+
+  it('RESTRICTED_BY_PARTNER with only their messages: Cancel (dismiss) ends it and nothing is sent', async () => {
+    const restricted = await chatError(403, 'RESTRICTED_BY_PARTNER');
+    certifySpy.mockImplementation(async () => {
+      throw restricted;
+    });
+    renderMatch(FREE);
+    fireEvent.click(entry());
+    fireEvent.click(checkbox(/Dinner at 8/));
+    fireEvent.click(askButton());
+    await act(async () => {
+      fireEvent.click(within(dialog()).getByRole('button', { name: 'Share & ask' }));
+    });
+    const offer = await screen.findByTestId('ask-mr-onehook-restricted');
+    expect(within(offer).queryByRole('button', { name: 'Share only mine' })).toBeNull();
+    fireEvent.click(within(offer).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByTestId('ask-mr-onehook-restricted')).toBeNull();
+    expect(screen.queryByTestId('ask-mr-onehook-bar')).toBeNull();
+    expect(onAsk).not.toHaveBeenCalled();
+    expect(chatSpy).not.toHaveBeenCalled();
+  });
+
+  it('PROOF_INVALID drops that message and certifies the rest once more', async () => {
+    const invalid = await chatError(400, 'PROOF_INVALID', { index: 1 });
+    certifySpy.mockImplementationOnce(async () => {
+      throw invalid;
+    });
+    renderMatch(FREE);
+    fireEvent.click(entry());
+    fireEvent.click(checkbox(/Hi Riya/));
+    fireEvent.click(checkbox(/Dinner at 8/));
+    fireEvent.click(askButton());
+    await act(async () => {
+      fireEvent.click(within(dialog()).getByRole('button', { name: 'Share & ask' }));
+    });
+    await waitFor(() => expect(onAsk).toHaveBeenCalledTimes(1));
+    expect(certifiedIds()).toEqual([['hi', 'reply'], ['hi']]);
+    expect((onAsk.mock.calls[0][0] as AskHandoff).excerpts.map((e) => e.messageId)).toEqual(['hi']);
+    // It is no longer offered as verifiable.
+    fireEvent.click(entry());
+    fireEvent.click(checkbox(/Dinner at 8/));
+    expect(bar().textContent).toContain(CANT_BE_VERIFIED_COPY);
+  });
+
+  it('NOT_A_PARTICIPANT stops: nothing is handed over', async () => {
+    const gone = await chatError(403, 'NOT_A_PARTICIPANT');
+    certifySpy.mockImplementation(async () => {
+      throw gone;
+    });
+    renderMatch(FREE);
+    fireEvent.click(entry());
+    fireEvent.click(checkbox(/Dinner at 8/));
+    fireEvent.click(askButton());
+    await act(async () => {
+      fireEvent.click(within(dialog()).getByRole('button', { name: 'Share & ask' }));
+    });
+    await waitFor(() => expect(bar().textContent).toContain('This conversation is no longer available.'));
+    expect(onAsk).not.toHaveBeenCalled();
+  });
+});
+
+describe('the Mr OneHook chat: certificates Mr OneHook refuses', () => {
+  const refused = () =>
+    Object.assign(new Error('forbidden'), { $metadata: { httpStatusCode: 403 }, error: 'MESSAGE_CERTIFICATE_INVALID' });
+
+  it('403 MESSAGE_CERTIFICATE_INVALID certifies the same messages again once and resends', async () => {
+    chatSpy.mockImplementationOnce((async () => {
+      throw refused();
+    }) as never);
+    const recertify = vi.fn(async () => ['fresh.cert.x']);
+    renderMrOneHook({ items: [], excerpts: EXCERPTS, context: context({ recertify }) }, FREE);
+    await screen.findByTestId('mr-onehook-asking-about');
+    await ask('Is she free on Friday?');
+    await screen.findByText('Sounds like a yes to Friday.');
+    expect(recertify).toHaveBeenCalledTimes(1);
+    expect(chatSpy).toHaveBeenCalledTimes(2);
+    expect((chatSpy.mock.calls[0][0] as { ephemeralMessageContext: { certificates: string[] } }).ephemeralMessageContext.certificates).toEqual([CERT]);
+    expect((chatSpy.mock.calls[1][0] as { ephemeralMessageContext: { certificates: string[] } }).ephemeralMessageContext.certificates).toEqual(['fresh.cert.x']);
+  });
+
+  it('refused again: an error, and no third try', async () => {
+    chatSpy.mockImplementation((async () => {
+      throw refused();
+    }) as never);
+    const recertify = vi.fn(async () => ['fresh.cert.x']);
+    renderMrOneHook({ items: [], excerpts: EXCERPTS, context: context({ recertify }) }, FREE);
+    await screen.findByTestId('mr-onehook-asking-about');
+    await ask('Is she free on Friday?');
+    expect(await screen.findByText(MESSAGE_CERTIFICATE_INVALID_COPY)).toBeTruthy();
+    expect(recertify).toHaveBeenCalledTimes(1);
+    expect(chatSpy).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the server-requested context (contextRequest) is answered with certificates', () => {
+  const SELECTION: SelectedExcerpt[] = [
+    { messageId: 'hi', speaker: 'self', sentAt: iso(T0), text: 'Hi Riya!' },
+    { messageId: 'reply', speaker: 'match', sentAt: iso(T0 + 60_000), text: 'Dinner at 8 on Friday?' },
+  ];
+  function ContextChat({ certify }: { certify: (ids: readonly string[]) => Promise<{ certificates: string[]; dropped: string[] }> }) {
+    const chat = useMrOneHookChat({
+      userId: '',
+      scope: { type: 'match', matchId: MATCH },
+      resolveLocalExcerpts: () => ({ excerpts: SELECTION, historyTruncated: false }),
+      certifyContext: certify,
+    });
+    return <MrOneHookChatBody chat={chat} wallpaper={CHAT_WALLPAPERS[0]} pro={FREE} matchName="Riya" scopeType="connection" />;
+  }
+  const needsContext = () =>
+    chatSpy.mockImplementationOnce((async () => ({
+      $metadata: {},
+      reply: 'Let me look at your chat.',
+      mood: 'Thinking',
+      needsMoreContext: true,
+      contextRequest: { requestId: '44444444-4444-4444-8444-444444444444', searchTerms: ['friday'], maxMessages: 8 },
+      contextUsed: {},
+      requestId: 'r1',
+    })) as never);
+
+  it('the review shows the local T(m); approving certifies exactly those messages and sends only certificates', async () => {
+    needsContext();
+    const certify = vi.fn(async (ids: readonly string[]) => ({ certificates: [certFor([...ids])], dropped: [] }));
+    render(
+      <ToastProvider>
+        <ContextChat certify={certify} />
+      </ToastProvider>
+    );
+    await ask('When is dinner?');
+    expect(await screen.findByText('Dinner at 8 on Friday?')).toBeTruthy();
+    expect(certify).not.toHaveBeenCalled();
+    const approve = screen.getByRole('button', { name: 'Share & continue' });
+    expect(uiInteractionFromTarget(approve)).toEqual({ elementId: 'chat.mr_onehook_context_share', action: 'submit' });
+    await act(async () => {
+      fireEvent.click(approve);
+    });
+    await screen.findByText('Sounds like a yes to Friday.');
+    expect(certify).toHaveBeenCalledWith(['hi', 'reply']);
+    expect(chatSpy.mock.calls[1][0]).toMatchObject({
+      message: 'When is dinner?',
+      contextRequestId: '44444444-4444-4444-8444-444444444444',
+      ephemeralMessageContext: { certificates: [certFor(['hi', 'reply'])], historyTruncated: false, userConfirmed: true },
+    });
+  });
+
+  it('RESTRICTED_BY_PARTNER (now enforced by Chat): offers only your own messages; "Share only mine" sends those', async () => {
+    const { CertifyError } = await import('../lib/message-certify');
+    needsContext();
+    const certify = vi
+      .fn(async (ids: readonly string[]) => ({ certificates: [certFor([...ids])], dropped: [] as string[] }))
+      .mockRejectedValueOnce(new CertifyError('RESTRICTED_BY_PARTNER', 403));
+    render(
+      <ToastProvider>
+        <ContextChat certify={certify} />
+      </ToastProvider>
+    );
+    await ask('When is dinner?');
+    await act(async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Share & continue' }));
+    });
+    expect(await screen.findByText('Riya doesn’t allow sharing their messages or files with Mr.OneHook.')).toBeTruthy();
+    expect(screen.queryByText('Dinner at 8 on Friday?')).toBeNull();
+    expect(chatSpy).toHaveBeenCalledTimes(1);
+    const mine = screen.getByRole('button', { name: 'Share only mine' });
+    expect(uiInteractionFromTarget(mine)).toEqual({ elementId: 'chat.mr_onehook_context_share', action: 'submit' });
+    await act(async () => {
+      fireEvent.click(mine);
+    });
+    await screen.findByText('Sounds like a yes to Friday.');
+    expect(certify.mock.calls.map((c) => c[0])).toEqual([['hi', 'reply'], ['hi']]);
+    expect(chatSpy.mock.calls[1][0]).toMatchObject({
+      ephemeralMessageContext: { certificates: [certFor(['hi'])], historyTruncated: true, userConfirmed: true },
+    });
+  });
+
+  it('"Don’t share" (dismiss) sends nothing', async () => {
+    needsContext();
+    const certify = vi.fn(async () => ({ certificates: ['x.y.z'], dropped: [] }));
+    render(
+      <ToastProvider>
+        <ContextChat certify={certify} />
+      </ToastProvider>
+    );
+    await ask('When is dinner?');
+    const dont = await screen.findByRole('button', { name: 'Don’t share' });
+    expect(uiInteractionFromTarget(dont)).toEqual({ elementId: 'chat.mr_onehook_context_share', action: 'dismiss' });
+    fireEvent.click(dont);
+    expect(certify).not.toHaveBeenCalled();
+    expect(chatSpy).toHaveBeenCalledTimes(1);
   });
 });

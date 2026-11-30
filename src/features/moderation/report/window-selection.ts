@@ -1,30 +1,32 @@
 /**
- * Evidence window selection (OneHook moderation Phase 2, docs/MODERATION.md §2, §9.3).
+ * Evidence window selection (OneHook moderation Phase 2, docs/MODERATION.md §2, §9.3, with message
+ * franking: OneHookBackend/docs/message-franking.md §8).
  *
- * Builds the exact set of messages that will be shared as decrypted evidence: the most recent 200
- * messages within the last 30 days (whichever cap bites first), oldest first in the bundle (per the
- * canonical sort rule). Every readable message is included with the shared message text `T(m)` as its
- * text (OneHookBackend/docs/chat-message-sharing.md, "Report evidence"): photos, videos, voice notes and
- * files by type, name and caption, locations and contacts in full. System and undecryptable messages are
- * skipped; messages from other conversations are never seen here because the caller only ever passes
- * ONE conversation's history.
+ * Builds the exact set of messages that will be certified for a report: the most recent 200 VERIFIABLE
+ * messages within the last 30 days (whichever cap bites first), oldest first. Report evidence is the
+ * Chat service's certificates of these messages, so only a message whose franking commitment verified
+ * when this device opened it can be included; the others are counted so the preview can say they
+ * can't be verified. Each item's `text` is the shared message text `T(m)` the Chat service certifies
+ * (OneHookBackend/docs/chat-message-sharing.md, "Report evidence"): photos, videos, voice notes and files
+ * by type, name and caption, locations and contacts in full, a live location as its start point. System
+ * and undecryptable messages are skipped; messages from other conversations are never seen here because
+ * the caller only ever passes ONE conversation's history.
  *
  * Pure and deterministic so it can be unit-tested without a browser or the network. `nowMs` is
  * injected (defaults to Date.now) so the 30-day cutoff is testable.
  */
-import type { BundleMessage, SenderSide } from './evidence-bundle';
-import { EVIDENCE_WINDOW, sortMessages } from './evidence-bundle';
-import {
-  isRenderableFrame,
-  messageText,
-  readableMessageText,
-  type LivePositionLookup,
-} from '../../../lib/chat-message-text';
+import { EVIDENCE_WINDOW } from './evidence-bundle';
+import { isRenderableFrame, messageText, readableMessageText } from '../../../lib/chat-message-text';
+import { certifiableMessage, type CertifiableMessage } from '../../../lib/message-certify';
+import type { FrankingMaterial } from '../../../lib/message-franking';
+
+/** Who sent a message, from the reporter's side (the preview's "You" / "Them"). */
+export type SenderSide = 'reporter' | 'reported';
 
 /** A single decrypted source message as the chat UI already holds it (via the E2EE hook). */
 export interface SourceMessage {
   messageId: string;
-  /** Epoch milliseconds the message was sent. */
+  /** Epoch milliseconds the message was sent (its timestamp, the sort key Chat certifies by). */
   sentAtMs: number;
   senderSide: SenderSide;
   /**
@@ -34,12 +36,27 @@ export interface SourceMessage {
   text: string | null;
   /** True when the envelope could not be decrypted on this device; such messages are skipped. */
   undecryptable?: boolean;
+  /** The exact sealed bytes and franking key, present only when the commitment verified. */
+  franking?: FrankingMaterial;
+}
+
+/** One message of the evidence window: what the preview shows and what Chat certifies. */
+export interface EvidenceWindowItem {
+  messageId: string;
+  /** ISO-8601 UTC with millisecond precision, for the preview. */
+  sentAt: string;
+  sentAtMs: number;
+  senderSide: SenderSide;
+  /** `T(m)`, as Chat certifies it. */
+  text: string;
+  /** The proof material for `CertifyMessages`. */
+  certifiable: CertifiableMessage;
 }
 
 /**
  * Maps one decrypted chat message to an evidence source message, with `T(m)` as its text (null when it
- * has no readable content). Used by both the full-window loader and the chat's snapshot fallback, so the
- * two can never disagree. A live location uses the newest position `livePosition` holds now.
+ * has no readable content) and its franking material. Used by both the full-window loader and the
+ * chat's snapshot fallback, so the two can never disagree. A live location is its start point.
  */
 export function evidenceSourceMessage(
   message: {
@@ -49,17 +66,21 @@ export function evidenceSourceMessage(
     ciphertext: string;
     undecryptable?: boolean;
     status?: string | null;
+    verifiable?: boolean;
+    franking?: FrankingMaterial;
   },
-  senderIsMe: boolean,
-  livePosition?: LivePositionLookup
+  senderIsMe: boolean
 ): SourceMessage {
-  return {
+  const source: SourceMessage = {
     messageId: message.messageId,
     sentAtMs: Number(message.timestamp),
     senderSide: senderIsMe ? 'reporter' : 'reported',
-    text: readableMessageText({ ...message, senderId: senderIsMe ? 'me' : 'peer' }, livePosition),
+    text: readableMessageText({ ...message, senderId: senderIsMe ? 'me' : 'peer' }),
     undecryptable: message.undecryptable,
   };
+  const settled = !message.status || !['SENDING', 'FAILED'].includes(String(message.status).toUpperCase());
+  if (message.franking && message.verifiable !== false && settled) source.franking = message.franking;
+  return source;
 }
 
 export interface WindowOptions {
@@ -75,59 +96,73 @@ export function toIsoUtcMillis(epochMs: number): string {
   return new Date(epochMs).toISOString();
 }
 
+interface Readable extends SourceMessage {
+  text: string;
+}
+
+/** Readable messages (rendered as `T(m)`) within the last `maxDays`. */
+function readableInWindow(messages: readonly SourceMessage[], opts: WindowOptions): Readable[] {
+  const maxDays = opts.maxDays ?? EVIDENCE_WINDOW.maxDays;
+  const nowMs = opts.nowMs ?? Date.now();
+  const cutoffMs = nowMs - maxDays * MS_PER_DAY;
+  return messages
+    .map((m) => (typeof m.text === 'string' && isRenderableFrame(m.text) ? { ...m, text: messageText(m.text) } : m))
+    .filter(
+      (m): m is Readable =>
+        !m.undecryptable && typeof m.text === 'string' && !isFramedNonText(m.text) && m.sentAtMs >= cutoffMs
+    );
+}
+
+function byTime(a: SourceMessage, b: SourceMessage): number {
+  if (a.sentAtMs !== b.sentAtMs) return a.sentAtMs - b.sentAtMs;
+  if (a.messageId < b.messageId) return -1;
+  if (a.messageId > b.messageId) return 1;
+  return 0;
+}
+
 /**
- * Select and map the evidence window.
+ * Select the evidence window.
  *
- *  1. Drop undecryptable messages and messages with no text (system). A framed attachment or structured
- *     payload that reaches this function is rendered as its `T(m)`, never kept as is.
+ *  1. Drop undecryptable messages and messages with no text (system), and any message that is not
+ *     verifiable (it can never be certified). A framed attachment or structured payload is rendered as
+ *     its `T(m)`, never kept as is.
  *  2. Drop anything older than `maxDays` before `nowMs` (30-day cap).
  *  3. Keep only the most recent `maxMessages` (200-message cap).
- *  4. Return them oldest-first, canonically sorted (sentAt then messageId), mapped to BundleMessage.
+ *  4. Return them oldest-first (sentAt, then messageId).
  */
 export function selectEvidenceWindow(
   messages: readonly SourceMessage[],
   opts: WindowOptions = {}
-): BundleMessage[] {
+): EvidenceWindowItem[] {
   const maxMessages = opts.maxMessages ?? EVIDENCE_WINDOW.maxMessages;
-  const maxDays = opts.maxDays ?? EVIDENCE_WINDOW.maxDays;
-  const nowMs = opts.nowMs ?? Date.now();
-  const cutoffMs = nowMs - maxDays * MS_PER_DAY;
+  const eligible: EvidenceWindowItem[] = [];
+  for (const m of [...readableInWindow(messages, opts)].sort(byTime)) {
+    const certifiable = m.franking
+      ? certifiableMessage({ messageId: m.messageId, timestamp: m.sentAtMs, verifiable: true, franking: m.franking })
+      : null;
+    if (!certifiable) continue;
+    eligible.push({
+      messageId: m.messageId,
+      sentAt: toIsoUtcMillis(m.sentAtMs),
+      sentAtMs: m.sentAtMs,
+      senderSide: m.senderSide,
+      text: m.text,
+      certifiable,
+    });
+  }
+  return eligible.length > maxMessages ? eligible.slice(eligible.length - maxMessages) : eligible;
+}
 
-  const eligible = messages
-    .map((m) => (typeof m.text === 'string' && isRenderableFrame(m.text) ? { ...m, text: messageText(m.text) } : m))
-    .filter(
-      (m) =>
-        !m.undecryptable &&
-        typeof m.text === 'string' &&
-        !isFramedNonText(m.text) &&
-        m.sentAtMs >= cutoffMs
-    );
-
-  // Keep the most recent `maxMessages`: order by (sentAt, messageId) and take the tail.
-  const ordered = [...eligible].sort((a, b) => {
-    if (a.sentAtMs !== b.sentAtMs) return a.sentAtMs - b.sentAtMs;
-    if (a.messageId < b.messageId) return -1;
-    if (a.messageId > b.messageId) return 1;
-    return 0;
-  });
-  const windowed = ordered.length > maxMessages ? ordered.slice(ordered.length - maxMessages) : ordered;
-
-  const mapped: BundleMessage[] = windowed.map((m) => ({
-    messageId: m.messageId,
-    sentAt: toIsoUtcMillis(m.sentAtMs),
-    senderSide: m.senderSide,
-    text: m.text as string,
-  }));
-
-  // Canonical oldest-first order (sentAt then messageId by UTF-16 code unit).
-  return sortMessages(mapped);
+/** Readable messages in the window that can't be verified, so are left out (for the preview's note). */
+export function unverifiableInWindow(messages: readonly SourceMessage[], opts: WindowOptions = {}): number {
+  return readableInWindow(messages, opts).filter((m) => !m.franking).length;
 }
 
 /**
  * Defence in depth: chat plaintext uses C0-control framing (U+0001 attachment envelope with the media
  * key, U+0002 call signal with SDP/ICE, U+0003 structured content). The selector renders U+0001 and
  * U+0003 frames as `T(m)` first; anything else framed (a call signal) must never enter an evidence
- * bundle even if an upstream mapper let it through. Tab, newline and carriage return are ordinary text.
+ * window even if an upstream mapper let it through. Tab, newline and carriage return are ordinary text.
  */
 export function isFramedNonText(text: string): boolean {
   if (text.length === 0) return false;
