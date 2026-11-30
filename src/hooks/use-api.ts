@@ -20,6 +20,8 @@ import { MatchingApi, type DiscoveryCategory, type ProfileSection } from '../api
 import { ChatSettingsApi, type LikeTargetType, type ReceivedLike } from '../api/rest';
 import type { ReceivedLikesSort } from 'onehook-api-client';
 import { ChatMessagingApi, type PresenceUpdate, type SendMessageOptions } from '../api/chat';
+import { chatReceipts } from '../api/chat-receipts';
+import { advanceStatus, applyReceipt } from '../lib/chat-receipts';
 import { toPartnerProfile, toUserProfile, type PartnerProfile } from '../lib/profile-model';
 import { dropHookPartners } from '../lib/app-mode';
 import { errorCode, errorMessage, errorStatus } from '../lib/api-errors';
@@ -536,6 +538,13 @@ interface PendingAttachmentUpload {
  * sends via `sendMessage`, and live-updates via the `onNewMessage` subscription.
  * Delivery/read receipts are available to all tiers (including MUST).
  */
+/**
+ * The member's chat privacy settings as last read, kept across conversations so a newly opened chat
+ * knows at once whether it may send read receipts. Read receipts go only once the setting is KNOWN:
+ * until then (or when it cannot be read) none is sent, so "Read receipts off" never leaks one.
+ */
+let lastChatPrivacy: { userId: string; readReceipts: boolean } | null = null;
+
 export function useChatMessages(matchId: string, recipientId?: string) {
   const { currentUser } = useAppStore();
   const [messages, setMessages] = useState<ChatMessageView[]>([]);
@@ -550,11 +559,16 @@ export function useChatMessages(matchId: string, recipientId?: string) {
     lastSeenVisibility: string;
     defaultDisappearingSeconds: number;
   }>({
-    readReceipts: true,
+    readReceipts:
+      lastChatPrivacy && lastChatPrivacy.userId === currentUser?.id ? lastChatPrivacy.readReceipts : true,
     typingIndicators: true,
     lastSeenVisibility: 'EVERYONE',
     defaultDisappearingSeconds: 0,
   });
+  /** True once this member's readReceipts setting is known (from a read now, or earlier in the session). */
+  const [privacyKnown, setPrivacyKnown] = useState(
+    () => Boolean(currentUser?.id) && lastChatPrivacy?.userId === currentUser?.id
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   /**
@@ -686,10 +700,14 @@ export function useChatMessages(matchId: string, recipientId?: string) {
         lastSeenVisibility: s.lastSeenVisibility ?? 'EVERYONE',
         defaultDisappearingSeconds: Number(s.defaultDisappearingSeconds ?? 0),
       });
+      if (myId) {
+        lastChatPrivacy = { userId: myId, readReceipts: Boolean(s.readReceipts) };
+        setPrivacyKnown(true);
+      }
     } catch {
       /* keep defaults when unavailable */
     }
-  }, []);
+  }, [myId]);
 
   const fetchMessages = useCallback(async () => {
     if (!matchId) return;
@@ -729,6 +747,10 @@ export function useChatMessages(matchId: string, recipientId?: string) {
       setMessages(processed);
       setReactionsByMessage(nextReactions);
       setStarredIds(new Set(starredRecords.map((r) => r.messageId)));
+      // This device now holds (and has opened) every partner message of the read: delivered, at once.
+      for (const message of result) {
+        if (message.senderId !== myId) chatReceipts.delivered(matchId, message, myId);
+      }
     } catch (err) {
       setError(err as ApiError);
     } finally {
@@ -797,21 +819,14 @@ export function useChatMessages(matchId: string, recipientId?: string) {
           if (prev.some((p) => p.messageId === m.messageId)) return prev;
           return [...prev, inboundMessageView(m, opened, myId)];
         });
+        // Received and decrypted: delivered now, whatever screen shows it (read follows if it is on screen).
+        if (!isMe) chatReceipts.delivered(matchId, m, myId);
       })();
     });
+    // The sender's ticks, live: one bubble moves in place, never backwards (receipts can arrive out of
+    // order). `r.timestamp` is the message's own timestamp, so the receipt time is the arrival time.
     const unsubStatus = ChatMessagingApi.subscribeToStatusUpdates(matchId, (r) => {
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.messageId === r.messageId
-            ? {
-                ...m,
-                status: r.status,
-                ...(r.status === MessageStatus.Delivered ? { deliveredAt: r.timestamp } : {}),
-                ...(r.status === MessageStatus.Read ? { readAt: r.timestamp } : {}),
-              }
-            : m
-        )
-      );
+      setMessages((prev) => applyReceipt(prev, r));
     });
     const unsubDelete = ChatMessagingApi.subscribeToDeletions(matchId, (d) => {
       setMessages((prev) => prev.filter((m) => m.messageId !== d.messageId && m.timestamp !== d.timestamp));
@@ -1220,43 +1235,41 @@ export function useChatMessages(matchId: string, recipientId?: string) {
     [runAttachmentUpload]
   );
 
+  // Receipts read the latest messages without re-creating the callbacks on every render.
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const readReceiptsAllowed = privacyKnown && chatPrivacy.readReceipts;
+
+  /** Delivered receipt for one partner message (sent once, retried on failure; see lib/chat-receipts). */
   const markAsDelivered = useCallback(
     async (messageId: string) => {
-      try {
-        const message = messages.find((m) => m.messageId === messageId);
-        if (!message || !matchId) return;
-        await ChatMessagingApi.markAsDelivered(matchId, message.timestamp, messageId, myId || 'me');
+      const message = messagesRef.current.find((m) => m.messageId === messageId);
+      if (!message || !matchId || message.senderId === 'me') return;
+      chatReceipts.delivered(matchId, message, myId);
+    },
+    [matchId, myId]
+  );
+
+  /**
+   * Read receipt for one partner message on screen. Honours the member's "Read receipts" setting
+   * (client-enforced, Chat README): nothing is sent while it is off or not yet known.
+   */
+  const markAsRead = useCallback(
+    async (messageId: string) => {
+      if (!readReceiptsAllowed) return;
+      const message = messagesRef.current.find((m) => m.messageId === messageId);
+      if (!message || !matchId || message.senderId === 'me') return;
+      if (chatReceipts.read(matchId, message, myId)) {
         setMessages((prev) =>
           prev.map((m) =>
             m.messageId === messageId
-              ? { ...m, status: MessageStatus.Delivered, deliveredAt: Date.now() }
+              ? { ...m, status: advanceStatus(m.status, MessageStatus.Read), readAt: m.readAt ?? Date.now() }
               : m
           )
         );
-      } catch (err) {
-        // Paid-tier-gated server-side; ignore for the free tier.
-        console.debug('markAsDelivered skipped:', err);
       }
     },
-    [matchId, myId, messages]
-  );
-
-  const markAsRead = useCallback(
-    async (messageId: string) => {
-      try {
-        const message = messages.find((m) => m.messageId === messageId);
-        if (!message || !matchId) return;
-        await ChatMessagingApi.markAsRead(matchId, message.timestamp, messageId, myId || 'me');
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.messageId === messageId ? { ...m, status: MessageStatus.Read, readAt: Date.now() } : m
-          )
-        );
-      } catch (err) {
-        console.debug('markAsRead skipped:', err);
-      }
-    },
-    [matchId, myId, messages]
+    [matchId, myId, readReceiptsAllowed]
   );
 
   return {
@@ -1267,7 +1280,8 @@ export function useChatMessages(matchId: string, recipientId?: string) {
     peerPresence,
     peerScreenshotAt,
     defaultDisappearingSeconds: chatPrivacy.defaultDisappearingSeconds,
-    readReceiptsEnabled: chatPrivacy.readReceipts,
+    /** The member's read receipts are on (and known): only then does `markAsRead` send anything. */
+    readReceiptsEnabled: readReceiptsAllowed,
     loading,
     error,
     sendMessage,

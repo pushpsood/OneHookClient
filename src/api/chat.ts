@@ -144,9 +144,13 @@ const SEND_MESSAGE = /* GraphQL */ `
   }
 `;
 
+// Receipts: AppSync routes onMessageStatusUpdate(matchId) by the mutation RESPONSE's `matchId`, and a
+// subscriber gets only the fields the mutation selected, so both mutations select every MessageReceipt
+// field. Without `matchId` here no receipt reaches the sender live (OneHookBackend schema.graphql).
 const MARK_AS_DELIVERED = /* GraphQL */ `
   mutation MarkAsDelivered($matchId: ID!, $timestamp: AWSTimestamp!, $messageId: ID!, $userId: String!) {
     markAsDelivered(matchId: $matchId, timestamp: $timestamp, messageId: $messageId, userId: $userId) {
+      matchId
       messageId
       status
       timestamp
@@ -157,6 +161,7 @@ const MARK_AS_DELIVERED = /* GraphQL */ `
 const MARK_AS_READ = /* GraphQL */ `
   mutation MarkAsRead($matchId: ID!, $timestamp: AWSTimestamp!, $messageId: ID!, $userId: String!) {
     markAsRead(matchId: $matchId, timestamp: $timestamp, messageId: $messageId, userId: $userId) {
+      matchId
       messageId
       status
       timestamp
@@ -297,6 +302,7 @@ const ON_SCREENSHOT_TAKEN = /* GraphQL */ `
 const ON_MESSAGE_STATUS_UPDATE = /* GraphQL */ `
   subscription OnMessageStatusUpdate($matchId: ID!) {
     onMessageStatusUpdate(matchId: $matchId) {
+      matchId
       messageId
       status
       timestamp

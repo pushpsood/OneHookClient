@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { Lock } from 'lucide-react';
@@ -9,6 +9,7 @@ import { clearChatActivity, useChatActivityStore } from '../store/archive-store'
 import { setMatchingTabHiddenInStore, useCandidates, useProfile, useSwipe, useUserState } from '../hooks/use-api';
 import { useUserLocation } from '../hooks/use-user-location';
 import { useAppNotifications } from '../hooks/use-app-notifications';
+import { useDeliveryReceipts } from '../hooks/use-delivery-receipts';
 import type { AppNotificationDestination } from '../lib/notification-effects';
 import { useViewPassRefreshers } from '../hooks/use-view-pass-refreshers';
 import { ApiError } from '../lib/api-client';
@@ -104,6 +105,9 @@ export function AppContent() {
     destination: AppNotificationDestination;
   } | null>(null);
 
+  // Delivered receipts the moment a partner message reaches this device, on any screen.
+  const hookMatchIds = useMemo(() => userState?.hooks?.map((h) => h.matchId), [userState?.hooks]);
+  useDeliveryReceipts(currentUser?.id, hookMatchIds);
   useAppNotifications(currentUser?.id, refetchProfile, (evt) => {
     setNotifBanner(evt);
   });

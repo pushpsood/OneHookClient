@@ -38,6 +38,7 @@ import type { ChatMessageDTO, ChatMessageView, Hook, UserProfile, UserStateSnaps
 import { HOOK_REQUEST_SENT_CONFIRMATION, StateApi } from '../../api/state';
 import { DistanceApi, PartnerRestrictionsApi, type PartnerChatRestrictions } from '../../api/rest';
 import { useChatMessages, useHookRequests, usePartnerProfiles } from '../../hooks/use-api';
+import { usePageVisible } from '../../hooks/use-page-visible';
 import { useAppStore } from '../../store/app-store';
 import {
   clearChatActivity,
@@ -1568,6 +1569,7 @@ export function MatchConversation({
     attachmentCache,
     markAsDelivered,
     markAsRead,
+    readReceiptsEnabled,
     refetch,
     loadEvidenceWindow,
     hasUndecryptable,
@@ -2007,20 +2009,23 @@ export function MatchConversation({
     prevLenRef.current = messages.length;
   }, [messages, awayFromBottom]);
 
+  // Receipts (lib/chat-receipts.ts). Delivered: useChatMessages sends it the moment a partner message
+  // arrives or is read; this repeats it for any message still SENT (sent once per message anyway).
+  // Read: every partner message of this open conversation, at once, while the tab is visible, and
+  // only when the member's read receipts are on (`markAsRead` checks the setting).
+  const pageVisible = usePageVisible();
   useEffect(() => {
-    messages
-      .filter((m) => m.senderId !== 'me' && m.status === 'SENT')
-      .forEach((m) => markAsDelivered(m.messageId));
+    for (const m of messages) {
+      if (m.senderId !== 'me' && m.status === 'SENT') void markAsDelivered(m.messageId);
+    }
   }, [messages, markAsDelivered]);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      messages
-        .filter((m) => m.senderId !== 'me' && m.status === 'DELIVERED')
-        .forEach((m) => markAsRead(m.messageId));
-    }, 1000);
-    return () => clearTimeout(timer);
-  }, [messages, markAsRead]);
+    if (!pageVisible || !readReceiptsEnabled) return;
+    for (const m of messages) {
+      if (m.senderId !== 'me' && m.status !== 'READ') void markAsRead(m.messageId);
+    }
+  }, [messages, markAsRead, pageVisible, readReceiptsEnabled]);
 
   // Typing indicator emit (throttled true on edit, false on idle/clear/unmount)
   const typingTimerRef = useRef<number | null>(null);
