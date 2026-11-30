@@ -76,6 +76,8 @@ describe('hook-forming-guard unit tests', () => {
       planIncluded: 1,
       planUsed: 1,
       purchased: 0,
+      includedLeft: 0,
+      includedPerRefill: 1,
     });
     expect(noRoom?.requiresArchiveOrDeleteChoice).toBe(true);
     expect(noRoom?.canArchiveCurrent).toBe(false);
@@ -84,6 +86,8 @@ describe('hook-forming-guard unit tests', () => {
       planIncluded: 1,
       planUsed: 0,
       purchased: 1,
+      includedLeft: 1,
+      includedPerRefill: 1,
     });
     expect(hasRoom?.requiresArchiveOrDeleteChoice).toBe(true);
     expect(hasRoom?.canArchiveCurrent).toBe(true);

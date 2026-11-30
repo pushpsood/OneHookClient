@@ -12,8 +12,8 @@ import { UnarchiveRequestState, type ArchiveItem, type WalletResponse } from '..
 describe('archive-store unit tests', () => {
   it('computes total remaining archive allowance', () => {
     expect(totalRemainingArchives(null)).toBe(0);
-    expect(totalRemainingArchives({ planIncluded: 2, planUsed: 1, purchased: 3 })).toBe(4);
-    expect(totalRemainingArchives({ planIncluded: 1, planUsed: 4, purchased: 0 })).toBe(0);
+    expect(totalRemainingArchives({ planIncluded: 2, planUsed: 1, purchased: 3, includedLeft: 1, includedPerRefill: 2 })).toBe(4);
+    expect(totalRemainingArchives({ planIncluded: 1, planUsed: 4, purchased: 0, includedLeft: 0, includedPerRefill: 1 })).toBe(0);
   });
 
   it('sorts archives by recency, oldest, name, and nearest distance', () => {
@@ -25,6 +25,10 @@ describe('archive-store unit tests', () => {
         isArchiver: true,
         requestState: UnarchiveRequestState.NONE,
         canRequest: true,
+        expiresAt: 1_800_000_000_000,
+        extensionCount: 0,
+        myPlanHolds: 0,
+        canExtend: false,
       },
       {
         matchId: 'b',
@@ -33,6 +37,10 @@ describe('archive-store unit tests', () => {
         isArchiver: true,
         requestState: UnarchiveRequestState.NONE,
         canRequest: true,
+        expiresAt: 1_800_000_000_000,
+        extensionCount: 0,
+        myPlanHolds: 0,
+        canExtend: false,
       },
     ];
     const profiles = {

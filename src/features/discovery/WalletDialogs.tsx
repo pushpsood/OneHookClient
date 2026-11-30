@@ -367,7 +367,7 @@ export function WalletSheet({
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-text-secondary">Total available archive slots</span>
                     <span className="text-lg font-bold text-text">
-                      {totalRemainingArchives(archiveAllowance ?? { planIncluded: 0, planUsed: 0, purchased: wallet?.archives ?? 0 })}
+                      {totalRemainingArchives(archiveAllowance ?? { planIncluded: 0, planUsed: 0, purchased: wallet?.archives ?? 0, includedLeft: 0, includedPerRefill: 0 })}
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-xs text-text-secondary">

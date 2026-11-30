@@ -107,7 +107,7 @@ describe('Archives & Decision Window end-to-end flows', () => {
     useArchiveStore.setState({
       list: {
         archives: [],
-        allowance: { planIncluded: 1, planUsed: 0, purchased: 1 },
+        allowance: { planIncluded: 1, planUsed: 0, purchased: 1, includedLeft: 1, includedPerRefill: 1 },
       },
       loading: false,
     });
@@ -122,9 +122,13 @@ describe('Archives & Decision Window end-to-end flows', () => {
           isArchiver: true,
           requestState: UnarchiveRequestState.NONE,
           canRequest: true,
+          expiresAt: 1_800_000_000_000,
+          extensionCount: 0,
+          myPlanHolds: 0,
+          canExtend: false,
         },
       ],
-      allowance: { planIncluded: 1, planUsed: 1, purchased: 1 },
+      allowance: { planIncluded: 1, planUsed: 1, purchased: 1, includedLeft: 0, includedPerRefill: 1 },
     });
     const onArchived = vi.fn();
 
@@ -157,6 +161,10 @@ describe('Archives & Decision Window end-to-end flows', () => {
       isArchiver: true,
       requestState: UnarchiveRequestState.NONE,
       canRequest: true,
+      expiresAt: 1_800_000_000_000,
+      extensionCount: 0,
+      myPlanHolds: 0,
+      canExtend: false,
     };
     const incomingArchive: ArchiveItem = {
       matchId: 'm_in',
@@ -165,6 +173,10 @@ describe('Archives & Decision Window end-to-end flows', () => {
       isArchiver: false,
       requestState: UnarchiveRequestState.RECEIVED,
       canRequest: false,
+      expiresAt: 1_800_000_000_000,
+      extensionCount: 0,
+      myPlanHolds: 0,
+      canExtend: false,
     };
 
     useAppStore.setState({
@@ -185,7 +197,7 @@ describe('Archives & Decision Window end-to-end flows', () => {
 
     let serverArchives: ListArchivesResponse = {
       archives: [peerArchive, incomingArchive],
-      allowance: { planIncluded: 1, planUsed: 0, purchased: 1 },
+      allowance: { planIncluded: 1, planUsed: 0, purchased: 1, includedLeft: 1, includedPerRefill: 1 },
     };
 
     vi.spyOn(StateApi, 'listArchives').mockImplementation(async () => serverArchives);

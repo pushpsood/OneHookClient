@@ -63,7 +63,7 @@ export function WalletTilesCard() {
 
   const boosting = isWalletBoosting(wallet);
   const archivesAvailable = totalRemainingArchives(
-    allowance ?? { planIncluded: 0, planUsed: 0, purchased: wallet?.archives ?? 0 }
+    allowance ?? { planIncluded: 0, planUsed: 0, purchased: wallet?.archives ?? 0, includedLeft: 0, includedPerRefill: 0 }
   );
   const totalRoses = (roses?.remaining ?? 0) + (wallet?.roses ?? 0);
 
