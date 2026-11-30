@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildMemberChatRequestBody,
+  certificateMessageIds,
+  chatTurnAttachmentProblem,
   classifyMemberChatAvailability,
   isSessionErrorCode,
   parseMemberChatResponse,
   matchSuggestionNote,
+  unboundFileMessageIds,
 } from '../lib/mr-onehook-contract';
 
 /**
@@ -304,6 +307,37 @@ describe('Mr OneHook Pro and attachments: error mapping', () => {
     expect(source).not.toContain('Upgrade to Super to keep chatting');
   });
 
+  it('sends attachmentCertificates only with a matchId and attachment ids, at most 3, unchanged', () => {
+    const certs = ['a.b.c', 'd.e.f', 'g.h.i', 'j.k.l'];
+    expect(
+      buildMemberChatRequestBody({ message: 'hi', matchId: 'm1', attachmentIds: ['x'], attachmentCertificates: certs })
+        .attachmentCertificates
+    ).toEqual(certs.slice(0, 3));
+    expect(buildMemberChatRequestBody({ message: 'hi', attachmentIds: ['x'], attachmentCertificates: certs })).not.toHaveProperty(
+      'attachmentCertificates'
+    );
+    expect(buildMemberChatRequestBody({ message: 'hi', matchId: 'm1', attachmentCertificates: certs })).not.toHaveProperty(
+      'attachmentCertificates'
+    );
+    expect(
+      buildMemberChatRequestBody({ message: 'hi', matchId: 'm1', attachmentIds: ['x'], attachmentCertificates: [] })
+    ).not.toHaveProperty('attachmentCertificates');
+  });
+
+  it('a file is unbound unless a context certificate holds its message (read from the JWS payload items)', () => {
+    const jws = (ids: string[]) =>
+      `eyJhbGciOiJFUzI1NiJ9.${Buffer.from(JSON.stringify({ items: ids.map((messageId) => ({ messageId })) })).toString('base64url')}.c2ln`;
+    expect([...certificateMessageIds([jws(['a', 'b']), jws(['c'])])]).toEqual(['a', 'b', 'c']);
+    expect([...certificateMessageIds(['not-a-jws', 'x.!!!.y', certificate])]).toEqual([]);
+    expect(unboundFileMessageIds(['b', 'f1', 'f2', 'f1'], [jws(['a', 'b'])])).toEqual(['f1', 'f2']);
+    expect(unboundFileMessageIds(['f1'], undefined)).toEqual(['f1']);
+    expect(unboundFileMessageIds(undefined, [jws(['a'])])).toEqual([]);
+  });
+
+  it('ATTACHMENT_HASH_MISMATCH on a chat turn is the existing file error', () => {
+    expect(chatTurnAttachmentProblem(400, 'ATTACHMENT_HASH_MISMATCH')).toEqual({ kind: 'INVALID' });
+  });
+
   it('sends attachmentIds only when there are some', () => {
     expect(buildMemberChatRequestBody({ message: 'hi', attachmentIds: ['a', 'b'] }).attachmentIds).toEqual(['a', 'b']);
     expect(buildMemberChatRequestBody({ message: 'hi', attachmentIds: [] })).not.toHaveProperty('attachmentIds');
@@ -343,7 +377,6 @@ describe('Mr OneHook errors through the generated SDK', () => {
           fileName: encodeURIComponent('é photo.png'),
           matchId: 'm1',
           messageId: 'msg-1',
-          certificate,
         });
       } catch (err) {
         const f = sdkFailure(err);
@@ -358,7 +391,8 @@ describe('Mr OneHook errors through the generated SDK', () => {
     expect(seen[0]['x-attachment-name']).toBe('%C3%A9%20photo.png');
     expect(seen[0]['x-attachment-match-id']).toBe('m1');
     expect(seen[0]['x-attachment-message-id']).toBe('msg-1');
-    expect(seen[0]['x-attachment-certificate']).toBe(certificate);
+    // No certificate travels in a header (a long caption would pass the 16 KiB header limit).
+    expect(seen[0]).not.toHaveProperty('x-attachment-certificate');
     expect(seen[0]).not.toHaveProperty('x-attachment-sender');
   });
 });

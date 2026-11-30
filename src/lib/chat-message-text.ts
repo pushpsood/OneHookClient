@@ -12,7 +12,10 @@
  *   + caption                 the label, a space, the trimmed caption
  *   unknown kind / newer v    [Attachment] (plus the caption, if it can be read)
  *   location                  [Location] name · address · <lat>,<lon> (present parts only)
- *   live location             [Live location] <lat>,<lon> (the newest position this device holds)
+ *   live location             [Live location] <lat>,<lon> (for Copy the newest position this device
+ *                             holds; for Ask Mr.OneHook and report evidence the newest one Chat can
+ *                             certify: the share's latest verified update while it runs, else the
+ *                             start point)
  *   contact                   [Contact] name · organization · phones… · emails… (present parts only)
  *   unknown structured / v>1  [Unsupported message]
  *
@@ -126,10 +129,14 @@ function structuredText(plaintext: string, options: MessageTextOptions): string 
     return joinParts('[Location]', [part(raw.name), part(raw.address), formatLatLon(content.lat, content.lon)]);
   }
   if (content?.type === 'live_location') {
-    const position = options.livePosition?.(content.sessionId) ?? content;
-    return `[Live location] ${formatLatLon(position.lat, position.lon)}`;
+    return liveLocationText(options.livePosition?.(content.sessionId) ?? content);
   }
   return UNSUPPORTED_MESSAGE_TEXT;
+}
+
+/** `T(m)` of a live location at `position`: `[Live location] <lat>,<lon>`. */
+export function liveLocationText(position: LatLon): string {
+  return `[Live location] ${formatLatLon(position.lat, position.lon)}`;
 }
 
 /**

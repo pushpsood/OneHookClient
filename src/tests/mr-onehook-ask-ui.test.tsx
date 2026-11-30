@@ -8,11 +8,14 @@
  *     upload of files after confirming, and the hand-off to the Mr OneHook chat;
  *   - message franking: only verifiable messages can be selected ("This message can't be verified");
  *     on confirm the messages are certified by Chat (CertifyMessages, purpose mr_onehook) and each file
- *     with a certificate for its one message; RESTRICTED_BY_PARTNER offers "Share only mine" or Cancel;
- *     PROOF_INVALID drops the message;
+ *     is uploaded with only its match and message ids; RESTRICTED_BY_PARTNER offers "Share only mine"
+ *     or Cancel; PROOF_INVALID drops the message; a live location is confirmed and certified at the
+ *     share's latest verified update (`liveUpdate`), and LIVE_UPDATE certifies its start point instead;
  *   - the Mr OneHook chat with that hand-off (the real MrOneHookChatBody and useMrOneHookChat, only the
  *     network faked): the exact request body (`ephemeralMessageContext` with the certificates and
- *     `userConfirmed: true`, plus `attachmentIds`), MESSAGE_CERTIFICATE_INVALID (certify again once), a
+ *     `userConfirmed: true`, plus `attachmentIds` and `attachmentCertificates` for match-chat files the
+ *     context does not hold, certified when the turn is sent), MESSAGE_CERTIFICATE_INVALID (certify
+ *     again once), ATTACHMENT_HASH_MISMATCH (the existing file error), a
  *     403 MESSAGE_CONTEXT_NOT_ALLOWED, and the server-requested context (`contextRequest`) answered with
  *     certificates, RESTRICTED_BY_PARTNER included;
  *   - the telemetry id and value of every control (resolved as the delegated click listener does).
@@ -53,6 +56,8 @@ import type { PendingAttachment } from '../lib/mr-onehook-attachments';
 const fake = vi.hoisted(() => ({
   messages: [] as unknown[],
   resolveBlob: vi.fn(),
+  /** What `useLiveLocations` reports (replaced per test; stable between renders). */
+  live: { sessions: {} } as { sessions: Record<string, unknown>; loadedAt?: number },
 }));
 
 vi.mock('heic2any', () => ({ default: vi.fn() }));
@@ -96,8 +101,8 @@ vi.mock('../hooks/use-api', async (importOriginal) => {
     loadEvidenceWindow: async () => [],
     hasUndecryptable: false,
     historyHorizon: undefined,
-    decryptPayload: undefined,
-    sealPayload: async () => '',
+    openLiveUpdate: undefined,
+    sealPayload: async () => ({ ciphertext: '', commitment: '' }),
   };
   return {
     ...(await importOriginal<typeof import('../hooks/use-api')>()),
@@ -119,10 +124,7 @@ vi.mock('../api/calls', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/calls')>();
   return { ...actual, CallApi: { ...actual.CallApi, getCallHistory: async () => [] } };
 });
-vi.mock('../hooks/use-live-locations', () => {
-  const state = { sessions: {} };
-  return { useLiveLocations: () => state, useNow: () => Date.now() };
-});
+vi.mock('../hooks/use-live-locations', () => ({ useLiveLocations: () => fake.live, useNow: () => Date.now() }));
 vi.mock('../hooks/use-live-sharing', () => {
   const snapshot = { shares: {}, ended: {}, lowPower: false };
   const engine = { stop: async () => undefined, stopRemote: async () => undefined, share: () => undefined, begin: async () => undefined };
@@ -212,7 +214,8 @@ let uploadSpy: ReturnType<typeof vi.spyOn>;
 let chatSpy: ReturnType<typeof vi.spyOn>;
 let certifySpy: ReturnType<typeof vi.spyOn>;
 /** The certificate the fake Chat returns for a list of message ids. */
-const certFor = (ids: string[]) => `eyJhbGciOiJFUzI1NiJ9.${ids.join('_')}.c2ln`;
+const certFor = (ids: string[]) =>
+  `eyJhbGciOiJFUzI1NiJ9.${Buffer.from(JSON.stringify({ items: ids.map((messageId) => ({ messageId })) })).toString('base64url')}.c2ln`;
 const certifiedIds = () =>
   certifySpy.mock.calls.map((c) => (c[0] as CertifyMessagesRequest).proofs.map((p) => p.messageId));
 
@@ -234,6 +237,7 @@ beforeEach(() => {
   window.localStorage?.clear();
   resetMessageHistoryPolicy();
   fake.messages = conversation();
+  fake.live = { sessions: {} };
   fake.resolveBlob.mockReset();
   fake.resolveBlob.mockImplementation(async () => new Blob([new Uint8Array(2048)], { type: 'application/pdf' }));
   vi.mocked(openMrOneHookPro).mockClear();
@@ -529,16 +533,12 @@ describe('the confirmation', () => {
     // The file was decrypted on this device and uploaded once, as the match's file from Riya.
     expect(fake.resolveBlob).toHaveBeenCalledWith(envelope(), MATCH);
     expect(uploadSpy).toHaveBeenCalledTimes(1);
-    // With the three match-chat headers: the match, the message and a certificate for that one message.
-    expect(uploadSpy.mock.calls[0][0]).toMatchObject({
-      matchId: MATCH,
-      messageId: 'ticket',
-      certificate: certFor(['ticket']),
-      fileName: 'ticket.pdf',
-    });
+    // With only the two match-chat headers: the match and the message. No certificate in a header.
+    expect(uploadSpy.mock.calls[0][0]).toMatchObject({ matchId: MATCH, messageId: 'ticket', fileName: 'ticket.pdf' });
+    expect(uploadSpy.mock.calls[0][0]).not.toHaveProperty('certificate');
     expect(uploadSpy.mock.calls[0][0]).not.toHaveProperty('sender');
-    // Chat certified the excerpts (purpose mr_onehook, oldest first), then the file's message on its own.
-    expect(certifiedIds()).toEqual([['hi', 'reply', 'ticket'], ['ticket']]);
+    // Chat certified the excerpts (purpose mr_onehook, oldest first); nothing is certified for the upload.
+    expect(certifiedIds()).toEqual([['hi', 'reply', 'ticket']]);
     expect((certifySpy.mock.calls[0][0] as CertifyMessagesRequest).purpose).toBe('mr_onehook');
     expect((certifySpy.mock.calls[0][0] as CertifyMessagesRequest).proofs[0]).toEqual({
       messageId: 'hi',
@@ -554,7 +554,11 @@ describe('the confirmation', () => {
     ]);
     expect(handoff.context?.certificates).toEqual([certFor(['hi', 'reply', 'ticket'])]);
     expect(handoff.items).toHaveLength(1);
-    expect(handoff.items[0]).toMatchObject({ attachmentId: 'att-1', status: 'ready', origin: { matchId: MATCH, sender: 'match' } });
+    expect(handoff.items[0]).toMatchObject({
+      attachmentId: 'att-1',
+      status: 'ready',
+      origin: { matchId: MATCH, sender: 'match', messageId: 'ticket' },
+    });
     // Still nothing asked: the question comes next, in the Mr OneHook chat.
     expect(chatSpy).not.toHaveBeenCalled();
     expect(screen.queryByTestId('ask-mr-onehook-bar')).toBeNull();
@@ -763,8 +767,20 @@ const READY_FILE: PendingAttachment = {
   kind: AttachmentKind.DOCUMENT,
 };
 
-function MatchChat({ pro, handoff }: { pro: MrOneHookPlanContext; handoff: AskHandoff }) {
-  const chat = useMrOneHookChat({ userId: '', scope: { type: 'match', matchId: MATCH } });
+function MatchChat({
+  pro,
+  handoff,
+  certify,
+}: {
+  pro: MrOneHookPlanContext;
+  handoff: AskHandoff;
+  certify?: (ids: readonly string[]) => Promise<{ certificates: string[]; dropped: string[] }>;
+}) {
+  const chat = useMrOneHookChat({
+    userId: '',
+    scope: { type: 'match', matchId: MATCH },
+    ...(certify ? { certifyContext: certify } : {}),
+  });
   return (
     <MrOneHookChatBody
       chat={chat}
@@ -778,10 +794,14 @@ function MatchChat({ pro, handoff }: { pro: MrOneHookPlanContext; handoff: AskHa
   );
 }
 
-const renderMrOneHook = (handoff: AskHandoff, pro: MrOneHookPlanContext = PRO) =>
+const renderMrOneHook = (
+  handoff: AskHandoff,
+  pro: MrOneHookPlanContext = PRO,
+  certify?: (ids: readonly string[]) => Promise<{ certificates: string[]; dropped: string[] }>
+) =>
   render(
     <ToastProvider>
-      <MatchChat pro={pro} handoff={handoff} />
+      <MatchChat pro={pro} handoff={handoff} certify={certify} />
     </ToastProvider>
   );
 
@@ -899,7 +919,7 @@ describe('message franking in the select mode', () => {
     expect(checkbox(/franked/).getAttribute('aria-checked')).toBe('true');
   });
 
-  it('a live location is confirmed as its start point (what Chat certifies)', () => {
+  it('a live location without a verified update is confirmed as its start point (what Chat certifies)', () => {
     fake.messages = [
       view(
         'live',
@@ -914,6 +934,87 @@ describe('message franking in the select mode', () => {
     fireEvent.click(askButton());
     const text = within(dialog()).getByTestId('ask-mr-onehook-confirm-items').querySelector('li p')!.textContent;
     expect(text).toBe('[Live location] 12.97,77.59');
+  });
+
+  describe('a running live share with a verified update (message-franking.md §6a)', () => {
+    const SESSION = '9965024e-6870-4ead-876a-87135e28a5cc';
+    const startBody = frameStructuredContent({
+      v: 1,
+      type: 'live_location',
+      sessionId: SESSION,
+      startedAt: T0,
+      expiresAt: T0 + 3_600_000,
+      lat: 12.97,
+      lon: 77.59,
+    });
+    const updateBytes = new TextEncoder().encode(
+      frameStructuredContent({ v: 1, type: 'live_location_update', sessionId: SESSION, lat: 12.98, lon: 77.6, at: T0 + 60_000 })
+    );
+    const updateKey = new Uint8Array(32).fill(9);
+    const share = (over: Record<string, unknown> = {}) => ({
+      userId: 'me-id',
+      sessionId: SESSION,
+      at: T0 + 61_000,
+      expiresAt: Date.now() + 3_600_000,
+      ended: false,
+      // The pin may be newer than the verified update: the confirmation shows what Chat certifies.
+      position: { lat: 12.99, lon: 77.61, updatedAt: T0 + 70_000 },
+      certified: { sessionId: SESSION, lat: 12.98, lon: 77.6, at: T0 + 60_000, franking: { plaintext: updateBytes, frankingKey: updateKey } },
+      ...over,
+    });
+    const selectLiveAndConfirm = () => {
+      fake.messages = [view('live', 'me', startBody, T0)];
+      renderMatch(FREE);
+      fireEvent.click(entry());
+      fireEvent.click(screen.getAllByRole('checkbox')[0]);
+      fireEvent.click(askButton());
+      return within(dialog()).getByTestId('ask-mr-onehook-confirm-items').querySelector('li p')!.textContent;
+    };
+
+    it('the confirmation shows the verified update, and its proof carries liveUpdate', async () => {
+      fake.live = { sessions: { [`me-id#${SESSION}`]: share() } };
+      expect(selectLiveAndConfirm()).toBe('[Live location] 12.98,77.6');
+      await act(async () => {
+        fireEvent.click(within(dialog()).getByRole('button', { name: 'Share & ask' }));
+      });
+      await waitFor(() => expect(onAsk).toHaveBeenCalledTimes(1));
+      const proof = (certifySpy.mock.calls[0][0] as CertifyMessagesRequest).proofs[0];
+      expect(proof.messageId).toBe('live');
+      expect(proof.liveUpdate).toEqual({
+        plaintext: Buffer.from(updateBytes).toString('base64'),
+        frankingKey: Buffer.from(updateKey).toString('base64url'),
+      });
+    });
+
+    it('PROOF_INVALID with reason LIVE_UPDATE certifies that message again once without liveUpdate (its start point)', async () => {
+      fake.live = { sessions: { [`me-id#${SESSION}`]: share() } };
+      const liveFailed = await chatError(400, 'PROOF_INVALID', { index: 0, reason: 'LIVE_UPDATE' });
+      certifySpy.mockImplementationOnce(async () => {
+        throw liveFailed;
+      });
+      selectLiveAndConfirm();
+      await act(async () => {
+        fireEvent.click(within(dialog()).getByRole('button', { name: 'Share & ask' }));
+      });
+      await waitFor(() => expect(onAsk).toHaveBeenCalledTimes(1));
+      const calls = certifySpy.mock.calls.map((c) => (c[0] as CertifyMessagesRequest).proofs);
+      expect(calls).toHaveLength(2);
+      expect(calls[0][0].liveUpdate).toBeDefined();
+      expect(calls[1][0]).not.toHaveProperty('liveUpdate');
+      expect(calls[1][0].messageId).toBe('live');
+      // Not dropped: the message still goes, certified at its start point.
+      expect((onAsk.mock.calls[0][0] as AskHandoff).excerpts.map((e) => e.messageId)).toEqual(['live']);
+    });
+
+    it('an ended share is confirmed and certified at its start point, without liveUpdate', async () => {
+      fake.live = { sessions: { [`me-id#${SESSION}`]: share({ expiresAt: Date.now() - 1 }) } };
+      expect(selectLiveAndConfirm()).toBe('[Live location] 12.97,77.59');
+      await act(async () => {
+        fireEvent.click(within(dialog()).getByRole('button', { name: 'Share & ask' }));
+      });
+      await waitFor(() => expect(onAsk).toHaveBeenCalledTimes(1));
+      expect((certifySpy.mock.calls[0][0] as CertifyMessagesRequest).proofs[0]).not.toHaveProperty('liveUpdate');
+    });
   });
 
   it('RESTRICTED_BY_PARTNER offers sharing only your own messages (chat.mr_onehook_context_share submit)', async () => {
@@ -1004,6 +1105,101 @@ describe('message franking in the select mode', () => {
     });
     await waitFor(() => expect(bar().textContent).toContain('This conversation is no longer available.'));
     expect(onAsk).not.toHaveBeenCalled();
+  });
+});
+
+describe('the Mr OneHook chat: match-chat files are bound in the turn (attachmentCertificates)', () => {
+  const TICKET_FILE: PendingAttachment = { ...READY_FILE, origin: { matchId: MATCH, sender: 'match', messageId: 'ticket' } };
+  const certifier = () => {
+    let n = 0;
+    return vi.fn(async (ids: readonly string[]) => {
+      n += 1;
+      return { certificates: [`${certFor([...ids])}${n}`], dropped: [] as string[] };
+    });
+  };
+  const httpError = (status: number, error: string) =>
+    Object.assign(new Error(error), { $metadata: { httpStatusCode: status }, error });
+
+  it('a file whose message the context does not hold is certified when the turn is sent and goes in attachmentCertificates', async () => {
+    const certify = certifier();
+    renderMrOneHook({ items: [TICKET_FILE], excerpts: EXCERPTS, context: context() }, PRO, certify);
+    await screen.findByTestId('mr-onehook-asking-about');
+    expect(certify).not.toHaveBeenCalled();
+    await ask('What time is the flight?');
+    expect(certify).toHaveBeenCalledTimes(1);
+    expect(certify).toHaveBeenCalledWith(['ticket']);
+    expect(chatSpy.mock.calls[0][0]).toMatchObject({
+      matchId: MATCH,
+      attachmentIds: ['att-9'],
+      attachmentCertificates: [`${certFor(['ticket'])}1`],
+      ephemeralMessageContext: { certificates: [CERT], historyTruncated: true, userConfirmed: true },
+    });
+  });
+
+  it('a file the context certificates already hold needs no attachmentCertificates', async () => {
+    const certify = certifier();
+    const covering = context({ certificates: [certFor(['hi', 'reply', 'ticket'])] });
+    renderMrOneHook({ items: [TICKET_FILE], excerpts: EXCERPTS, context: covering }, PRO, certify);
+    await screen.findByTestId('mr-onehook-asking-about');
+    await ask('What time is the flight?');
+    expect(certify).not.toHaveBeenCalled();
+    expect(chatSpy.mock.calls[0][0]).not.toHaveProperty('attachmentCertificates');
+    expect(chatSpy.mock.calls[0][0]).toMatchObject({ attachmentIds: ['att-9'] });
+  });
+
+  it('files only (the match does not allow its history): attachmentCertificates and no ephemeralMessageContext', async () => {
+    const certify = certifier();
+    renderMrOneHook({ items: [TICKET_FILE], excerpts: [] }, PRO, certify);
+    await screen.findByTestId('mr-onehook-attachment-chips');
+    await ask('What time is the flight?');
+    const body = chatSpy.mock.calls[0][0] as Record<string, unknown>;
+    expect(body).toMatchObject({ matchId: MATCH, attachmentIds: ['att-9'], attachmentCertificates: [`${certFor(['ticket'])}1`] });
+    expect(body).not.toHaveProperty('ephemeralMessageContext');
+  });
+
+  it('403 MESSAGE_CERTIFICATE_INVALID certifies the files again once and resends', async () => {
+    chatSpy.mockImplementationOnce((async () => {
+      throw httpError(403, 'MESSAGE_CERTIFICATE_INVALID');
+    }) as never);
+    const certify = certifier();
+    renderMrOneHook({ items: [TICKET_FILE], excerpts: [] }, PRO, certify);
+    await screen.findByTestId('mr-onehook-attachment-chips');
+    await ask('What time is the flight?');
+    await screen.findByText('Sounds like a yes to Friday.');
+    expect(certify).toHaveBeenCalledTimes(2);
+    expect(chatSpy).toHaveBeenCalledTimes(2);
+    expect((chatSpy.mock.calls[0][0] as { attachmentCertificates: string[] }).attachmentCertificates).toEqual([`${certFor(['ticket'])}1`]);
+    expect((chatSpy.mock.calls[1][0] as { attachmentCertificates: string[] }).attachmentCertificates).toEqual([`${certFor(['ticket'])}2`]);
+  });
+
+  it('refused again: the existing file error, no third try, and the question is kept', async () => {
+    chatSpy.mockImplementation((async () => {
+      throw httpError(403, 'MESSAGE_CERTIFICATE_INVALID');
+    }) as never);
+    const certify = certifier();
+    renderMrOneHook({ items: [TICKET_FILE], excerpts: [] }, PRO, certify);
+    await screen.findByTestId('mr-onehook-attachment-chips');
+    await ask('What time is the flight?');
+    // The composer's notice, and the file's chip (marked failed: remove it first).
+    expect((await screen.findAllByText('This file couldn’t be uploaded.')).length).toBeGreaterThanOrEqual(1);
+    expect(chatSpy).toHaveBeenCalledTimes(2);
+    expect(certify).toHaveBeenCalledTimes(2);
+    expect(field().value).toBe('What time is the flight?');
+  });
+
+  it('400 ATTACHMENT_HASH_MISMATCH is the existing file error', async () => {
+    chatSpy.mockImplementationOnce((async () => {
+      throw httpError(400, 'ATTACHMENT_HASH_MISMATCH');
+    }) as never);
+    const certify = certifier();
+    renderMrOneHook({ items: [TICKET_FILE], excerpts: [] }, PRO, certify);
+    await screen.findByTestId('mr-onehook-attachment-chips');
+    await ask('What time is the flight?');
+    // The composer's notice, and the file's chip (marked failed: remove it first).
+    expect((await screen.findAllByText('This file couldn’t be uploaded.')).length).toBeGreaterThanOrEqual(1);
+    expect(chatSpy).toHaveBeenCalledTimes(1);
+    expect(certify).toHaveBeenCalledTimes(1);
+    expect(field().value).toBe('What time is the flight?');
   });
 });
 

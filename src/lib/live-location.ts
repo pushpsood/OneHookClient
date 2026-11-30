@@ -7,12 +7,23 @@
  * pin of the bubble with the same `sessionId` instead of adding a message. The two sources can arrive
  * in any order, so merging is by the backend's `at`: the newer row wins and `ended` is final.
  *
+ * Each update is franked like a message (OneHookBackend/docs/message-franking.md §6a): the hook verifies
+ * it against the row's `commitment` and its publisher (`userId`), and a session keeps the latest
+ * VERIFIED update's exact bytes and franking key in `certified` (lib/live-location-franking.ts), the
+ * position Ask Mr.OneHook and report evidence certify while the share runs.
+ *
  * Pure: no React, no network. The hook in hooks/use-live-locations.ts feeds it.
  */
 import {
   parseLiveLocationUpdate,
   type LiveLocationContent,
 } from './chat-structured';
+import {
+  certifiableLiveUpdate,
+  type CertifiableLiveUpdate,
+  type LiveUpdateLookup,
+} from './live-location-franking';
+import type { FrankingMaterial } from './message-franking';
 
 /** Hard ceiling on a share, as enforced by the backend (`startedAt` + 8 h). */
 export const MAX_LIVE_SHARE_MS = 8 * 60 * 60 * 1000;
@@ -24,12 +35,14 @@ export const MAX_LIVE_SHARE_MS = 8 * 60 * 60 * 1000;
  */
 export const LIVE_START_GRACE_MS = 60 * 1000;
 
-/** A `LiveLocationUpdate` exactly as AppSync returns it (all seven fields). */
+/** A `LiveLocationUpdate` exactly as AppSync returns it (all eight fields). */
 export interface LiveLocationRow {
   matchId: string;
   userId: string;
   sessionId: string;
   ciphertext?: string | null;
+  /** The update's franking commitment; null once the share ended. */
+  commitment?: string | null;
   at: number;
   expiresAt: number;
   ended: boolean;
@@ -54,6 +67,11 @@ export interface LiveSessionState {
   ended: boolean;
   /** Absent when the row carried no readable position (ended, or not decryptable here). */
   position?: LivePosition;
+  /**
+   * The latest update whose commitment verified: its position and exact bytes + franking key, for a
+   * proof's `liveUpdate`. Kept when a newer row cannot be verified; dropped when the share ends.
+   */
+  certified?: CertifiableLiveUpdate;
 }
 
 export type LiveSessions = Readonly<Record<string, LiveSessionState>>;
@@ -66,8 +84,14 @@ export function liveSessionKey(userId: string, sessionId: string): string {
 /**
  * Turns a row plus its decrypted plaintext (null when it could not be opened) into session state.
  * A plaintext that is not a valid update for the row's own session contributes no position.
+ * `franking` is present only when the row's commitment verified for these bytes and the row's
+ * `userId` (openInboundMessage); a valid verified update becomes the session's `certified` update.
  */
-export function sessionFromRow(row: LiveLocationRow, plaintext: string | null): LiveSessionState {
+export function sessionFromRow(
+  row: LiveLocationRow,
+  plaintext: string | null,
+  franking?: FrankingMaterial
+): LiveSessionState {
   const state: LiveSessionState = {
     userId: row.userId,
     sessionId: row.sessionId,
@@ -83,6 +107,8 @@ export function sessionFromRow(row: LiveLocationRow, plaintext: string | null): 
   if (update.headingDeg !== undefined) position.headingDeg = update.headingDeg;
   if (update.speedMps !== undefined) position.speedMps = update.speedMps;
   state.position = position;
+  const certified = franking ? certifiableLiveUpdate(franking, row.sessionId) : null;
+  if (certified) state.certified = certified;
   return state;
 }
 
@@ -93,6 +119,8 @@ export function sessionFromRow(row: LiveLocationRow, plaintext: string | null): 
  *    lands after the end event must not restart the pin). The ended state drops the live position.
  *  - Otherwise the newer `at` wins. On a tie the incoming row wins only if it adds a position.
  *  - A newer row without a readable position keeps the previous position (with its own `updatedAt`).
+ *  - A newer row that did not verify keeps the previous verified update (`certified`): the latest
+ *    verified one is what this device can reveal. On a tie the incoming row also wins if it adds one.
  */
 export function mergeLiveSession(sessions: LiveSessions, incoming: LiveSessionState): LiveSessions {
   const key = liveSessionKey(incoming.userId, incoming.sessionId);
@@ -109,25 +137,51 @@ export function mergeLiveSession(sessions: LiveSessions, incoming: LiveSessionSt
     };
   }
   if (incoming.at < existing.at) return sessions;
-  if (incoming.at === existing.at && (existing.position || !incoming.position)) return sessions;
-  const merged: LiveSessionState = incoming.position
-    ? incoming
-    : existing.position
-      ? { ...incoming, position: existing.position }
-      : incoming;
+  if (
+    incoming.at === existing.at &&
+    (existing.position || !incoming.position) &&
+    (existing.certified || !incoming.certified)
+  ) {
+    return sessions;
+  }
+  const merged: LiveSessionState = { ...incoming };
+  if (!merged.position && existing.position) merged.position = existing.position;
+  if (!merged.certified && existing.certified) merged.certified = existing.certified;
   return { ...sessions, [key]: merged };
 }
 
+/** An ended share has no live position, and nothing to certify but its start point. */
 function withoutPosition(state: LiveSessionState): LiveSessionState {
-  if (!state.position) return state;
-  const { position: _dropped, ...rest } = state;
+  if (!state.position && !state.certified) return state;
+  const { position: _dropped, certified: _certified, ...rest } = state;
   void _dropped;
+  void _certified;
   return rest;
 }
 
 /** Whether a live share is running right now. */
 export function isLiveSessionRunning(session: LiveSessionState, now: number): boolean {
   return !session.ended && now < session.expiresAt;
+}
+
+/**
+ * The latest verified update of each RUNNING share, as a lookup by `sessionId` and whether the share's
+ * owner is the signed-in member (`myId`) or the peer (`peerId`). An ended or expired share has none,
+ * so its message is certified at its start point.
+ */
+export function certifiedLiveUpdates(
+  sessions: LiveSessions,
+  myId: string | undefined,
+  peerId: string | undefined,
+  now: () => number = Date.now
+): LiveUpdateLookup {
+  return (sessionId, senderIsMe) => {
+    const ownerId = senderIsMe ? myId : peerId;
+    if (!ownerId) return undefined;
+    const session = sessions[liveSessionKey(ownerId, sessionId)];
+    if (!session?.certified || !isLiveSessionRunning(session, now())) return undefined;
+    return session.certified;
+  };
 }
 
 /**

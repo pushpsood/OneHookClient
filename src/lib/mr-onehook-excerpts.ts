@@ -13,8 +13,8 @@
  *     bodies and messages without a valid franking commitment can never be chosen.
  *   • Every kind is rendered as the shared message text `T(m)` (chat-message-text.ts,
  *     OneHookBackend/docs/chat-message-sharing.md): a photo is `[Photo]`, a location `[Location] …`,
- *     a live location its start point (only messages can be certified). This path carries text only,
- *     never files.
+ *     a live location the position Chat certifies (the share's latest verified update while it runs,
+ *     else its start point; message-franking.md §6a). This path carries text only, never files.
  *   • Count, per-message length and total length are bounded to mirror the server's limits
  *     (EPHEMERAL_CONTEXT_MAX_MESSAGES / _MAX_CHARACTERS / CONTEXT_MAX_INPUT_CHARACTERS) so the review
  *     shows what Mr OneHook will read and the device never over-shares.
@@ -23,6 +23,7 @@
 import { isAttachmentFrame } from './chat-attachments';
 import { isStructuredFrame } from './chat-structured';
 import { isRenderableFrame, messageText } from './chat-message-text';
+import { liveUpdateForMessage, type LiveUpdateLookup } from './live-location-franking';
 
 /**
  * One already-decrypted candidate turn, normalized to the two facts the selector needs: who spoke
@@ -202,8 +203,9 @@ export function selectEphemeralExcerpts(
  *
  * The chat view normalizes a sender to the literal `'me'` for the signed-in user and stores the
  * DECRYPTED plaintext in `ciphertext`. This adapter maps that to the selector's speaker/text/time
- * shape, with the text as `T(m)` (a live location at its start point, as Chat certifies it), and keeps
- * whether the message is verifiable.
+ * shape, with the text as `T(m)` (a live location at the position Chat certifies: the share's latest
+ * verified update from `liveUpdate` while it runs, else its start point), and keeps whether the message
+ * is verifiable.
  */
 export function toSelectableMessages(
   views: readonly {
@@ -215,13 +217,15 @@ export function toSelectableMessages(
     status?: string;
     verifiable?: boolean;
   }[],
+  liveUpdate?: LiveUpdateLookup,
 ): SelectableMessage[] {
   return views.map((view) => {
     const body = view.ciphertext ?? '';
+    const update = liveUpdateForMessage(body, view.senderId === 'me', liveUpdate);
     return {
       messageId: view.messageId,
       speaker: view.senderId === 'me' ? 'self' : 'match',
-      text: isRenderableFrame(body) ? messageText(body) : body,
+      text: isRenderableFrame(body) ? messageText(body, update ? { livePosition: () => update } : {}) : body,
       timestamp: view.timestamp,
       undecryptable: view.undecryptable,
       status: view.status,

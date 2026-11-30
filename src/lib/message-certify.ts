@@ -10,6 +10,12 @@
  *
  *  - Proofs are `{ messageId, timestamp, plaintext: base64, frankingKey: base64url }`, at most 50 per
  *    request, so a longer list is certified in chunks of 50 (one certificate each, in order).
+ *  - A `live_location` message's proof also carries `liveUpdate` `{ plaintext, frankingKey }` when this
+ *    device holds a verified update of the running share (§6a, live-location-franking.ts): Chat then
+ *    certifies the share's newest position.
+ *  - `400 PROOF_INVALID` with `index` and `reason: LIVE_UPDATE`: the message verified but its update did
+ *    not (the share ended, or a newer update is stored). That proof is retried once without
+ *    `liveUpdate` (the start point is certified); nothing is dropped.
  *  - `400 PROOF_INVALID` with `index`: that message is dropped ("This message can't be verified") and
  *    the chunk is retried once.
  *  - `403 RESTRICTED_BY_PARTNER` (Mr OneHook only): the partner doesn't allow their messages to be shared
@@ -20,6 +26,7 @@
  */
 import {
   CertificatePurpose,
+  ProofInvalidReason,
   type CertifiedMessage,
   type CertifyMessagesRequest,
   type CertifyMessagesResponse,
@@ -44,6 +51,11 @@ export interface CertifiableMessage {
   /** The message's timestamp (its sort key), epoch ms, as `getMessages` returned it. */
   timestamp: number;
   franking: FrankingMaterial;
+  /**
+   * `live_location` messages only: the latest verified update of the running share (its exact bytes
+   * and franking key), so Chat certifies the newest position (message-franking.md §6a).
+   */
+  liveUpdate?: FrankingMaterial;
 }
 
 /** One `CertifyMessages` result (a certificate and its items, in the order of the proofs). */
@@ -89,6 +101,8 @@ export interface FrankedMessageView {
   undecryptable?: boolean;
   verifiable?: boolean;
   franking?: FrankingMaterial;
+  /** The share's latest verified update, for a `live_location` message (live-location-franking.ts). */
+  liveUpdate?: FrankingMaterial;
 }
 
 const UNSETTLED = new Set(['SENDING', 'FAILED']);
@@ -99,17 +113,36 @@ export function certifiableMessage(view: FrankedMessageView): CertifiableMessage
   if (view.status && UNSETTLED.has(String(view.status).toUpperCase())) return null;
   const timestamp = Number(view.timestamp);
   if (!view.messageId || !Number.isFinite(timestamp)) return null;
-  return { messageId: view.messageId, timestamp, franking: view.franking };
+  const out: CertifiableMessage = { messageId: view.messageId, timestamp, franking: view.franking };
+  if (view.liveUpdate) out.liveUpdate = view.liveUpdate;
+  return out;
 }
 
-/** The proof Chat checks: the exact bytes as standard base64, the franking key as unpadded base64url. */
+/**
+ * The proof Chat checks: the exact bytes as standard base64, the franking key as unpadded base64url;
+ * for a live location with a held update, the update's bytes and franking key the same way.
+ */
 export function messageProof(message: CertifiableMessage): MessageProof {
-  return {
+  const proof: MessageProof = {
     messageId: message.messageId,
     timestamp: message.timestamp,
     plaintext: toStandardBase64(message.franking.plaintext),
     frankingKey: toBase64Url(message.franking.frankingKey),
   };
+  if (message.liveUpdate) {
+    proof.liveUpdate = {
+      plaintext: toStandardBase64(message.liveUpdate.plaintext),
+      frankingKey: toBase64Url(message.liveUpdate.frankingKey),
+    };
+  }
+  return proof;
+}
+
+/** The same message without its live update: Chat certifies the start point. */
+function withoutLiveUpdate(message: CertifiableMessage): CertifiableMessage {
+  const { liveUpdate: _dropped, ...rest } = message;
+  void _dropped;
+  return rest;
 }
 
 export interface CertifyDeps {
@@ -117,14 +150,26 @@ export interface CertifyDeps {
   certify?: (request: CertifyMessagesRequest) => Promise<CertifyMessagesResponse>;
 }
 
-/** `index` of a `PROOF_INVALID` (on the SDK exception, kept by `callSdk` as `details`). */
-function proofIndex(err: unknown): number | undefined {
+/** A field of a `PROOF_INVALID` (on the SDK exception, or kept by `callSdk` as `details`). */
+function proofErrorField(err: unknown, field: 'index' | 'reason'): unknown {
   const candidates = [err, (err as { details?: unknown } | null)?.details];
   for (const c of candidates) {
-    const index = (c as { index?: unknown } | null | undefined)?.index;
-    if (typeof index === 'number' && Number.isInteger(index)) return index;
+    const value = (c as Record<string, unknown> | null | undefined)?.[field];
+    if (value !== undefined && value !== null) return value;
   }
   return undefined;
+}
+
+/** `index` of a `PROOF_INVALID`. */
+function proofIndex(err: unknown): number | undefined {
+  const index = proofErrorField(err, 'index');
+  return typeof index === 'number' && Number.isInteger(index) ? index : undefined;
+}
+
+/** `reason` of a `PROOF_INVALID` (`LIVE_UPDATE`: only the proof's `liveUpdate` failed). */
+function proofReason(err: unknown): string | undefined {
+  const reason = proofErrorField(err, 'reason');
+  return typeof reason === 'string' ? reason : undefined;
 }
 
 function classify(err: unknown, dropped: string[]): CertifyError {
@@ -145,7 +190,8 @@ function chunk<T>(list: readonly T[], size: number): T[][] {
 
 /**
  * Certifies messages for `purpose`, in chunks of {@link CERTIFY_CHUNK_SIZE} (the order is kept). A
- * `PROOF_INVALID` drops that message and retries the chunk once; a chunk left empty is skipped.
+ * `PROOF_INVALID` with `reason: LIVE_UPDATE` retries that proof once without its `liveUpdate`; any
+ * other `PROOF_INVALID` drops that message and retries the chunk once; a chunk left empty is skipped.
  *
  * @throws {CertifyError} RESTRICTED_BY_PARTNER, NOT_A_PARTICIPANT, PROOF_INVALID (a second one in a
  *         chunk), UNAVAILABLE (503 or no response) or FAILED (anything else).
@@ -169,13 +215,19 @@ export async function certifyMessages(
         break;
       } catch (err) {
         const index = proofIndex(err);
+        const inRange = index !== undefined && index >= 0 && index < pending.length;
         if (
           errorCode(err) === 'PROOF_INVALID' &&
-          !retried &&
-          index !== undefined &&
-          index >= 0 &&
-          index < pending.length
+          inRange &&
+          proofReason(err) === ProofInvalidReason.LIVE_UPDATE &&
+          pending[index].liveUpdate
         ) {
+          // The message verified, its update did not (the share ended, or a newer update is stored):
+          // certify that one at its start point. Once per proof: the retried proof has no update left.
+          pending = pending.map((m, i) => (i === index ? withoutLiveUpdate(m) : m));
+          continue;
+        }
+        if (errorCode(err) === 'PROOF_INVALID' && !retried && inRange) {
           retried = true;
           result.dropped.push(pending[index].messageId);
           pending = pending.filter((_, i) => i !== index);

@@ -54,14 +54,14 @@ function harness() {
   let now = T0;
   let publishImpl: () => Promise<unknown> = async () => ({});
   let unloadAttempted = true;
-  const published: { matchId: string; sessionId: string; ciphertext: string; expiresAt: number }[] = [];
+  const published: { matchId: string; sessionId: string; ciphertext: string; commitment: string; expiresAt: number }[] = [];
   const subscriptions = new Map<string, (row: { matchId: string; userId: string; sessionId: string; ended: boolean }) => void>();
   const watches: Watch[] = [];
   const pageHide = new Set<() => void>();
   const intervals = new Set<unknown>();
   const transport = {
-    publish: vi.fn(async (matchId: string, sessionId: string, ciphertext: string, expiresAt: number) => {
-      published.push({ matchId, sessionId, ciphertext, expiresAt });
+    publish: vi.fn(async (matchId: string, sessionId: string, ciphertext: string, commitment: string, expiresAt: number) => {
+      published.push({ matchId, sessionId, ciphertext, commitment, expiresAt });
       return publishImpl();
     }),
     stop: vi.fn(async () => ({})),
@@ -109,7 +109,12 @@ function harness() {
   const ends: EndedShare[] = [];
   engine.onEnd((end) => ends.push(end));
 
-  const seal = vi.fn(async (plaintext: string) => `sealed:${plaintext}`);
+  // Every seal franks its own bytes: a commitment unique to this update (43 base64url characters).
+  let seals = 0;
+  const seal = vi.fn(async (plaintext: string) => {
+    seals += 1;
+    return { ciphertext: `sealed:${plaintext}`, commitment: `c${seals}`.padEnd(43, 'A') };
+  });
   const input = (overrides: Partial<BeginShareInput> = {}): BeginShareInput => ({
     matchId: MATCH,
     sessionId: SESSION,
@@ -165,6 +170,18 @@ describe('starting a share', () => {
     expect(h.seal).toHaveBeenCalledTimes(1);
     expect(h.engine.share(MATCH)).toMatchObject({ sessionId: SESSION, peerName: 'Riya', latest: BASE });
     expect(h.engine.isRunning(SESSION)).toBe(true);
+  });
+
+  it('every publish carries the commitment of its own seal (each update is franked with its own content key)', async () => {
+    const h = harness();
+    await h.engine.begin(h.input(), BASE);
+    h.advance(MIN_PUBLISH_INTERVAL_MS);
+    await h.engine.handleFix(north(BASE, 100, { at: T0 + MIN_PUBLISH_INTERVAL_MS }));
+    expect(h.published).toHaveLength(2);
+    const sealed = await Promise.all(h.seal.mock.results.map((r) => r.value as Promise<{ ciphertext: string; commitment: string }>));
+    expect(h.published.map((p) => [p.ciphertext, p.commitment])).toEqual(sealed.map((x) => [x.ciphertext, x.commitment]));
+    expect(h.published[0].commitment).not.toBe(h.published[1].commitment);
+    expect(h.transport.publish).toHaveBeenNthCalledWith(1, MATCH, SESSION, h.published[0].ciphertext, h.published[0].commitment, h.published[0].expiresAt);
   });
 
   it('starts the position watch at high accuracy, the tick, the pagehide hook and the end subscription', async () => {
@@ -368,7 +385,7 @@ describe('the contract error table', () => {
 
   it('a sealed update over 16 KB is never sent', async () => {
     const h = harness();
-    const seal = vi.fn(async () => 'x'.repeat(MAX_LIVE_CIPHERTEXT_CHARS + 1));
+    const seal = vi.fn(async () => ({ ciphertext: 'x'.repeat(MAX_LIVE_CIPHERTEXT_CHARS + 1), commitment: 'A'.repeat(43) }));
     await h.engine.begin(h.input({ seal }), BASE);
     expect(h.transport.publish).not.toHaveBeenCalled();
     expect(h.ends[0]?.reason).toBe('rejected');

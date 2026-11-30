@@ -200,7 +200,8 @@ import {
   newLiveSessionId,
   withLocalEnds,
 } from '../../lib/live-location-sharing';
-import { formatClockTime, liveSessionKey, mergeLiveSession } from '../../lib/live-location';
+import { certifiedLiveUpdates, formatClockTime, liveSessionKey, mergeLiveSession } from '../../lib/live-location';
+import { liveUpdateForMessage } from '../../lib/live-location-franking';
 import { messageCopyText, readableMessageText, type LivePositionLookup } from '../../lib/chat-message-text';
 import { copyImageWithText, copyPlainText } from '../../lib/message-clipboard';
 import {
@@ -219,7 +220,11 @@ import {
   type AttachmentKind,
 } from '../../lib/chat-attachments';
 import { ReportFlowDialog } from '../../features/moderation/report/ReportFlowDialog';
-import { evidenceSourceMessage, type SourceMessage } from '../../features/moderation/report/window-selection';
+import {
+  evidenceSourceMessage,
+  withLiveUpdates,
+  type SourceMessage,
+} from '../../features/moderation/report/window-selection';
 import { probeImage, probeVideo } from '../../lib/attachment-media';
 import type { AttachmentObjectUrlCache } from '../../lib/attachment-transport';
 import type { OutgoingAttachment, AttachmentTransferState } from '../../hooks/use-api';
@@ -1567,7 +1572,7 @@ export function MatchConversation({
     loadEvidenceWindow,
     hasUndecryptable,
     historyHorizon,
-    decryptPayload,
+    openLiveUpdate,
     sealPayload,
   } = useChatMessages(matchId, peerId);
 
@@ -1596,8 +1601,9 @@ export function MatchConversation({
     setDisappearSeconds(defaultDisappearingSeconds);
   }, [defaultDisappearingSeconds, matchId]);
 
-  // Live-location shares: running shares on open, then onLiveLocation. Positions open on device.
-  const liveLocations = useLiveLocations(matchId, decryptPayload);
+  // Live-location shares: running shares on open, then onLiveLocation. Positions open on device, and
+  // every update is verified against its franking commitment (message-franking.md §6a).
+  const liveLocations = useLiveLocations(matchId, openLiveUpdate);
   // This tab's own sharing (the tab-bound engine): the running share here, and shares it just ended so
   // their bubbles read "Ended" at once instead of after the server's echo.
   const sharing = useLiveSharing();
@@ -1607,8 +1613,13 @@ export function MatchConversation({
     [liveLocations.sessions, sharing.ended, matchId, currentUserId]
   );
   // The newest decrypted position this device holds for a live share (the bubble's pin), for the
-  // message text `T(m)` that Copy uses. Ask Mr OneHook and report evidence use the start point: only
-  // messages can be certified (message-franking.md §6).
+  // message text `T(m)` that Copy uses. Ask Mr OneHook and report evidence use `liveUpdateFor` instead:
+  // the position Chat will certify (the share's latest VERIFIED update while it runs, else the start
+  // point; message-franking.md §6a).
+  const liveUpdateFor = useMemo(
+    () => certifiedLiveUpdates(sessions, currentUserId, peerId),
+    [sessions, currentUserId, peerId]
+  );
   const livePositionFor: LivePositionLookup = useCallback(
     (sessionId: string, senderIsMe: boolean) => {
       const ownerId = senderIsMe ? currentUserId : peerId;
@@ -1668,9 +1679,9 @@ export function MatchConversation({
         unverifiedIds.size > 0
           ? shareableMessages.map((m) => (unverifiedIds.has(m.messageId) ? { ...m, verifiable: false } : m))
           : shareableMessages,
-        { historyAllowed, filesAllowed: pro.proVisible, limits: askLimits }
+        { historyAllowed, filesAllowed: pro.proVisible, limits: askLimits, liveUpdate: liveUpdateFor }
       ),
-    [shareableMessages, historyAllowed, pro.proVisible, askLimits, unverifiedIds]
+    [shareableMessages, historyAllowed, pro.proVisible, askLimits, unverifiedIds, liveUpdateFor]
   );
   const [askMode, setAskMode] = useState(false);
   const [askSelected, setAskSelected] = useState<string[]>([]);
@@ -1729,9 +1740,10 @@ export function MatchConversation({
   };
   /**
    * The member confirmed: Chat certifies the messages (message franking), the files (Pro) are uploaded
-   * with a certificate for their message each, then everything goes to the Mr OneHook chat. Chat
-   * enforces the partner's Mr OneHook setting: RESTRICTED_BY_PARTNER offers to share only the
-   * member's own messages.
+   * with their match and message ids only, then everything goes to the Mr OneHook chat, whose next turn
+   * binds each file to a certificate of its message (`attachmentCertificates`, certified when the turn
+   * is sent, unless the messages' certificates already hold it). Chat enforces the partner's Mr OneHook
+   * setting: RESTRICTED_BY_PARTNER offers to share only the member's own messages.
    */
   const confirmAsk = async (confirmed: AskShare | null = askConfirm) => {
     const share = confirmed;
@@ -1767,8 +1779,8 @@ export function MatchConversation({
       if (share.files.length > 0) {
         const files: MatchChatFile[] = [];
         for (const file of share.files) {
-          const certifiable: CertifiableMessage | undefined = candidates.get(file.messageId)?.certifiable;
-          if (!certifiable) continue;
+          // Only a file whose message Chat can certify can be bound in the turn.
+          if (!candidates.get(file.messageId)?.certifiable) continue;
           // The original decrypted bytes, unconverted: Mr OneHook checks them against the certified
           // `attachment.sha256` (no HEIC to JPEG for a match-chat file).
           const blob = await attachmentCache.resolveBlob(file.envelope, matchId);
@@ -1778,11 +1790,6 @@ export function MatchConversation({
             type: file.envelope.mime,
             blob,
             origin: { matchId, sender: file.sender, messageId: file.messageId },
-            certify: async () => {
-              const one = await certifyForMrOneHook(matchId, [certifiable]);
-              if (one.certificates.length === 0) throw new Error('NOT_CERTIFIED');
-              return one.certificates[0];
-            },
           });
         }
         const result = await uploadMatchChatAttachments(files);
@@ -1829,7 +1836,7 @@ export function MatchConversation({
 
   // Snapshot of decrypted messages for the optional evidence share. Text comes from the SAME local
   // decrypt the chat UI uses (the E2EE hook), as the message text `T(m)` for every readable kind
-  // (chat-message-sharing.md; a live location is its start point, as Chat certifies it), with each
+  // (chat-message-sharing.md; a live location at the position Chat certifies, `withLiveUpdates`), with each
   // message's franking material; undecryptable/unreadable messages map to a null/undecryptable entry
   // so the window selector skips them. Never leaves the device unless the reporter ticks the (never
   // pre-ticked) share box and submits, and then only to be certified by Chat.
@@ -1913,7 +1920,8 @@ export function MatchConversation({
       return;
     }
     let cancelled = false;
-    // Evidence is certified by Chat, so a live location is its start point (message-franking.md §6).
+    // Evidence is certified by Chat: a live location goes at its latest verified update while the share
+    // runs (applied below with `withLiveUpdates`), else at its start point (message-franking.md §6a).
     void loadEvidenceWindow()
       .then((w) => {
         if (!cancelled) setFullEvidence(w);
@@ -1925,6 +1933,12 @@ export function MatchConversation({
       cancelled = true;
     };
   }, [reportOpen, loadEvidenceWindow]);
+  // The report preview and the certified evidence show a live location at the same position: its latest
+  // verified update while the share runs (sent as the proof's `liveUpdate`), else its start point.
+  const evidenceSources = useMemo(
+    () => withLiveUpdates(fullEvidence ?? evidenceMessages, liveUpdateFor),
+    [fullEvidence, evidenceMessages, liveUpdateFor]
+  );
 
   // Voice / video calling goes through the ONE app-level controller (OneHookBackend/docs/
   // voice-video-calls.md §10): the ring modal and in-call surface are owned by CallProvider at the
@@ -3221,7 +3235,7 @@ export function MatchConversation({
           reportedUserId={peerId}
           reportedName={peerName}
           conversationId={matchId}
-          sourceMessages={fullEvidence ?? evidenceMessages}
+          sourceMessages={evidenceSources}
           onRequestBlock={onReportPeer}
           onRequestUnmatch={onRequestUnmatch}
         />
@@ -3444,7 +3458,16 @@ function MrOneHookMatchScope({
   handoff?: AskHandoff;
   onHandoffTaken: () => void;
 }) {
-  const { messages } = useChatMessages(match.matchId, match.peerId || undefined);
+  const { messages, openLiveUpdate } = useChatMessages(match.matchId, match.peerId || undefined);
+  // The conversation's live shares, verified update by update, so a live location is certified (and
+  // previewed) at its latest verified position while the share runs (message-franking.md §6a).
+  const liveLocations = useLiveLocations(match.matchId, openLiveUpdate);
+  const liveUpdateFor = useMemo(
+    () => certifiedLiveUpdates(liveLocations.sessions, currentUser.id, match.peerId || undefined),
+    [liveLocations.sessions, currentUser.id, match.peerId]
+  );
+  const liveUpdateRef = useRef(liveUpdateFor);
+  liveUpdateRef.current = liveUpdateFor;
   const [mrPrefs] = useMrOneHookPrefs(currentUser.id);
   // The partner's Mr OneHook setting, as in the match chat's select mode: their messages are never
   // offered while they restrict Mr OneHook (Chat enforces it too: RESTRICTED_BY_PARTNER).
@@ -3468,7 +3491,7 @@ function MrOneHookMatchScope({
     () => PartnerRestrictionGate.shareableWithMrOneHook(messages, restrictions),
     [messages, restrictions],
   );
-  const selectable = useMemo(() => toSelectableMessages(shareable), [shareable]);
+  const selectable = useMemo(() => toSelectableMessages(shareable, liveUpdateFor), [shareable, liveUpdateFor]);
   const selectableRef = useRef(selectable);
   selectableRef.current = selectable;
   const messagesRef = useRef(messages);
@@ -3483,7 +3506,12 @@ function MrOneHookMatchScope({
       const byId = new Map<string, ChatMessageView>(messagesRef.current.map((m) => [m.messageId, m] as const));
       const certifiable = messageIds
         .map((id) => byId.get(id))
-        .map((m) => (m ? certifiableMessage(m) : null))
+        .map((m) => {
+          if (!m) return null;
+          // A live location goes with the share's latest verified update while it runs.
+          const update = liveUpdateForMessage(m.ciphertext, m.senderId === 'me', liveUpdateRef.current);
+          return certifiableMessage(update ? { ...m, liveUpdate: update.franking } : m);
+        })
         .filter((m): m is CertifiableMessage => m !== null)
         .sort((a, b) => a.timestamp - b.timestamp);
       return certifyForMrOneHook(match.matchId, certifiable);
@@ -3649,6 +3677,7 @@ export function MrOneHookChatBody({
         break;
       case 'NOT_USABLE':
       case 'NOT_FOUND':
+      case 'INVALID':
         attachments.markFailed(problem);
         break;
       default:

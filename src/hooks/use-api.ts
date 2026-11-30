@@ -635,14 +635,26 @@ export function useChatMessages(matchId: string, recipientId?: string) {
 
   /**
    * Opens a received chat MESSAGE: decrypts it and verifies its franking commitment against the real
-   * sender (lib/chat-inbound.ts). Reactions and live-location updates are not franked and keep using
-   * `decryptInbound`.
+   * sender (lib/chat-inbound.ts). Reactions are not franked and keep using `decryptInbound`.
    */
   const openInbound = useCallback(
     (message: Pick<ChatMessageExtended, 'senderId' | 'ciphertext' | 'commitment'>) =>
       openInboundMessage(
         encryptionManager ? (ciphertext) => encryptionManager.openMessage(matchId, ciphertext) : null,
         { matchId, senderId: message.senderId, ciphertext: message.ciphertext, commitment: message.commitment }
+      ),
+    [encryptionManager, matchId]
+  );
+
+  /**
+   * Opens a live-location update and verifies it like a message (message-franking.md §6a): the
+   * commitment is checked against the row's publisher (`userId`) and the exact decrypted bytes.
+   */
+  const openLiveUpdate = useCallback(
+    (row: { userId: string; ciphertext: string; commitment: string | null }) =>
+      openInboundMessage(
+        encryptionManager ? (ciphertext) => encryptionManager.openMessage(matchId, ciphertext) : null,
+        { matchId, senderId: row.userId, ciphertext: row.ciphertext, commitment: row.commitment }
       ),
     [encryptionManager, matchId]
   );
@@ -729,8 +741,9 @@ export function useChatMessages(matchId: string, recipientId?: string) {
   // `messages` snapshot (a single page) can omit the most recent messages in a long chat. This pages
   // forward to completeness (capped) and opens each message with the SAME path the UI uses, keeping its
   // franking material: report evidence is the Chat service's certificates of these messages
-  // (message-franking.md §8), so only verifiable ones can go, and a live location is its start point.
-  // Nothing leaves the device here.
+  // (message-franking.md §8), so only verifiable ones can go; a live location is its start point here
+  // and moves to the share's latest verified update in the chat (`withLiveUpdates`). Nothing leaves the
+  // device here.
   const loadEvidenceWindow = useCallback(async (): Promise<SourceMessage[]> => {
     if (!matchId) return [];
     const raw = await collectWindowPages<ChatMessageExtended>(
@@ -935,11 +948,14 @@ export function useChatMessages(matchId: string, recipientId?: string) {
   );
 
   const sealPayload = useCallback(
-    async (plaintext: string): Promise<string> => {
+    async (plaintext: string): Promise<{ ciphertext: string; commitment: string }> => {
       if (!encryptionManager || !recipientId || !matchId) {
         throw new Error('This conversation is not ready to send yet.');
       }
-      return encryptionManager.encryptMessage(recipientId, matchId, plaintext);
+      // Franked like a message (message-franking.md §6a): the commitment comes from this update's own
+      // content key, this member as the publisher, the matchId and the exact bytes sealed.
+      const sealed = await encryptionManager.sealMessage(recipientId, matchId, plaintext);
+      return { ciphertext: sealed.ciphertext, commitment: sealed.commitment };
     },
     [encryptionManager, recipientId, matchId]
   );
@@ -1276,13 +1292,14 @@ export function useChatMessages(matchId: string, recipientId?: string) {
     /** Epoch start after a reset; messages older than this are permanently unreadable here. */
     historyHorizon,
     /**
-     * Opens a sealed payload of this conversation that is not a message (a live-location update), with
-     * the same envelope, AAD and error mapping as message bodies.
+     * Opens a live-location update of this conversation (same envelope, AAD and error mapping as
+     * message bodies) and verifies its franking commitment against its publisher.
      */
-    decryptPayload: decryptInbound,
+    openLiveUpdate,
     /**
      * Seals a plaintext for this conversation exactly like a message body (same wire-v2 envelope,
-     * targets and `matchId` AAD) without sending it: the `ciphertext` of a live-location update.
+     * targets and `matchId` AAD) without sending it, and franks it: the `ciphertext` and `commitment`
+     * of a live-location update.
      */
     sealPayload,
   };

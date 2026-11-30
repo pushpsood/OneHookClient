@@ -4,9 +4,11 @@
  *   selected ──upload──▶ uploading ──202──▶ processing ──poll every 1.5 s──▶ ready | failed
  *
  * then the turn is sent with the READY ids in `attachmentIds`. A file from a match chat (decrypted on
- * this device) is uploaded by `uploadMatchChatAttachments` (mr-onehook.ts) with its `matchId`,
- * `messageId` and a Chat message certificate for that message, and arrives here already uploaded
- * (`attachmentId` set, `processing`), in which case only the polling runs.
+ * this device) is uploaded by `uploadMatchChatAttachments` (mr-onehook.ts) with only its `matchId` and
+ * `messageId` (no certificate travels in a header), and arrives here already uploaded (`attachmentId`
+ * set, `processing`), in which case only the polling runs. Mr OneHook keeps it unbound until the turn
+ * that uses it carries a certificate for its message (`attachmentCertificates`, or the turn's
+ * `ephemeralMessageContext`): OneHookBackend/docs/message-franking.md §7.
  *
  * Free members can select files (client-side checks still apply), but the send button reads "Get Mr
  * OneHook Pro" and opens the Pro screen ({@link composerAction}); nothing is uploaded.
@@ -36,9 +38,9 @@ export type PendingAttachmentStatus = 'selected' | 'uploading' | 'processing' | 
 
 export interface AttachmentOrigin {
   matchId: string;
-  /** Who sent it (from the confirmation; Mr OneHook takes it from the certificate). */
+  /** Who sent it (from the confirmation; Mr OneHook takes it from the certified item in the turn). */
   sender: ExcerptSpeaker;
-  /** The chat message holding the file. */
+  /** The chat message holding the file: the turn that uses it sends a certificate for this message. */
   messageId?: string;
 }
 
@@ -163,10 +165,9 @@ export interface AttachmentDeps {
     contentType: string;
     /** Already percent-encoded. */
     fileName: string;
-    /** Match-chat files only, all three together (`X-Attachment-Match-Id` / `-Message-Id` / `-Certificate`). */
+    /** Match-chat files only, both together (`X-Attachment-Match-Id` / `X-Attachment-Message-Id`). */
     matchId?: string;
     messageId?: string;
-    certificate?: string;
   }) => Promise<AttachmentCallResult>;
   get: (attachmentId: string) => Promise<AttachmentCallResult>;
   sleep: (ms: number) => Promise<void>;
@@ -240,7 +241,7 @@ export async function runAttachment(
   };
 
   if (!item.attachmentId) {
-    // A match-chat file goes only with its message certificate (uploadMatchChatAttachments); one that
+    // A match-chat file goes only with its match and message ids (uploadMatchChatAttachments); one that
     // reached here without being uploaded cannot be sent.
     if (!item.blob || item.origin) {
       update({ ...item, status: 'failed', problem: { kind: 'INVALID' } });

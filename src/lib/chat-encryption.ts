@@ -455,6 +455,7 @@ export class ChatEncryptionManager {
    * plaintext's exact UTF-8 bytes are sealed with a fresh content key, and the commitment is computed
    * from that content key, this user as the sender, the matchId and the same bytes. `sendMessage` must
    * carry `commitment`; `franking` is what this device keeps so it can certify its own message later.
+   * A live-location update is sealed and franked the same way (§6a): `publishLiveLocation(commitment)`.
    *
    * `options.contentKey` is for the shared test vectors only (see `sealV2`).
    *

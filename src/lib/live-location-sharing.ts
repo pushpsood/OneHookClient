@@ -7,7 +7,9 @@
  *     first accepted publish creates the server row and fixes `startedAt`).
  *  2. Update: each position fix that moved at least 25 m (or is much more accurate) becomes the share's
  *     pending update; it goes out when the 5-s window is open. Fixes in between replace it (coalesced,
- *     never queued). A member standing still publishes nothing.
+ *     never queued). A member standing still publishes nothing. Each update is sealed with its own
+ *     content key and franked (`commitment`, message-franking.md §6a), so receivers can verify it and
+ *     Chat can certify the share at its newest position.
  *  3. Stop: Stop here, Stop on another device (`ended` on onLiveLocation), expiry, the hook released or
  *     suspended (State, or the server's `Unauthorized` / `CONVERSATION_SUSPENDED`), or the server
  *     refusing the share. Each one ends the share here; Stop also tells the server.
@@ -160,7 +162,8 @@ export function isSignificantMove(reference: LocationFix | undefined, next: Loca
 
 /** The GraphQL calls the engine makes (api/live-location.ts in the app; a fake in tests). */
 export interface LiveSharingTransport {
-  publish(matchId: string, sessionId: string, ciphertext: string, expiresAt: number): Promise<unknown>;
+  /** `commitment`: the update's franking commitment (message-franking.md §6a). */
+  publish(matchId: string, sessionId: string, ciphertext: string, commitment: string, expiresAt: number): Promise<unknown>;
   stop(matchId: string, sessionId: string): Promise<unknown>;
   /** Synchronous best-effort stop from `pagehide`. Returns whether a request was attempted. */
   stopOnUnload(matchId: string, sessionId: string): boolean;
@@ -203,8 +206,13 @@ export interface LiveSharingDeps {
 
 // ── State ────────────────────────────────────────────────────────────────────
 
-/** Seals a plaintext for this conversation exactly like a message body (wire v2, `matchId` AAD). */
-export type SealForMatch = (plaintext: string) => Promise<string>;
+/**
+ * Seals a plaintext for this conversation exactly like a message body (wire v2, `matchId` AAD) and franks
+ * it (OneHookBackend/docs/message-franking.md §6a): `commitment` is computed from that update's own
+ * content key, the `matchId`, the publisher (this member) and the exact plaintext bytes, frame byte
+ * `0x03` included (`ChatEncryptionManager.sealMessage`).
+ */
+export type SealForMatch = (plaintext: string) => Promise<{ ciphertext: string; commitment: string }>;
 
 export interface BeginShareInput {
   matchId: string;
@@ -504,8 +512,13 @@ export class LiveLocationSharing {
 
   private async publish(share: ShareState, fix: LocationFix): Promise<PublishOutcome> {
     let ciphertext: string;
+    let commitment: string;
     try {
-      ciphertext = await share.seal(frameStructuredContent(buildLiveLocationUpdatePayload(share.sessionId, fix)));
+      // Every update is franked with its own content key: one seal gives the ciphertext and the
+      // commitment to exactly the bytes sealed.
+      ({ ciphertext, commitment } = await share.seal(
+        frameStructuredContent(buildLiveLocationUpdatePayload(share.sessionId, fix))
+      ));
     } catch {
       // The peer's devices could not be read just now, or the fix was unusable: try the next one.
       return { kind: 'failed' };
@@ -515,7 +528,7 @@ export class LiveLocationSharing {
       return { kind: 'ended', reason: 'rejected' };
     }
     try {
-      await this.deps.transport.publish(share.matchId, share.sessionId, ciphertext, share.expiresAt);
+      await this.deps.transport.publish(share.matchId, share.sessionId, ciphertext, commitment, share.expiresAt);
       return { kind: 'published' };
     } catch (err) {
       const outcome = publishOutcomeFromError(err);

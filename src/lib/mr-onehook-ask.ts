@@ -16,9 +16,11 @@
  * Message franking (OneHookBackend/docs/message-franking.md §7): only VERIFIABLE messages can be selected
  * (their franking commitment checked out when this device opened them); any other readable message is
  * listed but refused with "This message can't be verified". On confirm the messages are certified by
- * the Chat service and only the certificates go to Mr OneHook; each match-chat file goes with a
- * certificate for its one message. A live location is its start point, because only messages can be
- * certified.
+ * the Chat service and only the certificates go to Mr OneHook; each match-chat file is uploaded with
+ * its match and message ids only and bound to its certified message in the chat turn. A live location is
+ * the newest position Chat can certify: the share's latest verified update while it runs (its proof
+ * carries `liveUpdate`, message-franking.md §6a), else its start point; the confirmation shows exactly
+ * that position.
  *
  * The rules (what can be selected, the limits, what is sent) are pure and unit-tested here; ChatView
  * owns the mode and the telemetry. Nothing in this module touches the network or storage, except the
@@ -28,6 +30,7 @@ import { useSyncExternalStore } from 'react';
 import type { ExcerptSpeaker } from 'onehook-mr-onehook-client';
 import { decodeMessagePlaintext, type AttachmentEnvelope } from './chat-attachments';
 import { readableMessageText } from './chat-message-text';
+import { liveUpdateForMessage, type LiveUpdateLookup } from './live-location-franking';
 import { DEFAULT_EXCERPT_BOUNDS, type SelectedExcerpt } from './mr-onehook-excerpts';
 import type { FrankingMaterial } from './message-franking';
 import {
@@ -102,6 +105,11 @@ export interface AskCandidateOptions {
   /** Attachment files can be uploaded (Mr OneHook Pro is available in this environment). */
   filesAllowed: boolean;
   limits: Pick<AskLimits, 'maxMessageCharacters' | 'maxFileBytes'>;
+  /**
+   * The latest verified update of each running live share (lib/live-location.ts
+   * `certifiedLiveUpdates`). Absent or empty: every live location is its start point.
+   */
+  liveUpdate?: LiveUpdateLookup;
 }
 
 // The types Mr OneHook reads (mr-onehook-pro.md, "Attachments"): images, Office documents and PDF, text,
@@ -136,7 +144,8 @@ export function mrOneHookReadsAttachment(envelope: Pick<AttachmentEnvelope, 'mim
 /**
  * The message as something that can be selected, or null when it has nothing Mr OneHook may see.
  *
- * Its text is `T(m)` exactly as Chat certifies it (a live location at its start point). A readable
+ * Its text is `T(m)` exactly as Chat certifies it (a live location at its held verified update, which
+ * its proof carries as `liveUpdate`, else at its start point). A readable
  * message that is not verifiable is still a candidate, without `certifiable`, so the select mode can say
  * "This message can't be verified" instead of silently leaving it out.
  *
@@ -148,8 +157,10 @@ export function mrOneHookReadsAttachment(envelope: Pick<AttachmentEnvelope, 'mim
  * messages and never reach this function.
  */
 export function askCandidate(message: AskMessageView, options: AskCandidateOptions): AskCandidate | null {
-  // No live-position lookup: a live location is its start point, the only position Chat can certify.
-  const text = readableMessageText(message);
+  // A live location is the position Chat will certify: its latest verified update while the share runs
+  // (sent as the proof's `liveUpdate`), else its start point. Never the unverified newest pin.
+  const update = liveUpdateForMessage(message.ciphertext, message.senderId === 'me', options.liveUpdate);
+  const text = readableMessageText(message, update ? () => update : undefined);
   if (text === null) return null;
   let attachment: AttachmentEnvelope | undefined;
   try {
@@ -160,7 +171,7 @@ export function askCandidate(message: AskMessageView, options: AskCandidateOptio
   }
   const speaker: ExcerptSpeaker = message.senderId === 'me' ? 'self' : 'match';
   const candidate: AskCandidate = { messageId: message.messageId, speaker, timestamp: message.timestamp };
-  const certifiable = certifiableMessage(message);
+  const certifiable = certifiableMessage(update ? { ...message, liveUpdate: update.franking } : message);
   if (certifiable) candidate.certifiable = certifiable;
   if (options.historyAllowed) {
     const trimmed = text.trim();

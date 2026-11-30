@@ -4,10 +4,13 @@
  *
  * Receiving: running shares on open (`getLiveLocations`), then `onLiveLocation`. Sending: the sharer
  * publishes sealed positions (`publishLiveLocation`) and ends its own share (`stopLiveLocation`).
- * Every selection set carries all seven `LiveLocationUpdate` fields: subscribers only receive the
- * fields the triggering mutation selected, so a publish without `ciphertext` would reach peers empty.
- * `ciphertext` is the sealed `live_location_update` payload, sealed and opened with the same wire-v2
- * envelope and `matchId` AAD as a message body, on device.
+ * Every selection set carries all eight `LiveLocationUpdate` fields: subscribers only receive the
+ * fields the triggering mutation selected, so a publish without `ciphertext` would reach peers empty,
+ * and one without `commitment` could never be verified or certified. `ciphertext` is the sealed
+ * `live_location_update` payload, sealed and opened with the same wire-v2 envelope and `matchId` AAD as
+ * a message body, on device. `commitment` is its franking commitment (OneHookBackend/docs/
+ * message-franking.md §6a), computed like a message's from the update's own content key, the `matchId`,
+ * the publisher's user id and the exact plaintext bytes; null once the share ended.
  */
 import { Amplify } from 'aws-amplify';
 import { appSyncClient } from './chat';
@@ -21,6 +24,7 @@ const ROW_FIELDS = /* GraphQL */ `
       userId
       sessionId
       ciphertext
+      commitment
       at
       expiresAt
       ended
@@ -39,8 +43,20 @@ export const ON_LIVE_LOCATION = /* GraphQL */ `
 `;
 
 export const PUBLISH_LIVE_LOCATION = /* GraphQL */ `
-  mutation PublishLiveLocation($matchId: ID!, $sessionId: ID!, $ciphertext: String!, $expiresAt: AWSTimestamp!) {
-    publishLiveLocation(matchId: $matchId, sessionId: $sessionId, ciphertext: $ciphertext, expiresAt: $expiresAt) {${ROW_FIELDS}    }
+  mutation PublishLiveLocation(
+    $matchId: ID!
+    $sessionId: ID!
+    $ciphertext: String!
+    $commitment: String!
+    $expiresAt: AWSTimestamp!
+  ) {
+    publishLiveLocation(
+      matchId: $matchId
+      sessionId: $sessionId
+      ciphertext: $ciphertext
+      commitment: $commitment
+      expiresAt: $expiresAt
+    ) {${ROW_FIELDS}    }
   }
 `;
 
@@ -151,16 +167,18 @@ export const LiveLocationApi = {
 
   /**
    * Stores the caller's latest sealed position for one share and fans it out. The first accepted
-   * publish of a `sessionId` starts the share. Errors keep their `errorType` (`Throttled`,
+   * publish of a `sessionId` starts the share. `commitment` is the update's franking commitment (43
+   * base64url characters; anything else is `BadRequest`). Errors keep their `errorType` (`Throttled`,
    * `LIVE_LOCATION_ENDED`, `CONVERSATION_SUSPENDED`, `Unauthorized`, `BadRequest`).
    */
   publishLiveLocation: async (
     matchId: string,
     sessionId: string,
     ciphertext: string,
+    commitment: string,
     expiresAt: number
   ): Promise<LiveLocationUpdate | null> => {
-    const res = await run(PUBLISH_LIVE_LOCATION, { matchId, sessionId, ciphertext, expiresAt });
+    const res = await run(PUBLISH_LIVE_LOCATION, { matchId, sessionId, ciphertext, commitment, expiresAt });
     void primeUnloadAuth();
     const row = (res as { data?: { publishLiveLocation?: unknown } }).data?.publishLiveLocation;
     return isRow(row) ? row : null;

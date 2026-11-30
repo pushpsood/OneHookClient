@@ -273,8 +273,23 @@ been removed; a v1 envelope fails with an "old encryption format" error.
   `src/lib/message-certify.ts`: proofs `{messageId, timestamp, plaintext (base64), frankingKey
   (base64url)}`, chunks of 50, a `PROOF_INVALID` drops that message and retries once,
   `RESTRICTED_BY_PARTNER` and `NOT_A_PARTICIPANT` stop). The shared vectors
-  (`onehook-api-client/fixtures/message-franking-vectors.json`) and a storage round trip of every case
-  through the real seal, open, store, reload and proof path are in `src/tests/message-franking.test.ts`.
+  (`onehook-api-client/fixtures/message-franking-vectors.json`: 16 `commitments` cases and
+  `liveRenderings`) and a storage round trip of every case through the real seal, open, store, reload
+  and proof path are in `src/tests/message-franking.test.ts`.
+- **Live-location updates are franked too** (§6a; `src/lib/live-location-franking.ts`). Each update is
+  sealed with its own content key by `sealPayload` (`ChatEncryptionManager.sealMessage`), which also
+  computes its `commitment` over the exact `0x03` bytes with this member as the publisher;
+  `publishLiveLocation(matchId, sessionId, ciphertext, commitment, expiresAt)` sends it, and every
+  `LiveLocationUpdate` selection (publish, stop, `getLiveLocations`, `onLiveLocation`) has all eight
+  fields, `commitment` included (`src/api/live-location.ts`). Receivers open each row with
+  `openLiveUpdate` (the row's `userId` and `commitment`, `openInboundMessage`), and the share's state
+  (`src/lib/live-location.ts`, `LiveSessionState.certified`) keeps the latest VERIFIED update's exact
+  bytes and franking key; a newer row that does not verify moves the pin but keeps that one, and the end
+  of the share drops it. While the share runs, a `live_location` message's proof carries `liveUpdate`
+  `{plaintext (base64), frankingKey (base64url)}` (`certifiedLiveUpdates`); a `PROOF_INVALID` with
+  `reason: LIVE_UPDATE` retries that proof once without it (the start point is certified). The Ask
+  confirmation, the server-requested context review and the report preview show the position that will
+  be certified; Copy keeps the newest pin.
 
 ## Mr OneHook member chat
 
@@ -334,8 +349,9 @@ bundles libheif (LGPL-3.0); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 **Ask Mr OneHook about messages and files.** In a match chat, "Ask Mr OneHook about messages and files"
 (just "about messages" while Pro is off in the environment) opens a select mode, as on iOS. Every
 readable message kind can be selected (text, photos, videos, voice notes, files, locations, live
-locations, contacts) as its `T(m)` (`src/lib/chat-message-text.ts`; a live location as its start point,
-the only position Chat can certify); never a locked or "[Unable to decrypt]" message, a failed or
+locations, contacts) as its `T(m)` (`src/lib/chat-message-text.ts`; a live location at the newest
+position Chat can certify: the share's latest verified update while it runs, sent as the proof's
+`liveUpdate`, else its start point); never a locked or "[Unable to decrypt]" message, a failed or
 sending one, or a call event. Only verifiable messages (message franking) can be selected: any other
 readable message is listed and refused with "This message can't be verified". The partner's Mr OneHook
 restriction leaves their messages out (`PartnerRestrictionGate.shareableWithMrOneHook`). The bar
@@ -345,13 +361,16 @@ when, and each file) and nothing leaves the device until the member taps "Share 
 sends nothing. On confirming, the Chat service certifies the messages (`purpose: mr_onehook`); a
 `PROOF_INVALID` drops that message, and a 403 `RESTRICTED_BY_PARTNER` opens "Share only your messages?"
 ("Share only mine" / "Cancel", `chat.mr_onehook_context_share` submit / dismiss). With Pro, each file is
-decrypted on the device (`AttachmentObjectUrlCache.resolveBlob`), its one message is certified, and the
-ORIGINAL bytes are uploaded (no HEIC to JPEG) with `X-Attachment-Match-Id`, `X-Attachment-Message-Id`
-and `X-Attachment-Certificate`; Mr OneHook checks the bytes against the certified `attachment.sha256`
-(400 `ATTACHMENT_HASH_MISMATCH` and a twice-refused certificate read "This file couldn't be uploaded.").
-That match's Mr OneHook chat then opens with the messages shown above the composer; they go with the
-next question as `ephemeralMessageContext` (`certificates`, `historyTruncated: true`,
-`userConfirmed: true`), the files as `attachmentIds`. With files selected on the Free plan the button
+decrypted on the device (`AttachmentObjectUrlCache.resolveBlob`) and its ORIGINAL bytes are uploaded
+(no HEIC to JPEG) with only `X-Attachment-Match-Id` and `X-Attachment-Message-Id` (no certificate in a
+header; nothing is certified at upload time). That match's Mr OneHook chat then opens with the messages
+shown above the composer; they go with the next question as `ephemeralMessageContext` (`certificates`,
+`historyTruncated: true`, `userConfirmed: true`), the files as `attachmentIds`. The same turn binds each
+match-chat file: every file whose message the context certificates do not already hold is certified
+when the turn is sent and goes in `attachmentCertificates` (at most 3; `useMrOneHookChat`'s
+`certifyContext`). Mr OneHook checks the bytes against the certified `attachment.sha256`; a 403
+`MESSAGE_CERTIFICATE_INVALID` certifies again once, and 400 `ATTACHMENT_HASH_MISMATCH` or a second
+refusal reads "This file couldn't be uploaded." With files selected on the Free plan the button
 reads "Get Mr OneHook Pro". The browser cannot read a match's `messageHistoryAllowed` ahead of a request,
 so an archived match, or a match for which the server answered 403 `MESSAGE_CONTEXT_NOT_ALLOWED` (remembered
 for the page), offers no message selection and says why; files can still be selected. Rules:
@@ -377,7 +396,9 @@ is the Chat service's message certificates, not text the app wrote (OneHookBacke
 `docs/message-franking.md` §8, OneHookAdminPortal `features/moderation/README.md`):
 
 1. `window-selection.ts` picks the newest 200 verifiable messages of the last 30 days
-   (`T(m)`, a live location as its start point); the preview says when some can't be verified.
+   (`T(m)`; a live location at its latest verified update while the share runs, sent as the proof's
+   `liveUpdate` (`withLiveUpdates`), else at its start point); the preview says when some can't be
+   verified.
 2. `submit.ts` certifies them with `CertifyMessages` (`purpose: report`, chunks of 50) BEFORE it files
    the report (`ReportMember`): with "Also block" the report releases the match and Chat then deletes
    its messages, after which they cannot be certified. A certification failure never stops the report;

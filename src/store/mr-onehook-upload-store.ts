@@ -18,7 +18,7 @@ import {
   type SelectionRejection,
 } from '../lib/mr-onehook-attachments';
 import { type AttachmentProblem } from '../lib/mr-onehook-contract';
-import { sdkAttachmentDeps, type TurnAttachments, type UseMrOneHookAttachments } from '../lib/mr-onehook';
+import { matchChatMessageIdsOf, sdkAttachmentDeps, type TurnAttachments, type UseMrOneHookAttachments } from '../lib/mr-onehook';
 
 interface UploadStoreState {
   ownerId?: string;
@@ -121,8 +121,10 @@ export const MrOneHookUploadManager = {
 
   turnAttachments(): TurnAttachments {
     const ready = useMrOneHookUploadStore.getState().items.filter((i) => i.status === 'ready' && i.attachmentId);
+    const matchChatMessageIds = matchChatMessageIdsOf(ready);
     return {
       ids: ready.map((i) => i.attachmentId as string),
+      ...(matchChatMessageIds.length > 0 ? { matchChatMessageIds } : {}),
       refs: ready.map((i) => ({
         ...(i.origin ? {} : { attachmentId: i.attachmentId }),
         name: i.name,

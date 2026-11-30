@@ -80,6 +80,12 @@ export interface MemberChatRequestInit {
   sessionId?: string;
   /** `READY` attachments (Mr OneHook Pro), up to 3. Files from a match chat need the same matchId. */
   attachmentIds?: readonly string[];
+  /**
+   * Chat message certificates (`purpose: "mr_onehook"`), 1 to 3, that bind this turn's match-chat files
+   * to their messages (the ones `certificates` does not already hold). They never become excerpts.
+   * Ignored without a matchId and attachment ids.
+   */
+  attachmentCertificates?: readonly string[];
 }
 
 export interface MemberChatRequestBody {
@@ -94,6 +100,7 @@ export interface MemberChatRequestBody {
   contextRequestId?: string;
   sessionOptions?: { persist?: boolean; sessionId?: string };
   attachmentIds?: string[];
+  attachmentCertificates?: string[];
 }
 
 /**
@@ -108,7 +115,8 @@ export interface MemberChatRequestBody {
  *     `persist: true` (the server rejects a sessionId with persistence disabled).
  *   • `replaceLeastRecent` is never sent: at the plan's cap the server always replaces the least
  *     recently active saved chat and reports it in `evictedSessionIds`.
- *   • `attachmentIds` is emitted only when there is at least one id.
+ *   • `attachmentIds` is emitted only when there is at least one id; `attachmentCertificates` (which
+ *     bind match-chat files) only with a matchId and attachment ids, at most 3, passed on unchanged.
  *   • `message` may be blank only when there is at least one attachment id (files sent without text;
  *     the server saves that turn as {@link ATTACHMENTS_ONLY_TURN_TEXT}).
  */
@@ -145,7 +153,55 @@ export function buildMemberChatRequestBody(init: MemberChatRequestInit): MemberC
 
   if (init.attachmentIds && init.attachmentIds.length > 0) body.attachmentIds = [...init.attachmentIds];
 
+  if (body.matchId && body.attachmentIds && init.attachmentCertificates && init.attachmentCertificates.length > 0) {
+    body.attachmentCertificates = init.attachmentCertificates.slice(0, MAX_ATTACHMENT_CERTIFICATES);
+  }
+
   return body;
+}
+
+/** At most this many certificates bind one turn's match-chat files (`attachmentCertificates`). */
+export const MAX_ATTACHMENT_CERTIFICATES = 3;
+
+/**
+ * The message ids a Chat certificate holds (its JWS payload's `items[].messageId`), read without
+ * verifying it: only to know which match-chat files the turn's `ephemeralMessageContext` already binds.
+ * Mr OneHook verifies every certificate itself. A certificate that cannot be read holds nothing here.
+ */
+export function certificateMessageIds(certificates: readonly string[] | undefined): Set<string> {
+  const ids = new Set<string>();
+  for (const certificate of certificates ?? []) {
+    const payload = certificate.split('.')[1];
+    if (!payload) continue;
+    try {
+      const b64 = payload.replace(/-/g, '+').replace(/_/g, '/');
+      const json = new TextDecoder().decode(
+        Uint8Array.from(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)), (c) => c.charCodeAt(0)),
+      );
+      const items = (JSON.parse(json) as { items?: unknown }).items;
+      if (!Array.isArray(items)) continue;
+      for (const item of items) {
+        const id = (item as { messageId?: unknown } | null)?.messageId;
+        if (typeof id === 'string' && id) ids.add(id);
+      }
+    } catch {
+      /* not a readable payload: it binds nothing as far as this app can tell */
+    }
+  }
+  return ids;
+}
+
+/** The match-chat file messages of a turn that no certificate in `covered` holds yet, in order, once each. */
+export function unboundFileMessageIds(
+  fileMessageIds: readonly string[] | undefined,
+  covered: readonly string[] | undefined,
+): string[] {
+  const held = certificateMessageIds(covered);
+  const out: string[] = [];
+  for (const id of fileMessageIds ?? []) {
+    if (id && !held.has(id) && !out.includes(id)) out.push(id);
+  }
+  return out;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -542,8 +598,10 @@ export function attachmentRefLabel(ref: ChatAttachmentRef): string {
  *   • NOT_USABLE                  — 400 `ATTACHMENT_NOT_USABLE` (failed processing, or another chat's)
  *   • NOT_CONFIGURED              — 404 `ENDPOINT_NOT_FOUND` / 503 `ATTACHMENTS_NOT_CONFIGURED`
  *   • NOT_AUTHENTICATED           — 401
- *   • INVALID                     — 400 `INVALID_ATTACHMENT_REQUEST`, `ATTACHMENT_HASH_MISMATCH` (not the
- *                                   certified file), 403 `MESSAGE_CERTIFICATE_INVALID` (after one re-certify)
+ *   • INVALID                     — 400 `INVALID_ATTACHMENT_REQUEST`, `ATTACHMENT_HASH_MISMATCH` (a chat
+ *                                   turn's match-chat file is not the certified file), 403
+ *                                   `MESSAGE_CERTIFICATE_INVALID` (a file's message not certified, after
+ *                                   one re-certify)
  *   • UNAVAILABLE                 — anything else (503 temporarily unavailable, 500, unknown)
  */
 export type AttachmentProblemKind =
@@ -585,8 +643,8 @@ const ATTACHMENT_CODES: Readonly<Record<string, AttachmentProblemKind>> = {
   AUTH_REQUIRED: 'NOT_AUTHENTICATED',
   INVALID_ACCESS_TOKEN: 'NOT_AUTHENTICATED',
   INVALID_ATTACHMENT_REQUEST: 'INVALID',
-  // A match-chat file whose bytes are not the certified file, or whose certificate was refused even
-  // after certifying it again once: the file can't go ("This file couldn't be uploaded.").
+  // A chat turn's match-chat file whose bytes are not the certified file, or whose message could not be
+  // certified even after certifying it again once: the file can't go ("This file couldn't be uploaded.").
   ATTACHMENT_HASH_MISMATCH: 'INVALID',
   MESSAGE_CERTIFICATE_INVALID: 'INVALID',
 };
@@ -612,6 +670,7 @@ const CHAT_TURN_ATTACHMENT_CODES: ReadonlySet<string> = new Set([
   'ATTACHMENT_NOT_READY',
   'ATTACHMENT_NOT_USABLE',
   'ATTACHMENT_NOT_FOUND',
+  'ATTACHMENT_HASH_MISMATCH',
   'MESSAGE_CONTEXT_NOT_ALLOWED',
 ]);
 

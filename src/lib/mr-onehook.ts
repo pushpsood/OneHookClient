@@ -20,6 +20,10 @@
  * `MESSAGE_CERTIFICATE_INVALID`, e.g. expired after 15 minutes) is certified again once. Nothing about
  * the messages is persisted — not in the transcript, not in the session payload, not in logs.
  *
+ * Match-chat files are uploaded with only their match and message ids; the turn that uses them binds
+ * each to its certified message: `attachmentCertificates` carries a certificate (certified when the turn
+ * is sent) for every match-chat file whose message `ephemeralMessageContext` does not already hold.
+ *
  * Plans (from `GET /api/member/mr-onehook-pro` and `plan` in every reply): Free (Must and Super) gets
  * 10 messages per UTC day and 1 saved chat; Pro (a Pro subscription, or a membership that includes it)
  * gets unlimited messages, 3 saved chats and files. Every signed-in member saves chats: at the plan's
@@ -51,6 +55,7 @@ import {
   evictionNotice,
   isSessionErrorCode,
   isSessionLimitRace,
+  unboundFileMessageIds,
   type AttachmentProblem,
   type MemberChatAvailability,
   parseMemberChatResponse,
@@ -156,6 +161,18 @@ export type SendOutcome =
 export interface TurnAttachments {
   ids: string[];
   refs: ChatAttachmentRef[];
+  /**
+   * The chat messages holding this turn's match-chat files (in the order of `ids`). The turn binds each
+   * with a certificate for its message (`attachmentCertificates` or `ephemeralMessageContext`).
+   */
+  matchChatMessageIds?: string[];
+}
+
+/** The message ids of the match-chat files among ready attachments (for {@link TurnAttachments}). */
+export function matchChatMessageIdsOf(items: readonly PendingAttachment[]): string[] {
+  return items
+    .map((i) => i.origin?.messageId)
+    .filter((id): id is string => typeof id === 'string' && id.length > 0);
 }
 
 /**
@@ -210,7 +227,10 @@ export interface UseMrOneHookChatOptions {
   onPlan?: (plan: MrOneHookPlan) => void;
   /** Supplied for match scope so a `needsMoreContext` turn can search local history. */
   resolveLocalExcerpts?: LocalExcerptResolver;
-  /** Supplied with `resolveLocalExcerpts`: certifies the messages the member approved. */
+  /**
+   * Certifies match messages for Mr OneHook: the messages the member approved for a `contextRequest`,
+   * and the messages of the turn's match-chat files (`attachmentCertificates`).
+   */
   certifyContext?: ContextCertifier;
   /**
    * Super and above: a saved chat from another scope (a match chat while on the product chat, or the
@@ -492,9 +512,27 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
       userConfirmed?: boolean;
       contextRequestId?: string;
       attachmentIds?: string[];
+      /** The messages of the match-chat files among `attachmentIds`. */
+      attachmentMessageIds?: string[];
     }): Promise<MemberChatResponse> => {
       const token = await fetchIdToken();
       if (!token) throw new Error('NOT_AUTHENTICATED');
+
+      // Match-chat files are bound in the turn (message-franking.md §7): every file whose message the
+      // context certificates do not hold gets a certificate in `attachmentCertificates`, certified now.
+      const bindFiles = async (covered: readonly string[] | undefined): Promise<string[] | undefined> => {
+        if (!matchId || !init.attachmentIds || init.attachmentIds.length === 0) return undefined;
+        const ids = unboundFileMessageIds(init.attachmentMessageIds, covered);
+        if (ids.length === 0) return undefined;
+        const certify = certifyRef.current;
+        if (!certify) throw new AttachmentTurnError({ kind: 'INVALID' });
+        const out = await certify(ids);
+        // A file whose message Chat would not certify cannot be bound: it can't go.
+        if (out.certificates.length === 0 || ids.some((id) => out.dropped.includes(id))) {
+          throw new AttachmentTurnError({ kind: 'INVALID' });
+        }
+        return out.certificates;
+      };
 
       // One generated-SDK call (ProductConnectionChat). An HTTP failure comes back as {status, body} so
       // the session and availability rules below can read the error code; a network error throws.
@@ -502,6 +540,7 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
         | { ok: true; data: Omit<ProductConnectionChatCommandOutput, '$metadata'> }
         | { ok: false; status: number; body: { error?: unknown } & Record<string, unknown> };
       let certificates = init.certificates;
+      let attachmentCertificates = await bindFiles(certificates);
       const attempt = async (useSession: boolean): Promise<Attempt> => {
         const body = buildMemberChatRequestBody({
           message: init.message,
@@ -513,6 +552,7 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
           ...(init.userConfirmed !== undefined ? { userConfirmed: init.userConfirmed } : {}),
           ...(init.contextRequestId ? { contextRequestId: init.contextRequestId } : {}),
           ...(init.attachmentIds && init.attachmentIds.length > 0 ? { attachmentIds: init.attachmentIds } : {}),
+          ...(attachmentCertificates ? { attachmentCertificates } : {}),
           ...(useSession && persistAllowed
             ? { persist: true, ...(sessionIdRef.current ? { sessionId: sessionIdRef.current } : {}) }
             : {}),
@@ -528,17 +568,22 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
       };
 
       let response = await attempt(persistAllowed);
+      const hasContext = Boolean(certificates && certificates.length > 0);
       if (
         response.ok === false &&
         response.body.error === 'MESSAGE_CERTIFICATE_INVALID' &&
-        certificates &&
-        certificates.length > 0
+        (hasContext || attachmentCertificates)
       ) {
-        // Expired (15 minutes) or otherwise refused: certify the same messages again, once.
-        if (!init.recertify) throw new Error('MESSAGE_CERTIFICATE_INVALID');
-        certificates = await init.recertify();
+        // Expired (15 minutes) or otherwise refused: certify the same messages (and files) again, once.
+        if (hasContext) {
+          if (!init.recertify) throw new Error('MESSAGE_CERTIFICATE_INVALID');
+          certificates = await init.recertify();
+        }
+        attachmentCertificates = await bindFiles(certificates);
         response = await attempt(persistAllowed);
         if (response.ok === false && response.body.error === 'MESSAGE_CERTIFICATE_INVALID') {
+          // Only the files' certificates were refused: the files can't go.
+          if (!hasContext) throw new AttachmentTurnError({ kind: 'INVALID' });
           throw new Error('MESSAGE_CERTIFICATE_INVALID');
         }
       }
@@ -675,7 +720,14 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
         const shared = matchId && confirmed && confirmed.certificates.length > 0 ? confirmed : undefined;
         const result = await postOnce({
           message: trimmed,
-          ...(attachments && attachments.ids.length > 0 ? { attachmentIds: attachments.ids } : {}),
+          ...(attachments && attachments.ids.length > 0
+            ? {
+                attachmentIds: attachments.ids,
+                ...(attachments.matchChatMessageIds && attachments.matchChatMessageIds.length > 0
+                  ? { attachmentMessageIds: attachments.matchChatMessageIds }
+                  : {}),
+              }
+            : {}),
           ...(shared
             ? {
                 certificates: shared.certificates,
@@ -968,7 +1020,6 @@ export function sdkAttachmentDeps(cancelled?: () => boolean): AttachmentDeps {
           fileName: input.fileName,
           ...(input.matchId ? { matchId: input.matchId } : {}),
           ...(input.messageId ? { messageId: input.messageId } : {}),
-          ...(input.certificate ? { certificate: input.certificate } : {}),
         }),
       ),
     get: async (attachmentId) => {
@@ -981,27 +1032,19 @@ export function sdkAttachmentDeps(cancelled?: () => boolean): AttachmentDeps {
   };
 }
 
-/** A file from a match chat, decrypted on this device, and how to get its message certificate. */
+/** A file from a match chat, decrypted on this device, with the chat message that holds it. */
 export interface MatchChatFile extends LocalFile {
   origin: AttachmentOrigin & { messageId: string };
-  /**
-   * Certifies the file's one message for Mr OneHook (`CertifyMessages`, purpose `mr_onehook`) and
-   * returns the certificate. Called again once when Mr OneHook refuses the certificate.
-   * @throws {CertifyError}
-   */
-  certify: () => Promise<string>;
 }
 
 /**
  * Uploads files a member selected in a match chat ("Ask Mr OneHook"), decrypted on this device. Each
- * goes with `X-Attachment-Match-Id`, `X-Attachment-Message-Id` and `X-Attachment-Certificate` (a
- * certificate for that one message, whose `attachment.sha256` Mr OneHook checks against the bytes), so
- * the ORIGINAL decrypted bytes are uploaded, never converted (no HEIC to JPEG). A 403
- * `MESSAGE_CERTIFICATE_INVALID` certifies the message again once. Resolves with the uploaded items
- * (status `processing`, to be polled in the Mr OneHook chat), or the first refusal (e.g. 403
- * `MESSAGE_CONTEXT_NOT_ALLOWED`, 400 `ATTACHMENT_HASH_MISMATCH`).
- *
- * @throws {CertifyError} when Chat will not certify a file's message (e.g. RESTRICTED_BY_PARTNER).
+ * goes with only `X-Attachment-Match-Id` and `X-Attachment-Message-Id`: no certificate travels in a
+ * header. Mr OneHook records the SHA-256 of the bytes and keeps the file unbound until the chat turn that
+ * uses it carries a certificate for its message (`attachmentCertificates` or `ephemeralMessageContext`),
+ * whose `attachment.sha256` must equal it, so the ORIGINAL decrypted bytes are uploaded, never converted
+ * (no HEIC to JPEG). Resolves with the uploaded items (status `processing`, to be polled in the Mr
+ * OneHook chat), or the first refusal (e.g. 400 `INVALID_ATTACHMENT_REQUEST`, 403 `PRO_REQUIRED`).
  */
 export async function uploadMatchChatAttachments(
   files: MatchChatFile[],
@@ -1011,25 +1054,18 @@ export async function uploadMatchChatAttachments(
   for (const file of files) {
     const [selected] = selectAttachments([], [file], { maxAttachmentBytes: Number.MAX_SAFE_INTEGER, maxAttachmentsPerMessage: 1 }, file.origin).items;
     const body = new Uint8Array(await file.blob.arrayBuffer());
-    let certificate = await file.certify();
-    let result: AttachmentCallResult | undefined;
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        result = await deps.upload({
-          body,
-          contentType: selected.contentType,
-          fileName: encodeAttachmentName(file.name),
-          matchId: file.origin.matchId,
-          messageId: file.origin.messageId,
-          certificate,
-        });
-      } catch {
-        return { ok: false, problem: { kind: 'UNAVAILABLE' } };
-      }
-      if (result.ok === true || result.body.error !== 'MESSAGE_CERTIFICATE_INVALID' || attempt > 0) break;
-      certificate = await file.certify();
+    let result: AttachmentCallResult;
+    try {
+      result = await deps.upload({
+        body,
+        contentType: selected.contentType,
+        fileName: encodeAttachmentName(file.name),
+        matchId: file.origin.matchId,
+        messageId: file.origin.messageId,
+      });
+    } catch {
+      return { ok: false, problem: { kind: 'UNAVAILABLE' } };
     }
-    if (!result) return { ok: false, problem: { kind: 'UNAVAILABLE' } };
     if (result.ok === false) return { ok: false, problem: classifyAttachmentError(result.status, result.body) };
     items.push({
       ...selected,
@@ -1157,8 +1193,10 @@ export function useMrOneHookAttachments(options: {
   }, []);
   const turnAttachments = useCallback((): TurnAttachments => {
     const ready = itemsRef.current.filter((i) => i.status === 'ready' && i.attachmentId);
+    const matchChatMessageIds = matchChatMessageIdsOf(ready);
     return {
       ids: ready.map((i) => i.attachmentId as string),
+      ...(matchChatMessageIds.length > 0 ? { matchChatMessageIds } : {}),
       refs: ready.map((i) => ({
         ...(i.origin ? {} : { attachmentId: i.attachmentId }),
         name: i.name,

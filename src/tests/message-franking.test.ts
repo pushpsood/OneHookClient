@@ -12,6 +12,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  *    and `inboundMessageView`, the functions the chat hook uses), keep the message in the chat's store,
  *    reload it, and build the proof (`certifiableMessage` + `messageProof`, what CertifyMessages gets):
  *    the bytes and the commitment must be the fixture's, byte for byte.
+ *  - The received live-location update path (§6a): the `live_location_update_frame` case sealed like
+ *    `sealPayload` does, opened as `openLiveUpdate` does (the row's publisher and commitment), kept as the
+ *    share's latest verified update (`sessionFromRow` + `mergeLiveSession`), and revealed as the proof's
+ *    `liveUpdate`; `liveRenderings`: the web previews exactly the text Chat certifies.
  *  - The byte-preservation traps the web is prone to: TextDecoder's BOM stripping and JSON round trips.
  */
 
@@ -40,6 +44,16 @@ import {
 } from '../lib/message-franking';
 import { certifiableMessage, messageProof } from '../lib/message-certify';
 import { messageText } from '../lib/chat-message-text';
+import {
+  certifiedLiveUpdates,
+  mergeLiveSession,
+  sessionFromRow,
+  type LiveLocationRow,
+  type LiveSessions,
+} from '../lib/live-location';
+import { certifiableLiveUpdate, liveLocationSessionId } from '../lib/live-location-franking';
+import { askCandidate } from '../lib/mr-onehook-ask';
+import { evidenceSourceMessage, selectEvidenceWindow, withLiveUpdates } from '../features/moderation/report/window-selection';
 import type { ChatMessageExtended } from '../api/chat';
 import type { ChatMessageView } from '../types';
 import { FRANKING_VECTORS_PATH, base64ToBytes, loadFrankingVectors } from './support/franking';
@@ -51,7 +65,9 @@ describe('the shared vectors come from the installed onehook-api-client', () => 
   it('reads fixtures/message-franking-vectors.json from node_modules', () => {
     expect(FRANKING_VECTORS_PATH).toMatch(/node_modules\/onehook-api-client\/fixtures\/message-franking-vectors\.json$/);
     expect(vectors.label).toBe('onehook/franking/v1');
-    expect(vectors.commitments).toHaveLength(15);
+    expect(vectors.commitments).toHaveLength(16);
+    expect(vectors.commitments.map((c) => c.id)).toContain('live_location_update_frame');
+    expect(vectors.liveRenderings).toHaveLength(2);
     expect(vectors.mutations.length).toBeGreaterThan(0);
     expect(vectors.binding.length).toBeGreaterThan(0);
   });
@@ -134,6 +150,63 @@ describe('renderings vectors: the web T(m) is the text Chat certifies', () => {
   it.each(vectors.renderings.map((r) => [r.description, r] as const))('%s', (_d, r) => {
     const plaintext = new TextDecoder('utf-8', { ignoreBOM: true }).decode(base64ToBytes(r.plaintextBase64));
     expect(messageText(plaintext)).toBe(r.text);
+  });
+});
+
+describe('the live_location_update_frame case is a 0x03 live_location_update', () => {
+  it('its bytes decode to a v1 live_location_update with a positive integer at', () => {
+    const c = caseById.get('live_location_update_frame')!;
+    const bytes = base64ToBytes(c.plaintextBase64);
+    expect(bytes[0]).toBe(0x03);
+    const json = JSON.parse(Buffer.from(bytes.subarray(1)).toString('utf8')) as { type: string; sessionId: string; at: number };
+    expect(json.type).toBe('live_location_update');
+    const certified = certifiableLiveUpdate(
+      { plaintext: bytes, frankingKey: fromBase64Url(c.frankingKeyBase64Url) },
+      json.sessionId
+    );
+    expect(certified).toMatchObject({ sessionId: json.sessionId, at: json.at });
+    // Another share's update is never certifiable for this one.
+    expect(certifiableLiveUpdate({ plaintext: bytes, frankingKey: new Uint8Array(32) }, 'another-session-id')).toBeNull();
+  });
+});
+
+describe('liveRenderings vectors: the web previews exactly what Chat certifies (text and positionAt)', () => {
+  const NOW = 1794700100000;
+  it.each(vectors.liveRenderings.map((r) => [r.description, r] as const))('%s', (_d, r) => {
+    const body = new TextDecoder('utf-8', { ignoreBOM: true }).decode(base64ToBytes(r.messagePlaintextBase64));
+    const sessionId = liveLocationSessionId(body)!;
+    expect(sessionId).toBeTruthy();
+    const update = r.updatePlaintextBase64
+      ? certifiableLiveUpdate({ plaintext: base64ToBytes(r.updatePlaintextBase64), frankingKey: new Uint8Array(32).fill(1) }, sessionId)
+      : null;
+    if (r.updatePlaintextBase64) expect(update).not.toBeNull();
+    expect(update?.at ?? null).toBe(r.positionAt);
+    const lookup = (id: string) => (update && id === sessionId ? update : undefined);
+    const message = {
+      messageId: 'live-1',
+      senderId: 'peer-1',
+      ciphertext: body,
+      timestamp: NOW,
+      status: 'READ',
+      verifiable: true,
+      franking: { plaintext: base64ToBytes(r.messagePlaintextBase64), frankingKey: new Uint8Array(32) },
+    };
+
+    // Ask Mr.OneHook: the confirmation text and the proof.
+    const candidate = askCandidate(message, {
+      historyAllowed: true,
+      filesAllowed: false,
+      limits: { maxMessageCharacters: 4000, maxFileBytes: 1 },
+      liveUpdate: lookup,
+    })!;
+    expect(candidate.text).toBe(r.text);
+    expect(Boolean(candidate.certifiable?.liveUpdate)).toBe(Boolean(update));
+    expect(Boolean(messageProof(candidate.certifiable!).liveUpdate)).toBe(Boolean(update));
+
+    // Report evidence: the preview text and the proof.
+    const [item] = selectEvidenceWindow(withLiveUpdates([evidenceSourceMessage(message, false)], lookup), { nowMs: NOW });
+    expect(item.text).toBe(r.text);
+    expect(Boolean(item.certifiable.liveUpdate)).toBe(Boolean(update));
   });
 });
 
@@ -367,5 +440,119 @@ describe('storage round trip (every commitments case)', () => {
         certifiableMessage({ messageId: 'own', timestamp: 5, verifiable: true, franking: sealed.franking, status: 'SENT' })!
       ).plaintext
     ).toBe(c.plaintextBase64);
+  });
+});
+
+// ── The received live-location update path (message-franking.md §6a) ─────────────────────────────────
+
+describe('received live-location updates are verified like messages and kept as the latest verified update', () => {
+  const c = caseById.get('live_location_update_frame')!;
+  const sessionId = (JSON.parse(Buffer.from(base64ToBytes(c.plaintextBase64).subarray(1)).toString('utf8')) as { sessionId: string })
+    .sessionId;
+  const NOW = 1794700070000;
+  const row = (over: Partial<LiveLocationRow> = {}): LiveLocationRow => ({
+    matchId: c.matchId,
+    userId: c.senderId,
+    sessionId,
+    ciphertext: null,
+    commitment: null,
+    at: 1794700061000,
+    expiresAt: 1794703600000,
+    ended: false,
+    ...over,
+  });
+
+  /** Seal the case like `sealPayload` (sealMessage: own content key, publisher = sender), as a row. */
+  async function publishedRow(over: Partial<LiveLocationRow> = {}): Promise<LiveLocationRow> {
+    const sender = await initDevice(c.senderId);
+    await initDevice(RECEIVER);
+    const typed = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(base64ToBytes(c.plaintextBase64));
+    const sealed = await sender.sealMessage(RECEIVER, c.matchId, typed, { contentKey: base64ToBytes(c.contentKeyBase64) });
+    // The publish commitment is the fixture's: computed over the exact 0x03 bytes with the publisher.
+    expect(sealed.commitment).toBe(c.commitmentBase64Url);
+    return row({ ciphertext: sealed.ciphertext, commitment: sealed.commitment, ...over });
+  }
+
+  /** Open the row as `openLiveUpdate` does (the row's publisher and commitment) and keep it in the share. */
+  async function receive(r: LiveLocationRow, sessions: LiveSessions = {}): Promise<LiveSessions> {
+    const receiver = new ChatEncryptionManager(RECEIVER);
+    const opened = await openInboundMessage((ct) => receiver.openMessage(c.matchId, ct), {
+      matchId: c.matchId,
+      senderId: r.userId,
+      ciphertext: r.ciphertext!,
+      commitment: r.commitment ?? null,
+    });
+    return mergeLiveSession(sessions, sessionFromRow(r, opened.text, opened.franking));
+  }
+
+  it('match: seal → publish → open → keep → reload → proof gives back the fixture bytes and franking key as liveUpdate', async () => {
+    const published = await publishedRow();
+    const sessions = await receive(published);
+    const key = `${c.senderId}#${sessionId}`;
+    expect(sessions[key].position).toBeDefined();
+    expect(sessions[key].certified).toBeDefined();
+
+    // Reload: keys re-read from IndexedDB, the row opened again; the in-memory state cloned too.
+    resetSharedEncryptionState();
+    const reloaded = [await receive(published), structuredClone(sessions)];
+    for (const held of reloaded) {
+      const lookup = certifiedLiveUpdates(held, RECEIVER, c.senderId, () => NOW);
+      const update = lookup(sessionId, false)!;
+      expect(update).toBeDefined();
+      const proof = messageProof({
+        messageId: 'live-msg',
+        timestamp: 1794700000000,
+        franking: { plaintext: new Uint8Array([0x03]), frankingKey: new Uint8Array(32) },
+        liveUpdate: update.franking,
+      });
+      expect(proof.liveUpdate).toEqual({ plaintext: c.plaintextBase64, frankingKey: c.frankingKeyBase64Url });
+      const bytes = base64ToBytes(proof.liveUpdate!.plaintext);
+      expect(bytes.length).toBe(c.plaintextByteLength);
+      expect(await computeCommitment(fromBase64Url(proof.liveUpdate!.frankingKey), c.matchId, c.senderId, bytes)).toBe(
+        c.commitmentBase64Url
+      );
+    }
+  });
+
+  it('mismatch: a commitment for other bytes moves the pin but is not kept as verified', async () => {
+    const published = await publishedRow({ commitment: caseById.get('location_frame')!.commitmentBase64Url });
+    const sessions = await receive(published);
+    const state = sessions[`${c.senderId}#${sessionId}`];
+    expect(state.position).toBeDefined();
+    expect(state.certified).toBeUndefined();
+    expect(certifiedLiveUpdates(sessions, RECEIVER, c.senderId, () => NOW)(sessionId, false)).toBeUndefined();
+  });
+
+  it('missing: an update without a commitment moves the pin but is not kept as verified', async () => {
+    const published = await publishedRow({ commitment: null });
+    const state = (await receive(published))[`${c.senderId}#${sessionId}`];
+    expect(state.position).toBeDefined();
+    expect(state.certified).toBeUndefined();
+  });
+
+  it('the commitment is bound to the publisher: the same row under another userId is not verified', async () => {
+    const published = await publishedRow();
+    const state = (await receive({ ...published, userId: 'someone-else' }))[`someone-else#${sessionId}`];
+    expect(state.position).toBeDefined();
+    expect(state.certified).toBeUndefined();
+  });
+
+  it('a newer update that does not verify keeps the latest VERIFIED one; the end drops it; expiry hides it', async () => {
+    const published = await publishedRow();
+    let sessions = await receive(published);
+    const verified = sessions[`${c.senderId}#${sessionId}`].certified!;
+    sessions = await receive({ ...published, at: published.at + 10_000, commitment: null }, sessions);
+    expect(sessions[`${c.senderId}#${sessionId}`].certified).toBe(verified);
+    const lookup = certifiedLiveUpdates(sessions, RECEIVER, c.senderId, () => NOW);
+    expect(lookup(sessionId, false)).toBe(verified);
+    // The member's own share is looked up under their own id, not the peer's.
+    expect(lookup(sessionId, true)).toBeUndefined();
+    expect(certifiedLiveUpdates(sessions, RECEIVER, c.senderId, () => published.expiresAt)(sessionId, false)).toBeUndefined();
+    const ended = mergeLiveSession(
+      sessions,
+      sessionFromRow(row({ at: published.at + 20_000, ended: true }), null)
+    );
+    expect(ended[`${c.senderId}#${sessionId}`].certified).toBeUndefined();
+    expect(certifiedLiveUpdates(ended, RECEIVER, c.senderId, () => NOW)(sessionId, false)).toBeUndefined();
   });
 });

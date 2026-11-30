@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * The sharer's GraphQL calls (api/live-location.ts): every selection carries the seven
- * LiveLocationUpdate fields (subscribers only get what the mutation selected), errors keep their
+ * The sharer's GraphQL calls (api/live-location.ts): every selection carries the eight
+ * LiveLocationUpdate fields, `commitment` included (subscribers only get what the mutation selected),
+ * publish sends the update's franking commitment, errors keep their
  * errorType, and the best-effort stop sent from `pagehide` as a keepalive fetch.
  */
 
@@ -18,12 +19,28 @@ vi.mock('aws-amplify', () => ({
 vi.mock('aws-amplify/auth', () => ({ fetchAuthSession: mocks.fetchAuthSession }));
 
 import { GraphQLOperationError } from '../api/graphql-error';
-import { LiveLocationApi, PUBLISH_LIVE_LOCATION, STOP_LIVE_LOCATION } from '../api/live-location';
+import {
+  GET_LIVE_LOCATIONS,
+  LiveLocationApi,
+  ON_LIVE_LOCATION,
+  PUBLISH_LIVE_LOCATION,
+  STOP_LIVE_LOCATION,
+} from '../api/live-location';
 
 const MATCH = 'match-1';
 const SESSION = '3f6d2c1e-8a4b-4c3d-9e2f-1a2b3c4d5e6f';
 const NOW = 1_794_700_000_000;
-const ROW = { matchId: MATCH, userId: 'me', sessionId: SESSION, ciphertext: 'c', at: NOW, expiresAt: NOW + 60_000, ended: false };
+const COMMITMENT = 'JDHKMl5V4DqoQWhMUSThAk-I49DcnWjpWIiVKnSwpEg';
+const ROW = {
+  matchId: MATCH,
+  userId: 'me',
+  sessionId: SESSION,
+  ciphertext: 'c',
+  commitment: COMMITMENT,
+  at: NOW,
+  expiresAt: NOW + 60_000,
+  ended: false,
+};
 
 function session(expSeconds: number) {
   return { tokens: { accessToken: { toString: () => 'jwt-access', payload: { exp: expSeconds } } } };
@@ -45,12 +62,20 @@ afterEach(() => {
 
 describe('selection sets', () => {
   it.each([
-    ['publishLiveLocation', PUBLISH_LIVE_LOCATION],
-    ['stopLiveLocation', STOP_LIVE_LOCATION],
-  ])('%s selects all seven LiveLocationUpdate fields', (_name, query) => {
-    for (const field of ['matchId', 'userId', 'sessionId', 'ciphertext', 'at', 'expiresAt', 'ended']) {
-      expect(query).toMatch(new RegExp(`\\b${field}\\b`));
+    ['publishLiveLocation', PUBLISH_LIVE_LOCATION, 'publishLiveLocation'],
+    ['stopLiveLocation', STOP_LIVE_LOCATION, 'stopLiveLocation'],
+    ['getLiveLocations', GET_LIVE_LOCATIONS, 'getLiveLocations'],
+    ['onLiveLocation', ON_LIVE_LOCATION, 'onLiveLocation'],
+  ])('%s selects all eight LiveLocationUpdate fields, commitment included', (_name, query, field) => {
+    const selection = query.slice(query.indexOf(`${field}(`)).replace(/^[^{]*\{/, '');
+    for (const f of ['matchId', 'userId', 'sessionId', 'ciphertext', 'commitment', 'at', 'expiresAt', 'ended']) {
+      expect(selection).toMatch(new RegExp(`\\b${f}\\b`));
     }
+  });
+
+  it('publishLiveLocation declares and passes commitment: String!', () => {
+    expect(PUBLISH_LIVE_LOCATION).toMatch(/\$commitment: String!/);
+    expect(PUBLISH_LIVE_LOCATION).toMatch(/commitment: \$commitment/);
   });
 });
 
@@ -59,17 +84,17 @@ describe('publish and stop', () => {
     mocks.graphql.mockResolvedValue({ data: { publishLiveLocation: ROW } });
     // Rejecting keeps this test's token refresh from leaking a token copy into the next tests.
     mocks.fetchAuthSession.mockRejectedValue(new Error('not needed here'));
-    await expect(LiveLocationApi.publishLiveLocation(MATCH, SESSION, 'sealed', NOW + 60_000)).resolves.toEqual(ROW);
+    await expect(LiveLocationApi.publishLiveLocation(MATCH, SESSION, 'sealed', COMMITMENT, NOW + 60_000)).resolves.toEqual(ROW);
     expect(mocks.graphql).toHaveBeenCalledWith({
       query: PUBLISH_LIVE_LOCATION,
-      variables: { matchId: MATCH, sessionId: SESSION, ciphertext: 'sealed', expiresAt: NOW + 60_000 },
+      variables: { matchId: MATCH, sessionId: SESSION, ciphertext: 'sealed', commitment: COMMITMENT, expiresAt: NOW + 60_000 },
     });
     await vi.waitFor(() => expect(mocks.fetchAuthSession).toHaveBeenCalled());
   });
 
   it('keeps the server errorType (the sharer acts on it)', async () => {
     mocks.graphql.mockRejectedValue({ data: null, errors: [{ message: 'too soon', errorType: 'Throttled' }] });
-    const err = await LiveLocationApi.publishLiveLocation(MATCH, SESSION, 'sealed', NOW).catch((e: unknown) => e);
+    const err = await LiveLocationApi.publishLiveLocation(MATCH, SESSION, 'sealed', COMMITMENT, NOW).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(GraphQLOperationError);
     expect((err as GraphQLOperationError).errorType).toBe('Throttled');
   });

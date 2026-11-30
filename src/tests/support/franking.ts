@@ -42,6 +42,15 @@ export interface RenderingCase {
   text: string;
 }
 
+/** A live location certified with and without its latest update (message-franking.md §6a). */
+export interface LiveRenderingCase {
+  description: string;
+  messagePlaintextBase64: string;
+  updatePlaintextBase64: string | null;
+  text: string;
+  positionAt: number | null;
+}
+
 export interface FrankingVectors {
   version: number;
   label: string;
@@ -49,6 +58,7 @@ export interface FrankingVectors {
   mutations: MutationCase[];
   binding: BindingCase[];
   renderings: RenderingCase[];
+  liveRenderings: LiveRenderingCase[];
 }
 
 const require = createRequire(import.meta.url);
@@ -73,7 +83,13 @@ export function fakeFranking(text: string): FrankingMaterial {
 export interface CertifyCall {
   matchId: string;
   purpose: string;
-  proofs: Array<{ messageId: string; timestamp: number; plaintext: string; frankingKey: string }>;
+  proofs: Array<{
+    messageId: string;
+    timestamp: number;
+    plaintext: string;
+    frankingKey: string;
+    liveUpdate?: { plaintext: string; frankingKey: string };
+  }>;
 }
 
 /**

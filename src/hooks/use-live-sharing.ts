@@ -20,8 +20,8 @@ import { useAppStore } from '../store/app-store';
  */
 
 const transport: LiveSharingTransport = {
-  publish: (matchId, sessionId, ciphertext, expiresAt) =>
-    LiveLocationApi.publishLiveLocation(matchId, sessionId, ciphertext, expiresAt),
+  publish: (matchId, sessionId, ciphertext, commitment, expiresAt) =>
+    LiveLocationApi.publishLiveLocation(matchId, sessionId, ciphertext, commitment, expiresAt),
   stop: (matchId, sessionId) => LiveLocationApi.stopLiveLocation(matchId, sessionId),
   stopOnUnload: (matchId, sessionId) => LiveLocationApi.stopOnUnload(matchId, sessionId),
   subscribe: (matchId, onRow) => LiveLocationApi.subscribe(matchId, (row) => onRow(row)),
