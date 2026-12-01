@@ -108,10 +108,12 @@ export function Privacy() {
               </li>
             </ul>
             <p className="opacity-70 mt-3">
-              When you unlink Apple or Google, or delete your OneHook account, we tell Apple or Google to
-              end OneHook&apos;s access and delete the token, so OneHook no longer appears as connected in
-              your Apple ID or Google Account settings. If you disconnect OneHook from your Apple ID
-              settings or delete your Apple account, Apple tells us and we remove the link.
+              When you unlink Apple or Google, or delete your OneHook account, we remove the link. Where we
+              hold a token for it, we also tell Apple or Google to end OneHook&apos;s access and delete the
+              token, so OneHook no longer appears as connected in your Apple ID or Google Account
+              settings. Where we don&apos;t (for example, a link made before we started keeping these
+              tokens), you can remove OneHook from those settings yourself. If you disconnect OneHook from
+              your Apple ID settings or delete your Apple account, Apple tells us and we remove the link.
             </p>
 
             <h3 className="text-2xl font-bold mb-3 mt-6">Usage Information</h3>
