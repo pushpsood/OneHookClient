@@ -44,6 +44,14 @@ export const IdentityApi = {
     return sdkClient.linkSocial({ provider, identityToken });
   },
 
+  /**
+   * Links Google with an authorization code from Google's code client. The backend exchanges it, so it
+   * can keep a revocable grant (unlink and account deletion then end the member's Google access too).
+   */
+  linkGoogleWithAuthorizationCode: async (authorizationCode: string) => {
+    return sdkClient.linkSocial({ provider: 'GOOGLE', authorizationCode });
+  },
+
   unlinkSocial: async (provider: 'APPLE' | 'GOOGLE') => {
     return sdkClient.unlinkSocial({ provider });
   },

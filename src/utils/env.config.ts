@@ -53,6 +53,8 @@ interface EnvConfig {
   cognitoRedirectSignIn: string;
   cognitoRedirectSignOut: string;
   googleClientId: string;
+  /** True when Google is linked with an authorization code (revocable server-side); see social-link.ts. */
+  googleLinkUsesCodeFlow: boolean;
   enableAnalytics: boolean;
   enableDebug: boolean;
   requestTimeoutMs: number;
@@ -127,6 +129,10 @@ export function createEnvConfig(envName: Environment = detectEnvironment()): Env
   const backendStage = requestedStage as BackendStage;
   const cognitoRegion = env.VITE_COGNITO_REGION?.trim() || deployment.cognitoRegion;
   const redirectOrigin = browserOrigin();
+  const resolvedGoogleClientId =
+    env.VITE_GOOGLE_CLIENT_ID?.trim() ||
+    (envName === 'production' ? deployment.hostedSiteGoogleClientId : undefined) ||
+    deployment.googleClientId;
 
   const timeoutOverride = env.VITE_API_TIMEOUT_MS?.trim();
   const requestTimeoutMs = timeoutOverride
@@ -162,7 +168,9 @@ export function createEnvConfig(envName: Environment = detectEnvironment()): Env
     cognitoDomain: normalizeUrl(env.VITE_COGNITO_DOMAIN, deployment.cognitoDomain),
     cognitoRedirectSignIn: normalizeUrl(env.VITE_COGNITO_REDIRECT_SIGN_IN, redirectOrigin),
     cognitoRedirectSignOut: normalizeUrl(env.VITE_COGNITO_REDIRECT_SIGN_OUT, redirectOrigin),
-    googleClientId: env.VITE_GOOGLE_CLIENT_ID?.trim() || deployment.googleClientId,
+    googleClientId: resolvedGoogleClientId,
+    // Only the stage's own web client has its secret in the backend, so only it can use the code flow.
+    googleLinkUsesCodeFlow: resolvedGoogleClientId === deployment.googleClientId,
     enableAnalytics: parseBoolean(
       'VITE_ENABLE_ANALYTICS',
       env.VITE_ENABLE_ANALYTICS,
@@ -197,6 +205,7 @@ export const cognitoDomain = config.cognitoDomain;
 export const cognitoRedirectSignIn = config.cognitoRedirectSignIn;
 export const cognitoRedirectSignOut = config.cognitoRedirectSignOut;
 export const googleClientId = config.googleClientId;
+export const googleLinkUsesCodeFlow = config.googleLinkUsesCodeFlow;
 export const enableAnalytics = config.enableAnalytics;
 export const enableDebug = config.enableDebug;
 export const requestTimeoutMs = config.requestTimeoutMs;

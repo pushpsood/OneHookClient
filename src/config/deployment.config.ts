@@ -28,6 +28,12 @@ export interface BackendDeploymentConfig {
    */
   readonly googleClientId: string;
   /**
+   * Google web client used instead of `googleClientId` by the PRODUCTION build (the onehook.club site)
+   * while that site still signs in to this stage. Needed because a stage's own web client only allows
+   * that stage's origins (gamma: localhost). Optional; must also be in the backend's allowlist.
+   */
+  readonly hostedSiteGoogleClientId?: string;
+  /**
    * Base URL of the admin portal's PUBLIC member-facing moderation surfaces (evidence presign /
    * complete). Member-JWT authenticated via the portal gateway; see OneHookAdminPortal
    * features/moderation README. The `{stage}` segment is baked per-stage here (same convention as
@@ -55,8 +61,13 @@ export const BACKEND_DEPLOYMENTS = {
     cognitoIdentityPoolId: 'ap-south-1:96055816-0ada-487f-86a1-58577bdebb25',
     // No Cognito Hosted UI domain is provisioned yet; direct password/OTP/WebAuthn auth still works.
     cognitoDomain: '',
-    // Mirrors OneHookBackend infra/config/auth.ts (gamma).
-    googleClientId: '187849624492-jmmc973assosfgv3aaevh8fts2h0mtlr.apps.googleusercontent.com',
+    // "OneHook Gamma Web" (project 755336933530): authorized origins http://localhost:3000 and
+    // http://localhost only. Mirrors OneHookBackend infra/config/auth.ts (gamma).
+    googleClientId: '755336933530-3rbbfpj6ud1rb53s5qdm8jcepk66i58l.apps.googleusercontent.com',
+    // The onehook.club production build still signs in to gamma until prod launches, with the old
+    // project's web client (the only one that allows the onehook.club origin).
+    // TODO(prod-launch): remove when onehook.club moves to the prod entry.
+    hostedSiteGoogleClientId: '187849624492-jmmc973assosfgv3aaevh8fts2h0mtlr.apps.googleusercontent.com',
     // Admin portal public moderation gateway for this stage (member-JWT): evidence presign/complete
     // route under /api/p/{service}/{stage}/{feature}. {service}=onehook, {feature}=moderation.
     portalModerationBaseUrl: 'https://admin.onehook.club/api/p/onehook/gamma/moderation',

@@ -43,7 +43,7 @@ export function Privacy() {
             Privacy Policy
           </h1>
           <p className="text-lg opacity-60">
-            Last updated: October 27, 2026
+            Last updated: December 1, 2026
             <br />
             Effective from: May 23, 2026
           </p>
@@ -91,6 +91,28 @@ export function Privacy() {
               <li>Preferences</li>
               <li>Sexual orientation (optional, for matching)</li>
             </ul>
+
+            <h3 className="text-2xl font-bold mb-3 mt-6">Signing in with Apple or Google</h3>
+            <p className="opacity-70 mb-3">
+              Linking Apple or Google is optional. If you link one, we keep:
+            </p>
+            <ul className="list-disc list-inside space-y-2 opacity-70">
+              <li>
+                Your Apple or Google account ID, and the email address it shares with us (with Apple,
+                this can be a Hide My Email address)
+              </li>
+              <li>
+                A token Apple or Google issues to OneHook, stored encrypted. We use it for one thing only:
+                to end OneHook&apos;s access to your Apple or Google account. We never use it to read
+                anything from your Apple or Google account.
+              </li>
+            </ul>
+            <p className="opacity-70 mt-3">
+              When you unlink Apple or Google, or delete your OneHook account, we tell Apple or Google to
+              end OneHook&apos;s access and delete the token, so OneHook no longer appears as connected in
+              your Apple ID or Google Account settings. If you disconnect OneHook from your Apple ID
+              settings or delete your Apple account, Apple tells us and we remove the link.
+            </p>
 
             <h3 className="text-2xl font-bold mb-3 mt-6">Usage Information</h3>
             <ul className="list-disc list-inside space-y-2 opacity-70">
@@ -839,7 +861,7 @@ export function Privacy() {
           {/* Footer */}
           <div className="pt-8 mt-12 border-t border-border">
             <p className="text-sm opacity-50 text-center">
-              © 2026 OneHook. Your privacy is our priority. Last updated October 27, 2026.
+              © 2026 OneHook. Your privacy is our priority. Last updated December 1, 2026.
             </p>
           </div>
         </motion.div>

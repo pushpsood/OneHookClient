@@ -9,6 +9,8 @@ import {
 } from '../../lib/account-recovery';
 import { Screen, UiElement, trackProps, trackUi } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
+import { isLocalDevHost } from '../../lib/local-dev';
+import { LocalUnavailableButton } from '../common/LocalUnavailableButton';
 
 /**
  * Profile > Account recovery. Shows whether recovery is on, offers to set it up (a passkey that can
@@ -111,16 +113,26 @@ export function AccountRecoveryDialog({
                 <KeyRound className="w-4 h-4 text-accent" aria-hidden="true" />
                 {status === 'not-set-up' ? 'Recovery is not set up.' : 'Set up recovery with a passkey.'}
               </p>
-              <button
-                type="button"
-                onClick={() => void setUp()}
-                disabled={busy || !userId}
-                {...trackProps(UiElement.SETTINGS_RECOVERY_SETUP, { context: Screen.PROFILE })}
-                className="py-2.5 px-4 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity disabled:opacity-40 inline-flex items-center gap-2 cursor-pointer"
-              >
-                {busy && <Loader className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
-                Set up recovery
-              </button>
+              {/* Setting up recovery registers a passkey first, which can't happen on localhost. */}
+              {isLocalDevHost() ? (
+                <LocalUnavailableButton
+                  feature="passkey"
+                  className="py-2.5 px-4 bg-accent text-bg text-xs font-semibold rounded-xl inline-flex items-center gap-2"
+                >
+                  Set up recovery
+                </LocalUnavailableButton>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void setUp()}
+                  disabled={busy || !userId}
+                  {...trackProps(UiElement.SETTINGS_RECOVERY_SETUP, { context: Screen.PROFILE })}
+                  className="py-2.5 px-4 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity disabled:opacity-40 inline-flex items-center gap-2 cursor-pointer"
+                >
+                  {busy && <Loader className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+                  Set up recovery
+                </button>
+              )}
               {message && (
                 <p className="text-xs text-text-secondary leading-relaxed" role="alert">
                   {message}

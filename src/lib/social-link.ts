@@ -1,13 +1,23 @@
 import { IdentityApi } from '../api/identity';
-import { requestGoogleIdToken } from './google-identity';
-import { googleClientId } from '../utils/env.config';
+import { requestGoogleAuthorizationCode, requestGoogleIdToken } from './google-identity';
+import { googleClientId, googleLinkUsesCodeFlow } from '../utils/env.config';
 
 /**
- * Links Google to the signed-in member: a Google ID token from the in-page sheet, then
- * `POST /identity/user/social/link`. Used by account settings and by onboarding. Rejects with
- * "Google sign-in was cancelled." when the member closes the sheet (see `isProviderCancel`).
+ * Links Google to the signed-in member (`POST /identity/user/social/link`). Used by account settings and
+ * by onboarding. Rejects with "Google sign-in was cancelled." when the member closes Google's window (see
+ * `isProviderCancel`).
+ *
+ * With the stage's own web client (localhost on gamma; onehook.club on prod) this sends Google's
+ * authorization code, so the backend keeps a revocable grant and unlinking or deleting the account also
+ * ends the member's Google access. The onehook.club site still runs on gamma with the old project's
+ * client until prod launches; that client's secret is not held, so it links with the ID token alone.
  */
 export async function linkGoogleAccount(): Promise<void> {
+  if (googleLinkUsesCodeFlow) {
+    const code = await requestGoogleAuthorizationCode(googleClientId);
+    await IdentityApi.linkGoogleWithAuthorizationCode(code);
+    return;
+  }
   const token = await requestGoogleIdToken(googleClientId);
   await IdentityApi.linkSocial('GOOGLE', token);
 }

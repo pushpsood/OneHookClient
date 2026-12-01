@@ -19,6 +19,13 @@ import * as cognitoMod from '../lib/cognito-auth';
 import { loadMrOneHookPrefs } from '../lib/mr-onehook-prefs';
 import { useAppStore } from '../store/app-store';
 import { useArchiveStore, useWalletStore } from '../store/archive-store';
+
+// These flows exercise the real passkey buttons, which the app replaces with a "Not available locally"
+// placeholder on localhost (jsdom's default host). Pretend to be the deployed site.
+vi.mock('../lib/local-dev', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/local-dev')>()),
+  isLocalDevHost: () => false,
+}));
 import {
   MatchingMode,
   MatchingProfileStatus,

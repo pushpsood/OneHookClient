@@ -21,8 +21,12 @@ import { ModalDialog } from '../common/ModalDialog';
 import { linkGoogleAccount } from '../../lib/social-link';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
+import { isLocalDevHost } from '../../lib/local-dev';
+import { LocalUnavailableButton } from '../common/LocalUnavailableButton';
 
 export function AccountSettingsCard() {
+  // Passkeys can't be registered on localhost (lib/local-dev.ts).
+  const localDev = isLocalDevHost();
   const { showToast } = useToast();
   const { currentUser } = useAppStore();
   const [loading, setLoading] = useState<string | null>(null);
@@ -569,15 +573,25 @@ export function AccountSettingsCard() {
             <p className="text-xs opacity-50">
               Sign in securely using face, fingerprint, or device PIN.
             </p>
-            <button
-              onClick={handleAddPasskey}
-              disabled={loading === 'passkey'}
-              {...trackProps(UiElement.SETTINGS_PASSKEY_ADD)}
-              className="py-3 px-6 w-full sm:w-auto bg-accent text-bg text-[10px] uppercase tracking-[0.2em] font-black shadow hover:opacity-90 disabled:opacity-50 inline-flex justify-center items-center gap-2"
-            >
-              {loading === 'passkey' ? <Loader className={`${ICON_SECTION.section.rowIcon} animate-spin`} /> : <Fingerprint className={ICON_SECTION.section.rowIcon} />}
-              Register Passkey
-            </button>
+            {localDev ? (
+              <LocalUnavailableButton
+                feature="passkey"
+                className="py-3 px-6 w-full bg-accent text-bg text-[10px] uppercase tracking-[0.2em] font-black inline-flex justify-center items-center gap-2"
+              >
+                <Fingerprint className={ICON_SECTION.section.rowIcon} />
+                Register Passkey
+              </LocalUnavailableButton>
+            ) : (
+              <button
+                onClick={handleAddPasskey}
+                disabled={loading === 'passkey'}
+                {...trackProps(UiElement.SETTINGS_PASSKEY_ADD)}
+                className="py-3 px-6 w-full sm:w-auto bg-accent text-bg text-[10px] uppercase tracking-[0.2em] font-black shadow hover:opacity-90 disabled:opacity-50 inline-flex justify-center items-center gap-2"
+              >
+                {loading === 'passkey' ? <Loader className={`${ICON_SECTION.section.rowIcon} animate-spin`} /> : <Fingerprint className={ICON_SECTION.section.rowIcon} />}
+                Register Passkey
+              </button>
+            )}
           </div>
         </div>
       </div>

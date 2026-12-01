@@ -6,10 +6,14 @@ import { getCognitoAuth } from '../../lib/cognito-auth';
 import { useToast } from '../common/Toast';
 import { useAppStore } from '../../store/app-store';
 import { UiElement, trackProps, trackUi } from '../../lib/analytics/analytics';
+import { isLocalDevHost } from '../../lib/local-dev';
+import { LocalUnavailableButton } from '../common/LocalUnavailableButton';
 
 type SetupStep = 'EMAIL_PROMPT' | 'EMAIL_VERIFY' | 'WEBAUTHN_SETUP';
 
 export function AuthSetupWizard() {
+  // Passkeys can't be created on localhost (lib/local-dev.ts).
+  const localDev = isLocalDevHost();
   const navigate = useNavigate();
   const { showToast } = useToast();
   const { setAuthenticated } = useAppStore();
@@ -246,15 +250,24 @@ export function AuthSetupWizard() {
               {error && <div className="text-xs text-red-600 text-center">{error}</div>}
 
               <div className="flex flex-col gap-4 pt-4">
-                <button
-                  type="button"
-                  onClick={handleWebAuthnSetup}
-                  disabled={loading}
-                  {...trackProps(UiElement.LOGIN_PASSKEY_SETUP, { value: 'passkey_create' })}
-                  className="w-full py-4 bg-accent text-white text-[10px] font-black uppercase tracking-[0.3em] hover:opacity-90 flex items-center justify-center gap-2 rounded shadow-xl shadow-accent/10"
-                >
-                  {loading ? <Loader className="w-4 h-4 animate-spin" /> : 'Create Passkey'}
-                </button>
+                {localDev ? (
+                  <LocalUnavailableButton
+                    feature="passkey"
+                    className="w-full py-4 bg-accent text-white text-[10px] font-black uppercase tracking-[0.3em] flex items-center justify-center gap-2 rounded"
+                  >
+                    Create Passkey
+                  </LocalUnavailableButton>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleWebAuthnSetup}
+                    disabled={loading}
+                    {...trackProps(UiElement.LOGIN_PASSKEY_SETUP, { value: 'passkey_create' })}
+                    className="w-full py-4 bg-accent text-white text-[10px] font-black uppercase tracking-[0.3em] hover:opacity-90 flex items-center justify-center gap-2 rounded shadow-xl shadow-accent/10"
+                  >
+                    {loading ? <Loader className="w-4 h-4 animate-spin" /> : 'Create Passkey'}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleSkipToApp}

@@ -50,16 +50,31 @@ describe('env config', () => {
       'ap-south-1:96055816-0ada-487f-86a1-58577bdebb25'
     );
     expect(config.cognitoEndpoint).toBe('https://cognito-idp.ap-south-1.amazonaws.com');
-    // Must equal the backend's GOOGLE_CLIENT_ID: the custom-auth trigger pins it as the audience.
+    // The production build (onehook.club) keeps the old web client until prod launches: the new gamma
+    // web client only allows localhost. Both are in the backend's gamma allowlist.
     expect(config.googleClientId).toBe(
       '187849624492-jmmc973assosfgv3aaevh8fts2h0mtlr.apps.googleusercontent.com'
     );
+    // The backend holds no secret for that old client, so linking cannot use the revocable code flow.
+    expect(config.googleLinkUsesCodeFlow).toBe(false);
     expect(config.enableAnalytics).toBe(false);
     expect(config.enableDebug).toBe(false);
     expect(config.requestTimeoutMs).toBe(30_000);
     expect(config.logLevel).toBe('error');
     expect(config.isProduction).toBe(true);
     expect(config).not.toHaveProperty('wsUrl');
+  });
+
+  it('uses the gamma Google web client on localhost (development builds)', () => {
+    stubBlankOverrides();
+
+    const config = createEnvConfig('development');
+
+    expect(config.backendStage).toBe('gamma');
+    expect(config.googleClientId).toBe(
+      '755336933530-3rbbfpj6ud1rb53s5qdm8jcepk66i58l.apps.googleusercontent.com'
+    );
+    expect(config.googleLinkUsesCodeFlow).toBe(true);
   });
 
   it('accepts explicit local overrides and strips trailing URL slashes', () => {

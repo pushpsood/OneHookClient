@@ -14,6 +14,8 @@ import { SOCIALS } from '../common/socials';
 import { useAppStore } from '../../store/app-store';
 import { normalizeUsername, passwordError, PASSWORD_RULES_COPY } from '../../lib/account-setup';
 import { UiElement, trackProps, trackScreenView, Screen } from '../../lib/analytics/analytics';
+import { isLocalDevHost } from '../../lib/local-dev';
+import { LocalUnavailableButton } from '../common/LocalUnavailableButton';
 
 /**
  * Sign in with a phone number, an email or a username. Phone and email support a one-time-code (OTP)
@@ -31,6 +33,8 @@ const IDENTIFIER_MODES: readonly { mode: IdentifierMode; label: string }[] = [
 ];
 
 export function Login() {
+  // Sign in with Apple and passkeys can't run on localhost (lib/local-dev.ts).
+  const localDev = isLocalDevHost();
   const navigate = useNavigate();
   const { showToast } = useToast();
   const setAuthenticated = useAppStore((state) => state.setAuthenticated);
@@ -574,26 +578,44 @@ export function Login() {
                   <GoogleIcon className="w-4 h-4" /> Sign in with Google
                 </button>
 
-                <button
-                  type="button"
-                  onClick={handleAppleSignIn}
-                  disabled={loading}
-                  {...trackProps(UiElement.LOGIN_APPLE)}
-                  className="w-full py-3 border border-black text-black text-xs font-bold uppercase tracking-[0.3em] rounded hover:bg-gray-100 transition-colors flex items-center justify-center gap-2"
-                >
-                  <AppleIcon className="w-4 h-4" /> Sign in with Apple
-                </button>
+                {localDev ? (
+                  <LocalUnavailableButton
+                    feature="apple"
+                    className="w-full py-3 border border-black text-black text-xs font-bold uppercase tracking-[0.3em] rounded flex items-center justify-center gap-2"
+                  >
+                    <AppleIcon className="w-4 h-4" /> Sign in with Apple
+                  </LocalUnavailableButton>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleAppleSignIn}
+                    disabled={loading}
+                    {...trackProps(UiElement.LOGIN_APPLE)}
+                    className="w-full py-3 border border-black text-black text-xs font-bold uppercase tracking-[0.3em] rounded hover:bg-gray-100 transition-colors flex items-center justify-center gap-2"
+                  >
+                    <AppleIcon className="w-4 h-4" /> Sign in with Apple
+                  </button>
+                )}
 
-                {/* TODO(telemetry-parity): promote login.passkey to include "web" in telemetry catalog */}
-                <button
-                  type="button"
-                  onClick={handlePasskeySignIn}
-                  disabled={loading}
-                  data-track-exempt="disabled: pending telemetry web parity enablement for login.passkey"
-                  className="w-full py-3 border border-border text-text text-xs font-bold uppercase tracking-[0.3em] rounded hover:bg-surface-hover transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-                >
-                  <Fingerprint className="w-4 h-4 text-accent" /> Use a Passkey
-                </button>
+                {localDev ? (
+                  <LocalUnavailableButton
+                    feature="passkey"
+                    className="w-full py-3 border border-border text-text text-xs font-bold uppercase tracking-[0.3em] rounded flex items-center justify-center gap-2"
+                  >
+                    <Fingerprint className="w-4 h-4 text-accent" /> Use a Passkey
+                  </LocalUnavailableButton>
+                ) : (
+                  /* TODO(telemetry-parity): promote login.passkey to include "web" in telemetry catalog */
+                  <button
+                    type="button"
+                    onClick={handlePasskeySignIn}
+                    disabled={loading}
+                    data-track-exempt="disabled: pending telemetry web parity enablement for login.passkey"
+                    className="w-full py-3 border border-border text-text text-xs font-bold uppercase tracking-[0.3em] rounded hover:bg-surface-hover transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                  >
+                    <Fingerprint className="w-4 h-4 text-accent" /> Use a Passkey
+                  </button>
+                )}
               </>
             ) : step === 'OTP' ? (
               <>

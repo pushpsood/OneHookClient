@@ -39,9 +39,30 @@ interface GsiIdApi {
   cancel: () => void;
 }
 
+interface GsiCodeResponse {
+  code?: string;
+  error?: string;
+  error_description?: string;
+}
+
+interface GsiCodeClient {
+  requestCode: () => void;
+}
+
+interface GsiOauth2Api {
+  initCodeClient: (options: {
+    client_id: string;
+    scope: string;
+    ux_mode: 'popup';
+    select_account?: boolean;
+    callback: (response: GsiCodeResponse) => void;
+    error_callback?: (error: { type?: string; message?: string }) => void;
+  }) => GsiCodeClient;
+}
+
 declare global {
   interface Window {
-    google?: { accounts?: { id?: GsiIdApi } };
+    google?: { accounts?: { id?: GsiIdApi; oauth2?: GsiOauth2Api } };
   }
 }
 
@@ -146,5 +167,52 @@ export async function requestGoogleIdToken(clientId: string): Promise<string> {
         }
       }
     });
+  });
+}
+
+/**
+ * Asks Google for a one-time AUTHORIZATION CODE (Google Identity Services code client, popup mode) and
+ * resolves with it. Used to LINK Google on the web: the backend exchanges the code with the stage's web
+ * client secret for the ID token (which it verifies) and a refresh token, which it keeps encrypted only
+ * so it can revoke the member's Google access when they unlink Google or delete their account.
+ *
+ * Rejects with "Google sign-in was cancelled." when the member closes the popup.
+ */
+export async function requestGoogleAuthorizationCode(clientId: string): Promise<string> {
+  if (!clientId) {
+    throw new Error('Google sign-in is not configured.');
+  }
+  await loadGoogleIdentityServices();
+  const oauth2 = window.google?.accounts?.oauth2;
+  if (!oauth2) {
+    throw new Error('Google sign-in failed to initialise.');
+  }
+  return new Promise<string>((resolve, reject) => {
+    let settled = false;
+    const finish = (action: () => void) => {
+      if (settled) return;
+      settled = true;
+      action();
+    };
+    const client = oauth2.initCodeClient({
+      client_id: clientId,
+      scope: 'openid email profile',
+      ux_mode: 'popup',
+      select_account: true,
+      callback: (response) => {
+        if (response?.code) finish(() => resolve(response.code as string));
+        else if (response?.error === 'access_denied') finish(() => reject(new Error('Google sign-in was cancelled.')));
+        else finish(() => reject(new Error('Google did not return an authorization code.')));
+      },
+      error_callback: (error) => {
+        // popup_closed / popup_failed_to_open: the member closed it, or a blocker stopped it.
+        if (error?.type === 'popup_closed') finish(() => reject(new Error('Google sign-in was cancelled.')));
+        else
+          finish(() =>
+            reject(new Error('Google sign-in could not be opened. Allow pop-ups for this site, then try again.'))
+          );
+      },
+    });
+    client.requestCode();
   });
 }

@@ -1,6 +1,6 @@
 import { Stack, StackProps, RemovalPolicy, Duration, CfnOutput } from 'aws-cdk-lib';
 import { Bucket, BucketEncryption, BlockPublicAccess, ObjectOwnership } from 'aws-cdk-lib/aws-s3';
-import { BucketDeployment, Source } from 'aws-cdk-lib/aws-s3-deployment';
+import { BucketDeployment, CacheControl, Source } from 'aws-cdk-lib/aws-s3-deployment';
 import { 
   Distribution, 
   DistributionProps, 
@@ -191,6 +191,9 @@ function handler(event) {
   }
   var uri = request.uri;
   if (uri === '/' || uri === '') return request;
+  // Apple/Android association files (passkeys, universal links) are served verbatim. The AASA file
+  // has no extension, so without this it would be rewritten to a missing index.html and 404.
+  if (uri.indexOf('/.well-known/') === 0) return request;
   if (uri.charAt(uri.length - 1) === '/') {
     request.uri = uri + 'index.html';
   } else if (uri.split('/').pop().indexOf('.') === -1) {
@@ -258,8 +261,25 @@ function handler(event) {
       destinationBucket: this.bucket,
       distribution: this.distribution,
       distributionPaths: ['/*'],
+      // Owned by DeployWellKnown below; excluded so this deployment neither uploads it with a guessed
+      // content type nor prunes it.
+      exclude: ['.well-known/*'],
       prune: true,
       memoryLimit: 512,
+    });
+
+    // /.well-known/* (apple-app-site-association for iOS passkeys; assetlinks.json for Android) must be
+    // served as application/json with no redirect. The AASA file has no extension, so it gets an
+    // explicit content type instead of the default guess (binary/octet-stream).
+    new BucketDeployment(this, 'DeployWellKnown', {
+      sources: [Source.asset(join(__dirname, '../../dist/.well-known'))],
+      destinationBucket: this.bucket,
+      destinationKeyPrefix: '.well-known/',
+      contentType: 'application/json',
+      cacheControl: [CacheControl.maxAge(Duration.hours(1))],
+      distribution: this.distribution,
+      distributionPaths: ['/.well-known/*'],
+      prune: true,
     });
 
     // Route53 A + AAAA aliases in the frontend-account zone.
