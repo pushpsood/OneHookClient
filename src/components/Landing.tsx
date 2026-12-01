@@ -54,7 +54,7 @@ const connectWithPurposeImage = '/media/man-playing-guitar-close-up-1600.jpg';
 const getHookedImage =
   '/media/photodune-33277756-pleased-redhead-woman-student-watches-training-webinar-1600.jpg';
 const heroVideoSource =
-  '/media/young-couple-in-love-on-a-romantic-date-2022-03-31-17-43-11-utc-1280.mp4';
+  '/media/young-couple-in-love-on-a-romantic-date-2022-03-31-17-43-11-utc-1080.mp4';
 const heroVideoPoster =
   '/media/young-couple-in-love-on-a-romantic-date-2022-03-31-17-43-11-utc-poster.jpg';
 const brandMarkImage = '/media/onehook-512.png';

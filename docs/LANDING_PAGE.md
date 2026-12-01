@@ -115,7 +115,7 @@ All under `public/` and served from the site root.
 
 | Use | File |
 |---|---|
-| Hero video and poster | `/media/young-couple-in-love-on-a-romantic-date-2022-03-31-17-43-11-utc-1280.mp4`, `...-poster.jpg` |
+| Hero video and poster | `/media/young-couple-in-love-on-a-romantic-date-2022-03-31-17-43-11-utc-1080.mp4`, `...-poster.jpg` |
 | Philosophy manifesto backdrop | `/media/aerial-view-of-the-city-in-the-fog-5ZBZNUT-1600.jpg` |
 | Step 1, Discover with Intent | `/media/man-with-backpack-walking-on-snow-covered-forest-b-JAJ77DS-1600.jpg` |
 | Step 2, Connect with Purpose | `/media/man-playing-guitar-close-up-1600.jpg` |
