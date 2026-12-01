@@ -271,6 +271,11 @@ function handler(event) {
     // /.well-known/* (apple-app-site-association for iOS passkeys; assetlinks.json for Android) must be
     // served as application/json with no redirect. The AASA file has no extension, so it gets an
     // explicit content type instead of the default guess (binary/octet-stream).
+    // TODO(universal-links): public/.well-known/apple-app-site-association has only "webcredentials"
+    // (passkeys). The iOS app already declares applinks:onehook.club, but with no "applinks" entry every
+    // onehook.club link opens in Safari, not the app. Parked: which paths should open the app (invite
+    // links? profile/chat deep links?) is not decided yet. When it is, add "applinks" with those paths
+    // for both app IDs, and the matching intent filters plus assetlinks.json for Android.
     new BucketDeployment(this, 'DeployWellKnown', {
       sources: [Source.asset(join(__dirname, '../../dist/.well-known'))],
       destinationBucket: this.bucket,
