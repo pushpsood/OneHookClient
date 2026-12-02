@@ -1,16 +1,16 @@
 // GENERATED FILE - DO NOT EDIT.
-// telemetry-integrity: sha256 7c3af866ab1b1dd440b3b90eec2394a159ab58b3bfeadd8b079f174efe3722a1
+// telemetry-integrity: sha256 a5cb086271ba16241913c8c7d317150a6740073b8d825224b9b997bfbea96d98
 // Source of truth: OneHookBackend/packages/telemetry/src/catalog.ts
 // Regenerate: (OneHookBackend) npm run telemetry:generate && npm run telemetry:sync.
 // iOS / Android copies: pulled from onehook-api-client (telemetry/) by OneHookPlatform scripts/sync-api-specs.mjs.
-// Catalog version 1.36.0, hash 871819d9e018ddc2.
+// Catalog version 1.36.0, hash 928b04cc989a8353.
 //
 // HARD RULE: every user interaction MUST emit ui_interaction with an id from THIS file, and
 // ids are controlled by the backend. Read TELEMETRY_CONTRACT.txt (printed by every build).
 /* eslint-disable */
 
 export const TELEMETRY_CATALOG_VERSION = "1.36.0";
-export const TELEMETRY_CATALOG_HASH = "871819d9e018ddc2";
+export const TELEMETRY_CATALOG_HASH = "928b04cc989a8353";
 
 /** Every signal type the ingest accepts. */
 export const SignalType = {
@@ -469,6 +469,8 @@ export const UiElement = {
   CALL_VIDEO_SWAP: "call.video_swap",
   CALL_CONTROLS_TOGGLE: "call.controls_toggle",
   CALL_END: "call.end",
+  CALL_MINIMIZE: "call.minimize",
+  CALL_EXPAND: "call.expand",
   CALL_MUTE: "call.mute",
   CALL_CAMERA: "call.camera",
   CALL_CAMERA_SWITCH: "call.camera_switch",
@@ -876,6 +878,8 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "call.video_swap": { screen: "CALL", kind: "gesture", actions: ["tap"], values: ["peer", "self"], platforms: ["web", "ios", "android"] },
   "call.controls_toggle": { screen: "CALL", kind: "gesture", actions: ["tap"], values: ["shown", "hidden"], platforms: ["web", "ios", "android"] },
   "call.end": { screen: "CALL", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
+  "call.minimize": { screen: "CALL", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios"] },
+  "call.expand": { screen: "CALL", kind: "button", actions: ["tap"], values: ["button", "widget"], platforms: ["web", "ios"] },
   "call.mute": { screen: "CALL", kind: "toggle", actions: ["toggle"], values: ["on", "off"], platforms: ["web", "ios", "android"] },
   "call.camera": { screen: "CALL", kind: "toggle", actions: ["toggle"], values: ["on", "off"], platforms: ["web", "ios", "android"] },
   "call.camera_switch": { screen: "CALL", kind: "button", actions: ["tap"], values: null, platforms: ["ios"] },

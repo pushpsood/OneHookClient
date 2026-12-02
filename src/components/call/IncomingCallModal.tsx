@@ -23,15 +23,23 @@ export function IncomingCallModal({
   onDecline: () => void;
 }) {
   const declineRef = useRef<HTMLButtonElement>(null);
+  // The provider passes a fresh onDecline on every render; read the latest through a ref so the
+  // effects below run once per ring. Re-running the focus effect on each parent re-render pulled
+  // keyboard focus back to Decline while the user was moving to Accept.
+  const onDeclineRef = useRef(onDecline);
+  onDeclineRef.current = onDecline;
 
   useEffect(() => {
     declineRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onDecline();
+      if (e.key === 'Escape') onDeclineRef.current();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onDecline]);
+  }, []);
 
   const label = media === 'VIDEO' ? 'Incoming video call' : 'Incoming call';
 

@@ -48,7 +48,7 @@
     "jsqr": "1.4.0",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
-    "onehook-api-client": "^2.11.0",
+    "onehook-api-client": "^2.12.0",
     "onehook-mr-onehook-client": "^3.0.0",
     "qrcode.react": "^4.2.0",
     "react": "^19.0.1",

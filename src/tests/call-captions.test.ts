@@ -9,6 +9,7 @@ import {
   buildTranslateResponse,
   CAPTION_PROTOCOL_VERSION,
   CaptionSession,
+  probeTranslatePairs,
   type CaptionEnginePorts,
   type CaptionUiState,
   type CaptionWireMessage,
@@ -526,5 +527,41 @@ describe('no cloud recogniser / translator anywhere in the caption code', () => 
     expect(/processLocally\s*[:=]\s*false/.test(webSrc)).toBe(false);
     // The on-device availability check is gated on processLocally: true.
     expect(/processLocally:\s*true/.test(webSrc)).toBe(true);
+  });
+});
+
+describe('probeTranslatePairs — capabilities.translatePairs (§12.3)', () => {
+  it('lists the pairs into and out of the device language that are installed or downloadable', async () => {
+    const supported: Record<string, DeviceAvailability> = {
+      'ta>en': 'available',
+      'en>ta': 'downloadable',
+      'hi>en': 'downloading',
+      'en>hi': 'unavailable',
+    };
+    const availability = vi.fn(async (source: string, target: string) => supported[`${source}>${target}`] ?? 'unavailable');
+
+    const pairs = await probeTranslatePairs({ availability }, 'en-IN', ['en', 'ta', 'hi', 'ja']);
+
+    expect(pairs).toEqual([
+      { source: 'ta', target: 'en' },
+      { source: 'en', target: 'ta' },
+      { source: 'hi', target: 'en' },
+    ]);
+    // Only pairs with the device language are probed (never en→en), each once.
+    expect(availability).toHaveBeenCalledTimes(6);
+    expect(availability).not.toHaveBeenCalledWith('en', 'en');
+  });
+
+  it('is empty without a translator and skips a pair whose check throws', async () => {
+    expect(await probeTranslatePairs(null, 'en-US')).toEqual([]);
+    const availability = vi.fn(async (source: string) => {
+      if (source === 'fr') throw new Error('boom');
+      return 'available' as DeviceAvailability;
+    });
+    expect(await probeTranslatePairs({ availability }, 'en', ['fr', 'de'])).toEqual([
+      { source: 'en', target: 'fr' },
+      { source: 'de', target: 'en' },
+      { source: 'en', target: 'de' },
+    ]);
   });
 });

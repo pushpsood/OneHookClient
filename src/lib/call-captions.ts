@@ -256,6 +256,46 @@ export function pickTargetLanguage(deviceLocale: string, override?: string | nul
   return override && override.length > 0 ? override : deviceLocale;
 }
 
+/**
+ * Languages probed for `capabilities.translatePairs` (§12.3), as base subtags: the in-call caption
+ * menu's languages plus Russian (iOS probes it too).
+ */
+export const TRANSLATE_PAIR_CANDIDATES: readonly string[] = [
+  'en', 'hi', 'bn', 'ta', 'te', 'mr', 'gu', 'kn', 'ur', 'es', 'fr', 'de', 'pt', 'ar', 'zh', 'ja', 'ru',
+];
+
+/**
+ * The pairs this device can translate on device, for `capabilities.translatePairs` (§12.3): each
+ * candidate into the device language (receiver translation of the peer's captions) and the device
+ * language into each candidate (the sender fallback). A pair counts when the engine reports it
+ * installed or downloadable. Chrome publishes no per-language list, so each pair is checked with the
+ * engine's on-device `availability()` (§12.5); no model is created or downloaded. No translator port
+ * means no pairs.
+ */
+export async function probeTranslatePairs(
+  translator: Pick<TranslatorPort, 'availability'> | null,
+  deviceLanguage: string,
+  candidates: readonly string[] = TRANSLATE_PAIR_CANDIDATES
+): Promise<TranslatePair[]> {
+  const own = baseLanguage(deviceLanguage);
+  if (!translator || !own) return [];
+  const pairs: TranslatePair[] = [];
+  for (const other of new Set(candidates.map(baseLanguage))) {
+    if (!other || other === own) continue;
+    pairs.push({ source: other, target: own }, { source: own, target: other });
+  }
+  const results = await Promise.all(
+    pairs.map(async (pair) => {
+      try {
+        return (await translator.availability(pair.source, pair.target)) !== 'unavailable';
+      } catch {
+        return false;
+      }
+    })
+  );
+  return pairs.filter((_, i) => results[i]);
+}
+
 // ── Engine selection (on-device only — NO cloud branch exists) ──────────────────────────────────────
 
 /** Mirrors the availability states the built-in web engines report (`available()` / `availability()`). */

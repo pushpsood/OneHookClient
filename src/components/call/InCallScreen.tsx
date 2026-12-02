@@ -15,6 +15,7 @@ import {
   Languages,
   Mic,
   MicOff,
+  Minimize2,
   MonitorUp,
   MonitorX,
   PhoneOff,
@@ -48,6 +49,7 @@ import {
   type PipLayout,
   type Point,
 } from '../../lib/call-video-layout';
+import { MinimizedCallPanel, useCallDuration, useDraggableWidget } from './MinimizedCallWidget';
 
 /**
  * Target languages offered in the in-call caption menu (§12.5 / D12). The viewer's target defaults to
@@ -265,7 +267,8 @@ function focusPinsControls(target: EventTarget | null): boolean {
   }
 }
 
-function stateLabel(state: CallSessionState, media: CallMedia): string {
+function stateLabel(state: CallSessionState, media: CallMedia, reconnecting = false): string {
+  if (reconnecting && state === 'connected') return 'Reconnecting…';
   switch (state) {
     case 'ringing':
       return 'Ringing…';
@@ -294,6 +297,14 @@ const FADE_TRANSITION =
  * small window from the moment it starts; tapping the window swaps the two feeds, dragging it snaps
  * it to the nearest corner. Once the peer's video is showing, the controls and the top strip hide
  * after a few seconds without interaction and a tap on the video toggles them.
+ *
+ * MINIMIZE: once the call is ringing, connecting or connected, a Minimize control collapses the
+ * surface into a small floating widget (name, duration, a live thumbnail of the peer's video or
+ * shared screen, Mute / Expand / End) so the rest of the app stays usable during the call. It is the
+ * SAME component instance with the SAME root: the main <video> and the remote <audio> stay mounted
+ * and only the layout changes, so minimizing never re-binds media, renegotiates or interrupts audio.
+ * While minimized the root is a plain labelled region (no aria-modal, nothing full-screen), so the
+ * conversation underneath takes pointer, keyboard and screen-reader input as normal.
  */
 export function InCallScreen({
   peerName,
@@ -320,6 +331,11 @@ export function InCallScreen({
   onDisableCaptions,
   onSelectCaptionLanguage,
   onHangup,
+  minimized = false,
+  onMinimize,
+  onExpand,
+  connectedAt = null,
+  reconnecting = false,
   controlsTimer,
 }: {
   peerName: string;
@@ -348,6 +364,16 @@ export function InCallScreen({
   onDisableCaptions: () => void;
   onSelectCaptionLanguage: (lang: string) => void;
   onHangup: () => void;
+  /** Collapsed into the floating call widget (the call and its media keep running). */
+  minimized?: boolean;
+  /** Collapse into the widget. The Minimize control is offered only when this is provided. */
+  onMinimize?: () => void;
+  /** Restore the full-screen call from the widget. */
+  onExpand?: () => void;
+  /** Epoch ms the call connected, for the widget's duration clock. */
+  connectedAt?: number | null;
+  /** The connected call dropped and is recovering: shows "Reconnecting…" (full screen and widget). */
+  reconnecting?: boolean;
   /** Auto-hide timer; injectable for tests (defaults to setTimeout). */
   controlsTimer?: ControlsTimer;
 }) {
@@ -378,7 +404,9 @@ export function InCallScreen({
   const localMirrored = shouldMirrorLocal(localVideoTrack?.getSettings?.().facingMode);
   const canSwap = isVideo && !viewingShare;
   const feeds = assignFeeds<MediaStream>({
-    bigFeed: canSwap ? bigFeed : 'peer',
+    // The widget always shows the peer (or their shared screen). Only the stream bound to the
+    // existing <video> elements changes; neither element is remounted.
+    bigFeed: canSwap && !minimized ? bigFeed : 'peer',
     localStream,
     remoteStream,
     screenStream: viewingShare ? screenStream : null,
@@ -408,7 +436,8 @@ export function InCallScreen({
   const controlsEl = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const root = rootEl.current;
-    if (!root || !isVideo) return;
+    // Minimized: the user is typing / clicking elsewhere in the app; none of that is call activity.
+    if (!root || !isVideo || minimized) return;
     const onActivity = () => controller.activity();
     const onKey = () => controller.reveal();
     root.addEventListener('pointerdown', onActivity);
@@ -419,7 +448,7 @@ export function InCallScreen({
       root.removeEventListener('pointermove', onActivity);
       window.removeEventListener('keydown', onKey);
     };
-  }, [controller, isVideo]);
+  }, [controller, isVideo, minimized]);
 
   // A mouse click leaves focus on a control; drop it when the controls hide so a later Space / Enter
   // cannot press an invisible button.
@@ -430,6 +459,7 @@ export function InCallScreen({
   }, [controlsHidden]);
 
   const onStageTap = () => {
+    if (minimized) return; // the widget body (a button over the thumbnail) handles taps
     const next = controller.toggle();
     if (next) trackUi(UiElement.CALL_CONTROLS_TOGGLE, { value: next });
   };
@@ -537,6 +567,33 @@ export function InCallScreen({
     trackUi(UiElement.CALL_VIDEO_SWAP, { value: next });
   };
 
+  // ── Minimize / expand ───────────────────────────────────────────────────────────────────────────
+  const canMinimize = Boolean(onMinimize) && (state === 'ringing' || state === 'connecting' || state === 'connected');
+  const minimizeRef = useRef<HTMLButtonElement>(null);
+  const expandRef = useRef<HTMLButtonElement>(null);
+  const duration = useCallDuration(state === 'connected' ? connectedAt : null, minimized);
+  const widgetDrag = useDraggableWidget(rootEl, minimized, safe);
+  // Keyboard focus follows the surface: into the widget on minimize, back to Minimize on expand.
+  // (The control that had focus has just been removed, which would otherwise drop focus to <body>.)
+  const wasMinimized = useRef(minimized);
+  useEffect(() => {
+    if (wasMinimized.current === minimized) return;
+    wasMinimized.current = minimized;
+    setFocusPinned(false);
+    if (minimized) {
+      expandRef.current?.focus();
+    } else {
+      controller.reveal(); // back from the widget: show the controls, then auto-hide as usual
+      minimizeRef.current?.focus();
+    }
+  }, [minimized, controller]);
+  const widgetShowsMedia = feeds.main.kind === 'share' || feeds.main.kind === 'video';
+  const acceptShareFromWidget = () => {
+    onAcceptScreenShare();
+    // A shared screen is unreadable in the widget: accepting it from there opens the full call.
+    onExpand?.();
+  };
+
   const pipLabel = feeds.pip.kind !== 'share' && feeds.pip.who === 'peer' ? `${peerName}'s video` : 'Your video';
   const showNameInStrip = isVideo && !(feeds.main.kind === 'placeholder' && feeds.main.who === 'peer');
 
@@ -586,12 +643,29 @@ export function InCallScreen({
   return (
     <div
       ref={setRootRef}
-      className={`fixed inset-0 z-[100] flex flex-col overflow-hidden bg-neutral-950 text-white ${
-        isVideo ? '' : 'pt-[env(safe-area-inset-top)]'
-      }`}
-      role="dialog"
-      aria-modal="true"
-      aria-label={`${isVideo ? 'Video' : 'Audio'} call with ${peerName}`}
+      className={
+        minimized
+          ? // Floating widget, clear of the top bar and the conversation header; never covers the
+            // composer. z-[110] keeps it above app dialogs and the photo lightbox (z-[100]).
+            'fixed z-[110] top-[calc(env(safe-area-inset-top)+7.5rem)] end-3 w-60 sm:w-72 max-w-[calc(100vw-1.5rem)] flex flex-col overflow-hidden rounded-2xl border border-white/15 bg-neutral-900/95 text-white shadow-2xl backdrop-blur-md'
+          : `fixed inset-0 z-[100] flex flex-col overflow-hidden bg-neutral-950 text-white ${
+              isVideo ? '' : 'pt-[env(safe-area-inset-top)]'
+            }`
+      }
+      style={
+        minimized && (widgetDrag.offset.x !== 0 || widgetDrag.offset.y !== 0)
+          ? { transform: `translate3d(${widgetDrag.offset.x}px, ${widgetDrag.offset.y}px, 0)` }
+          : undefined
+      }
+      role={minimized ? 'region' : 'dialog'}
+      aria-modal={minimized ? undefined : 'true'}
+      aria-label={
+        minimized
+          ? `Ongoing ${isVideo ? 'video' : 'voice'} call with ${peerName}`
+          : `${isVideo ? 'Video' : 'Audio'} call with ${peerName}`
+      }
+      data-testid="call-surface"
+      data-call-mode={minimized ? 'minimized' : 'full'}
       data-controls-visible={controlsVisible ? 'true' : 'false'}
     >
       {/* Reads env(safe-area-inset-*) for the small window's corner math. */}
@@ -602,32 +676,56 @@ export function InCallScreen({
       />
 
       <p className="sr-only" aria-live="polite">
-        {stateLabel(state, media)}
+        {stateLabel(state, media, reconnecting)}
       </p>
 
       {/* Main stage. Video calls: full-bleed under the floating controls; a tap toggles them. */}
       <div
         className={
-          isVideo
-            ? 'absolute inset-0 z-0 flex items-center justify-center overflow-hidden'
-            : 'relative flex-1 min-h-0 w-full flex items-center justify-center overflow-hidden'
+          minimized
+            ? widgetShowsMedia
+              ? 'pointer-events-none relative w-full aspect-video shrink-0 flex items-center justify-center overflow-hidden bg-black'
+              : 'hidden'
+            : isVideo
+              ? 'absolute inset-0 z-0 flex items-center justify-center overflow-hidden'
+              : 'relative flex-1 min-h-0 w-full flex items-center justify-center overflow-hidden'
         }
         onClick={onStageTap}
         data-testid="call-stage"
         data-big-feed={feeds.main.kind === 'share' ? 'share' : feeds.main.who}
         data-track-exempt="duplicate: a tap on the call video shows or hides the controls; call.controls_toggle is emitted via trackUi in the handler only when a user tap toggles them."
       >
-        <MainView view={feeds.main} peerName={peerName} state={state} media={media} selfCameraOff={selfCameraOff} />
+        <MainView
+          view={feeds.main}
+          peerName={peerName}
+          state={state}
+          media={media}
+          selfCameraOff={selfCameraOff}
+          reconnecting={reconnecting}
+        />
       </div>
+
+      {/* Connection outage over video / a shared screen: stays on screen (it does not hide with the
+          controls) until media is back. Audio calls show it in the placeholder's status line. */}
+      {!minimized && reconnecting && state === 'connected' && (isVideo || viewingShare) && (
+        <div
+          className="pointer-events-none absolute inset-x-0 z-30 flex justify-center px-3"
+          style={{ top: 'calc(env(safe-area-inset-top) + 7.5rem)' }}
+          data-testid="call-reconnecting"
+          aria-hidden="true"
+        >
+          <p className="rounded-full bg-black/70 px-4 py-1.5 text-sm font-medium text-white shadow">Reconnecting…</p>
+        </div>
+      )}
 
       {/* Remote audio is always played by its own element, for audio and video calls alike. */}
       <RemoteAudio stream={remoteStream} />
 
       {/* Top strip: the peer's name over their video, and the safety code (SAS, MITM check). */}
-      {(sas || showNameInStrip) && (
+      {!minimized && (sas || showNameInStrip) && (
         <div
           ref={stripSizeRef}
-          className={`pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-1 px-3 pb-2 pt-[calc(env(safe-area-inset-top)+0.75rem)] ${FADE_TRANSITION} ${
+          className={`pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-1 ${canMinimize ? 'px-16' : 'px-3'} pb-2 pt-[calc(env(safe-area-inset-top)+0.75rem)] ${FADE_TRANSITION} ${
             controlsHidden ? 'opacity-0 -translate-y-2 motion-reduce:translate-y-0' : 'opacity-100'
           }`}
           data-testid="call-top-strip"
@@ -650,7 +748,7 @@ export function InCallScreen({
       {isVideo && (
         <button
           type="button"
-          className={`absolute z-20 overflow-hidden rounded-xl border border-white/30 bg-neutral-800 shadow-lg touch-none select-none cursor-grab active:cursor-grabbing ${
+          className={`${minimized ? 'hidden ' : ''}absolute z-20 overflow-hidden rounded-xl border border-white/30 bg-neutral-800 shadow-lg touch-none select-none cursor-grab active:cursor-grabbing ${
             measured ? 'left-0 top-0' : 'top-[calc(env(safe-area-inset-top)+12px)] right-3'
           } ${
             dragPos
@@ -684,7 +782,7 @@ export function InCallScreen({
       )}
 
       {/* Incoming screen-share request (§11.5: the receiver must accept each share). */}
-      {screenRequest && (
+      {!minimized && screenRequest && (
         <div
           className="absolute z-40 left-1/2 -translate-x-1/2 bg-surface-card text-text rounded-xl shadow-2xl p-4 w-[calc(100%-2rem)] max-w-xs text-center"
           style={{ bottom: (controlsSize.height || 84) + 12 }}
@@ -715,7 +813,8 @@ export function InCallScreen({
 
       {/* Captions: in flow above the controls on audio calls; floating above them on video calls
           (they stay on screen when the controls hide). */}
-      {captionPanel &&
+      {!minimized &&
+        captionPanel &&
         (isVideo ? (
           <div
             ref={captionsSizeRef}
@@ -728,123 +827,166 @@ export function InCallScreen({
           <div className="shrink-0">{captionPanel}</div>
         ))}
 
+      {minimized && (
+        <MinimizedCallPanel
+          peerName={peerName}
+          isVideo={isVideo}
+          status={reconnecting && state === 'connected' ? 'Reconnecting…' : duration ?? stateLabel(state, media)}
+          muted={muted}
+          showAvatar={!widgetShowsMedia}
+          screenShareState={screenShareState}
+          screenRequest={screenRequest}
+          expandRef={expandRef}
+          onToggleMute={onToggleMute}
+          onHangup={onHangup}
+          onExpand={() => onExpand?.()}
+          onAcceptScreenShare={acceptShareFromWidget}
+          onDeclineScreenShare={onDeclineScreenShare}
+          onBodyPointerDown={widgetDrag.onPointerDown}
+          consumeDragClick={widgetDrag.consumeDragClick}
+        />
+      )}
+
+      {/* Minimize: collapse to the floating widget and keep using the app during the call. Fades
+          with the video-call controls; reachable by keyboard while they are hidden. */}
+      {!minimized && canMinimize && (
+        <button
+          ref={minimizeRef}
+          type="button"
+          onClick={() => onMinimize?.()}
+          onFocus={onControlsFocus}
+          onBlur={onControlsBlur}
+          aria-label="Minimize call"
+          title="Minimize call (keep chatting)"
+          data-testid="call-minimize"
+          {...trackProps(UiElement.CALL_MINIMIZE)}
+          className={`absolute z-30 top-[calc(env(safe-area-inset-top)+0.75rem)] start-3 w-11 h-11 shrink-0 flex items-center justify-center rounded-full bg-white/15 text-white backdrop-blur-md hover:bg-white/25 transition-colors cursor-pointer ${FADE_TRANSITION} ${
+            controlsHidden ? 'opacity-0 -translate-y-2 motion-reduce:translate-y-0 pointer-events-none' : 'opacity-100'
+          }`}
+        >
+          <Minimize2 className="w-5 h-5" />
+        </button>
+      )}
+
       {/* Controls. Wraps onto a second row on narrow phones instead of spilling off both edges
           (a centred, non-wrapping row pushed Mute and Hang up off-screen at 360 px). On video calls
           they float translucently over the full-bleed video and fade away once it is showing; hidden
           controls take no taps (the tap reaches the video and shows them) but stay reachable by
           keyboard and screen reader (focus brings them back). */}
-      <div
-        ref={setControlsRef}
-        onFocus={onControlsFocus}
-        onBlur={onControlsBlur}
-        data-testid="call-controls"
-        className={
-          isVideo
-            ? `absolute inset-x-0 bottom-0 z-30 flex flex-wrap items-center justify-center gap-2 sm:gap-3 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pt-3 sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-black/40 backdrop-blur-md ${FADE_TRANSITION} ${
-                controlsHidden ? 'opacity-0 translate-y-4 motion-reduce:translate-y-0 pointer-events-none' : 'opacity-100'
-              }`
-            : 'shrink-0 w-full flex flex-wrap items-center justify-center gap-2 sm:gap-3 px-3 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6 bg-black/40'
-        }
-      >
-        <ControlButton
-          onClick={onToggleMute}
-          active={muted}
-          label={muted ? 'Unmute microphone' : 'Mute microphone'}
-          trackId={UiElement.CALL_MUTE}
-          trackValue={muted ? 'off' : 'on'}
+      {!minimized && (
+        <div
+          ref={setControlsRef}
+          onFocus={onControlsFocus}
+          onBlur={onControlsBlur}
+          data-testid="call-controls"
+          className={
+            isVideo
+              ? `absolute inset-x-0 bottom-0 z-30 flex flex-wrap items-center justify-center gap-2 sm:gap-3 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pt-3 sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-black/40 backdrop-blur-md ${FADE_TRANSITION} ${
+                  controlsHidden ? 'opacity-0 translate-y-4 motion-reduce:translate-y-0 pointer-events-none' : 'opacity-100'
+                }`
+              : 'shrink-0 w-full flex flex-wrap items-center justify-center gap-2 sm:gap-3 px-3 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6 bg-black/40'
+          }
         >
-          {muted ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
-        </ControlButton>
-
-        {isVideo && (
           <ControlButton
-            onClick={onToggleCamera}
-            active={cameraOff}
-            label={cameraOff ? 'Turn camera on' : 'Turn camera off'}
-            trackId={UiElement.CALL_CAMERA}
-            trackValue={cameraOff ? 'on' : 'off'}
+            onClick={onToggleMute}
+            active={muted}
+            label={muted ? 'Unmute microphone' : 'Mute microphone'}
+            trackId={UiElement.CALL_MUTE}
+            trackValue={muted ? 'off' : 'on'}
           >
-            {cameraOff ? <VideoOff className="w-6 h-6" /> : <Video className="w-6 h-6" />}
+            {muted ? <MicOff className="w-6 h-6" /> : <Mic className="w-6 h-6" />}
           </ControlButton>
-        )}
 
-        {canSendScreen && screenShareState !== 'receiving' && (
-          <ControlButton
-            onClick={sharing ? onStopScreenShare : onStartScreenShare}
-            active={sharing}
-            label={sharing ? 'Stop sharing your screen' : 'Share your screen'}
-            trackId={UiElement.CALL_SCREEN_SHARE}
-            trackValue={sharing ? 'off' : 'on'}
-          >
-            {sharing ? <MonitorX className="w-6 h-6" /> : <MonitorUp className="w-6 h-6" />}
-          </ControlButton>
-        )}
-
-        {screenShareState === 'receiving' && (
-          <ControlButton
-            onClick={onStopScreenShare}
-            active
-            label="Stop viewing the shared screen"
-            trackId={UiElement.CALL_SCREEN_SHARE}
-            trackValue="off"
-          >
-            <MonitorX className="w-6 h-6" />
-          </ControlButton>
-        )}
-
-        {showCaptionControls && (
-          <>
+          {isVideo && (
             <ControlButton
-              onClick={captionsOn ? onDisableCaptions : onEnableCaptions}
-              active={captionsOn}
-              disabled={Boolean(captionDisabledReason)}
-              label={
-                captionDisabledReason
-                  ? `Live captions unavailable: ${captionDisabledReason}`
-                  : captionsOn
-                    ? 'Turn live captions off'
-                    : 'Turn live captions on'
-              }
-              trackId={UiElement.CALL_CAPTIONS}
-              trackValue={captionsOn ? 'off' : 'on'}
+              onClick={onToggleCamera}
+              active={cameraOff}
+              label={cameraOff ? 'Turn camera on' : 'Turn camera off'}
+              trackId={UiElement.CALL_CAMERA}
+              trackValue={cameraOff ? 'on' : 'off'}
             >
-              {captionsOn ? <Captions className="w-6 h-6" /> : <CaptionsOff className="w-6 h-6" />}
+              {cameraOff ? <VideoOff className="w-6 h-6" /> : <Video className="w-6 h-6" />}
             </ControlButton>
+          )}
 
-            {/* Target-language menu (§12.5 / D12). A menu_item: the chosen language code rides as the
-                telemetry targetId — never caption text. The on-device engine decides availability. */}
-            <label className="relative flex items-center" title="Caption language">
-              <span className="sr-only">Caption translation language</span>
-              <Languages className="pointer-events-none absolute left-2 w-5 h-5 text-white/70" aria-hidden="true" />
-              <select
-                value={captions ? baseSubtag(captions.targetLang) : 'en'}
-                onChange={(e) => {
-                  trackUi(UiElement.CALL_CAPTION_LANGUAGE_SELECT, { targetId: e.target.value });
-                  onSelectCaptionLanguage(e.target.value);
-                }}
-                aria-label="Caption translation language"
-                className="h-12 sm:h-14 max-w-[9rem] sm:max-w-none truncate pl-9 pr-3 rounded-full bg-white/15 text-white text-sm outline-none cursor-pointer hover:bg-white/25 transition-colors appearance-none"
+          {canSendScreen && screenShareState !== 'receiving' && (
+            <ControlButton
+              onClick={sharing ? onStopScreenShare : onStartScreenShare}
+              active={sharing}
+              label={sharing ? 'Stop sharing your screen' : 'Share your screen'}
+              trackId={UiElement.CALL_SCREEN_SHARE}
+              trackValue={sharing ? 'off' : 'on'}
+            >
+              {sharing ? <MonitorX className="w-6 h-6" /> : <MonitorUp className="w-6 h-6" />}
+            </ControlButton>
+          )}
+
+          {screenShareState === 'receiving' && (
+            <ControlButton
+              onClick={onStopScreenShare}
+              active
+              label="Stop viewing the shared screen"
+              trackId={UiElement.CALL_SCREEN_SHARE}
+              trackValue="off"
+            >
+              <MonitorX className="w-6 h-6" />
+            </ControlButton>
+          )}
+
+          {showCaptionControls && (
+            <>
+              <ControlButton
+                onClick={captionsOn ? onDisableCaptions : onEnableCaptions}
+                active={captionsOn}
+                disabled={Boolean(captionDisabledReason)}
+                label={
+                  captionDisabledReason
+                    ? `Live captions unavailable: ${captionDisabledReason}`
+                    : captionsOn
+                      ? 'Turn live captions off'
+                      : 'Turn live captions on'
+                }
+                trackId={UiElement.CALL_CAPTIONS}
+                trackValue={captionsOn ? 'off' : 'on'}
               >
-                {CAPTION_LANGUAGES.map((lang) => (
-                  <option key={lang.code} value={lang.code} className="text-neutral-900">
-                    {lang.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </>
-        )}
+                {captionsOn ? <Captions className="w-6 h-6" /> : <CaptionsOff className="w-6 h-6" />}
+              </ControlButton>
 
-        <button
-          type="button"
-          {...trackProps(UiElement.CALL_END)}
-          onClick={onHangup}
-          className="w-12 h-12 sm:w-14 sm:h-14 shrink-0 flex items-center justify-center rounded-full bg-red-500 text-white hover:bg-red-600 transition-colors cursor-pointer"
-          aria-label="Hang up"
-        >
-          <PhoneOff className="w-6 h-6" />
-        </button>
-      </div>
+              {/* Target-language menu (§12.5 / D12). A menu_item: the chosen language code rides as the
+                  telemetry targetId — never caption text. The on-device engine decides availability. */}
+              <label className="relative flex items-center" title="Caption language">
+                <span className="sr-only">Caption translation language</span>
+                <Languages className="pointer-events-none absolute left-2 w-5 h-5 text-white/70" aria-hidden="true" />
+                <select
+                  value={captions ? baseSubtag(captions.targetLang) : 'en'}
+                  onChange={(e) => {
+                    trackUi(UiElement.CALL_CAPTION_LANGUAGE_SELECT, { targetId: e.target.value });
+                    onSelectCaptionLanguage(e.target.value);
+                  }}
+                  aria-label="Caption translation language"
+                  className="h-12 sm:h-14 max-w-[9rem] sm:max-w-none truncate pl-9 pr-3 rounded-full bg-white/15 text-white text-sm outline-none cursor-pointer hover:bg-white/25 transition-colors appearance-none"
+                >
+                  {CAPTION_LANGUAGES.map((lang) => (
+                    <option key={lang.code} value={lang.code} className="text-neutral-900">
+                      {lang.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          )}
+
+          <button
+            type="button"
+            {...trackProps(UiElement.CALL_END)}
+            onClick={onHangup}
+            className="w-12 h-12 sm:w-14 sm:h-14 shrink-0 flex items-center justify-center rounded-full bg-red-500 text-white hover:bg-red-600 transition-colors cursor-pointer"
+            aria-label="Hang up"
+          >
+            <PhoneOff className="w-6 h-6" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -856,12 +998,14 @@ function MainView({
   state,
   media,
   selfCameraOff,
+  reconnecting,
 }: {
   view: FeedView<MediaStream>;
   peerName: string;
   state: CallSessionState;
   media: CallMedia;
   selfCameraOff: boolean;
+  reconnecting: boolean;
 }) {
   if (view.kind === 'share') {
     return (
@@ -901,7 +1045,7 @@ function MainView({
         {peerName.charAt(0).toUpperCase()}
       </div>
       <p className="text-xl font-medium break-words max-w-full">{peerName}</p>
-      <p className="text-sm text-white/60">{stateLabel(state, media)}</p>
+      <p className="text-sm text-white/60">{stateLabel(state, media, reconnecting)}</p>
     </div>
   );
 }

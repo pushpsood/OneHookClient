@@ -29,14 +29,23 @@ import {
   parseCallSignal,
   type CallIceCandidate,
 } from './call-signal';
-import { isCaptionWireType } from './call-captions';
+import { isCaptionWireType, type TranslatePair } from './call-captions';
 import type { Call, CallEndReason, CallEvent, CallMedia, IceServerConfig } from '../api/calls';
 
 export const RING_TIMEOUT_MS = 45_000;
 export const HEARTBEAT_INTERVAL_MS = 30_000;
 export const ICE_REFRESH_INTERVAL_MS = 4 * 60_000;
+/**
+ * TURN credentials last 300 s. Before answering a restart offer, credentials older than this are
+ * fetched again, so the new relay candidates are not gathered with expired ones.
+ */
+export const ICE_CREDENTIAL_MAX_AGE_MS = 4 * 60_000;
+/** How long the opening `capabilities` message waits for the on-device translate-pair probe. */
+export const CAPABILITIES_PROBE_TIMEOUT_MS = 1_500;
 export const ICE_BATCH_MS = 250;
 export const SCREEN_ACCEPT_TIMEOUT_MS = 15_000;
+/** The receiver drops an unanswered share prompt this much before the sharer gives up on it. */
+export const SCREEN_REQUEST_EXPIRY_MARGIN_MS = 1_000;
 
 /** The call lifecycle as the UI sees it. Distinct from the server `CallStatus`. */
 export type CallSessionState =
@@ -97,6 +106,18 @@ export interface CallSessionDeps {
   getUserMedia(constraints: MediaStreamConstraints): Promise<MediaStream>;
   /** Optional: absent on mobile web, which can only RECEIVE a screen share. */
   getDisplayMedia?: (constraints?: DisplayMediaStreamOptions) => Promise<MediaStream>;
+  /**
+   * Optional: subscribe to network changes (e.g. the window `online` event). Returns an unsubscribe.
+   * On a change the session fetches fresh ICE servers, and the caller also restarts ICE (§8.1).
+   */
+  onNetworkChange?: (listener: () => void) => () => void;
+  /**
+   * Optional: the language pairs this device can translate on device, advertised in the opening
+   * `capabilities` message (§12.3 `translatePairs`). Absent or failing means an empty list.
+   */
+  getTranslatePairs?: () => Promise<TranslatePair[]>;
+  /** Clock for the ICE-credential age; injectable for tests (defaults to Date.now). */
+  now?: () => number;
 }
 
 /** UI callbacks. All optional; the session never assumes a handler is present. */
@@ -108,9 +129,19 @@ export interface CallSessionHandlers {
   onSasChange?(emojis: string[] | null): void;
   /** The peer asked to share their screen; the UI must accept or decline (§11.5). */
   onScreenShareRequest?(shareId: string): void;
+  /**
+   * The peer's request went unanswered for as long as the sharer waits for it, so the sharer has
+   * already given up: the UI must drop the prompt (a late accept would show a share that never starts).
+   */
+  onScreenShareRequestExpired?(shareId: string): void;
   onScreenShareStateChange?(state: ScreenShareState): void;
   onMuteChange?(muted: boolean): void;
   onCameraChange?(cameraOff: boolean): void;
+  /**
+   * Media was connected and the peer connection is now `disconnected` (or `failed` and recovering):
+   * the UI shows "Reconnecting…". Called with false once it is `connected` again.
+   */
+  onReconnectingChange?(reconnecting: boolean): void;
   /**
    * The `control` channel opened — the caption layer (§12) can now start sending/receiving caption
    * messages through {@link CallSession.sendCaptionControlMessage}.
@@ -146,6 +177,7 @@ interface ControlMessage {
   shareId?: string;
   canSendScreen?: boolean;
   canReceiveScreen?: boolean;
+  translatePairs?: TranslatePair[];
 }
 
 const CONTROL_VERSION = 1;
@@ -175,7 +207,14 @@ export class CallSession {
   private cameraTransceiver: RTCRtpTransceiver | null = null;
   private controlChannel: RTCDataChannel | null = null;
 
+  /** OUR screen capture while we share (stopped on stop / teardown). */
   private displayStream: MediaStream | null = null;
+  /**
+   * The PEER's screen, as received on the pre-negotiated screen transceiver. Its track arrives once,
+   * at negotiation, and is reused for every share in the call, so it is re-shown on each accept.
+   */
+  private remoteScreenStream: MediaStream | null = null;
+  private screenRequestTimer: ReturnType<typeof setTimeout> | null = null;
   private screenShareState: ScreenShareState = 'none';
   private pendingShareId: string | null = null;
   private screenAcceptTimer: ReturnType<typeof setTimeout> | null = null;
@@ -183,6 +222,11 @@ export class CallSession {
   private ringTimer: ReturnType<typeof setTimeout> | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private iceRefreshTimer: ReturnType<typeof setInterval> | null = null;
+  /** When the ICE servers (TURN credentials) in use were fetched, for the restart-offer age check. */
+  private iceConfigFetchedAt: number | null = null;
+  private stopNetworkWatch: (() => void) | null = null;
+  private iceRestartInFlight = false;
+  private reconnecting = false;
   private iceBatchTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingCandidates: CallIceCandidate[] = [];
   /**
@@ -255,7 +299,9 @@ export class CallSession {
     try {
       this.selfDeviceId = await this.deps.crypto.callDeviceId();
       const icePromise = this.deps.api.getIceServers(this.matchId, this.selfDeviceId);
-      await this.buildPeerConnection(await icePromise);
+      const iceConfig = await icePromise;
+      if (iceConfig) this.iceConfigFetchedAt = this.now();
+      await this.buildPeerConnection(iceConfig);
 
       const offer = await this.pc!.createOffer();
       await this.pc!.setLocalDescription(offer);
@@ -271,6 +317,8 @@ export class CallSession {
         frameCallSignal({ t: 'offer', callId: this.callId ?? 'pending', sdp, fingerprint: this.localFingerprint ?? undefined })
       );
 
+      // Hung up while the offer was being built: never place (and ring) a call nobody is waiting for.
+      if (this.hasEnded()) return;
       const call = await this.deps.api.startCall(
         this.matchId,
         this.media,
@@ -279,7 +327,7 @@ export class CallSession {
       );
       this.callId = call.callId;
 
-      if (this.state === 'ended') {
+      if (this.hasEnded()) {
         // The user hung up while startCall was in flight: without this the callee keeps ringing
         // until the sweeper ends the call a minute later.
         if (call.status !== 'ENDED') void this.deps.api.endCall(call.callId, 'CANCELLED').catch(() => undefined);
@@ -314,6 +362,7 @@ export class CallSession {
       if (!call.offerCiphertext) throw new Error('The incoming call has no offer to answer.');
 
       const iceConfig = await this.deps.api.getIceServers(this.matchId, this.selfDeviceId);
+      if (iceConfig) this.iceConfigFetchedAt = this.now();
 
       // The offer is bound to this call by getCall, not by its callId: a caller seals it before
       // startCall assigns the id (Android omits it, iOS sends "", web "pending").
@@ -345,8 +394,9 @@ export class CallSession {
         frameCallSignal({ t: 'answer', callId: this.callId, sdp: answerSdp, fingerprint: this.localFingerprint ?? undefined })
       );
 
+      if (this.hasEnded()) return; // hung up while the answer was being built
       await this.deps.api.acceptCall(this.callId, this.selfDeviceId, answerCiphertext);
-      if (this.state === 'ended') return;
+      if (this.hasEnded()) return;
       this.setState('connecting');
       // Only now is the caller known to be listening for our candidates (it gets ACCEPTED first).
       this.trickleReady = true;
@@ -472,12 +522,16 @@ export class CallSession {
 
   /** RECEIVER: accept an incoming screen-share request. */
   acceptScreenShare(shareId: string): void {
+    this.clearScreenRequestTimer();
     this.sendControl({ type: 'screen.accept', shareId });
+    // A 'screen.stopped' from an earlier share cleared the UI's stream; the track is the same one.
+    if (this.remoteScreenStream) this.handlers.onScreenStream?.(this.remoteScreenStream);
     this.setScreenShareState('receiving');
   }
 
   /** RECEIVER: decline an incoming screen-share request (§11.5). */
   declineScreenShare(shareId: string): void {
+    this.clearScreenRequestTimer();
     this.sendControl({ type: 'screen.decline', shareId });
   }
 
@@ -529,6 +583,11 @@ export class CallSession {
           }
         }
       } else if (signal.t === 'restart-offer' && signal.sdp) {
+        // The answer gathers new relay candidates: make sure they use live TURN credentials (300 s TTL).
+        if (this.iceConfigFetchedAt === null || this.now() - this.iceConfigFetchedAt >= ICE_CREDENTIAL_MAX_AGE_MS) {
+          await this.refreshIceServers().catch(() => false); // stale credentials beat no answer
+        }
+        if (!this.pc) return;
         await this.pc.setRemoteDescription({ type: 'offer', sdp: signal.sdp });
         const answer = await this.pc.createAnswer();
         await this.pc.setLocalDescription(answer);
@@ -554,6 +613,7 @@ export class CallSession {
    * picture-in-picture.
    */
   private async buildPeerConnection(iceConfig: IceServerConfig | null, remoteOfferSdp?: string): Promise<void> {
+    if (this.hasEnded()) throw new Error('The call ended before it was set up.');
     const pc = this.deps.createPeerConnection(this.rtcConfig(iceConfig));
     this.pc = pc;
 
@@ -561,10 +621,25 @@ export class CallSession {
     pc.ontrack = (e) => this.onRemoteTrack(e);
     pc.onconnectionstatechange = () => this.onConnectionStateChange();
 
-    this.localStream = await this.deps.getUserMedia({
+    const localStream = await this.deps.getUserMedia({
       audio: true,
       video: this.media === 'VIDEO',
     });
+    if (this.hasEnded()) {
+      // Hung up while the camera / microphone prompt was open. finish() ran before these tracks
+      // existed, so release them here or the camera and mic stay on with nothing left to stop them.
+      for (const track of localStream.getTracks()) track.stop();
+      try {
+        pc.close();
+      } catch {
+        /* already closed by finish() */
+      }
+      throw new Error('The call ended before it was set up.');
+    }
+    this.localStream = localStream;
+    // Mute / camera-off pressed before the devices started must hold for the tracks that just arrived.
+    for (const track of localStream.getAudioTracks()) track.enabled = !this.muted;
+    for (const track of localStream.getVideoTracks()) track.enabled = !this.cameraOff;
     // Hand the camera to the UI as soon as it starts, so the self view shows while ringing /
     // connecting instead of only after the offer or answer has been built.
     this.handlers.onLocalStream?.(this.localStream);
@@ -691,9 +766,10 @@ export class CallSession {
     // setRemoteDescription, before screenTransceiver is adopted, so the offer's mid decides.
     if (this.isScreenTransceiver(event.transceiver)) {
       const stream = new MediaStream([track]);
-      this.displayStream = stream;
+      this.remoteScreenStream = stream;
       this.handlers.onScreenStream?.(stream);
       track.onended = () => {
+        if (this.remoteScreenStream === stream) this.remoteScreenStream = null;
         this.handlers.onScreenStream?.(null);
         if (this.screenShareState === 'receiving') this.setScreenShareState('none');
       };
@@ -714,26 +790,93 @@ export class CallSession {
     const state = this.pc?.connectionState;
     if (state === 'connected') {
       if (this.state !== 'connected') this.setState('connected');
+      this.setReconnecting(false);
       this.startHeartbeat();
+    } else if (state === 'disconnected') {
+      // A transient outage: the browser may recover on its own; show it instead of "connected".
+      if (this.state === 'connected') this.setReconnecting(true);
     } else if (state === 'failed') {
+      if (this.state === 'connected') this.setReconnecting(true);
       void this.restartIce();
     }
+  }
+
+  private setReconnecting(reconnecting: boolean): void {
+    if (this.reconnecting === reconnecting || (reconnecting && this.hasEnded())) return;
+    this.reconnecting = reconnecting;
+    this.handlers.onReconnectingChange?.(reconnecting);
+  }
+
+  isReconnecting(): boolean {
+    return this.reconnecting;
   }
 
   // ── Control channel (screen share + captions hook) ──────────────────────────
 
   private wireControlChannel(channel: RTCDataChannel): void {
+    try {
+      // Binary frames (older iOS builds send control JSON as binary) arrive as ArrayBuffer, not Blob.
+      channel.binaryType = 'arraybuffer';
+    } catch {
+      /* not settable here; Blob frames are still decoded below */
+    }
     channel.onopen = () => {
-      this.sendControl({
-        type: 'capabilities',
-        v: CONTROL_VERSION,
-        canSendScreen: this.canSendScreen(),
-        canReceiveScreen: true,
-      });
+      void this.advertiseCapabilities();
       // The caption layer (§12) may now start sending/receiving over this same channel.
       this.handlers.onControlChannelOpen?.();
     };
-    channel.onmessage = (event) => this.onControlMessage(event.data);
+    channel.onmessage = (event) => this.onControlData(event.data);
+  }
+
+  /**
+   * The opening `capabilities` message (§12.3): screen-share flags plus `translatePairs`. The pair
+   * probe is on-device and bounded by {@link CAPABILITIES_PROBE_TIMEOUT_MS}; without it (or on error /
+   * timeout) the list is empty, and the message is still sent.
+   */
+  private async advertiseCapabilities(): Promise<void> {
+    let translatePairs: TranslatePair[] = [];
+    const probe = this.deps.getTranslatePairs;
+    if (probe) {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      try {
+        const timeout = new Promise<TranslatePair[]>((resolve) => {
+          timer = setTimeout(() => resolve([]), CAPABILITIES_PROBE_TIMEOUT_MS);
+        });
+        translatePairs = await Promise.race([probe(), timeout]);
+      } catch {
+        translatePairs = [];
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+      if (this.hasEnded()) return;
+    }
+    this.sendControl({
+      type: 'capabilities',
+      v: CONTROL_VERSION,
+      canSendScreen: this.canSendScreen(),
+      canReceiveScreen: true,
+      translatePairs,
+    });
+  }
+
+  /** Text frames as-is; binary frames (ArrayBuffer, typed array or Blob) decoded as UTF-8 JSON. */
+  private onControlData(data: unknown): void {
+    if (typeof data === 'string') {
+      this.onControlMessage(data);
+    } else if (
+      data instanceof ArrayBuffer ||
+      ArrayBuffer.isView(data) ||
+      Object.prototype.toString.call(data) === '[object ArrayBuffer]' // another realm's ArrayBuffer
+    ) {
+      this.onControlMessage(decodeUtf8(data as ArrayBuffer | ArrayBufferView));
+    } else if (typeof Blob !== 'undefined' && data instanceof Blob) {
+      void data
+        .arrayBuffer()
+        .then((buffer) => {
+          if (!this.hasEnded()) this.onControlMessage(decodeUtf8(buffer));
+        })
+        .catch(() => undefined);
+    }
   }
 
   /**
@@ -750,13 +893,14 @@ export class CallSession {
     return this.controlChannel?.readyState === 'open';
   }
 
-  private onControlMessage(data: unknown): void {
+  private onControlMessage(data: string | null): void {
     let message: ControlMessage;
     try {
-      message = JSON.parse(typeof data === 'string' ? data : '') as ControlMessage;
+      message = JSON.parse(data ?? '') as ControlMessage;
     } catch {
       return; // Unknown / non-JSON control payloads are ignored (forward-compatibility).
     }
+    if (message === null || typeof message !== 'object') return;
     // §12 captions / translation ride this same `control` channel. Forward caption-family messages
     // verbatim to the caption layer (which owns the §12.3 wire format); CallSession never reads the
     // caption TEXT, so the backend still cannot tell captions were used (§9.1 / D9).
@@ -770,6 +914,7 @@ export class CallSession {
       case 'screen.request':
         if (message.shareId) {
           this.pendingShareId = message.shareId;
+          this.armScreenRequestExpiry(message.shareId);
           this.handlers.onScreenShareRequest?.(message.shareId);
         }
         break;
@@ -805,11 +950,19 @@ export class CallSession {
       const [screenTrack] = stream.getVideoTracks();
       if (!screenTrack) throw new Error('No screen track was captured.');
       screenTrack.onended = () => this.stopScreenShare();
+      // §11.4: screen content is encoded for detail (readable text) rather than motion.
+      if ('contentHint' in screenTrack) screenTrack.contentHint = 'detail';
       this.replaceScreenTrack(screenTrack);
+      void applyScreenEncoding(this.screenTransceiver?.sender);
       this.setScreenShareState('sending');
     } catch (error) {
+      for (const track of this.displayStream?.getTracks() ?? []) track.stop();
+      this.displayStream = null;
       this.pendingShareId = null;
       this.setScreenShareState('none');
+      // The peer already accepted and is showing the share area: tell it the share is not coming
+      // (e.g. the screen picker was cancelled), or it waits on an empty "receiving" view.
+      this.sendControl({ type: 'screen.stopped' });
       this.reportError(error);
     }
   }
@@ -826,22 +979,73 @@ export class CallSession {
 
   // ── ICE restart / refresh ────────────────────────────────────────────────────
 
+  /**
+   * Both sides refresh the ICE servers every 4 minutes and on a network change (§8.1). Only the
+   * CALLER sends a restart offer; the callee just swaps in the fresh TURN credentials, so its
+   * candidates for the caller's next restart are gathered with live ones.
+   */
   private startIceRefresh(): void {
-    if (this.iceRefreshTimer) return;
-    this.iceRefreshTimer = setInterval(() => void this.restartIce(), ICE_REFRESH_INTERVAL_MS);
+    if (!this.iceRefreshTimer) {
+      this.iceRefreshTimer = setInterval(() => void this.onIceRefreshDue(), ICE_REFRESH_INTERVAL_MS);
+    }
+    if (!this.stopNetworkWatch && this.deps.onNetworkChange) {
+      this.stopNetworkWatch = this.deps.onNetworkChange(() => void this.onIceRefreshDue());
+    }
+  }
+
+  private async onIceRefreshDue(): Promise<void> {
+    if (!this.pc || this.hasEnded()) return;
+    // The caller restarts only once the answer is applied: restarting a still-ringing offer would
+    // leave the callee answering credentials we no longer use.
+    if (this.role === 'caller' && this.remoteDescriptionApplied) {
+      await this.restartIce();
+      return;
+    }
+    try {
+      await this.refreshIceServers();
+    } catch {
+      /* background refresh: the current credentials stay in use; the next tick retries */
+    }
+  }
+
+  /**
+   * Fetches fresh ICE servers and applies them to the live connection without renegotiating. Keeps
+   * every other setting of the connection and the relay-only policy. Returns whether it applied.
+   */
+  private async refreshIceServers(): Promise<boolean> {
+    const pc = this.pc;
+    if (!pc || this.hasEnded() || !this.selfDeviceId) return false;
+    const iceConfig = await this.deps.api.getIceServers(this.matchId, this.selfDeviceId);
+    if (!iceConfig || this.pc !== pc || this.hasEnded()) return false;
+    const fresh = this.rtcConfig(iceConfig);
+    pc.setConfiguration({
+      ...(pc.getConfiguration?.() ?? {}),
+      iceServers: fresh.iceServers,
+      iceTransportPolicy: fresh.iceTransportPolicy,
+    });
+    this.iceConfigFetchedAt = this.now();
+    return true;
   }
 
   private async restartIce(): Promise<void> {
     if (!this.pc || this.role !== 'caller' || this.state === 'ended' || !this.selfDeviceId) return;
+    if (this.iceRestartInFlight) return; // e.g. a network change and a failure at the same moment
+    this.iceRestartInFlight = true;
     try {
-      const iceConfig = await this.deps.api.getIceServers(this.matchId, this.selfDeviceId);
-      if (iceConfig) this.pc.setConfiguration(this.rtcConfig(iceConfig));
+      await this.refreshIceServers();
+      if (!this.pc || this.hasEnded()) return;
       const offer = await this.pc.createOffer({ iceRestart: true });
       await this.pc.setLocalDescription(offer);
       await this.sendSignalToPeerDevice({ t: 'restart-offer', sdp: offer.sdp ?? '' });
     } catch (error) {
       this.reportError(error);
+    } finally {
+      this.iceRestartInFlight = false;
     }
+  }
+
+  private now(): number {
+    return (this.deps.now ?? Date.now)();
   }
 
   // ── Heartbeat ────────────────────────────────────────────────────────────────
@@ -929,6 +1133,14 @@ export class CallSession {
 
   // ── State + teardown ──────────────────────────────────────────────────────────
 
+  /**
+   * Whether the call has ended. A method (not an inline `this.state` read) so the check after an
+   * `await` is not narrowed away: a hang-up can land while any async step is in flight.
+   */
+  private hasEnded(): boolean {
+    return this.state === 'ended';
+  }
+
   private setState(state: CallSessionState): void {
     if (this.state === state || this.state === 'ended') return;
     this.state = state;
@@ -962,10 +1174,14 @@ export class CallSession {
 
     this.clearRingTimer();
     this.clearScreenAcceptTimer();
+    this.clearScreenRequestTimer();
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
     if (this.iceRefreshTimer) clearInterval(this.iceRefreshTimer);
     if (this.iceBatchTimer) clearTimeout(this.iceBatchTimer);
     this.heartbeatTimer = this.iceRefreshTimer = this.iceBatchTimer = null;
+    this.stopNetworkWatch?.();
+    this.stopNetworkWatch = null;
+    this.reconnecting = false;
 
     for (const track of this.localStream?.getTracks() ?? []) track.stop();
     for (const track of this.displayStream?.getTracks() ?? []) track.stop();
@@ -995,6 +1211,25 @@ export class CallSession {
     }
   }
 
+  /**
+   * RECEIVER: the sharer stops waiting after {@link SCREEN_ACCEPT_TIMEOUT_MS}; drop our prompt a
+   * little before that so a late accept cannot leave us "receiving" a share that never starts.
+   */
+  private armScreenRequestExpiry(shareId: string): void {
+    this.clearScreenRequestTimer();
+    this.screenRequestTimer = setTimeout(() => {
+      this.screenRequestTimer = null;
+      if (this.state !== 'ended') this.handlers.onScreenShareRequestExpired?.(shareId);
+    }, Math.max(0, SCREEN_ACCEPT_TIMEOUT_MS - SCREEN_REQUEST_EXPIRY_MARGIN_MS));
+  }
+
+  private clearScreenRequestTimer(): void {
+    if (this.screenRequestTimer) {
+      clearTimeout(this.screenRequestTimer);
+      this.screenRequestTimer = null;
+    }
+  }
+
   private clearScreenAcceptTimer(): void {
     if (this.screenAcceptTimer) {
       clearTimeout(this.screenAcceptTimer);
@@ -1009,7 +1244,44 @@ export class CallSession {
   }
 }
 
+function decodeUtf8(data: ArrayBuffer | ArrayBufferView): string | null {
+  try {
+    return new TextDecoder('utf-8').decode(data);
+  } catch {
+    return null;
+  }
+}
+
 /** Cold-start recovery (§8.1): returns the user's live call after an app restart, or null. */
 export async function recoverActiveCall(api: Pick<CallSessionApi, 'getActiveCall'>): Promise<Call | null> {
   return api.getActiveCall();
+}
+
+/** §11.4 screen-share limits: about 1.2 Mbps, up to 15 fps. */
+export const SCREEN_MAX_BITRATE_BPS = 1_200_000;
+export const SCREEN_MAX_FRAMERATE = 15;
+
+/**
+ * Applies the §11.4 screen-share encoding to the screen sender: keep resolution (text stays readable)
+ * and give up frame rate, capped at {@link SCREEN_MAX_BITRATE_BPS} and {@link SCREEN_MAX_FRAMERATE}.
+ * Best effort: a browser that rejects a parameter keeps its defaults, and the share still works.
+ */
+export async function applyScreenEncoding(sender: RTCRtpSender | null | undefined): Promise<void> {
+  if (!sender || typeof sender.getParameters !== 'function' || typeof sender.setParameters !== 'function') {
+    return;
+  }
+  try {
+    const params = sender.getParameters() as RTCRtpSendParameters & {
+      degradationPreference?: string;
+    };
+    if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
+    for (const encoding of params.encodings) {
+      encoding.maxBitrate = SCREEN_MAX_BITRATE_BPS;
+      encoding.maxFramerate = SCREEN_MAX_FRAMERATE;
+    }
+    params.degradationPreference = 'maintain-resolution';
+    await sender.setParameters(params);
+  } catch {
+    // Not supported by this browser (or the sender has no track yet): defaults apply.
+  }
 }

@@ -78,6 +78,10 @@ export interface GlobalCallSnapshot {
   captions: CaptionUiState | null;
   /** Whether this browser can do on-device captions at all (drives the disabled toggle). */
   captionsSupported: boolean;
+  /** Epoch ms when the live call first connected (drives the call-duration clock), else null. */
+  connectedAt: number | null;
+  /** Media was connected and the connection dropped; it is recovering ("Reconnecting…"). */
+  reconnecting: boolean;
 }
 
 export interface SessionFactoryParams {
@@ -110,6 +114,22 @@ export interface GlobalCallControllerDeps {
   /** Device language — detection fallback AND default caption target (D12). */
   deviceLanguage?: string;
   canSendScreen?: boolean;
+  /** Clock for {@link GlobalCallSnapshot.connectedAt}; injectable for tests (defaults to Date.now). */
+  now?: () => number;
+  /**
+   * Cold-start recovery (§8.1 "On app start, call getActiveCall"). All three are needed; without
+   * them no recovery runs. `callDeviceId` is the same device id call sessions use.
+   */
+  getActiveCall?(): Promise<Call | null>;
+  endCall?(callId: string, reason: CallEndReason): Promise<Call>;
+  callDeviceId?(): Promise<string>;
+  /**
+   * Other tabs of this browser share the device id, so a call live in another tab looks "owned by
+   * this device". The controller holds this lock while it has a session (returns a release), and
+   * recovery skips when {@link callLiveInAnotherTab} says another tab holds it.
+   */
+  holdCallLock?(): () => void;
+  callLiveInAnotherTab?(): Promise<boolean>;
 }
 
 type Listener = () => void;
@@ -125,6 +145,9 @@ export class GlobalCallController {
   private incomingToken = 0;
   /** The INCOMING call whose peer is still being resolved (not yet in the snapshot). */
   private pendingIncomingCallId: string | null = null;
+  /** Cold-start recovery runs once per controller (one per signed-in user per page load). */
+  private recoveryStarted = false;
+  private releaseCallLock: (() => void) | null = null;
 
   private snapshot: GlobalCallSnapshot;
 
@@ -151,6 +174,8 @@ export class GlobalCallController {
       historyNonce: 0,
       captions: null,
       captionsSupported: Boolean(deps.captionsSupported),
+      connectedAt: null,
+      reconnecting: false,
     };
   }
 
@@ -178,6 +203,54 @@ export class GlobalCallController {
     this.unsubscribe = this.deps.subscribeToCallEvents(this.deps.currentUserId, (event) =>
       this.onCallEvent(event)
     );
+    if (!this.recoveryStarted) {
+      this.recoveryStarted = true;
+      void this.recoverActiveCall();
+    }
+  }
+
+  /**
+   * After a reload or crash the server still holds this user's call until the heartbeat lease and
+   * the sweeper end it, and startCall is refused as "already in a call" until then. If the live call
+   * belongs to THIS device (as the caller, or as the callee that answered it here) and no session is
+   * running for it, it is dead: end it now. A call owned by another of the user's devices is left
+   * alone (they may be on it on their phone), and a call still ringing for this user is an incoming
+   * call, so it is shown rather than ended.
+   */
+  private async recoverActiveCall(): Promise<void> {
+    const { getActiveCall, endCall, callDeviceId } = this.deps;
+    if (!getActiveCall || !endCall || !callDeviceId) return;
+    try {
+      const call = await getActiveCall();
+      if (!call || call.status === 'ENDED' || this.session || !this.unsubscribe) return;
+      const me = this.deps.currentUserId;
+      if (call.status === 'RINGING' && call.calleeId === me) {
+        if (this.snapshot.incoming?.callId !== call.callId && this.pendingIncomingCallId !== call.callId) {
+          void this.presentIncoming({
+            userId: me,
+            callId: call.callId,
+            matchId: call.matchId,
+            kind: 'INCOMING',
+            media: call.media,
+            fromDeviceId: call.callerDeviceId ?? null,
+            at: call.createdAt,
+          });
+        }
+        return;
+      }
+      const deviceId = await callDeviceId();
+      const ownedHere =
+        (call.callerId === me && call.callerDeviceId === deviceId) ||
+        (call.calleeId === me && call.status !== 'RINGING' && call.answeredByDeviceId === deviceId);
+      if (!ownedHere || this.session || !this.unsubscribe) return;
+      if (await this.deps.callLiveInAnotherTab?.()) return; // the call is running in another tab
+      if (this.session || !this.unsubscribe) return;
+      // The server normalizes HANGUP (a caller's ringing call becomes CANCELLED).
+      await endCall(call.callId, 'HANGUP');
+      this.set({ historyNonce: this.snapshot.historyNonce + 1 });
+    } catch {
+      /* best effort: the lease and the sweeper still end the call */
+    }
   }
 
   /** Tear down the subscription and any live call. Call on sign-out / unmount. */
@@ -186,6 +259,7 @@ export class GlobalCallController {
     this.unsubscribe = null;
     void this.session?.hangup();
     this.session = null;
+    this.releaseLock();
     this.disposeCaptions();
     this.set({ incoming: null });
   }
@@ -268,6 +342,7 @@ export class GlobalCallController {
       return;
     }
     this.session = session;
+    this.acquireLock();
     this.set({ active: true, media: args.media, activeMatchId: args.matchId, peerName: args.peerName, error: null });
     await session.start();
   }
@@ -292,6 +367,7 @@ export class GlobalCallController {
       return;
     }
     this.session = session;
+    this.acquireLock();
     this.set({
       active: true,
       media: chosen,
@@ -397,15 +473,24 @@ export class GlobalCallController {
 
   private buildHandlers(): CallSessionHandlers {
     return {
-      onStateChange: (state) => this.set({ state }),
+      onStateChange: (state) =>
+        this.set(
+          state === 'connected' && this.snapshot.connectedAt === null
+            ? { state, connectedAt: (this.deps.now ?? Date.now)() }
+            : { state }
+        ),
       onLocalStream: (localStream) => this.set({ localStream }),
       onRemoteStream: (remoteStream) => this.set({ remoteStream }),
       onScreenStream: (screenStream) => this.set({ screenStream }),
       onSasChange: (sas) => this.set({ sas }),
       onScreenShareRequest: (screenRequest) => this.set({ screenRequest }),
+      onScreenShareRequestExpired: (shareId) => {
+        if (this.snapshot.screenRequest === shareId) this.set({ screenRequest: null });
+      },
       onScreenShareStateChange: (screenShareState) => this.set({ screenShareState }),
       onMuteChange: (muted) => this.set({ muted }),
       onCameraChange: (cameraOff) => this.set({ cameraOff }),
+      onReconnectingChange: (reconnecting) => this.set({ reconnecting }),
       onControlChannelOpen: () => void this.initCaptions(),
       onCaptionControlMessage: (raw) => {
         const parsed = parseCaptionWire(raw);
@@ -416,9 +501,20 @@ export class GlobalCallController {
     };
   }
 
+  private acquireLock(): void {
+    this.releaseLock();
+    this.releaseCallLock = this.deps.holdCallLock?.() ?? null;
+  }
+
+  private releaseLock(): void {
+    this.releaseCallLock?.();
+    this.releaseCallLock = null;
+  }
+
   private onCallEnded(reason: CallEndReason | null): void {
     this.disposeCaptions();
     this.session = null;
+    this.releaseLock();
     this.set({
       lastEndReason: reason,
       active: false,
@@ -433,6 +529,8 @@ export class GlobalCallController {
       screenShareState: 'none',
       screenRequest: null,
       captions: null,
+      connectedAt: null,
+      reconnecting: false,
       historyNonce: this.snapshot.historyNonce + 1,
     });
   }

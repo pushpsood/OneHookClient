@@ -1,0 +1,375 @@
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
+import { Maximize2, Mic, MicOff, PhoneOff } from 'lucide-react';
+import type { ScreenShareState } from '../../lib/call-session';
+import { UiElement, trackProps, type UiElementId } from '../../lib/analytics/analytics';
+import { isTapGesture, type Point } from '../../lib/call-video-layout';
+
+/**
+ * Pieces of the MINIMIZED call (the floating picture-in-picture widget). The widget is not a
+ * separate surface: {@link InCallScreen} keeps its root, its main video and its remote <audio>
+ * mounted and only changes layout, so minimizing never re-binds media, renegotiates or stops audio.
+ * This module holds the widget-only UI (status row, compact controls, the share prompt) and the
+ * drag + duration helpers it needs.
+ */
+
+/** "m:ss" under an hour, "h:mm:ss" from there. Negative / NaN input reads as 0:00. */
+export function formatCallDuration(ms: number): string {
+  const total = Number.isFinite(ms) && ms > 0 ? Math.floor(ms / 1000) : 0;
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const ss = String(s).padStart(2, '0');
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+}
+
+/** The live call duration, ticking once a second while `enabled`; null until the call connects. */
+export function useCallDuration(
+  connectedAt: number | null,
+  enabled: boolean,
+  now: () => number = Date.now
+): string | null {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!enabled || connectedAt === null) return;
+    const id = setInterval(() => setTick((t) => t + 1), 1000);
+    return () => clearInterval(id);
+  }, [enabled, connectedAt]);
+  void tick; // re-render trigger only
+  return connectedAt === null ? null : formatCallDuration(now() - connectedAt);
+}
+
+/** Space kept between the dragged widget and the viewport / safe-area edges. */
+export const WIDGET_EDGE_MARGIN = 8;
+
+export interface WidgetInsets {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+/**
+ * Where a drag of (dx, dy) leaves the widget, as a translate offset from its default anchor: the
+ * widget (whose box was `rect` at offset `origin` when the drag began) stays fully inside the
+ * viewport minus the safe areas and a small margin.
+ */
+export function clampWidgetOffset(input: {
+  rect: { left: number; top: number; width: number; height: number };
+  origin: Point;
+  dx: number;
+  dy: number;
+  viewport: { width: number; height: number };
+  insets?: WidgetInsets;
+  margin?: number;
+}): Point {
+  const margin = input.margin ?? WIDGET_EDGE_MARGIN;
+  const insets = input.insets ?? { top: 0, bottom: 0, left: 0, right: 0 };
+  const minLeft = insets.left + margin;
+  const maxLeft = Math.max(
+    minLeft,
+    input.viewport.width - insets.right - margin - input.rect.width
+  );
+  const minTop = insets.top + margin;
+  const maxTop = Math.max(
+    minTop,
+    input.viewport.height - insets.bottom - margin - input.rect.height
+  );
+  const left = Math.min(maxLeft, Math.max(minLeft, input.rect.left + input.dx));
+  const top = Math.min(maxTop, Math.max(minTop, input.rect.top + input.dy));
+  return {
+    x: input.origin.x + (left - input.rect.left),
+    y: input.origin.y + (top - input.rect.top),
+  };
+}
+
+/**
+ * Drag-to-move for the floating widget. Window listeners (no pointer capture) so the press still
+ * lands as a click on the widget body when it was a tap; a real drag swallows that trailing click.
+ * The offset is reset when the window resizes, which puts the widget back at its on-screen anchor.
+ */
+export function useDraggableWidget(
+  rootRef: RefObject<HTMLElement | null>,
+  enabled: boolean,
+  insets: WidgetInsets
+) {
+  const [offset, setOffset] = useState<Point>({ x: 0, y: 0 });
+  const offsetRef = useRef(offset);
+  offsetRef.current = offset;
+  const insetsRef = useRef(insets);
+  insetsRef.current = insets;
+  const suppressClick = useRef(false);
+  const stopDrag = useRef<(() => void) | null>(null);
+
+  useEffect(() => () => stopDrag.current?.(), []);
+  useEffect(() => {
+    if (enabled) return;
+    stopDrag.current?.();
+  }, [enabled]);
+  useEffect(() => {
+    if (!enabled || typeof window === 'undefined') return;
+    const onResize = () => setOffset({ x: 0, y: 0 });
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [enabled]);
+
+  const onPointerDown = useCallback(
+    (e: PointerEvent<HTMLElement>) => {
+      suppressClick.current = false;
+      const root = rootRef.current;
+      if (!enabled || !root || typeof window === 'undefined') return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      stopDrag.current?.();
+      const rect = root.getBoundingClientRect();
+      const d = {
+        id: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        origin: offsetRef.current,
+        moved: false,
+      };
+      const move = (ev: globalThis.PointerEvent) => {
+        if (ev.pointerId !== d.id) return;
+        const dx = ev.clientX - d.startX;
+        const dy = ev.clientY - d.startY;
+        if (!d.moved && isTapGesture(dx, dy)) return;
+        d.moved = true;
+        setOffset(
+          clampWidgetOffset({
+            rect,
+            origin: d.origin,
+            dx,
+            dy,
+            viewport: { width: window.innerWidth, height: window.innerHeight },
+            insets: insetsRef.current,
+          })
+        );
+      };
+      const up = (ev: globalThis.PointerEvent) => {
+        if (ev.pointerId !== d.id) return;
+        if (d.moved) suppressClick.current = true;
+        stop();
+      };
+      const stop = () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', stop);
+        stopDrag.current = null;
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', stop);
+      stopDrag.current = stop;
+    },
+    [enabled, rootRef]
+  );
+
+  /** True (and consumed) when this click only ended a drag. Keyboard activation (detail 0) never is. */
+  const consumeDragClick = useCallback((e: MouseEvent<HTMLElement>) => {
+    const swallow = suppressClick.current && e.detail !== 0;
+    suppressClick.current = false;
+    return swallow;
+  }, []);
+
+  return { offset, onPointerDown, consumeDragClick };
+}
+
+/**
+ * The widget's own content: who and how long, the screen-share prompt (so a request that arrives
+ * while minimized can still be answered), and compact Mute / Expand / End controls. The body (name,
+ * status, video) is one button that restores the full-screen call; it is also the drag handle.
+ */
+export function MinimizedCallPanel({
+  peerName,
+  isVideo,
+  status,
+  muted,
+  showAvatar,
+  screenShareState,
+  screenRequest,
+  expandRef,
+  onToggleMute,
+  onHangup,
+  onExpand,
+  onAcceptScreenShare,
+  onDeclineScreenShare,
+  onBodyPointerDown,
+  consumeDragClick,
+}: {
+  peerName: string;
+  isVideo: boolean;
+  /** Duration once connected, else the call state ("Ringing…"). */
+  status: string;
+  muted: boolean;
+  /** Show the peer's initial (no live video / shared screen in the widget). */
+  showAvatar: boolean;
+  screenShareState: ScreenShareState;
+  screenRequest: string | null;
+  expandRef: RefObject<HTMLButtonElement | null>;
+  onToggleMute: () => void;
+  onHangup: () => void;
+  onExpand: () => void;
+  onAcceptScreenShare: () => void;
+  onDeclineScreenShare: () => void;
+  onBodyPointerDown: (e: PointerEvent<HTMLElement>) => void;
+  consumeDragClick: (e: MouseEvent<HTMLElement>) => boolean;
+}) {
+  const detail =
+    screenShareState === 'sending'
+      ? 'Sharing your screen'
+      : screenShareState === 'receiving'
+        ? 'Viewing shared screen'
+        : null;
+  return (
+    <>
+      {/* Persistent live region: a share request that arrives while minimized is announced. */}
+      <p className="sr-only" aria-live="assertive">
+        {screenRequest ? `${peerName} wants to share their screen.` : ''}
+      </p>
+
+      {/* Tap anywhere on the widget body to return to the full-screen call; drag it to move it. */}
+      <button
+        type="button"
+        className="absolute inset-0 z-0 w-full h-full cursor-pointer touch-none select-none rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-white"
+        aria-label={`Return to ${isVideo ? 'video' : 'voice'} call with ${peerName}`}
+        title="Return to call (drag to move)"
+        data-testid="call-widget-body"
+        onPointerDown={onBodyPointerDown}
+        onClick={(e) => {
+          if (consumeDragClick(e)) return;
+          onExpand();
+        }}
+        {...trackProps(UiElement.CALL_EXPAND, { value: 'widget' })}
+      />
+
+      <div className="pointer-events-none relative flex items-center gap-3 px-3 pt-2.5 pb-2 min-w-0">
+        {showAvatar && (
+          <span
+            className="shrink-0 w-9 h-9 rounded-full bg-white/10 flex items-center justify-center text-base font-semibold"
+            aria-hidden="true"
+            data-testid="call-widget-avatar"
+          >
+            {peerName.charAt(0).toUpperCase()}
+          </span>
+        )}
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-medium" data-testid="call-widget-name">
+            {peerName}
+          </p>
+          <p
+            className="truncate text-xs text-white/70 tabular-nums"
+            data-testid="call-widget-status"
+          >
+            {status}
+            {detail ? ` · ${detail}` : ''}
+          </p>
+        </div>
+      </div>
+
+      {screenRequest && (
+        <div
+          className="relative z-10 mx-2 mb-2 rounded-xl bg-surface-card text-text p-3 text-center shadow-lg"
+          role="dialog"
+          aria-label="Screen share request"
+          data-testid="call-widget-share-request"
+        >
+          <p className="text-xs font-medium">{peerName} wants to share their screen.</p>
+          <div className="mt-2 flex gap-2">
+            <button
+              type="button"
+              {...trackProps(UiElement.CALL_SCREEN_SHARE_RESPOND, { value: 'decline' })}
+              onClick={onDeclineScreenShare}
+              className="flex-1 h-8 rounded-lg bg-surface-hover text-text text-xs font-semibold hover:bg-surface transition-colors cursor-pointer"
+            >
+              Decline
+            </button>
+            <button
+              type="button"
+              {...trackProps(UiElement.CALL_SCREEN_SHARE_RESPOND, { value: 'accept' })}
+              onClick={onAcceptScreenShare}
+              className="flex-1 h-8 rounded-lg bg-accent text-white text-xs font-semibold hover:opacity-90 transition-colors cursor-pointer"
+            >
+              Accept
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div
+        className="relative z-10 flex items-center justify-center gap-2 px-3 pb-3"
+        data-testid="call-widget-controls"
+      >
+        <WidgetButton
+          onClick={onToggleMute}
+          active={muted}
+          label={muted ? 'Unmute microphone' : 'Mute microphone'}
+          trackId={UiElement.CALL_MUTE}
+          trackValue={muted ? 'off' : 'on'}
+        >
+          {muted ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
+        </WidgetButton>
+        <button
+          ref={expandRef}
+          type="button"
+          onClick={onExpand}
+          aria-label="Expand call"
+          title="Expand call"
+          {...trackProps(UiElement.CALL_EXPAND, { value: 'button' })}
+          className="w-10 h-10 shrink-0 flex items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25 transition-colors cursor-pointer"
+        >
+          <Maximize2 className="w-5 h-5" />
+        </button>
+        <button
+          type="button"
+          {...trackProps(UiElement.CALL_END)}
+          onClick={onHangup}
+          aria-label="Hang up"
+          title="Hang up"
+          className="w-10 h-10 shrink-0 flex items-center justify-center rounded-full bg-red-500 text-white hover:bg-red-600 transition-colors cursor-pointer"
+        >
+          <PhoneOff className="w-5 h-5" />
+        </button>
+      </div>
+    </>
+  );
+}
+
+function WidgetButton({
+  onClick,
+  active,
+  label,
+  trackId,
+  trackValue,
+  children,
+}: {
+  onClick: () => void;
+  active?: boolean;
+  label: string;
+  trackId: UiElementId;
+  trackValue?: string;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      {...trackProps(trackId, trackValue !== undefined ? { value: trackValue } : {})}
+      onClick={onClick}
+      aria-label={label}
+      aria-pressed={active}
+      title={label}
+      className={`w-10 h-10 shrink-0 flex items-center justify-center rounded-full transition-colors cursor-pointer ${
+        active ? 'bg-white text-neutral-900' : 'bg-white/15 text-white hover:bg-white/25'
+      }`}
+    >
+      {children}
+    </button>
+  );
+}

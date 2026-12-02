@@ -4,6 +4,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
@@ -20,6 +21,7 @@ import {
   type StartCallArgs,
 } from '../lib/call-controller';
 import { createWebCaptionPorts, webCaptionsSupported } from '../lib/call-captions-web';
+import { probeTranslatePairs } from '../lib/call-captions';
 import { friendlyCallError, friendlyEndReason, isConversationSuspended } from '../lib/call-errors';
 import { useToast } from '../components/common/Toast';
 import { Screen, trackScreenView } from '../lib/analytics/analytics';
@@ -32,6 +34,11 @@ import { InCallScreen } from '../components/call/InCallScreen';
  * conversation is open (OneHookBackend/docs/voice-video-calls.md §10). It renders the ring modal and
  * the in-call surface here, at the app root, and exposes {@link useCall} so a conversation's call
  * buttons start a call through the same controller.
+ *
+ * The in-call surface can be MINIMIZED into a floating widget so the user can keep chatting (and
+ * sending media) during the call. That is purely a view mode owned here: the same InCallScreen stays
+ * mounted, the call, its RTCPeerConnection and media elements are untouched, and the mode resets
+ * when the call ends.
  */
 interface CallContextValue {
   /** True while any call is being set up or is live (so conversation buttons disable). */
@@ -53,6 +60,43 @@ export function useCall(): CallContextValue {
   return ctx;
 }
 
+/**
+ * Network changes for the §8.1 ICE refresh: the window `online` event, plus a change of the
+ * connection TYPE where the Network Information API reports one (Chrome on Android). Bandwidth
+ * estimate changes alone are ignored, so they do not trigger ICE restarts.
+ */
+function onNetworkChange(listener: () => void): () => void {
+  if (typeof window === 'undefined') return () => undefined;
+  window.addEventListener('online', listener);
+  const connection = (navigator as Navigator & { connection?: EventTarget & { type?: string } }).connection;
+  let lastType = connection?.type;
+  const onConnectionChange = () => {
+    if (connection?.type === undefined || connection.type === lastType) return;
+    lastType = connection.type;
+    listener();
+  };
+  connection?.addEventListener?.('change', onConnectionChange);
+  return () => {
+    window.removeEventListener('online', listener);
+    connection?.removeEventListener?.('change', onConnectionChange);
+  };
+}
+
+type WebLocks = {
+  request(name: string, callback: () => Promise<void>): Promise<void>;
+  query(): Promise<{ held?: { name?: string }[] }>;
+};
+
+function webLocks(): WebLocks | null {
+  const locks = (typeof navigator !== 'undefined' ? (navigator as { locks?: WebLocks }).locks : undefined) ?? null;
+  return locks && typeof locks.request === 'function' && typeof locks.query === 'function' ? locks : null;
+}
+
+/** Held by the tab running a call (released when it ends, or when the tab closes or crashes). */
+function callLockName(userId: string): string {
+  return `onehook-call-session:${userId}`;
+}
+
 function buildController(currentUserId: string): GlobalCallController {
   const deviceLanguage =
     (typeof navigator !== 'undefined' && navigator.language) || 'en-US';
@@ -68,6 +112,8 @@ function buildController(currentUserId: string): GlobalCallController {
       crypto,
       createPeerConnection: (config) => new RTCPeerConnection(config),
       getUserMedia: (constraints) => navigator.mediaDevices.getUserMedia(constraints),
+      onNetworkChange,
+      getTranslatePairs: () => probeTranslatePairs(createWebCaptionPorts()?.translator ?? null, deviceLanguage),
     };
     if (typeof navigator.mediaDevices.getDisplayMedia === 'function') {
       deps.getDisplayMedia = (constraints) => navigator.mediaDevices.getDisplayMedia(constraints);
@@ -127,6 +173,31 @@ function buildController(currentUserId: string): GlobalCallController {
     },
     deviceLanguage,
     canSendScreen,
+    // Cold-start recovery (§8.1): end a call this device still holds from before a reload.
+    getActiveCall: CallApi.getActiveCall,
+    endCall: CallApi.endCall,
+    callDeviceId: () => new ChatEncryptionManager(currentUserId).callDeviceId(),
+    holdCallLock: () => {
+      const locks = webLocks();
+      if (!locks) return () => undefined;
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      void locks.request(callLockName(currentUserId), () => held).catch(() => undefined);
+      return () => release();
+    },
+    callLiveInAnotherTab: async () => {
+      const locks = webLocks();
+      // Without Web Locks another tab's call cannot be ruled out, so recovery does nothing.
+      if (!locks) return true;
+      try {
+        const state = await locks.query();
+        return (state.held ?? []).some((lock) => lock.name === callLockName(currentUserId));
+      } catch {
+        return true;
+      }
+    },
   });
 }
 
@@ -142,6 +213,12 @@ export function CallProvider({ currentUserId, children }: { currentUserId: strin
     controller.start();
     return () => controller.stop();
   }, [controller]);
+
+  // Full screen vs the floating widget. Every call starts full screen.
+  const [minimized, setMinimized] = useState(false);
+  useEffect(() => {
+    if (!snapshot.active) setMinimized(false);
+  }, [snapshot.active]);
 
   // Report a CALL screen_view when the call surface (ring or in-call) first appears.
   const callUiVisible = snapshot.active || Boolean(snapshot.incoming);
@@ -219,6 +296,11 @@ export function CallProvider({ currentUserId, children }: { currentUserId: strin
           onDisableCaptions={() => controller.disableCaptions()}
           onSelectCaptionLanguage={(lang) => void controller.setCaptionLanguage(lang)}
           onHangup={() => void controller.hangup()}
+          reconnecting={snapshot.reconnecting}
+          minimized={minimized}
+          onMinimize={() => setMinimized(true)}
+          onExpand={() => setMinimized(false)}
+          connectedAt={snapshot.connectedAt}
         />
       )}
     </CallContext.Provider>

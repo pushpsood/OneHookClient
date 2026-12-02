@@ -1,14 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  CAPABILITIES_PROBE_TIMEOUT_MS,
   CallSession,
+  SCREEN_MAX_BITRATE_BPS,
+  SCREEN_MAX_FRAMERATE,
+  applyScreenEncoding,
+  ICE_REFRESH_INTERVAL_MS,
   RING_TIMEOUT_MS,
+  SCREEN_ACCEPT_TIMEOUT_MS,
+  SCREEN_REQUEST_EXPIRY_MARGIN_MS,
   type CallSessionApi,
   type CallSessionCrypto,
   type CallSessionDeps,
   type CallSessionHandlers,
 } from '../lib/call-session';
 import { frameCallSignal } from '../lib/call-signal';
-import type { Call, CallEvent } from '../api/calls';
+import type { Call, CallEvent, IceServerConfig } from '../api/calls';
 
 /**
  * CallSession behaviour, driven entirely through injected fakes — a fake RTCPeerConnection, a fake
@@ -166,6 +173,9 @@ class FakePeerConnection {
   }
   setConfiguration(c: RTCConfiguration) {
     this.configured = c;
+  }
+  getConfiguration() {
+    return this.configured;
   }
   addEventListener() {}
   removeEventListener() {}
@@ -789,5 +799,560 @@ describe('CallSession — self view starts with the camera', () => {
 
     expect(seen).toEqual([{ remoteDescription: null, acceptCalls: 0 }]);
     expect(session.getState()).toBe('connecting');
+  });
+});
+
+describe('CallSession — hang-up while the devices are starting', () => {
+  it('caller: releases the camera / mic that arrive after the hang-up and never places the call', async () => {
+    let grant: (stream: MediaStream) => void = () => {};
+    const api = makeApi();
+    const deps = makeDeps(api);
+    deps.getUserMedia = vi.fn(() => new Promise<MediaStream>((resolve) => (grant = resolve)));
+    const localStreams: MediaStream[] = [];
+    const session = new CallSession(deps, {
+      role: 'caller',
+      selfUserId: 'caller',
+      peerId: 'callee',
+      matchId: 'match1',
+      media: 'VIDEO',
+      handlers: { onLocalStream: (s) => localStreams.push(s) },
+    });
+
+    const starting = session.start();
+    await flush(); // waiting on the camera / mic permission prompt
+    await session.hangup();
+    const tracks = [new FakeTrack('audio'), new FakeTrack('video')];
+    grant(new FakeMediaStream(tracks) as unknown as MediaStream);
+    await starting;
+
+    expect(tracks.every((t) => t.stopped)).toBe(true);
+    expect(localStreams).toHaveLength(0);
+    expect(api.startCall).not.toHaveBeenCalled();
+    expect(session.getState()).toBe('ended');
+  });
+
+  it('caller: a hang-up before the peer connection exists builds nothing and opens no device', async () => {
+    let release: () => void = () => {};
+    const api = makeApi({
+      getIceServers: vi.fn(
+        () =>
+          new Promise<IceServerConfig>((resolve) => {
+            release = () => resolve({ iceServers: [], ttlSeconds: 300, iceTransportPolicy: 'relay' });
+          })
+      ),
+    });
+    const deps = makeDeps(api);
+    const session = new CallSession(deps, {
+      role: 'caller',
+      selfUserId: 'caller',
+      peerId: 'callee',
+      matchId: 'match1',
+      media: 'AUDIO',
+    });
+
+    const starting = session.start();
+    await flush();
+    await session.hangup();
+    release();
+    await starting;
+
+    expect(deps.getUserMedia).not.toHaveBeenCalled();
+    expect(api.startCall).not.toHaveBeenCalled();
+  });
+});
+
+describe('CallSession — mute / camera pressed before the devices started', () => {
+  it('applies them to the tracks that arrive afterwards', async () => {
+    let grant: (stream: MediaStream) => void = () => {};
+    const deps = makeDeps(makeApi());
+    deps.getUserMedia = vi.fn(() => new Promise<MediaStream>((resolve) => (grant = resolve)));
+    const session = new CallSession(deps, {
+      role: 'caller',
+      selfUserId: 'caller',
+      peerId: 'callee',
+      matchId: 'match1',
+      media: 'VIDEO',
+    });
+
+    const starting = session.start();
+    await flush();
+    session.toggleMute();
+    session.toggleCamera();
+    const audio = new FakeTrack('audio');
+    const video = new FakeTrack('video');
+    grant(new FakeMediaStream([audio, video]) as unknown as MediaStream);
+    await starting;
+
+    expect(audio.enabled).toBe(false);
+    expect(video.enabled).toBe(false);
+    expect(session.isMuted()).toBe(true);
+  });
+});
+
+describe('CallSession — screen share follow-ups', () => {
+  const OFFER_WITH_SCREEN = [
+    'v=0',
+    FP_LINE('AA:BB:CC:DD:EE:FF'),
+    'm=audio 9 UDP/TLS/RTP/SAVPF 111',
+    'a=mid:0',
+    'm=video 9 UDP/TLS/RTP/SAVPF 96',
+    'a=mid:1',
+    'm=video 9 UDP/TLS/RTP/SAVPF 96',
+    'a=mid:2',
+  ].join('\r\n');
+
+  async function connectedCallee(handlers: CallSessionHandlers = {}) {
+    const { session } = calleeWithOffer(rawOffer({ sdp: OFFER_WITH_SCREEN }), makeApi(), 'VIDEO', handlers);
+    await session.accept();
+    return { session, channel: dataChannels[0] };
+  }
+
+  it('RECEIVER: a second share in the same call shows the peer screen again', async () => {
+    const screens: (MediaStream | null)[] = [];
+    const { session, channel } = await connectedCallee({ onScreenStream: (s) => screens.push(s) });
+    const peerScreen = screens[0];
+    expect(peerScreen).toBeTruthy();
+
+    channel.emit({ type: 'screen.request', shareId: 's1' });
+    session.acceptScreenShare('s1');
+    channel.emit({ type: 'screen.stopped' });
+    expect(screens[screens.length - 1]).toBeNull();
+
+    channel.emit({ type: 'screen.request', shareId: 's2' });
+    session.acceptScreenShare('s2');
+
+    expect(session.getScreenShareState()).toBe('receiving');
+    expect(screens[screens.length - 1]).toBe(peerScreen);
+  });
+
+  it('RECEIVER: an unanswered request expires just before the sharer gives up', async () => {
+    vi.useFakeTimers();
+    const expired: string[] = [];
+    const { channel } = await connectedCallee({ onScreenShareRequestExpired: (id) => expired.push(id) });
+
+    channel.emit({ type: 'screen.request', shareId: 's1' });
+    vi.advanceTimersByTime(SCREEN_ACCEPT_TIMEOUT_MS - SCREEN_REQUEST_EXPIRY_MARGIN_MS - 1);
+    expect(expired).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(expired).toEqual(['s1']);
+  });
+
+  it('RECEIVER: answering a request cancels its expiry', async () => {
+    vi.useFakeTimers();
+    const expired: string[] = [];
+    const { session, channel } = await connectedCallee({ onScreenShareRequestExpired: (id) => expired.push(id) });
+
+    channel.emit({ type: 'screen.request', shareId: 's1' });
+    session.declineScreenShare('s1');
+    vi.advanceTimersByTime(SCREEN_ACCEPT_TIMEOUT_MS);
+    expect(expired).toEqual([]);
+  });
+
+  it('SHARER: a cancelled screen picker tells the peer the share is not coming', async () => {
+    const api = makeApi();
+    const deps = makeDeps(api, true);
+    deps.getDisplayMedia = vi.fn(async () => {
+      throw new Error('Permission denied');
+    });
+    const session = new CallSession(deps, {
+      role: 'caller',
+      selfUserId: 'caller',
+      peerId: 'callee',
+      matchId: 'match1',
+      media: 'VIDEO',
+      handlers: { onError: () => undefined },
+    });
+    await session.start();
+    const channel = dataChannels[0];
+
+    await session.startScreenShare();
+    const request = channel.sent.map((m) => JSON.parse(m)).find((m) => m.type === 'screen.request');
+    channel.emit({ type: 'screen.accept', shareId: request.shareId });
+    await flush();
+
+    expect(session.getScreenShareState()).toBe('none');
+    expect(channel.sent.map((m) => JSON.parse(m).type)).toContain('screen.stopped');
+  });
+});
+
+// ── Long calls, reloads, cross-platform control frames and outages ─────────────────────────────────
+
+/** getIceServers that hands out a new TURN username on every call, so a refresh is visible. */
+function rotatingIceApi() {
+  let n = 0;
+  const getIceServers = vi.fn(async () => {
+    n += 1;
+    return {
+      iceServers: [{ urls: ['turns:turn.example:443'], username: `user-${n}`, credential: `cred-${n}` }],
+      ttlSeconds: 300,
+      iceTransportPolicy: 'relay',
+    } as IceServerConfig;
+  });
+  return makeApi({ getIceServers });
+}
+
+const relayedTypes = (api: CallSessionApi) =>
+  (api.relayCallSignal as ReturnType<typeof vi.fn>).mock.calls.map((c) => {
+    const ciphertext = (c[0] as { ciphertext: string }).ciphertext;
+    return JSON.parse(ciphertext.slice(ciphertext.indexOf('|') + 2)).t as string;
+  });
+
+const usernameOf = (config: RTCConfiguration) => (config.iceServers?.[0] as RTCIceServer | undefined)?.username;
+
+async function acceptedCallee(api: CallSessionApi, deps: Partial<CallSessionDeps> = {}) {
+  const { session } = calleeWithOffer(rawOffer({ callId: 'call1' }), api);
+  Object.assign((session as unknown as { deps: CallSessionDeps }).deps, deps);
+  await session.accept();
+  const pc = (session as unknown as { pc: FakePeerConnection }).pc;
+  return { session, pc };
+}
+
+describe('CallSession — the callee keeps its TURN credentials fresh (§8.1 "Both sides")', () => {
+  it('refreshes the ICE servers every 4 minutes without sending a restart offer', async () => {
+    vi.useFakeTimers();
+    const api = rotatingIceApi();
+    const { pc } = await acceptedCallee(api);
+    expect(api.getIceServers).toHaveBeenCalledTimes(1);
+    expect(usernameOf(pc.configured)).toBe('user-1');
+    pc.configured = { ...pc.configured, bundlePolicy: 'max-bundle' };
+
+    await vi.advanceTimersByTimeAsync(ICE_REFRESH_INTERVAL_MS);
+
+    expect(api.getIceServers).toHaveBeenCalledTimes(2);
+    expect(usernameOf(pc.configured)).toBe('user-2');
+    expect(pc.configured.iceTransportPolicy).toBe('relay');
+    // The rest of the live configuration is kept (setConfiguration must not reset it).
+    expect(pc.configured.bundlePolicy).toBe('max-bundle');
+    // Only the caller sends restart offers.
+    expect(relayedTypes(api)).not.toContain('restart-offer');
+  });
+
+  it('refreshes on a network change, again without an offer', async () => {
+    const api = rotatingIceApi();
+    let fireNetworkChange: () => void = () => undefined;
+    const unsubscribe = vi.fn();
+    const { session, pc } = await acceptedCallee(api, {
+      onNetworkChange: (listener) => {
+        fireNetworkChange = listener;
+        return unsubscribe;
+      },
+    });
+
+    fireNetworkChange();
+    await flush();
+
+    expect(api.getIceServers).toHaveBeenCalledTimes(2);
+    expect(usernameOf(pc.configured)).toBe('user-2');
+    expect(relayedTypes(api)).not.toContain('restart-offer');
+
+    await session.hangup();
+    expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it('fetches fresh credentials before answering a restart offer when its own are over 4 minutes old', async () => {
+    let clock = 1_000_000;
+    const api = rotatingIceApi();
+    const { session, pc } = await acceptedCallee(api, { now: () => clock });
+    const order: string[] = [];
+    const srd = pc.setRemoteDescription.bind(pc);
+    pc.setRemoteDescription = async (desc) => {
+      order.push(`srd:${usernameOf(pc.configured)}`);
+      return srd(desc);
+    };
+
+    clock += ICE_REFRESH_INTERVAL_MS + 1_000;
+    await session.handleEvent({
+      kind: 'SIGNAL',
+      callId: 'call1',
+      matchId: 'match1',
+      userId: 'callee',
+      toDeviceId: 'self-dev',
+      ciphertext: frameCallSignal({ t: 'restart-offer', callId: 'call1', sdp: OFFER_SDP }),
+      at: 3000,
+    } as CallEvent);
+
+    expect(api.getIceServers).toHaveBeenCalledTimes(2);
+    // The offer was applied (and the answer gathered) with the NEW credentials.
+    expect(order).toEqual(['srd:user-2']);
+    expect(relayedTypes(api)).toContain('restart-answer');
+  });
+
+  it('answers a restart offer with its current credentials when they are still fresh', async () => {
+    let clock = 1_000_000;
+    const api = rotatingIceApi();
+    const { session } = await acceptedCallee(api, { now: () => clock });
+
+    clock += 60_000;
+    await session.handleEvent({
+      kind: 'SIGNAL',
+      callId: 'call1',
+      matchId: 'match1',
+      userId: 'callee',
+      toDeviceId: 'self-dev',
+      ciphertext: frameCallSignal({ t: 'restart-offer', callId: 'call1', sdp: OFFER_SDP }),
+      at: 3000,
+    } as CallEvent);
+
+    expect(api.getIceServers).toHaveBeenCalledTimes(1);
+    expect(relayedTypes(api)).toContain('restart-answer');
+  });
+});
+
+describe('CallSession — the caller restarts ICE on a network change', () => {
+  async function caller(api: CallSessionApi) {
+    let fireNetworkChange: () => void = () => undefined;
+    const deps = makeDeps(api);
+    deps.onNetworkChange = (listener) => {
+      fireNetworkChange = listener;
+      return () => undefined;
+    };
+    const session = new CallSession(deps, {
+      role: 'caller',
+      selfUserId: 'caller',
+      peerId: 'callee',
+      matchId: 'match1',
+      media: 'AUDIO',
+    });
+    await session.start();
+    return { session, fire: () => fireNetworkChange() };
+  }
+
+  it('sends a restart offer with fresh credentials once the call is answered', async () => {
+    const api = rotatingIceApi();
+    const { session, fire } = await caller(api);
+    await session.handleEvent({
+      kind: 'ACCEPTED',
+      callId: 'call1',
+      matchId: 'match1',
+      userId: 'caller',
+      fromDeviceId: 'callee-dev',
+      ciphertext: frameCallSignal({ t: 'answer', callId: 'call1', sdp: ANSWER_SDP }),
+      at: 2000,
+    } as CallEvent);
+
+    fire();
+    await flush();
+
+    expect(api.getIceServers).toHaveBeenCalledTimes(2);
+    expect(relayedTypes(api)).toContain('restart-offer');
+  });
+
+  it('only refreshes credentials while still ringing (no restart of an unanswered offer)', async () => {
+    const api = rotatingIceApi();
+    const { fire } = await caller(api);
+
+    fire();
+    await flush();
+
+    expect(api.getIceServers).toHaveBeenCalledTimes(2);
+    expect(relayedTypes(api)).not.toContain('restart-offer');
+  });
+});
+
+describe('CallSession — binary control frames (older iOS builds)', () => {
+  const encode = (message: unknown) => new TextEncoder().encode(JSON.stringify(message));
+
+  it('reads a control message sent as an ArrayBuffer', async () => {
+    const requests: string[] = [];
+    const { session } = calleeWithOffer(rawOffer({}), makeApi(), 'AUDIO', {
+      onScreenShareRequest: (id) => requests.push(id),
+    });
+    await session.accept();
+    const channel = dataChannels[0];
+    expect((channel as unknown as { binaryType?: string }).binaryType).toBe('arraybuffer');
+
+    const bytes = encode({ type: 'screen.request', shareId: 'bin-1' });
+    channel.onmessage?.({ data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) });
+
+    expect(requests).toEqual(['bin-1']);
+  });
+
+  it('reads a typed-array frame and a Blob frame, and forwards binary caption messages', async () => {
+    const requests: string[] = [];
+    const captions: unknown[] = [];
+    const { session } = calleeWithOffer(rawOffer({}), makeApi(), 'AUDIO', {
+      onScreenShareRequest: (id) => requests.push(id),
+      onCaptionControlMessage: (m) => captions.push(m),
+    });
+    await session.accept();
+    const channel = dataChannels[0];
+
+    channel.onmessage?.({ data: encode({ type: 'screen.request', shareId: 'view-1' }) });
+    channel.onmessage?.({ data: new Blob([encode({ type: 'caption.state', v: 1, enabled: true, lang: 'hi' })]) });
+    await flush();
+
+    expect(requests).toEqual(['view-1']);
+    expect(captions).toEqual([{ type: 'caption.state', v: 1, enabled: true, lang: 'hi' }]);
+  });
+
+  it('ignores binary frames that are not JSON', async () => {
+    const onError = vi.fn();
+    const { session } = calleeWithOffer(rawOffer({}), makeApi(), 'AUDIO', { onError });
+    await session.accept();
+
+    dataChannels[0].onmessage?.({ data: new Uint8Array([0xff, 0xfe, 0x00]).buffer });
+
+    expect(onError).not.toHaveBeenCalled();
+  });
+});
+
+describe('CallSession — capabilities advertise translatePairs (§12.3)', () => {
+  const sentCapabilities = (channel: FakeDataChannel) =>
+    channel.sent.map((m) => JSON.parse(m)).filter((m) => m.type === 'capabilities');
+
+  it('includes the on-device translate pairs in the opening capabilities message', async () => {
+    const { session } = calleeWithOffer(rawOffer({}), makeApi());
+    (session as unknown as { deps: CallSessionDeps }).deps.getTranslatePairs = async () => [
+      { source: 'ta', target: 'en' },
+      { source: 'en', target: 'ta' },
+    ];
+    await session.accept();
+    const channel = dataChannels[0];
+
+    channel.onopen?.();
+    await flush();
+
+    expect(sentCapabilities(channel)).toEqual([
+      {
+        type: 'capabilities',
+        v: 1,
+        canSendScreen: false,
+        canReceiveScreen: true,
+        translatePairs: [
+          { source: 'ta', target: 'en' },
+          { source: 'en', target: 'ta' },
+        ],
+      },
+    ]);
+  });
+
+  it('sends an empty list when the probe fails, is absent, or is too slow', async () => {
+    vi.useFakeTimers();
+    const failing = calleeWithOffer(rawOffer({}), makeApi()).session;
+    (failing as unknown as { deps: CallSessionDeps }).deps.getTranslatePairs = async () => {
+      throw new Error('no translator');
+    };
+    await failing.accept();
+    dataChannels[0].onopen?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sentCapabilities(dataChannels[0])[0].translatePairs).toEqual([]);
+
+    const plain = calleeWithOffer(rawOffer({}), makeApi()).session;
+    await plain.accept();
+    dataChannels[1].onopen?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sentCapabilities(dataChannels[1])[0].translatePairs).toEqual([]);
+
+    const slow = calleeWithOffer(rawOffer({}), makeApi()).session;
+    (slow as unknown as { deps: CallSessionDeps }).deps.getTranslatePairs = () => new Promise(() => undefined);
+    await slow.accept();
+    dataChannels[2].onopen?.();
+    await vi.advanceTimersByTimeAsync(CAPABILITIES_PROBE_TIMEOUT_MS - 1);
+    expect(sentCapabilities(dataChannels[2])).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sentCapabilities(dataChannels[2])[0].translatePairs).toEqual([]);
+  });
+});
+
+describe('CallSession — reconnecting while the connection is disconnected', () => {
+  async function connectedCaller() {
+    const api = makeApi();
+    const reconnecting: boolean[] = [];
+    const session = new CallSession(makeDeps(api), {
+      role: 'caller',
+      selfUserId: 'caller',
+      peerId: 'callee',
+      matchId: 'match1',
+      media: 'AUDIO',
+      handlers: { onReconnectingChange: (r) => reconnecting.push(r) },
+    });
+    await session.start();
+    await session.handleEvent({
+      kind: 'ACCEPTED',
+      callId: 'call1',
+      matchId: 'match1',
+      userId: 'caller',
+      fromDeviceId: 'callee-dev',
+      ciphertext: frameCallSignal({ t: 'answer', callId: 'call1', sdp: ANSWER_SDP }),
+      at: 2000,
+    } as CallEvent);
+    const pc = (session as unknown as { pc: FakePeerConnection }).pc;
+    return { session, api, pc, reconnecting };
+  }
+
+  it('reports reconnecting on disconnected and clears it when connected again', async () => {
+    const { session, pc, reconnecting } = await connectedCaller();
+    pc.emitConnectionState('connected');
+    expect(reconnecting).toEqual([]);
+
+    pc.emitConnectionState('disconnected');
+    expect(reconnecting).toEqual([true]);
+    expect(session.isReconnecting()).toBe(true);
+    expect(session.getState()).toBe('connected');
+
+    pc.emitConnectionState('connected');
+    expect(reconnecting).toEqual([true, false]);
+    expect(session.isReconnecting()).toBe(false);
+  });
+
+  it('stays reconnecting on failed and still runs the ICE-restart recovery', async () => {
+    const { api, pc, reconnecting } = await connectedCaller();
+    pc.emitConnectionState('connected');
+
+    pc.emitConnectionState('failed');
+    await flush();
+
+    expect(reconnecting).toEqual([true]);
+    expect(relayedTypes(api)).toContain('restart-offer');
+  });
+
+  it('does not report reconnecting before media first connected', async () => {
+    const { pc, reconnecting } = await connectedCaller();
+    pc.emitConnectionState('disconnected');
+    expect(reconnecting).toEqual([]);
+  });
+});
+
+describe('applyScreenEncoding (§11.4 screen-share limits)', () => {
+  function fakeSender(initial: RTCRtpSendParameters) {
+    let current = initial;
+    const setParameters = vi.fn(async (p: RTCRtpSendParameters) => {
+      current = p;
+    });
+    return {
+      sender: { getParameters: () => current, setParameters } as unknown as RTCRtpSender,
+      setParameters,
+      current: () => current as RTCRtpSendParameters & { degradationPreference?: string },
+    };
+  }
+
+  it('keeps resolution and caps bitrate and frame rate on every encoding', async () => {
+    const s = fakeSender({ encodings: [{}, { maxBitrate: 5_000_000 }] } as unknown as RTCRtpSendParameters);
+    await applyScreenEncoding(s.sender);
+    expect(s.setParameters).toHaveBeenCalledTimes(1);
+    expect(s.current().degradationPreference).toBe('maintain-resolution');
+    for (const e of s.current().encodings) {
+      expect(e.maxBitrate).toBe(SCREEN_MAX_BITRATE_BPS);
+      expect(e.maxFramerate).toBe(SCREEN_MAX_FRAMERATE);
+    }
+  });
+
+  it('adds an encoding when the browser reports none', async () => {
+    const s = fakeSender({ encodings: [] } as unknown as RTCRtpSendParameters);
+    await applyScreenEncoding(s.sender);
+    expect(s.current().encodings).toHaveLength(1);
+    expect(s.current().encodings[0].maxBitrate).toBe(SCREEN_MAX_BITRATE_BPS);
+  });
+
+  it('never throws when the browser rejects the parameters or has no sender', async () => {
+    const rejecting = {
+      getParameters: () => ({ encodings: [{}] }),
+      setParameters: vi.fn(async () => {
+        throw new Error('InvalidModificationError');
+      }),
+    } as unknown as RTCRtpSender;
+    await expect(applyScreenEncoding(rejecting)).resolves.toBeUndefined();
+    await expect(applyScreenEncoding(null)).resolves.toBeUndefined();
+    await expect(applyScreenEncoding({} as RTCRtpSender)).resolves.toBeUndefined();
   });
 });
