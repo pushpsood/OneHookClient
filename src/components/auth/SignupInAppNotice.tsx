@@ -1,6 +1,9 @@
+import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { useNavigate } from 'react-router-dom';
-import { ShieldCheck } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Copy, Gift, ShieldCheck, Sparkles } from 'lucide-react';
+import { IdentityApi } from '../../api/identity';
+import { INVITATION_FEATURES, appRedeemLink, isInviteCode, placesLine } from '../../lib/invitation';
 import { APP_STORE_LINKS, guessPlatform } from '../../config/signup.config';
 import { AppleIcon, AndroidIcon } from '../common/BrandIcons';
 import { SiteHeader } from '../common/SiteHeader';
@@ -31,6 +34,31 @@ export function SignupInAppNotice() {
   const navigate = useNavigate();
   const platform = guessPlatform();
   const androidFirst = platform === 'android';
+  // An invitation link (`/redeem?code=…&from=…`): show it, and hand the code to the app.
+  const [params] = useSearchParams();
+  const rawCode = params.get('code')?.trim() ?? '';
+  const code = isInviteCode(rawCode) ? rawCode : null;
+  const from = (params.get('from') ?? '').trim().slice(0, 40);
+  const [places, setPlaces] = useState<string | null>(null);
+  const [invalid, setInvalid] = useState(false);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!code) return;
+    let cancelled = false;
+    IdentityApi.validateInvite(code)
+      .then((res) => {
+        const r = res as { usedCount?: number; maxUses?: number };
+        if (!cancelled && typeof r.maxUses === 'number') {
+          setPlaces(r.maxUses >= 2_147_483_647 ? 'Open to everyone, for a limited time' : placesLine({ maxUses: r.maxUses, usedCount: r.usedCount ?? 0 }));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setInvalid(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [code]);
 
   const primaryClass =
     'w-full py-4 bg-accent text-white text-xs font-black uppercase tracking-[0.3em] rounded hover:opacity-90 transition-opacity flex items-center justify-center gap-2';
@@ -77,12 +105,80 @@ export function SignupInAppNotice() {
           animate={{ opacity: 1, y: 0 }}
           className="w-full max-w-md"
         >
-          <div className="text-center mb-12 space-y-4">
-            <h1 className="sr-only">Redeem your OneHook invite</h1>
-            <p className="text-sm opacity-60 italic">
-              New accounts are created in the OneHook app
-            </p>
-          </div>
+          {code ? (
+            <section
+              aria-labelledby="invitation-title"
+              className="mb-8 rounded-3xl p-8 text-center space-y-5 border"
+              style={{ background: '#0e0b10', borderColor: 'rgba(232,199,122,0.55)', color: '#faf2e6' }}
+            >
+              <p className="text-[10px] font-black uppercase tracking-[0.3em]" style={{ color: '#e8c77a' }}>
+                <Gift className="inline w-3.5 h-3.5 mr-1 -mt-0.5" aria-hidden="true" /> Private invitation
+              </p>
+              <h1 id="invitation-title" className="text-4xl font-serif font-bold">
+                You&rsquo;re invited.
+              </h1>
+              <p className="font-serif italic" style={{ color: '#e8c77a' }}>
+                {from || 'A member'} saved you a place on OneHook.
+              </p>
+              {invalid ? (
+                <p role="alert" className="text-xs opacity-80">
+                  This invite has expired or been used up. Ask {from || 'your friend'} for a new one.
+                </p>
+              ) : places ? (
+                <p className="text-xs font-bold" style={{ color: '#e8c77a' }}>
+                  <Sparkles className="inline w-3.5 h-3.5 mr-1 -mt-0.5" aria-hidden="true" />
+                  {places}. Claim it before it&rsquo;s gone.
+                </p>
+              ) : null}
+              <ul className="text-left space-y-3 pt-2">
+                {INVITATION_FEATURES.map((f) => (
+                  <li key={f.title} className="flex gap-3">
+                    <span aria-hidden="true" className="mt-1.5 w-2 h-2 rounded-full shrink-0" style={{ background: '#e8c77a' }} />
+                    <span>
+                      <span className="block text-sm font-bold">{f.title}</span>
+                      <span className="block text-xs opacity-60">{f.detail}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <div className="rounded-2xl p-4 text-left space-y-2" style={{ background: 'rgba(250,242,230,0.06)', border: '1px solid rgba(232,199,122,0.45)' }}>
+                <p className="text-[9px] font-black uppercase tracking-[0.25em]" style={{ color: '#e8c77a' }}>
+                  Your invite code
+                </p>
+                <p className="font-mono text-xs break-all">{code}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(code).then(() => setCopied(true));
+                  }}
+                  data-track-exempt="duplicate: part of claiming the invite; the app open is reported as landing.open_in_app"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold underline cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" aria-hidden="true" /> {copied ? 'Copied' : 'Copy code'}
+                </button>
+              </div>
+              {!invalid ? (
+                <a
+                  href={appRedeemLink(code)}
+                  {...trackProps(UiElement.LANDING_OPEN_IN_APP)}
+                  className="block w-full py-4 rounded-xl text-xs font-black uppercase tracking-[0.3em] hover:opacity-90 transition-opacity"
+                  style={{ background: 'linear-gradient(135deg,#e8c77a,#b88a3b)', color: '#0e0b10' }}
+                >
+                  Claim my place in the app
+                </a>
+              ) : null}
+              <p className="text-[11px] opacity-60">
+                Don&rsquo;t have the app yet? Get it below, then open this link again or paste the code.
+              </p>
+            </section>
+          ) : (
+            <div className="text-center mb-12 space-y-4">
+              <h1 className="sr-only">Redeem your OneHook invite</h1>
+              <p className="text-sm opacity-60 italic">
+                New accounts are created in the OneHook app
+              </p>
+            </div>
+          )}
 
           <div className="space-y-6 bg-white border border-border p-10 shadow-sm">
             <div className="flex items-start gap-3 p-4 border border-border bg-bg/40 rounded">

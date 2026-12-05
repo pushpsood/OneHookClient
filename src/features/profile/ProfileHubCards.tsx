@@ -22,6 +22,8 @@ import { MrOneHookPlan } from 'onehook-mr-onehook-client';
 import { ModalDialog } from '../../components/common/ModalDialog';
 import { useOptionalToast } from '../../components/common/Toast';
 import { errorMessage } from '../../lib/api-errors';
+import { invitationMessage, svgToPng, type InvitationContent } from '../../lib/invitation';
+import { InvitationCard, invitationCardSvg } from './InvitationCard';
 import { IdentityApi } from '../../api/identity';
 import { MatchingApi } from '../../api/matching';
 import type { RoseQuota } from '../../api/rest';
@@ -142,9 +144,14 @@ const DAY_MS = 86_400_000;
 
 /** "Expires in 3 days" / "Expires today" from an epoch-seconds end. */
 export function inviteExpiryText(expiresAt: number, nowMs = Date.now()): string {
-  const days = Math.ceil((expiresAt * 1000 - nowMs) / DAY_MS);
-  if (days <= 0) return 'Expires today';
-  return days === 1 ? 'Expires tomorrow' : `Expires in ${days} days`;
+  const left = expiresAt * 1000 - nowMs;
+  if (left < DAY_MS) {
+    const hours = Math.floor(left / 3_600_000);
+    if (hours < 1) return 'Expires in under an hour';
+    return hours === 1 ? 'Expires in 1 hour' : `Expires in ${hours} hours`;
+  }
+  const days = Math.floor(left / DAY_MS);
+  return days === 1 ? 'Expires in 1 day' : `Expires in ${days} days`;
 }
 
 /** Why "Create invite" is unavailable, and when it opens. */
@@ -162,8 +169,9 @@ export function inviteBlockedText(allowance: InviteAllowance): string {
 
 const peopleText = (n: number) => (n === 1 ? '1 person' : `${n} people`);
 
-export function InviteFriendCard({ userId }: { userId: string; initialCode?: string }) {
+export function InviteFriendCard({ userId, inviterName = '' }: { userId: string; initialCode?: string; inviterName?: string }) {
   const { showToast } = useOptionalToast();
+  const firstName = inviterName.trim().split(/\s+/)[0] ?? '';
   const [invites, setInvites] = useState<InviteSummary[] | null>(null);
   const [allowance, setAllowance] = useState<InviteAllowance | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -184,7 +192,13 @@ export function InviteFriendCard({ userId }: { userId: string; initialCode?: str
     void load();
   }, [userId]);
 
-  const shareText = (code: string) => `Join me on OneHook using my invite code: ${code} (https://onehook.club/redeem)`;
+  const contentFor = (inv: InviteSummary): InvitationContent => ({
+    code: inv.inviteCode,
+    inviterName: firstName,
+    expiresAt: inv.expiresAt,
+    maxUses: inv.maxUses,
+    usedCount: inv.usedCount,
+  });
 
   const copy = async (code: string) => {
     try {
@@ -195,20 +209,46 @@ export function InviteFriendCard({ userId }: { userId: string; initialCode?: str
     }
   };
 
-  const share = async (code: string) => {
+  /**
+   * Shares the invitation card (a premium image with the code, deadline and OneHook's best features) and
+   * the message. Where the browser can't share files, the card is downloaded and the message copied.
+   */
+  const share = async (inv: InviteSummary) => {
+    const content = contentFor(inv);
+    const text = invitationMessage(content);
+    let file: File | null = null;
+    try {
+      const png = await svgToPng(invitationCardSvg(content));
+      file = new File([png], 'onehook-invitation.png', { type: 'image/png' });
+    } catch {
+      file = null;
+    }
     if (typeof navigator.share === 'function') {
+      const withFile = file ? { files: [file], text, title: "You're invited to OneHook" } : null;
       try {
-        await navigator.share({ title: 'Join me on OneHook', text: shareText(code) });
+        if (withFile && (!navigator.canShare || navigator.canShare(withFile))) {
+          await navigator.share(withFile);
+        } else {
+          await navigator.share({ title: "You're invited to OneHook", text });
+        }
         return;
-      } catch {
-        /* cancelled or unsupported: copy instead */
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') return;
       }
     }
+    if (file) {
+      const url = URL.createObjectURL(file);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'onehook-invitation.png';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    }
     try {
-      await navigator.clipboard.writeText(shareText(code));
-      showToast('Invite copied. Paste it to share.', 'success');
+      await navigator.clipboard.writeText(text);
+      showToast(file ? 'Card downloaded and invite message copied. Send them both.' : 'Invite message copied.', 'success');
     } catch {
-      showToast(`Invite code: ${code}`, 'info');
+      showToast(`Invite code: ${inv.inviteCode}`, 'info');
     }
   };
 
@@ -261,6 +301,18 @@ export function InviteFriendCard({ userId }: { userId: string; initialCode?: str
         </p>
       ) : null}
 
+      {(() => {
+        const featured = invites?.find((inv) => inv.status !== 'USED');
+        return featured ? (
+          <figure className="space-y-2">
+            <InvitationCard content={contentFor(featured)} width={320} className="w-full max-w-[320px] h-auto mx-auto rounded-2xl shadow-lg" />
+            <figcaption className="text-[11px] text-text-secondary text-center">
+              This is the card your friend receives when you share.
+            </figcaption>
+          </figure>
+        ) : null;
+      })()}
+
       {invites && invites.length > 0 ? (
         <ul className="space-y-2" aria-label="Your invites">
           {invites.map((inv) => {
@@ -303,7 +355,7 @@ export function InviteFriendCard({ userId }: { userId: string; initialCode?: str
                     </button>
                     <button
                       type="button"
-                      onClick={() => void share(inv.inviteCode)}
+                      onClick={() => void share(inv)}
                       {...trackProps(UiElement.PROFILE_INVITE_CODE_SHARE)}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-accent text-bg text-xs font-semibold hover:opacity-90 cursor-pointer"
                     >

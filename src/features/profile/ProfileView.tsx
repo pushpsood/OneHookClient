@@ -966,7 +966,7 @@ export function ProfileView({
               and turning it off deletes archives). Invites and the way to turn matching on remain. */}
           {matchingOn && <WalletTilesCard />}
           {matchingOn && <MembershipSummaryCard />}
-          <InviteFriendCard userId={user.id} />
+          <InviteFriendCard userId={user.id} inviterName={user.displayName || user.name || ""} />
           {!matchingOn && (
             <div className="bg-surface-card border border-border rounded-2xl p-5 flex items-center justify-between gap-4">
               <div className="flex items-center gap-3">

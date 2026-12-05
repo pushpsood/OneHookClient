@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { ToastProvider } from '../components/common/Toast';
 import { IdentityApi } from '../api/identity';
@@ -25,7 +25,9 @@ describe('Invite a friend (docs/invites.md)', () => {
       allowance: { canGenerate: false, blockedReason: 'ACTIVE_INVITE', nextAvailableAt: now + 2 * DAY, usesPerInvite: 3, validityDays: 30, expiringSoonDays: 3 },
     } as never);
     const { container } = render(wrap(<InviteFriendCard userId="me" />));
-    await screen.findByText('SOON1234567890');
+    await within(await screen.findByRole('list', { name: 'Your invites' })).findByText('SOON1234567890');
+    // The card the friend receives is previewed for the invite that still admits someone.
+    expect(screen.getByRole('img', { name: /OneHook invitation from A member\. Code SOON1234567890/ })).toBeTruthy();
 
     const soon = container.querySelector('[data-invite-status="EXPIRING_SOON"]')!;
     expect(soon.className).toMatch(/red/);
@@ -54,17 +56,21 @@ describe('Invite a friend (docs/invites.md)', () => {
     const generate = vi.spyOn(IdentityApi, 'generateInvite').mockResolvedValue({ inviteCode: 'NEW12345678901' } as never);
     render(wrap(<InviteFriendCard userId="me" />));
     fireEvent.click(await screen.findByRole('button', { name: "Create this month's invite" }));
-    await screen.findByText('NEW12345678901');
+    await within(await screen.findByRole('list', { name: 'Your invites' })).findByText('NEW12345678901');
     expect(generate).toHaveBeenCalledWith('me');
     expect(list).toHaveBeenCalledTimes(2);
-    expect(screen.getByText(/0 of 5 used · Expires in 30 days/)).toBeTruthy();
+    expect(screen.getByText(/0 of 5 used · Expires in (29|30) days/)).toBeTruthy();
   });
 
   it('explains the monthly limit with the date it opens', () => {
     const text = inviteBlockedText({ canGenerate: false, blockedReason: 'MONTHLY_LIMIT', nextAvailableAt: now + 5 * DAY, usesPerInvite: 1, validityDays: 30 });
     expect(text).toMatch(/^You've used this month's invite\. Your next one opens on /);
-    expect(inviteExpiryText(now + 1, Date.now())).toBe('Expires tomorrow');
-    expect(inviteExpiryText(now - 10, Date.now())).toBe('Expires today');
+    const t = Date.now();
+    const s = Math.floor(t / 1000);
+    expect(inviteExpiryText(s + 600, s * 1000)).toBe('Expires in under an hour');
+    expect(inviteExpiryText(s + 5 * 3600, s * 1000)).toBe('Expires in 5 hours');
+    expect(inviteExpiryText(s + 86_400 + 60, s * 1000)).toBe('Expires in 1 day');
+    expect(inviteExpiryText(s + 4 * 86_400 + 60, s * 1000)).toBe('Expires in 4 days');
   });
 
   it('shows a retry when the list cannot load', async () => {
