@@ -25,6 +25,7 @@ import {
   Check,
   Eye,
   HelpCircle,
+  Heart,
 } from 'lucide-react';
 import type { UserProfile } from '../../types';
 import { SubscriptionTier } from '../../types';
@@ -961,9 +962,33 @@ export function ProfileView({
         hidden={hubTab !== 'general'}
       >
         <div className="space-y-6">
-          <WalletTilesCard />
-          <MembershipSummaryCard />
+          {/* Matching off: no membership section (plans, Boosts, Roses and archives belong to matching,
+              and turning it off deletes archives). Invites and the way to turn matching on remain. */}
+          {matchingOn && <WalletTilesCard />}
+          {matchingOn && <MembershipSummaryCard />}
           <InviteFriendCard userId={user.id} />
+          {!matchingOn && (
+            <div className="bg-surface-card border border-border rounded-2xl p-5 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <Heart className={`${ICON_SECTION.section.headingIcon} text-green-600`} aria-hidden="true" />
+                <div>
+                  <div className="text-sm font-semibold text-text">Turn on matching</div>
+                  <p className="text-xs text-text-secondary mt-0.5">
+                    {erasing ? 'Being turned off' : 'Build a matching profile'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={erasing}
+                onClick={showMatchingBuilder}
+                data-track-exempt="duplicate: same entry as the Profile tab's Turn on matching row"
+                className="px-4 py-2 border border-border rounded-xl text-xs font-semibold text-text hover:bg-surface-hover shrink-0 disabled:opacity-50"
+              >
+                Turn on
+              </button>
+            </div>
+          )}
           <div className="bg-surface-card border border-border rounded-2xl p-5 flex items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <HelpCircle className={`${ICON_SECTION.section.headingIcon} text-accent`} />

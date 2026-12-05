@@ -179,6 +179,30 @@ describe('Profile Hub, Settings & Security end-to-end flows', () => {
     expect(refreshStateSpy).toHaveBeenCalled();
   });
 
+  it('shows only invites and Turn on matching in General while matching is off', () => {
+    vi.spyOn(StateApi, 'getWallet').mockResolvedValue({
+      boosts: 0,
+      roses: 0,
+      archives: 0,
+      roseDailyLimit: 0,
+      products: [],
+    });
+    useAppStore.setState({ userState: makeState({ matching: { status: MatchingMode.OFF, generation: 1 } }) });
+
+    render(wrap(<ProfileView user={makeUser()} onOpenMrOneHookChat={() => {}} />));
+    fireEvent.click(screen.getByRole('tab', { name: 'General' }));
+    const general = document.getElementById('profile-hub-panel-general')!;
+
+    expect(general.textContent).toContain('Invite a friend');
+    expect(general.textContent).toContain('Turn on matching');
+    expect(general.textContent).not.toContain('Your Wallet');
+    expect(general.textContent).not.toContain('Archives');
+    expect(general.textContent).not.toContain('Boosts');
+    expect(general.textContent).not.toContain('Roses');
+    expect(general.textContent).not.toMatch(/Membership/);
+    expect(general.textContent).not.toMatch(/refresh membership/i);
+  });
+
   it('loads blocked accounts and removes an account after explicit confirmation', async () => {
     vi.spyOn(StateApi, 'listBlocks').mockResolvedValue([
       {
