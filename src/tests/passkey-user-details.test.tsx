@@ -412,3 +412,18 @@ describe('deleting the account', () => {
     vi.clearAllTimers();
   });
 });
+
+describe('a passkey name is signalled once', () => {
+  it('does not signal the same name again for the same account, but does for a new name', async () => {
+    window.localStorage.removeItem('oh.passkeyNamesReported.v1');
+    const signalCurrentUserDetails = vi.fn().mockResolvedValue(undefined);
+    const { signalPasskeyUserDetails } = await import('../lib/passkey-user-details');
+    const deps = { api: { signalCurrentUserDetails }, hostname: 'onehook.club' } as never;
+    await signalPasskeyUserDetails('aGFuZGxl', 'jamir · +91 ••••• •8886', deps);
+    await signalPasskeyUserDetails('aGFuZGxl', 'jamir · +91 ••••• •8886', deps);
+    expect(signalCurrentUserDetails).toHaveBeenCalledTimes(1);
+    await signalPasskeyUserDetails('aGFuZGxl', 'jamir2 · +91 ••••• •8886', deps);
+    expect(signalCurrentUserDetails).toHaveBeenCalledTimes(2);
+  });
+});
+

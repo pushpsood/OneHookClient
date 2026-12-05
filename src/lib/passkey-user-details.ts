@@ -155,11 +155,34 @@ export function signalPasskeyUserDetails(
 ): Promise<void> {
   const handle = userHandle ? normalizeUserHandle(userHandle) : '';
   if (!handle || !label) return Promise.resolve();
-  return settle(() => {
+  // Browsers show a "passkey updated" notice for every signal, so a name is sent once: the label last
+  // sent for each user handle is kept in this browser, and nothing is sent while it's unchanged.
+  if (reportedPasskeyLabels()[handle] === label) return Promise.resolve();
+  return settle(async () => {
     const api = signalApi(deps);
     if (typeof api?.signalCurrentUserDetails !== 'function') return undefined;
-    return api.signalCurrentUserDetails({ rpId: PASSKEY_RP_ID, userId: handle, name: label, displayName: label });
+    await api.signalCurrentUserDetails({ rpId: PASSKEY_RP_ID, userId: handle, name: label, displayName: label });
+    noteReportedPasskeyLabel(handle, label);
   });
+}
+
+const REPORTED_LABELS_KEY = 'oh.passkeyNamesReported.v1';
+
+function reportedPasskeyLabels(): Record<string, string> {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(REPORTED_LABELS_KEY) ?? '{}') as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function noteReportedPasskeyLabel(handle: string, label: string): void {
+  try {
+    window.localStorage.setItem(REPORTED_LABELS_KEY, JSON.stringify({ ...reportedPasskeyLabels(), [handle]: label }));
+  } catch {
+    /* storage unavailable: at worst the name is signalled again next time */
+  }
 }
 
 /**
