@@ -302,7 +302,8 @@ describe('Profile Hub, Settings & Security end-to-end flows', () => {
     render(wrap(<Login />));
     fireEvent.click(screen.getByRole('button', { name: 'Email' }));
     const emailInput = screen.getByLabelText('Email') as HTMLInputElement;
-    expect(emailInput.getAttribute('autocomplete')).toBe('username webauthn');
+    // The email tab suggests the browser's saved email addresses.
+    expect(emailInput.getAttribute('autocomplete')).toBe('email');
 
     fireEvent.change(emailInput, { target: { value: 'asha@onehook.club' } });
     await act(async () => {

@@ -157,14 +157,29 @@ describe('onboarding wiring', () => {
   });
 });
 
-describe('web has no "start over" reset', () => {
+describe('web "start over" lives in account settings', () => {
+  // The reset came back at the member's request ("Start over with new encryption keys" in account
+  // settings), as one shared dialog. The old in-chat reset dialog stays gone.
   const code = sources().map((p) => ({ path: relative(SRC, p), text: stripComments(readFileSync(p, 'utf8')) }));
+  const users = (pattern: RegExp) => code.filter((f) => pattern.test(f.text)).map((f) => f.path).sort();
 
-  it('the reset dialog and its entry point are gone', () => {
+  it('has one reset dialog, opened from account settings and the chat devices card only', () => {
     expect(existsSync(join(SRC, 'components/chat/HistoryResetDialog.tsx'))).toBe(false);
-    for (const pattern of [/HistoryResetDialog/, /resetHistoryKey/, /CHAT_HISTORY_RESET_CONFIRM/, /'reset_open'/]) {
-      expect(code.filter((f) => pattern.test(f.text)).map((f) => f.path)).toEqual([]);
-    }
+    expect(users(/HistoryResetDialog/)).toEqual([]);
+    expect(users(/<StartOverDialog/)).toEqual([
+      'components/profile/AccountSettingsCard.tsx',
+      'components/profile/DeviceManagementCard.tsx',
+    ]);
+    expect(users(/\.resetHistoryKey\(/)).toEqual(['components/profile/StartOverDialog.tsx']);
+  });
+
+  it('reports the entry point with a web-scoped id and leaves the confirm exempt until the backend adds web', () => {
+    expect(users(/'reset_open'/)).toEqual([
+      'components/profile/AccountSettingsCard.tsx',
+      'components/profile/DeviceManagementCard.tsx',
+    ]);
+    // chat.history_reset_confirm is ios/android only in the catalog, so web must not reference it yet.
+    expect(users(/CHAT_HISTORY_RESET_CONFIRM/)).toEqual([]);
   });
 
   it('keeps rendering the horizon another device may set', () => {

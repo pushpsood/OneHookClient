@@ -187,15 +187,17 @@ in Settings), Chat, Profile and Settings, and nothing that calls `/matching/*` i
 `src/lib/cognito-auth.ts` configures Amplify and wraps every sign-in method:
 
 - **Phone or email one-time code**: Cognito custom auth (`CUSTOM_WITHOUT_SRP`) with
-  `clientMetadata.authStrategy` set to `email` or `phone`, finished with `confirmSignIn`.
+  `clientMetadata.authStrategy` set to `email` or `phone`. The first challenge (`CHOOSE_DELIVERY`)
+  is answered with `{"send":"email"|"phone"}`, which sends the code; the code is then answered with
+  `confirmSignIn`.
 - **Password**: `USER_AUTH` with `PASSWORD_SRP`. Phone, email or username (`preferred_username`
   alias) can sign in with a password; a username has no code flow.
 - **Set or reset a password**: Cognito `resetPassword` / `confirmResetPassword`.
 - **Google**: Google Identity Services returns an ID token in-page, `POST /identity/auth/social`
-  resolves the linked account, then a Cognito custom-auth `PROVIDE_SOCIAL_TOKEN` challenge is
-  answered with the same token. No Hosted UI is involved.
-- **Apple**: `signInWithRedirect({ provider: 'Apple' })`, which needs Hosted UI OAuth (currently
-  not configured, see "Prerequisites if A or B is ever adopted").
+  returns the linked account's Cognito username (`signInUsername`), then the first Cognito
+  custom-auth challenge is answered with `{"provider":"google","token":…}`. No Hosted UI is involved.
+- **Apple**: the same, with Sign in with Apple JS in a popup (`src/lib/apple-identity.ts`). Needs a
+  registered Services ID (`appleServicesId`); see docs/LOGIN_SETUP.md.
 - **Passkeys**: registered with `associateWebAuthnCredential` from `/auth/setup` or the profile
   account settings (`AccountSettingsCard`).
 
@@ -533,8 +535,8 @@ Real blockers found while scoping; they apply regardless of which option:
 1. **No Cognito hosted-UI domain exists**, and the backend app client defines no OAuth settings, so
    its callback URL is the CDK default placeholder (`https://example.com`). The OAuth *code* flow
    this client configures when a domain is set cannot work in deployed environments until a
-   `UserPoolDomain` and real callback/logout URLs are added. Apple sign-in (`signInWithRedirect`) is
-   affected today; Google sign-in uses Google Identity Services plus Cognito custom auth and is not.
+   `UserPoolDomain` and real callback/logout URLs are added. Google and Apple sign-in use in-page
+   provider SDKs plus Cognito custom auth and are not affected.
 2. **Tokens are invisible to the server.** Amplify keeps them in browser storage, so an origin never
    receives them. Server-side tier reading needs an httpOnly session cookie (a BFF), not
    JS-readable cookie storage.

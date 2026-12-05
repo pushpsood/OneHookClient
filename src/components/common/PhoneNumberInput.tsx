@@ -31,6 +31,14 @@ interface Props {
   showError?: boolean;
   onEnter?: () => void;
   autoFocus?: boolean;
+  /**
+   * The number box's autocomplete token. Sign-in passes "username" so password managers treat the
+   * number as the account's username; a filled-in full international number (+918130928886) selects
+   * its own country like a pasted one.
+   */
+  autoComplete?: string;
+  /** The number box's form field name. */
+  name?: string;
 }
 
 /**
@@ -49,6 +57,8 @@ export function PhoneNumberInput({
   showError = false,
   onEnter,
   autoFocus = false,
+  autoComplete = 'tel-national',
+  name,
 }: Props) {
   const seeded = useMemo(() => (initialE164 ? splitE164(initialE164) : null), [initialE164]);
   const [country, setCountry] = useState<Country>(seeded?.country ?? defaultCountry());
@@ -189,7 +199,8 @@ export function PhoneNumberInput({
           id="phone-national"
           type="tel"
           inputMode="numeric"
-          autoComplete="tel-national"
+          name={name}
+          autoComplete={autoComplete}
           autoFocus={autoFocus}
           value={groupDigits(digits, country.dialCode)}
           onChange={(e) => handleInput(e.target.value)}

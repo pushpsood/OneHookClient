@@ -144,16 +144,29 @@ export function updateUsernameFailure(err: unknown): UpdateUsernameFailure {
 
 // ── Password ────────────────────────────────────────────────────────────────────────────────────
 
-/** The user pool policy: at least 12 characters and at least one symbol, nothing else. */
+/**
+ * The password rule, the same on web, iOS and the backend: at least 12 characters with at least one
+ * letter, one number and one symbol. The user pool enforces the length, a number and a symbol;
+ * Cognito has no "any letter" rule, so the letter is enforced here. Every valid password therefore
+ * contains a non-digit, which is what lets the sign-in code step tell a code from a password
+ * (lib/sign-in-secret.ts).
+ */
 export const PASSWORD_MIN_LENGTH = 12;
-export const PASSWORD_RULES_COPY = 'At least 12 characters, including a symbol.';
+export const PASSWORD_RULES_COPY = 'At least 12 characters, with a letter, a number and a symbol.';
 
-/** Cognito's symbol set (a non-leading, non-trailing space also counts). */
-const PASSWORD_SYMBOL = /[\^$*.[\]{}()?"!@#%&/\\,><':;|_~`=+-]|\S \S/;
+/** Any Unicode letter. */
+const PASSWORD_LETTER = /\p{L}/u;
+/** A digit 0-9: what Cognito's requireNumbers counts (and what the code step treats as a code). */
+const PASSWORD_NUMBER = /[0-9]/;
+/** A symbol: a character that is not a letter, not a number and not whitespace. */
+const PASSWORD_SYMBOL = /[^\p{L}\p{N}\s]/u;
 
 /** Why a password (and its confirmation) can't be submitted, or null when it can. */
 export function passwordError(password: string, confirm: string): string | null {
-  if (password.length < PASSWORD_MIN_LENGTH) return 'Use at least 12 characters.';
+  // Count characters (code points), not UTF-16 units.
+  if ([...password].length < PASSWORD_MIN_LENGTH) return 'Use at least 12 characters.';
+  if (!PASSWORD_LETTER.test(password)) return 'Include at least one letter.';
+  if (!PASSWORD_NUMBER.test(password)) return 'Include at least one number.';
   if (!PASSWORD_SYMBOL.test(password)) return 'Include at least one symbol, like ! or #.';
   if (password !== confirm) return 'The passwords don’t match.';
   return null;

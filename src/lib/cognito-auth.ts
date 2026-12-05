@@ -8,14 +8,19 @@ import {
   confirmUserAttribute,
   signOut,
   associateWebAuthnCredential,
-  signInWithRedirect,
+  listWebAuthnCredentials,
+  deleteWebAuthnCredential,
   resetPassword,
   confirmResetPassword,
 } from 'aws-amplify/auth';
+import type { AuthWebAuthnCredential } from 'aws-amplify/auth';
 import { IdentityApi } from '../api/identity';
 import { requestGoogleIdToken } from './google-identity';
-import { googleClientId } from '../utils/env.config';
+import { requestAppleIdToken } from './apple-identity';
+import { appleRedirectUri, appleServicesId, googleClientId } from '../utils/env.config';
 import { resetSharedEncryptionState, secureHistoryKeyForSignOut } from './chat-encryption';
+import { userHandleFromCreationOptions } from './remembered-accounts';
+import { passkeyLabelForAccount, signalPasskeyUserDetails, withPasskeyUserLabel } from './passkey-user-details';
 
 interface CognitoConfig {
   userPoolId: string;
@@ -41,8 +46,36 @@ interface CognitoUser {
   sub: string;
 }
 
+/** The signed-in account's identifiers from the ID token (no token is returned). */
+interface SignedInAccount {
+  /** `cognito:username`: what InitiateAuth accepts as USERNAME. */
+  username: string;
+  sub: string;
+  phoneNumber: string | null;
+  /** `name`, `given_name` or `preferred_username`, whichever the token carries first. */
+  name: string | null;
+  /** `preferred_username`: the member's OneHook username, when the token carries it. */
+  preferredUsername?: string | null;
+}
+
+const claim = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null);
+
+/**
+ * The Cognito username `POST /identity/auth/social` returns for the linked account. `userId` (the
+ * Cognito `sub`) is only a fallback for an older backend: Cognito does not accept it as a username.
+ */
+function socialSignInUsername(account: { userId?: string; signInUsername?: string } | null | undefined): string | null {
+  return claim(account?.signInUsername) ?? claim(account?.userId);
+}
+
 class CognitoAuthService {
+  /** Cognito user pool API endpoint, for the calls Amplify does not expose. */
+  private readonly idpEndpoint: string;
+  private readonly clientId: string;
+
   constructor(config: CognitoConfig) {
+    this.idpEndpoint = config.endpoint || `https://cognito-idp.${config.region}.amazonaws.com/`;
+    this.clientId = config.clientId;
     const loginWith: Record<string, unknown> = {
       phone: true,
       email: true,
@@ -101,19 +134,33 @@ class CognitoAuthService {
   }
 
   /**
-   * Request a one-time code for a phone number OR email. Cognito's USER_AUTH
-   * flow picks the matching factor (EMAIL_OTP vs SMS_OTP) and delivers the code;
-   * finish with {@link confirmLogin}.
+   * Request a one-time code for a phone number OR email: two calls, per the auth-router protocol.
+   *
+   *   1. InitiateAuth (CUSTOM_AUTH) → CUSTOM_CHALLENGE `CHOOSE_DELIVERY`. A code is minted, nothing
+   *      is sent yet (Cognito gives the trigger no ClientMetadata on InitiateAuth).
+   *   2. Answer `{"send":"email"|"phone"}` with the same ClientMetadata → the code goes by that
+   *      channel and the next challenge asks for it (PROVIDE_EMAIL_OTP / PROVIDE_PHONE_OTP). This
+   *      answer is not counted as a wrong code.
+   *
+   * Resend is the same two calls again. Finish with {@link confirmLogin}.
    */
   async requestOtp(identifier: string): Promise<any> {
-    return signIn({
+    const via: 'email' | 'phone' = this.isEmail(identifier) ? 'email' : 'phone';
+    const clientMetadata = { authStrategy: via };
+    const started = await signIn({
       username: identifier,
       options: {
         authFlowType: 'CUSTOM_WITHOUT_SRP',
-        clientMetadata: {
-          authStrategy: this.isEmail(identifier) ? 'email' : 'phone',
-        },
+        clientMetadata,
       },
+    });
+    if (started?.nextStep?.signInStep !== 'CONFIRM_SIGN_IN_WITH_CUSTOM_CHALLENGE') return started;
+    // Already asking for the code: nothing to choose (only if the backend skipped CHOOSE_DELIVERY).
+    const challenge = (started.nextStep as { additionalInfo?: Record<string, string> }).additionalInfo?.challenge;
+    if (typeof challenge === 'string' && challenge.startsWith('PROVIDE_')) return started;
+    return confirmSignIn({
+      challengeResponse: JSON.stringify({ send: via }),
+      options: { clientMetadata },
     });
   }
 
@@ -171,8 +218,117 @@ class CognitoAuthService {
     await confirmUserAttribute({ userAttributeKey: 'email', confirmationCode: code });
   }
 
+  /**
+   * Registers a passkey on the signed-in account (Amplify `associateWebAuthnCredential`). The
+   * password manager saves it under the member's username and masked phone instead of Cognito's
+   * opaque username (passkey-user-details.ts), and passkeys saved earlier are renamed to match.
+   */
   async registerWebAuthn(): Promise<void> {
-    await associateWebAuthnCredential();
+    const label = passkeyLabelForAccount(await this.getSignedInAccount().catch(() => null));
+    let userHandle: string | null = null;
+    await withPasskeyUserLabel(label, () => associateWebAuthnCredential(), {
+      onUserHandle: (handle) => {
+        userHandle = handle;
+      },
+    });
+    void signalPasskeyUserDetails(userHandle, label);
+  }
+
+  /**
+   * Every passkey registered on the signed-in account (Cognito ListWebAuthnCredentials), following
+   * `nextToken` until the last page. Bounded so a server that keeps returning a token cannot spin.
+   */
+  async listPasskeys(): Promise<AuthWebAuthnCredential[]> {
+    const all: AuthWebAuthnCredential[] = [];
+    let nextToken: string | undefined;
+    for (let page = 0; page < MAX_PASSKEY_PAGES; page += 1) {
+      const result = await listWebAuthnCredentials({ pageSize: 20, ...(nextToken ? { nextToken } : {}) });
+      all.push(...(result.credentials ?? []));
+      nextToken = result.nextToken;
+      if (!nextToken) break;
+    }
+    return all;
+  }
+
+  /** Removes one passkey from the account (Cognito DeleteWebAuthnCredential). */
+  async deletePasskey(credentialId: string): Promise<void> {
+    await deleteWebAuthnCredential({ credentialId });
+  }
+
+  /** Username, sub, phone and name of the signed-in account from the cached ID token, or null. */
+  async getSignedInAccount(): Promise<SignedInAccount | null> {
+    const session = await fetchAuthSession();
+    const payload = session.tokens?.idToken?.payload;
+    if (!payload) return null;
+    const username = claim(payload['cognito:username']);
+    const sub = claim(payload.sub);
+    if (!username || !sub) return null;
+    return {
+      username,
+      sub,
+      phoneNumber: claim(payload.phone_number),
+      name: claim(payload.name) ?? claim(payload.given_name) ?? claim(payload.preferred_username),
+      preferredUsername: claim(payload.preferred_username),
+    };
+  }
+
+  /**
+   * The signed-in account's WebAuthn user handle: `user.id` (base64url) and `user.name` of Cognito
+   * StartWebAuthnRegistration's creation options. Amplify does not expose that call on its own, so it
+   * goes to the user pool API directly with the access token. It only starts a registration; nothing
+   * is created, because CompleteWebAuthnRegistration is never called.
+   */
+  async getPasskeyUserHandle(): Promise<{ userHandle: string; userName: string | null } | null> {
+    const session = await fetchAuthSession();
+    const accessToken = session.tokens?.accessToken?.toString();
+    if (!accessToken) return null;
+    const response = await fetch(this.idpEndpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-amz-json-1.1',
+        'X-Amz-Target': 'AWSCognitoIdentityProviderService.StartWebAuthnRegistration',
+      },
+      body: JSON.stringify({ AccessToken: accessToken }),
+    });
+    if (!response.ok) throw new Error(`StartWebAuthnRegistration failed (${response.status})`);
+    return userHandleFromCreationOptions(await response.json());
+  }
+
+  /**
+   * The first factors Cognito offers this account, e.g. `['PASSWORD_SRP', 'PASSWORD', 'WEB_AUTHN']`
+   * when it has a passkey. InitiateAuth USER_AUTH without PREFERRED_CHALLENGE only answers
+   * SELECT_CHALLENGE with `AvailableChallenges`; nothing is sent to the member, and the returned
+   * Session is discarded (the flow is never continued). Goes to the user pool API directly because
+   * Amplify's signIn would keep that half-started flow as its active sign-in. Throws an Error named
+   * after Cognito's error type (e.g. `UserNotFoundException`) when the call fails.
+   */
+  async getAvailableFirstFactors(username: string): Promise<string[]> {
+    const response = await fetch(this.idpEndpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-amz-json-1.1',
+        'X-Amz-Target': 'AWSCognitoIdentityProviderService.InitiateAuth',
+      },
+      body: JSON.stringify({
+        AuthFlow: 'USER_AUTH',
+        ClientId: this.clientId,
+        AuthParameters: { USERNAME: username },
+      }),
+    });
+    const body = (await response.json().catch(() => ({}))) as {
+      __type?: string;
+      message?: string;
+      ChallengeName?: string;
+      AvailableChallenges?: unknown;
+    };
+    if (!response.ok) {
+      const name = (body.__type ?? '').split('#').pop() || 'InitiateAuthError';
+      throw Object.assign(new Error(body.message || `InitiateAuth failed (${response.status})`), { name });
+    }
+    if (Array.isArray(body.AvailableChallenges)) {
+      return body.AvailableChallenges.filter((c): c is string => typeof c === 'string');
+    }
+    return body.ChallengeName ? [body.ChallengeName] : [];
   }
 
   /**
@@ -191,43 +347,58 @@ class CognitoAuthService {
   /**
    * Signs in with Google.
    *
-   * The Cognito Hosted UI is intentionally not provisioned, so this does NOT use OAuth redirects.
-   * Instead it follows the backend's custom-auth design:
-   *
-   *   1. obtain a Google ID token in-page (Google Identity Services);
-   *   2. resolve the linked OneHook account — `POST /identity/auth/social` verifies the token
-   *      server-side (signature, issuer, pinned audience) and returns the userId whose
-   *      `custom:google_id` matches the token's `sub`;
-   *   3. start the Cognito CUSTOM_AUTH flow for that user, which issues a PROVIDE_SOCIAL_TOKEN
-   *      challenge;
-   *   4. answer the challenge with the same token. The trigger re-verifies it and matches `sub`
-   *      against `custom:google_id` before Cognito issues any session.
-   *
-   * The token is verified twice by the backend, and the account is never chosen by the client:
-   * `sub` decides it on both hops.
+   * The Cognito Hosted UI is intentionally not provisioned, so this does NOT use OAuth redirects:
+   * it gets a Google ID token in-page (Google Identity Services), then {@link signInWithProviderToken}.
    */
   async signInWithGoogle(): Promise<void> {
     const idToken = await requestGoogleIdToken(googleClientId);
+    return this.signInWithProviderToken('google', idToken);
+  }
 
-    const account = await IdentityApi.authSocial('GOOGLE', idToken);
-    const userId = account?.userId;
-    if (!userId) {
+  /**
+   * Signs in with Apple, in a popup on this page (Sign in with Apple JS), then
+   * {@link signInWithProviderToken}. Not a Hosted UI redirect: no user-pool domain is provisioned.
+   */
+  async signInWithApple(): Promise<void> {
+    const { idToken, authorizationCode } = await requestAppleIdToken(appleServicesId, appleRedirectUri);
+    return this.signInWithProviderToken('apple', idToken, authorizationCode);
+  }
+
+  /**
+   * The custom-auth sign-in for a Google/Apple identity token:
+   *
+   *   1. `POST /identity/auth/social` verifies the token server-side (signature, issuer, pinned
+   *      audience) and returns the linked account's Cognito username (`signInUsername`);
+   *   2. InitiateAuth CUSTOM_AUTH for that username;
+   *   3. answer the FIRST challenge with `{"provider", "token"}` (no send step, so no code goes out).
+   *      The trigger re-verifies the token and matches its `sub` against `custom:google_id` /
+   *      `custom:apple_id` before Cognito issues any session.
+   *
+   * The account is never chosen by the client: the token's `sub` decides it on both hops.
+   */
+  private async signInWithProviderToken(
+    provider: 'google' | 'apple',
+    idToken: string,
+    authorizationCode?: string
+  ): Promise<void> {
+    const label = provider === 'google' ? 'Google' : 'Apple';
+    const account =
+      provider === 'google'
+        ? await IdentityApi.authSocial('GOOGLE', idToken)
+        : await IdentityApi.authSocial('APPLE', idToken, authorizationCode);
+    const username = socialSignInUsername(account);
+    if (!username) {
       throw new Error(
-        'No OneHook account is linked to this Google account. Sign in with your phone number, then link Google from your profile.'
+        `No OneHook account is linked to this ${label} account. Sign in with your phone number, then link ${label} from your profile.`
       );
     }
 
-    await signIn({ username: userId, options: { authFlowType: 'CUSTOM_WITHOUT_SRP' } });
-    return this.answerSocialChallenge('google', idToken);
-  }
-
-  /** Answers a PROVIDE_SOCIAL_TOKEN challenge; the trigger matches the token's `sub` server-side. */
-  private async answerSocialChallenge(provider: 'google' | 'apple', token: string): Promise<void> {
-    await confirmSignIn({ challengeResponse: JSON.stringify({ provider, token }) });
-  }
-
-  async federatedSignInApple(): Promise<void> {
-    await signInWithRedirect({ provider: 'Apple' });
+    await signIn({ username, options: { authFlowType: 'CUSTOM_WITHOUT_SRP' } });
+    const result = await confirmSignIn({ challengeResponse: JSON.stringify({ provider, token: idToken }) });
+    // A token the trigger rejects comes back as another challenge, not an error.
+    if (!result?.isSignedIn && result?.nextStep?.signInStep !== 'DONE') {
+      throw new Error(`${label} sign-in failed. Please try again.`);
+    }
   }
 
   async getStoredTokens(): Promise<CognitoTokens | null> {
@@ -285,6 +456,9 @@ class CognitoAuthService {
   }
 }
 
+/** Cognito allows 20 passkeys per user; 10 pages of 20 is far beyond any real account. */
+const MAX_PASSKEY_PAGES = 10;
+
 let cognitoAuthService: CognitoAuthService | null = null;
 
 export function initializeCognitoAuth(config: CognitoConfig): CognitoAuthService {
@@ -299,4 +473,4 @@ export function getCognitoAuth(): CognitoAuthService {
   return cognitoAuthService;
 }
 
-export type { CognitoTokens, CognitoUser };
+export type { CognitoTokens, CognitoUser, SignedInAccount };

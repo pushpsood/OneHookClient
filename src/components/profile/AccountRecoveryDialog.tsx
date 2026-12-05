@@ -10,6 +10,8 @@ import {
 import { Screen, UiElement, trackProps, trackUi } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
 import { isLocalDevHost } from '../../lib/local-dev';
+import { notifyAccountChanged } from '../../lib/account-events';
+import { useGuardedAction } from '../../hooks/use-guarded-action';
 import { LocalUnavailableButton } from '../common/LocalUnavailableButton';
 
 /**
@@ -31,7 +33,8 @@ export function AccountRecoveryDialog({
   onClose: () => void;
   onStatusChange: (status: RecoveryStatus) => void;
 }) {
-  const [busy, setBusy] = useState(false);
+  const { run, isBusy } = useGuardedAction();
+  const busy = isBusy('setup');
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -46,14 +49,16 @@ export function AccountRecoveryDialog({
 
   if (!open) return null;
 
-  const setUp = async () => {
-    if (!userId) return;
-    setBusy(true);
-    setMessage(null);
-    try {
+  // Guarded: a second click while the passkey sheet is up must not start a second registration.
+  const setUp = () =>
+    run('setup', async () => {
+      if (!userId) return;
+      setMessage(null);
       const result = await setUpAccountRecovery(recoveryDepsFor(userId));
       if (result.kind === 'protected') {
+        // Shown at once; the other recovery views refetch in the background.
         onStatusChange('on');
+        notifyAccountChanged('recovery');
       } else if (result.kind === 'cancelled') {
         trackUi(UiElement.SETTINGS_RECOVERY_SETUP, { action: 'dismiss', context: Screen.PROFILE });
         setMessage(RECOVERY_COPY.cancelled);
@@ -62,10 +67,7 @@ export function AccountRecoveryDialog({
       } else {
         setMessage(result.message);
       }
-    } finally {
-      setBusy(false);
-    }
-  };
+    });
 
   return (
     <div
@@ -126,6 +128,7 @@ export function AccountRecoveryDialog({
                   type="button"
                   onClick={() => void setUp()}
                   disabled={busy || !userId}
+                  aria-busy={busy}
                   {...trackProps(UiElement.SETTINGS_RECOVERY_SETUP, { context: Screen.PROFILE })}
                   className="py-2.5 px-4 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity disabled:opacity-40 inline-flex items-center gap-2 cursor-pointer"
                 >

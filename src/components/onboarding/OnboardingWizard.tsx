@@ -37,6 +37,9 @@ import {
 } from '../../lib/account-setup';
 import { RECOVERY_COPY, recoveryDepsFor, setUpAccountRecovery } from '../../lib/account-recovery';
 import { linkGoogleAccount } from '../../lib/social-link';
+import { NEW_PASSWORD_AUTOFILL } from '../../lib/password-autofill';
+import { AutofillUsernameField } from '../common/AutofillUsernameField';
+import { offerToSavePassword } from '../../lib/saved-password';
 
 type Step = OnboardingStep;
 
@@ -95,6 +98,15 @@ export function OnboardingWizard() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  /** From GetUser: the account's phone number (E.164) and email, for the password step's username. */
+  const [accountPhone, setAccountPhone] = useState('');
+  const [accountEmail, setAccountEmail] = useState('');
+  /**
+   * The username a password manager saves the new password under: the phone number in E.164 (what
+   * sign-in by phone submits), else the email, else the username, so the iOS app and the web sign-in
+   * are offered the same saved login.
+   */
+  const autofillUsername = accountPhone || accountEmail || currentUsername;
 
   const [googleLinked, setGoogleLinked] = useState(false);
   const [recoveryMessage, setRecoveryMessage] = useState<string | null>(null);
@@ -160,6 +172,8 @@ export function OnboardingWizard() {
         setLastCheckedUsername((prev) => prev || name);
         setHasPassword(Boolean(me.hasPassword));
         setGoogleLinked(Boolean(me.googleId));
+        setAccountPhone(me.phoneNumber?.trim() ?? '');
+        setAccountEmail(me.email?.trim() ?? '');
       } catch {
         /* nothing to prefill */
       }
@@ -347,6 +361,8 @@ export function OnboardingWizard() {
     setStepError(null);
     try {
       await IdentityApi.setPassword(password);
+      // Chrome / Edge: offer to save it under the same identifier as the hidden autofill username.
+      offerToSavePassword(autofillUsername, password, { force: true });
       passwordDone();
     } catch (err) {
       const failure = setPasswordFailure(err);
@@ -736,29 +752,35 @@ export function OnboardingWizard() {
         )}
 
         {/* ── STEP 4: OPTIONAL PASSWORD ── */}
+        {/* A real form with a submit button (Continue), so password managers offer a strong
+            password and save it, under the account's username, when it is submitted. Continue's
+            click (also fired by Enter) does the work; the submit itself only stays on the page. */}
         {step === 'password' && (
-          <div className="space-y-6">
+          <form className="space-y-6" onSubmit={(e) => e.preventDefault()}>
             <p className="text-sm text-muted-foreground leading-relaxed">{ONBOARDING_COPY.password}</p>
             <p className="text-xs font-bold">{PASSWORD_RULES_COPY}</p>
+            <AutofillUsernameField id="onboarding-password-username" value={autofillUsername} />
             <div className="grid sm:grid-cols-2 gap-6">
               <Field label="Password" htmlFor="onboarding-password">
                 <input
                   id="onboarding-password"
+                  name="new-password"
+                  {...NEW_PASSWORD_AUTOFILL}
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="field-input"
-                  autoComplete="new-password"
                 />
               </Field>
               <Field label="Confirm password" htmlFor="onboarding-password-confirm">
                 <input
                   id="onboarding-password-confirm"
+                  name="confirm-password"
+                  {...NEW_PASSWORD_AUTOFILL}
                   type={showPassword ? 'text' : 'password'}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   className="field-input"
-                  autoComplete="new-password"
                 />
               </Field>
             </div>
@@ -779,8 +801,9 @@ export function OnboardingWizard() {
               busy={stepBusy}
               onSkip={skipPassword}
               skipValue="password"
+              nextType="submit"
             />
-          </div>
+          </form>
         )}
 
         {/* ── STEP 5: OPTIONAL SIGN-IN OPTIONS (web links Google only; Apple linking is not built) ── */}
@@ -894,6 +917,7 @@ function StepNav({
   onSkip,
   skipValue,
   nextRef,
+  nextType = 'button',
 }: {
   onBack: () => void;
   onNext: () => void;
@@ -904,6 +928,8 @@ function StepNav({
   onSkip?: () => void;
   skipValue?: 'password' | 'social' | 'recovery';
   nextRef?: React.Ref<HTMLButtonElement>;
+  /** "submit" when the step is a form (its click still runs `onNext`). */
+  nextType?: 'button' | 'submit';
 }) {
   return (
     <div className="flex gap-4 pt-4">
@@ -928,7 +954,7 @@ function StepNav({
         </button>
       )}
       <button
-        type="button"
+        type={nextType}
         ref={nextRef}
         onClick={onNext}
         disabled={disabled}

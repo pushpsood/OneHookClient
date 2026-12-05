@@ -1,43 +1,57 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Mail,
   Phone,
-  Fingerprint,
   Loader,
   Apple,
   Chrome,
   Settings,
   Trash2,
   AlertTriangle,
+  History,
 } from 'lucide-react';
 import { getCognitoAuth } from '../../lib/cognito-auth';
 import { IdentityApi } from '../../api/identity';
 import { ProfileApi } from '../../api/profile';
-import { ChatEncryptionManager } from '../../lib/chat-encryption';
 import { useAppStore } from '../../store/app-store';
 import { useToast } from '../common/Toast';
 import { PhoneNumberInput } from '../common/PhoneNumberInput';
 import { ModalDialog } from '../common/ModalDialog';
 import { linkGoogleAccount } from '../../lib/social-link';
-import { UiElement, trackProps } from '../../lib/analytics/analytics';
+import { Screen, UiElement, trackProps } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
-import { isLocalDevHost } from '../../lib/local-dev';
-import { LocalUnavailableButton } from '../common/LocalUnavailableButton';
+import { useGuardedAction } from '../../hooks/use-guarded-action';
+import {
+  LINKED_PLACEHOLDER,
+  reconcileSocial,
+  socialFromUser,
+  type SocialExpectations,
+  type SocialState,
+} from '../../lib/account-connections';
+import { notifyAccountChanged } from '../../lib/account-events';
+import { PasskeysSection } from './PasskeysSection';
+import { forgetRememberedAccount } from '../../lib/remembered-accounts';
+import { accountPasskeyUserHandle, forgetDeletedAccountCredentials } from '../../lib/deleted-account-cleanup';
+import { StartOverDialog } from './StartOverDialog';
 
 export function AccountSettingsCard() {
-  // Passkeys can't be registered on localhost (lib/local-dev.ts).
-  const localDev = isLocalDevHost();
   const { showToast } = useToast();
   const { currentUser } = useAppStore();
-  const [loading, setLoading] = useState<string | null>(null);
+  // One in-flight action per control; a second click while it runs is ignored (see useGuardedAction).
+  const { run, isBusy } = useGuardedAction();
   
   const [email, setEmail] = useState('');
   const [currentEmail, setCurrentEmail] = useState<string | null>(null);
   
   const [emailStep, setEmailStep] = useState<'input' | 'verify'>('input');
+  // One email per account: "Change" opens the same verify flow, and the new email replaces the
+  // current one only once it is verified.
+  const [emailEditing, setEmailEditing] = useState(false);
   const [emailOtp, setEmailOtp] = useState('');
 
   const [currentPhone, setCurrentPhone] = useState<string | null>(null);
+  /** The account's username (identity user), so deletion can forget it as a saved identifier. */
+  const usernameRef = useRef<string | null>(null);
   const [phoneEditing, setPhoneEditing] = useState(false);
   const [phoneStep, setPhoneStep] = useState<'input' | 'verify'>('input');
   const [phoneDraft, setPhoneDraft] = useState<{ e164: string; isValid: boolean }>({
@@ -48,46 +62,73 @@ export function AccountSettingsCard() {
   const phoneOtpAbortRef = useRef<AbortController | null>(null);
   const phoneOtpFormRef = useRef<HTMLFormElement | null>(null);
 
-  const [socialState, setSocialState] = useState<{
-    googleId?: string;
-    googleEmail?: string;
-    appleId?: string;
-    appleEmail?: string;
-  }>({});
+  const [socialState, setSocialStateRaw] = useState<SocialState>({});
+  // Mirrors the state synchronously, so a refetch that resolves before the next render reconciles
+  // against what the member already sees.
+  const socialRef = useRef<SocialState>({});
+  const setSocialState = useCallback((next: SocialState | ((current: SocialState) => SocialState)) => {
+    socialRef.current = typeof next === 'function' ? next(socialRef.current) : next;
+    setSocialStateRaw(socialRef.current);
+  }, []);
+  /** Link states confirmed by a successful mutation that a refetch has not yet reflected. */
+  const expectedSocial = useRef<SocialExpectations>({});
   const [pendingUnlink, setPendingUnlink] = useState<'GOOGLE' | 'APPLE' | null>(null);
+  const [startOverOpen, setStartOverOpen] = useState(false);
 
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
+
+  /** Latest identity read wins; an older one that resolves later is dropped. */
+  const identitySeq = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  /**
+   * Background re-read of the identity user after a change (and on load). Never throws. It reconciles
+   * rather than replaces: a confirmed link/unlink is not undone by a read that predates it.
+   */
+  const refreshIdentity = useCallback(async () => {
+    const userId = currentUser?.id;
+    if (!userId) return;
+    const seq = ++identitySeq.current;
+    try {
+      const identityUser = await IdentityApi.getUser(userId);
+      if (!mounted.current || seq !== identitySeq.current) return;
+      if (identityUser?.email) setCurrentEmail(identityUser.email);
+      if (identityUser?.phoneNumber) setCurrentPhone(identityUser.phoneNumber);
+      if (identityUser?.username) usernameRef.current = identityUser.username;
+      const { state, expected } = reconcileSocial(
+        socialRef.current,
+        socialFromUser(identityUser),
+        expectedSocial.current
+      );
+      expectedSocial.current = expected;
+      setSocialState(state);
+    } catch {
+      // Identity lookup is best-effort enrichment
+    }
+  }, [currentUser?.id, setSocialState]);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
         const user = await getCognitoAuth().getCurrentUser();
-        if (!cancelled && user?.email) setCurrentEmail(user.email);
+        if (!cancelled && user?.email) setCurrentEmail((current) => current ?? user.email);
       } catch {
         // Ignore
       }
-      if (!currentUser?.id) return;
-      try {
-        const identityUser = await IdentityApi.getUser(currentUser.id);
-        if (cancelled) return;
-        if (identityUser?.email) setCurrentEmail(identityUser.email);
-        if (identityUser?.phoneNumber) setCurrentPhone(identityUser.phoneNumber);
-        setSocialState({
-          googleId: identityUser?.googleId,
-          googleEmail: identityUser?.googleEmail,
-          appleId: identityUser?.appleId,
-          appleEmail: identityUser?.appleEmail,
-        });
-      } catch {
-        // Identity lookup is best-effort enrichment
-      }
     })();
+    void refreshIdentity();
     return () => {
       cancelled = true;
     };
-  }, [currentUser?.id]);
+  }, [refreshIdentity]);
 
   // WebOTP auto-extraction lifecycle when the phone verification step is active
   useEffect(() => {
@@ -118,70 +159,74 @@ export function AccountSettingsCard() {
     };
   }, [phoneStep, phoneEditing]);
 
-  const handleAddEmailRequest = async () => {
-    if (!email.trim() || !email.includes('@')) {
-      showToast('Please enter a valid email.', 'error');
-      return;
-    }
-    try {
-      setLoading('email_request');
-      await IdentityApi.requestEmailOtp(email.trim());
-      setEmailStep('verify');
-      showToast('Verification code sent to email.', 'info');
-    } catch (err: any) {
-      showToast(err?.message || 'Could not send verification code.', 'error');
-    } finally {
-      setLoading(null);
-    }
-  };
+  const handleAddEmailRequest = () =>
+    run('email_request', async () => {
+      if (!email.trim() || !email.includes('@')) {
+        showToast('Please enter a valid email.', 'error');
+        return;
+      }
+      try {
+        await IdentityApi.requestEmailOtp(email.trim());
+        setEmailStep('verify');
+        showToast('Verification code sent to email.', 'info');
+      } catch (err: any) {
+        showToast(err?.message || 'Could not send verification code.', 'error');
+      }
+    });
 
-  const handleAddEmailVerify = async () => {
-    if (!emailOtp.trim()) {
-      showToast('Please enter the verification code.', 'error');
-      return;
-    }
-    try {
-      setLoading('email_verify');
-      await IdentityApi.linkEmail(email.trim(), emailOtp.trim());
+  const handleAddEmailVerify = () =>
+    run('email_verify', async () => {
+      if (!emailOtp.trim()) {
+        showToast('Please enter the verification code.', 'error');
+        return;
+      }
+      const previous = currentEmail;
+      try {
+        await IdentityApi.linkEmail(email.trim(), emailOtp.trim());
+      } catch (err: any) {
+        setCurrentEmail(previous);
+        showToast(err?.message || 'Could not verify email.', 'error');
+        return;
+      }
+      // Linked: show it now, then reconcile in the background.
+      identitySeq.current += 1;
       setCurrentEmail(email.trim());
       setEmailStep('input');
-      showToast('Email linked successfully!', 'success');
-    } catch (err: any) {
-      showToast(err?.message || 'Could not verify email.', 'error');
-    } finally {
-      setLoading(null);
-    }
-  };
+      setEmailOtp('');
+      setEmailEditing(false);
+      showToast(previous ? `Email changed. ${email.trim()} replaces ${previous}.` : 'Email linked successfully!', 'success');
+      notifyAccountChanged('identity');
+      void refreshIdentity();
+    });
 
   const googleLinked = Boolean(socialState.googleId);
   const appleLinked = Boolean(socialState.appleId);
+  const googleBusy = isBusy('google');
+  const appleBusy = isBusy('apple');
 
-  const handleLinkGoogle = async () => {
+  const handleLinkGoogle = () => {
     if (googleLinked) {
       setPendingUnlink('GOOGLE');
       return;
     }
-    try {
-      setLoading('google');
-      await linkGoogleAccount();
-      if (currentUser?.id) {
-        const refreshed = await IdentityApi.getUser(currentUser.id).catch(() => null);
-        if (refreshed) {
-          setSocialState((s) => ({
-            ...s,
-            googleId: refreshed.googleId ?? 'linked',
-            googleEmail: refreshed.googleEmail,
-          }));
-        } else {
-          setSocialState((s) => ({ ...s, googleId: 'linked' }));
-        }
+    void run('google', async () => {
+      const previous = socialRef.current;
+      try {
+        await linkGoogleAccount();
+      } catch (err: any) {
+        setSocialState(previous);
+        showToast(err?.message || 'Could not link Google account.', 'error');
+        return;
       }
+      // Linked: flip the control now. The refetch only adds details (the Google email) and cannot flip
+      // it back, because the expectation keeps a stale read from undoing a confirmed link.
+      identitySeq.current += 1;
+      expectedSocial.current = { ...expectedSocial.current, google: true };
+      setSocialState((s) => ({ ...s, googleId: s.googleId ?? LINKED_PLACEHOLDER }));
       showToast('Google account linked successfully!', 'success');
-    } catch (err: any) {
-      showToast(err?.message || 'Could not link Google account.', 'error');
-    } finally {
-      setLoading(null);
-    }
+      notifyAccountChanged('identity');
+      void refreshIdentity();
+    });
   };
 
   const handleLinkApple = async () => {
@@ -193,105 +238,76 @@ export function AccountSettingsCard() {
     // Implement Apple JS linking here once configured
   };
 
-  const confirmUnlinkSocial = async () => {
+  const confirmUnlinkSocial = () => {
     if (!pendingUnlink) return;
     const provider = pendingUnlink;
-    try {
-      setLoading(provider === 'GOOGLE' ? 'google' : 'apple');
-      await IdentityApi.unlinkSocial(provider);
+    const key = provider === 'GOOGLE' ? 'google' : 'apple';
+    const label = provider === 'GOOGLE' ? 'Google' : 'Apple';
+    void run(key, async () => {
+      const previous = socialRef.current;
+      try {
+        await IdentityApi.unlinkSocial(provider);
+      } catch (err: any) {
+        setSocialState(previous);
+        showToast(err?.message || `Could not unlink ${label} account.`, 'error');
+        return;
+      }
+      identitySeq.current += 1;
+      expectedSocial.current = { ...expectedSocial.current, [key]: false };
       setSocialState((s) =>
         provider === 'GOOGLE'
           ? { ...s, googleId: undefined, googleEmail: undefined }
           : { ...s, appleId: undefined, appleEmail: undefined }
       );
       setPendingUnlink(null);
-      showToast(
-        `${provider === 'GOOGLE' ? 'Google' : 'Apple'} account unlinked.`,
-        'success'
-      );
-    } catch (err: any) {
-      showToast(
-        err?.message || `Could not unlink ${provider === 'GOOGLE' ? 'Google' : 'Apple'} account.`,
-        'error'
-      );
-    } finally {
-      setLoading(null);
-    }
+      showToast(`${label} account unlinked.`, 'success');
+      notifyAccountChanged('identity');
+      void refreshIdentity();
+    });
   };
 
-  const handleRequestPhoneUpdateOtp = async () => {
-    if (!phoneDraft.isValid) {
-      showToast('Enter a valid phone number.', 'error');
-      return;
-    }
-    try {
-      setLoading('phone_request');
-      await IdentityApi.requestPhoneUpdateOtp(phoneDraft.e164);
-      setPhoneStep('verify');
-      showToast('Verification code sent by SMS.', 'info');
-    } catch (err: any) {
-      showToast(err?.message || 'Could not send verification code.', 'error');
-    } finally {
-      setLoading(null);
-    }
-  };
+  const handleRequestPhoneUpdateOtp = () =>
+    run('phone_request', async () => {
+      if (!phoneDraft.isValid) {
+        showToast('Enter a valid phone number.', 'error');
+        return;
+      }
+      try {
+        await IdentityApi.requestPhoneUpdateOtp(phoneDraft.e164);
+        setPhoneStep('verify');
+        showToast('Verification code sent by SMS.', 'info');
+      } catch (err: any) {
+        showToast(err?.message || 'Could not send verification code.', 'error');
+      }
+    });
 
-  const handleVerifyPhoneUpdate = async (e: React.FormEvent) => {
+  const handleVerifyPhoneUpdate = (e: React.FormEvent) => {
     e.preventDefault();
     phoneOtpAbortRef.current?.abort();
     phoneOtpAbortRef.current = null;
-    if (!phoneOtp.trim()) {
-      showToast('Please enter the 6-digit verification code.', 'error');
-      return;
-    }
-    try {
-      setLoading('phone_verify');
-      await IdentityApi.updatePhoneNumber(phoneDraft.e164, phoneOtp.trim());
+    void run('phone_verify', async () => {
+      if (!phoneOtp.trim()) {
+        showToast('Please enter the 6-digit verification code.', 'error');
+        return;
+      }
+      try {
+        await IdentityApi.updatePhoneNumber(phoneDraft.e164, phoneOtp.trim());
+      } catch (err: any) {
+        showToast(err?.message || 'Could not update phone number.', 'error');
+        return;
+      }
+      identitySeq.current += 1;
       setCurrentPhone(phoneDraft.e164);
       setPhoneEditing(false);
       setPhoneStep('input');
       setPhoneOtp('');
       showToast('Phone number updated.', 'success');
-    } catch (err: any) {
-      showToast(err?.message || 'Could not update phone number.', 'error');
-    } finally {
-      setLoading(null);
-    }
+      void refreshIdentity();
+    });
   };
 
-  const handleAddPasskey = async () => {
-    try {
-      setLoading('passkey');
-      await getCognitoAuth().registerWebAuthn();
-
-      // Register the new passkey as a way to UNLOCK message history, not just to sign in. This is what
-      // makes a second passkey worth adding: each one becomes an independent holder of the history key,
-      // so losing one provider (or one ecosystem) no longer costs the user their history. Best effort —
-      // PRF is absent on Windows 10, Firefox-on-Android and Chrome-profile authenticators, and the
-      // passkey is still perfectly good for sign-in there.
-      let unlockAdded = false;
-      if (currentUser?.id) {
-        try {
-          unlockAdded = Boolean(await new ChatEncryptionManager(currentUser.id).addPasskeyUnlock());
-        } catch {
-          /* this device may not hold the history key; the passkey still works for sign-in */
-        }
-      }
-
-      showToast(
-        unlockAdded
-          ? 'Passkey added. It can now also unlock your message history.'
-          : 'Passkey added successfully!',
-        'success'
-      );
-    } catch (err: any) {
-      showToast(err?.message || 'Could not register passkey.', 'error');
-    } finally {
-      setLoading(null);
-    }
-  };
-
-  const handleDeleteProfile = async () => {
+  const handleDeleteProfile = () =>
+    run('delete', async () => {
     if (deleteConfirmText !== 'DELETE') {
       showToast('Type DELETE to confirm.', 'error');
       return;
@@ -300,9 +316,23 @@ export function AccountSettingsCard() {
       showToast('No user ID found.', 'error');
       return;
     }
+    const accountSub = currentUser.userId || currentUser.id;
+    // Read before the delete, while the session can still ask Cognito. Never throws.
+    let passkeyUserHandle: string | null = null;
     try {
-      setLoading('delete');
+      passkeyUserHandle = await accountPasskeyUserHandle(accountSub, getCognitoAuth());
+    } catch {
+      /* no handle: the password manager just isn't told */
+    }
+    try {
       await ProfileApi.delete(currentUser.id);
+      // The account is gone: don't offer it on this browser's sign-in screen any more, and ask the
+      // password manager to hide its passkeys.
+      forgetRememberedAccount(accountSub);
+      forgetDeletedAccountCredentials({
+        passkeyUserHandle,
+        identifiers: [currentPhone, currentEmail, usernameRef.current],
+      });
       showToast('Profile deletion initiated. You will be signed out shortly.', 'success');
       // Sign out after a brief delay
       setTimeout(async () => {
@@ -315,10 +345,8 @@ export function AccountSettingsCard() {
       }, 2000);
     } catch (err: any) {
       showToast(err?.message || 'Could not delete profile.', 'error');
-    } finally {
-      setLoading(null);
     }
-  };
+    });
 
   return (
     <div className="border border-border p-8 space-y-8 bg-surface-card text-text">
@@ -339,18 +367,42 @@ export function AccountSettingsCard() {
         <div className="space-y-10">
           {/* Email Section */}
           <div className="space-y-4">
-            <div className="flex items-center gap-2">
-              <Mail className={`${ICON_SECTION.section.rowIcon} text-text-muted`} />
-              <span className="text-[9px] uppercase tracking-[0.25em] font-black opacity-60">
-                Email Address
-              </span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Mail className={`${ICON_SECTION.section.rowIcon} text-text-muted`} />
+                <span className="text-[9px] uppercase tracking-[0.25em] font-black opacity-60">
+                  Email Address
+                </span>
+              </div>
+              {currentEmail && !emailEditing && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEmailEditing(true);
+                    setEmailStep('input');
+                    setEmail('');
+                    setEmailOtp('');
+                  }}
+                  {...trackProps(UiElement.SETTINGS_EMAIL_MANAGE)}
+                  aria-label="Change email"
+                  className="text-[10px] uppercase tracking-[0.2em] font-bold text-accent hover:opacity-80"
+                >
+                  Change
+                </button>
+              )}
             </div>
-            {currentEmail ? (
+            {currentEmail && !emailEditing ? (
               <div className="text-sm font-medium p-3 bg-surface border border-border inline-block">
                 {currentEmail} <span className="text-green-600 text-xs ml-2">✓ Verified</span>
               </div>
             ) : (
               <div className="space-y-4">
+                {currentEmail && (
+                  <p className="text-xs text-text-muted max-w-sm" data-testid="email-change-note">
+                    Your account has one email. We&apos;ll send a code to the new one: once you verify it, it
+                    replaces {currentEmail}. Until then {currentEmail} stays linked.
+                  </p>
+                )}
                 {emailStep === 'input' ? (
                   <div className="flex gap-2 w-full max-w-sm">
                     <input
@@ -361,11 +413,11 @@ export function AccountSettingsCard() {
                     />
                     <button
                       onClick={handleAddEmailRequest}
-                      disabled={loading === 'email_request'}
+                      disabled={isBusy('email_request')}
                       {...trackProps(UiElement.SETTINGS_EMAIL_MANAGE)}
                       className="py-2 px-4 bg-accent text-bg text-[10px] uppercase tracking-[0.2em] font-black shadow hover:opacity-90 disabled:opacity-50 shrink-0"
                     >
-                      {loading === 'email_request' ? <Loader className="w-3 h-3 animate-spin" /> : 'Add'}
+                      {isBusy('email_request') ? <Loader className="w-3 h-3 animate-spin" /> : 'Add'}
                     </button>
                   </div>
                 ) : (
@@ -379,14 +431,17 @@ export function AccountSettingsCard() {
                     />
                     <button
                       onClick={handleAddEmailVerify}
-                      disabled={loading === 'email_verify'}
+                      disabled={isBusy('email_verify')}
                       {...trackProps(UiElement.SETTINGS_EMAIL_MANAGE)}
                       className="py-2 px-4 bg-accent text-bg text-[10px] uppercase tracking-[0.2em] font-black shadow hover:opacity-90 disabled:opacity-50 shrink-0"
                     >
-                      {loading === 'email_verify' ? <Loader className="w-3 h-3 animate-spin" /> : 'Verify'}
+                      {isBusy('email_verify') ? <Loader className="w-3 h-3 animate-spin" /> : 'Verify'}
                     </button>
                     <button
-                      onClick={() => setEmailStep('input')}
+                      onClick={() => {
+                        setEmailStep('input');
+                        setEmailEditing(false);
+                      }}
                       {...trackProps(UiElement.SETTINGS_EMAIL_MANAGE, { action: 'dismiss' })}
                       className="py-2 px-4 border border-border text-[10px] uppercase tracking-[0.2em] font-bold hover:bg-surface-hover text-text shrink-0"
                     >
@@ -432,22 +487,29 @@ export function AccountSettingsCard() {
               <div className="space-y-3">
                 {phoneStep === 'input' ? (
                   <>
+                    {currentPhone && (
+                      <p className="text-xs text-text-muted max-w-sm" data-testid="phone-change-note">
+                        You sign in with your phone number. We&apos;ll text a code to the new number: once you
+                        verify it, it replaces {currentPhone} and you sign in with the new one. Until then{' '}
+                        {currentPhone} keeps working.
+                      </p>
+                    )}
                     <PhoneNumberInput
                       label={currentPhone ? 'New phone number' : 'Phone number'}
                       initialE164={currentPhone ?? undefined}
                       onChange={setPhoneDraft}
-                      disabled={loading === 'phone_request'}
+                      disabled={isBusy('phone_request')}
                     />
                     <div className="flex gap-2">
                       {/* TODO(telemetry-parity): promote settings.phone_update to include "web" in telemetry catalog */}
                       <button
                         type="button"
                         onClick={handleRequestPhoneUpdateOtp}
-                        disabled={loading === 'phone_request' || !phoneDraft.isValid}
+                        disabled={isBusy('phone_request') || !phoneDraft.isValid}
                         data-track-exempt="disabled: pending telemetry web parity enablement for settings.phone_update"
                         className="py-2 px-4 bg-accent text-bg text-[10px] uppercase tracking-[0.2em] font-black shadow hover:opacity-90 disabled:opacity-50"
                       >
-                        {loading === 'phone_request' ? (
+                        {isBusy('phone_request') ? (
                           <Loader className="w-3 h-3 animate-spin" />
                         ) : (
                           'Send code'
@@ -499,11 +561,11 @@ export function AccountSettingsCard() {
                       {/* TODO(telemetry-parity): promote settings.verify_code_submit to include "web" in telemetry catalog */}
                       <button
                         type="submit"
-                        disabled={loading === 'phone_verify'}
+                        disabled={isBusy('phone_verify')}
                         data-track-exempt="disabled: pending telemetry web parity enablement for settings.verify_code_submit"
                         className="py-2 px-4 bg-accent text-bg text-[10px] uppercase tracking-[0.2em] font-black shadow hover:opacity-90 disabled:opacity-50 shrink-0"
                       >
-                        {loading === 'phone_verify' ? (
+                        {isBusy('phone_verify') ? (
                           <Loader className="w-3 h-3 animate-spin" />
                         ) : (
                           'Verify'
@@ -532,26 +594,28 @@ export function AccountSettingsCard() {
             <div className="flex flex-col sm:flex-row gap-4">
               <button
                 onClick={handleLinkGoogle}
-                disabled={loading === 'google'}
+                disabled={googleBusy}
+                aria-busy={googleBusy}
                 {...trackProps(UiElement.SETTINGS_GOOGLE_LINK, {
                   value: googleLinked ? 'unlink' : 'link',
                 })}
                 className="py-3 px-6 border border-border bg-surface hover:bg-surface-hover text-text hover:border-accent transition-colors text-[10px] uppercase tracking-[0.2em] font-black disabled:opacity-50 inline-flex items-center justify-center gap-2 flex-1"
               >
-                {loading === 'google' ? <Loader className="w-4 h-4 animate-spin" /> : <Chrome className="w-4 h-4" />}
+                {isBusy('google') ? <Loader className="w-4 h-4 animate-spin" /> : <Chrome className="w-4 h-4" />}
                 {googleLinked
                   ? `Unlink Google${socialState.googleEmail ? ` (${socialState.googleEmail})` : ''}`
                   : 'Link Google'}
               </button>
               <button
                 onClick={handleLinkApple}
-                disabled={loading === 'apple'}
+                disabled={appleBusy}
+                aria-busy={appleBusy}
                 {...trackProps(UiElement.SETTINGS_APPLE_LINK, {
                   value: appleLinked ? 'unlink' : 'link',
                 })}
                 className="py-3 px-6 border border-border bg-black text-white dark:bg-white dark:text-black hover:opacity-90 transition-opacity text-[10px] uppercase tracking-[0.2em] font-black disabled:opacity-50 inline-flex items-center justify-center gap-2 flex-1"
               >
-                {loading === 'apple' ? <Loader className="w-4 h-4 animate-spin" /> : <Apple className="w-4 h-4" />}
+                {isBusy('apple') ? <Loader className="w-4 h-4 animate-spin" /> : <Apple className="w-4 h-4" />}
                 {appleLinked
                   ? `Unlink Apple${socialState.appleEmail ? ` (${socialState.appleEmail})` : ''}`
                   : 'Link Apple'}
@@ -562,41 +626,36 @@ export function AccountSettingsCard() {
 
         {/* Right Column */}
         <div className="space-y-10">
-          {/* Passkey Section */}
-          <div className="space-y-4">
-            <div className="flex items-center gap-2">
-              <Fingerprint className={`${ICON_SECTION.section.rowIcon} text-text-muted`} />
-              <span className="text-[9px] uppercase tracking-[0.25em] font-black opacity-60">
-                Passkeys (WebAuthn)
-              </span>
-            </div>
-            <p className="text-xs opacity-50">
-              Sign in securely using face, fingerprint, or device PIN.
-            </p>
-            {localDev ? (
-              <LocalUnavailableButton
-                feature="passkey"
-                className="py-3 px-6 w-full bg-accent text-bg text-[10px] uppercase tracking-[0.2em] font-black inline-flex justify-center items-center gap-2"
-              >
-                <Fingerprint className={ICON_SECTION.section.rowIcon} />
-                Register Passkey
-              </LocalUnavailableButton>
-            ) : (
-              <button
-                onClick={handleAddPasskey}
-                disabled={loading === 'passkey'}
-                {...trackProps(UiElement.SETTINGS_PASSKEY_ADD)}
-                className="py-3 px-6 w-full sm:w-auto bg-accent text-bg text-[10px] uppercase tracking-[0.2em] font-black shadow hover:opacity-90 disabled:opacity-50 inline-flex justify-center items-center gap-2"
-              >
-                {loading === 'passkey' ? <Loader className={`${ICON_SECTION.section.rowIcon} animate-spin`} /> : <Fingerprint className={ICON_SECTION.section.rowIcon} />}
-                Register Passkey
-              </button>
-            )}
-          </div>
+          <PasskeysSection userId={currentUser?.id} />
         </div>
       </div>
 
-      {/* Danger Zone - Delete Profile */}
+      {/* Danger Zone - Start over with new encryption keys, Delete Profile */}
+      <div className="pt-8 border-t border-destructive/20 space-y-4">
+        <div className="flex items-center gap-3">
+          <History className={`${ICON_SECTION.section.headingIcon} text-destructive`} />
+          <div>
+            <div className="text-[10px] uppercase tracking-[0.3em] font-black text-destructive">
+              Start over with new encryption keys
+            </div>
+            <p className="mt-1 text-xs opacity-50 leading-relaxed">
+              Only if you can&rsquo;t restore your earlier messages with a passkey or another device. Earlier
+              messages can no longer be restored anywhere after this.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setStartOverOpen(true)}
+          disabled={!currentUser?.id}
+          {...trackProps(UiElement.CHAT_HISTORY_RECOVER_STEP, { value: 'reset_open', context: Screen.SETTINGS })}
+          className="py-3 px-6 border-2 border-destructive/30 text-destructive hover:bg-destructive/10 transition-colors text-[10px] uppercase tracking-[0.2em] font-black inline-flex items-center gap-2 disabled:opacity-50"
+        >
+          <History className="w-4 h-4" />
+          Start over
+        </button>
+      </div>
+
       <div className="pt-8 border-t border-destructive/20 space-y-4">
         <div className="flex items-center gap-3">
           <AlertTriangle className={`${ICON_SECTION.section.headingIcon} text-destructive`} />
@@ -635,18 +694,18 @@ export function AccountSettingsCard() {
               />
               <button
                 onClick={handleDeleteProfile}
-                disabled={loading === 'delete' || deleteConfirmText !== 'DELETE'}
+                disabled={isBusy('delete') || deleteConfirmText !== 'DELETE'}
                 {...trackProps(UiElement.SETTINGS_DELETE_ACCOUNT_CONFIRM)}
                 className="py-2 px-4 bg-destructive text-white text-[10px] uppercase tracking-[0.2em] font-black shadow hover:opacity-90 disabled:opacity-50 shrink-0"
               >
-                {loading === 'delete' ? <Loader className="w-3 h-3 animate-spin" /> : 'Confirm Delete'}
+                {isBusy('delete') ? <Loader className="w-3 h-3 animate-spin" /> : 'Confirm Delete'}
               </button>
               <button
                 onClick={() => {
                   setShowDeleteConfirm(false);
                   setDeleteConfirmText('');
                 }}
-                disabled={loading === 'delete'}
+                disabled={isBusy('delete')}
                 {...trackProps(UiElement.SETTINGS_DELETE_ACCOUNT_CONFIRM, { action: 'dismiss' })}
                 className="py-2 px-4 border border-border text-[10px] uppercase tracking-[0.2em] font-bold hover:bg-surface-hover text-text shrink-0 disabled:opacity-50"
               >
@@ -657,9 +716,15 @@ export function AccountSettingsCard() {
         )}
       </div>
 
+      <StartOverDialog
+        userId={currentUser?.id}
+        open={startOverOpen}
+        onClose={() => setStartOverOpen(false)}
+      />
+
       <ModalDialog
         open={Boolean(pendingUnlink)}
-        onClose={() => setPendingUnlink(null)}
+        onClose={() => !(googleBusy || appleBusy) && setPendingUnlink(null)}
         labelledBy="unlink-social-title"
         className="w-full max-w-sm rounded-2xl bg-surface-card border border-border p-6 space-y-4 shadow-2xl"
       >
@@ -674,6 +739,7 @@ export function AccountSettingsCard() {
           <button
             type="button"
             onClick={() => setPendingUnlink(null)}
+            disabled={googleBusy || appleBusy}
             data-track-exempt="duplicate: cancel dismisses social unlink confirmation"
             className="px-4 py-2 border border-border rounded-lg text-xs font-medium text-text hover:bg-surface-hover"
           >
@@ -681,7 +747,8 @@ export function AccountSettingsCard() {
           </button>
           <button
             type="button"
-            disabled={loading === 'google' || loading === 'apple'}
+            disabled={googleBusy || appleBusy}
+            aria-busy={googleBusy || appleBusy}
             onClick={confirmUnlinkSocial}
             {...trackProps(
               pendingUnlink === 'GOOGLE'
@@ -689,8 +756,9 @@ export function AccountSettingsCard() {
                 : UiElement.SETTINGS_APPLE_LINK,
               { value: 'unlink' }
             )}
-            className="px-4 py-2 bg-red-600 text-white rounded-lg text-xs font-semibold hover:opacity-90 disabled:opacity-50"
+            className="px-4 py-2 bg-red-600 text-white rounded-lg text-xs font-semibold hover:opacity-90 disabled:opacity-50 inline-flex items-center gap-2"
           >
+            {(googleBusy || appleBusy) && <Loader className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
             Unlink
           </button>
         </div>

@@ -148,13 +148,27 @@ describe('username rules', () => {
 });
 
 describe('password rules', () => {
-  it('needs 12 characters, a symbol and a matching confirmation, nothing else', () => {
-    expect(passwordError('short!', 'short!')).toMatch(/12 characters/);
-    expect(passwordError('longenoughpassword', 'longenoughpassword')).toMatch(/symbol/);
-    expect(passwordError('longenough#pass', 'longenough#pasS')).toMatch(/don’t match/);
-    expect(passwordError('longenough#pass', 'longenough#pass')).toBeNull();
-    // No upper-case, digit or other rules.
-    expect(passwordError('all lower case', 'all lower case')).toBeNull();
+  it('needs 12 characters with a letter, a number and a symbol, and a matching confirmation', () => {
+    expect(passwordError('short1!', 'short1!')).toMatch(/12 characters/);
+    expect(passwordError('123456789012!', '123456789012!')).toMatch(/letter/);
+    expect(passwordError('longenough#pass', 'longenough#pass')).toMatch(/number/);
+    expect(passwordError('longenough1pass', 'longenough1pass')).toMatch(/symbol/);
+    expect(passwordError('longenough#pass1', 'longenough#pasS1')).toMatch(/don’t match/);
+    expect(passwordError('longenough#pass1', 'longenough#pass1')).toBeNull();
+    // No upper-case rule.
+    expect(passwordError('all lower case 1!', 'all lower case 1!')).toBeNull();
+  });
+
+  it('a letter is any Unicode letter, a symbol is anything but a letter, number or whitespace', () => {
+    expect(passwordError('пароль12345!', 'пароль12345!')).toBeNull();
+    expect(passwordError('密码密码密码12345€', '密码密码密码12345€')).toBeNull();
+    // Whitespace is not a symbol.
+    expect(passwordError('long enough 123', 'long enough 123')).toMatch(/symbol/);
+  });
+
+  it('an all-digit entry is never a valid password', () => {
+    expect(passwordError('123456', '123456')).not.toBeNull();
+    expect(passwordError('123456789012345', '123456789012345')).not.toBeNull();
   });
 
   it('409 PASSWORD_ALREADY_SET counts as done; 400 shows the policy', () => {
@@ -163,7 +177,7 @@ describe('password rules', () => {
     });
     const policy = setPasswordFailure(sdkError(400, 'Password does not conform to policy', 'BAD_REQUEST'));
     expect(policy.kind).toBe('error');
-    expect(policy.kind === 'error' && policy.message).toMatch(/At least 12 characters, including a symbol\./);
+    expect(policy.kind === 'error' && policy.message).toMatch(/At least 12 characters, with a letter, a number and a symbol\./);
   });
 });
 

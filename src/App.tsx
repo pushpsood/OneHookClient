@@ -25,6 +25,7 @@ import { config } from './utils/env.config';
 import { AppContent } from './app/AppContent';
 import { FinishSetupInAppNotice } from './components/auth/FinishSetupInAppNotice';
 import { useRegistrationPrerequisites } from './hooks/use-registration-prerequisites';
+import { useRememberedAccountSync } from './hooks/use-remembered-account-sync';
 
 if (config.cognitoUserPoolId && config.cognitoClientId) {
   initializeCognitoAuth({
@@ -145,6 +146,7 @@ function ScrollToTop() {
 export default function App() {
   const setAuthenticated = useAppStore((state) => state.setAuthenticated);
   const [isInitializing, setIsInitializing] = useState(true);
+  useRememberedAccountSync();
 
   useEffect(() => {
     async function checkAuth() {

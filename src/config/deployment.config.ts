@@ -34,6 +34,13 @@ export interface BackendDeploymentConfig {
    */
   readonly hostedSiteGoogleClientId?: string;
   /**
+   * Sign in with Apple JS Services ID for the web (lib/apple-identity.ts). Public by design, and it
+   * MUST be one of the backend's `APPLE_CLIENT_ID` audiences, or the trigger rejects the token.
+   * Optional: while no Services ID is registered for the site, Sign in with Apple on the web says it
+   * is not set up yet.
+   */
+  readonly appleServicesId?: string;
+  /**
    * Base URL of the admin portal's PUBLIC member-facing moderation surfaces (evidence presign /
    * complete). Member-JWT authenticated via the portal gateway; see OneHookAdminPortal
    * features/moderation README. The `{stage}` segment is baked per-stage here (same convention as
@@ -68,6 +75,9 @@ export const BACKEND_DEPLOYMENTS = {
     // project's web client (the only one that allows the onehook.club origin).
     // TODO(prod-launch): remove when onehook.club moves to the prod entry.
     hostedSiteGoogleClientId: '187849624492-jmmc973assosfgv3aaevh8fts2h0mtlr.apps.googleusercontent.com',
+    // No appleServicesId: gamma's Apple audience is the iOS bundle ID only (OneHookBackend
+    // infra/config/auth.ts). TODO(web-apple): set it once a Services ID is registered for onehook.club
+    // and added to that stage's appleClientId.
     // Admin portal public moderation gateway for this stage (member-JWT): evidence presign/complete
     // route under /api/p/{service}/{stage}/{feature}. {service}=onehook, {feature}=moderation.
     portalModerationBaseUrl: 'https://admin.onehook.club/api/p/onehook/gamma/moderation',

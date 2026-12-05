@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { AlertCircle, Fingerprint, Loader } from 'lucide-react';
+import { AlertCircle, ChevronDown, Fingerprint, KeyRound, Loader } from 'lucide-react';
 import { getCognitoAuth } from '../../lib/cognito-auth';
 import { useToast } from '../common/Toast';
 import { AppleIcon, GoogleIcon } from '../common/BrandIcons';
@@ -16,13 +17,44 @@ import { normalizeUsername, passwordError, PASSWORD_RULES_COPY } from '../../lib
 import { UiElement, trackProps, trackScreenView, Screen } from '../../lib/analytics/analytics';
 import { isLocalDevHost } from '../../lib/local-dev';
 import { LocalUnavailableButton } from '../common/LocalUnavailableButton';
+import {
+  accountLabel,
+  forgetRememberedAccount,
+  loadRememberedAccounts,
+  passkeyAccounts,
+  rememberedPasskeyAccountFor,
+  type PasskeyAccountResolution,
+  type RememberedAccount,
+} from '../../lib/remembered-accounts';
+import { supportsImmediatePasskey, withImmediateMediation } from '../../lib/passkey-immediate';
+import {
+  PASSKEY_SIGN_IN_COPY,
+  choosePasskeyAccount,
+  describePasskeySignInError,
+} from '../../lib/passkey-account-picker';
+import { classifySignInSecret, showsSignInSecretAsCode } from '../../lib/sign-in-secret';
+import { dialCodeDisplay, groupDigits, splitE164 } from '../../lib/phone-numbers';
+import { NEW_PASSWORD_AUTOFILL } from '../../lib/password-autofill';
+import { AutofillUsernameField } from '../common/AutofillUsernameField';
+import {
+  canGetSavedPassword,
+  getSavedPassword,
+  identifierKind,
+  normalizeIdentifier,
+  offerToSavePassword,
+  savedIdentifiers,
+} from '../../lib/saved-password';
 
 /**
- * Sign in with a phone number, an email or a username. Phone and email support a one-time-code (OTP)
- * flow, and users who have set a password can toggle to password sign-in; a username signs in with a
- * password only (it is a Cognito sign-in alias, `preferred_username`, with nowhere to send a code).
- * All of this is handled directly by Cognito's USER_AUTH flow (no backend call); only social sign-in
- * uses the federated redirect.
+ * Sign in with a phone number, an email or a username. For a phone number or email, "Sign in" first
+ * asks Cognito which first factors the account has (no message is sent): with a passkey it tries the
+ * passkey sign-in only when this browser can have it (Chrome's Immediate UI mode, which shows nothing
+ * without a local passkey, or a remembered account with a passkey), otherwise (or if the passkey is
+ * cancelled or fails) it sends a one-time code. The
+ * code step then takes the code or, for members who set one, the password. A username signs in with
+ * a password only (it is a Cognito sign-in alias, `preferred_username`, with nowhere to send a code).
+ * All of this is handled directly by Cognito's USER_AUTH / custom auth flows (no backend call); only
+ * social sign-in uses the federated redirect.
  */
 type IdentifierMode = 'phone' | 'email' | 'username';
 
@@ -31,6 +63,50 @@ const IDENTIFIER_MODES: readonly { mode: IdentifierMode; label: string }[] = [
   { mode: 'email', label: 'Email' },
   { mode: 'username', label: 'Username' },
 ];
+
+/** At most this many saved identifiers are suggested under the identifier box. */
+const MAX_SAVED_SUGGESTIONS = 3;
+
+/** A phone number grouped the way it is typed ("+91 81309 28886"); anything else as is. */
+export function displayIdentifier(identifier: string): string {
+  const split = identifier.startsWith('+') ? splitE164(identifier) : null;
+  return split ? `${dialCodeDisplay(split.country)} ${groupDigits(split.national, split.country.dialCode)}` : identifier;
+}
+
+export const SIGN_IN_COPY = {
+  intro: {
+    phone:
+      'Pick your country and enter your number. If this device has your passkey we\u2019ll use it, otherwise we\u2019ll text you a code.',
+    email:
+      'Enter the email on your account. If this device has your passkey we\u2019ll use it, otherwise we\u2019ll email you a code.',
+    username: 'Enter your username and password.',
+  } satisfies Record<IdentifierMode, string>,
+  codeOrPasswordHeading: 'Enter code or password',
+  /** Doesn't say whether the account exists: the backend answers an unknown number like a real one. */
+  codeOrPasswordSubtitle: (identifier: string) =>
+    identifier.startsWith('+')
+      ? 'If this number has a OneHook account, we\u2019ve texted it a 6-digit code. Enter it, or your password if you\u2019ve set one.'
+      : 'If this email has a OneHook account, we\u2019ve emailed it a 6-digit code. Enter it, or your password if you\u2019ve set one.',
+  /** "Sent to +91 81309 28886" (grouped like the input), or "Sent to you@example.com". */
+  sentTo: (identifier: string) => `Sent to ${displayIdentifier(identifier)}`,
+  wrongIdentifier: (identifier: string) => (identifier.startsWith('+') ? 'Wrong number?' : 'Wrong email?'),
+  codeOrPasswordLabel: 'Code or password',
+  emptySecret: 'Enter the code we sent, or your password.',
+  /**
+   * Amplify drops the code's sign-in session when a password attempt fails, so the code that was sent
+   * can no longer be checked; the member gets a fresh one with Resend.
+   */
+  wrongPassword: 'That password isn\u2019t right. Try again, or tap Resend code and enter the new code.',
+  codeNeedsResend: 'Tap Resend code to get a new code, then enter it.',
+  useSavedPassword: 'Use a saved password',
+  /** The suggestion chips under the identifier box (identifiers with a password saved here). */
+  savedIdentifiersLabel: 'Saved sign-ins on this browser',
+  savedPasswordsChip: 'Saved passwords',
+} as const;
+
+/** A password the member typed and signs in with, offered to the browser to save once signed in. */
+/** `force`: a newly set password, offered even when this identifier is already saved (it replaces it). */
+type PasswordToSave = { id: string; password: string; force?: boolean };
 
 export function Login() {
   // Sign in with Apple and passkeys can't run on localhost (lib/local-dev.ts).
@@ -57,14 +133,60 @@ export function Login() {
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [passwordChosen, setPasswordChosen] = useState(false);
   // A username has no OTP: username mode always signs in with a password.
-  const usePassword = passwordChosen || identifierMode === 'username';
+  const usePassword = identifierMode === 'username';
   const [step, setStep] = useState<'IDENTIFIER' | 'OTP' | 'SET_PASSWORD'>('IDENTIFIER');
+  /**
+   * The code step takes the code or the password when it follows a code we sent for a phone or email
+   * sign-in. After a password sign-in that asks for a further code (MFA) it takes that code only.
+   */
+  const [codeAcceptsPassword, setCodeAcceptsPassword] = useState(true);
+  /** False once a failed password attempt has ended the code's sign-in session (see SIGN_IN_COPY). */
+  const [codeSessionLive, setCodeSessionLive] = useState(true);
+  /** Caret of the code-or-password box, restored when it switches between text and password. */
+  const secretInputRef = useRef<HTMLInputElement>(null);
+  const secretSelection = useRef<[number | null, number | null]>([null, null]);
+  /**
+   * "Use a saved password" put the box in password mode (so the browser offers its saved passwords on
+   * it) whatever it holds. Only until the member edits it: a typed code goes back to a text
+   * one-time-code box, so no browser ever sees it in a password field and offers to save it.
+   */
+  const [secretForcedPassword, setSecretForcedPassword] = useState(false);
+  // Empty, the box is a password field so the browser offers the saved password for this account; it
+  // turns into a visible one-time-code box as soon as it holds digits only.
+  const secretMasked =
+    codeAcceptsPassword && (secretForcedPassword || code.trim() === '' || !showsSignInSecretAsCode(code));
+  /** A password sign-in waiting on a further code (MFA): saved once that code signs in. */
+  const pendingPasswordSave = useRef<PasswordToSave | null>(null);
   const [loading, setLoading] = useState(false);
   const [resendLoading, setResendLoading] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [error, setError] = useState<string | null>(null);
+
+  /**
+   * Accounts remembered on this browser (lib/remembered-accounts.ts). The most recently used one with a
+   * passkey gets "Continue as <name>": one passkey prompt, nothing typed. It is a shortcut only; every
+   * other method below stays on screen.
+   */
+  const [remembered, setRemembered] = useState<RememberedAccount[]>(() => loadRememberedAccounts());
+  const [lastUsedAccount, ...otherAccounts] = passkeyAccounts(remembered);
+  const [showOtherAccounts, setShowOtherAccounts] = useState(false);
+  /** A remembered account Cognito says no longer exists, offered to be forgotten. */
+  const [forgetOffer, setForgetOffer] = useState<RememberedAccount | null>(null);
+  /** Shown when "Use a different passkey" could not tell which account the passkey belongs to. */
+  const [passkeyNote, setPasskeyNote] = useState<string | null>(null);
+
+  /**
+   * Identifiers this browser has a saved OneHook password for (lib/saved-password.ts), most recent
+   * first. Up to three of the selected tab's kind are suggested as chips under the identifier box.
+   */
+  const [knownIdentifiers, setKnownIdentifiers] = useState<string[]>(() => savedIdentifiers());
+  const savedSuggestions = knownIdentifiers
+    .filter((id) => identifierKind(id) === identifierMode)
+    .slice(0, MAX_SAVED_SUGGESTIONS);
+  /** Bumped to remount the phone input, which reads `initialE164` on mount only, with a new number. */
+  const [phoneSeed, setPhoneSeed] = useState(0);
+  const identifierInputRef = useRef<HTMLInputElement>(null);
 
   // Where Cognito sends codes. A username itself receives nothing; the code goes to the account's
   // phone or email.
@@ -114,6 +236,18 @@ export function Login() {
     return () => clearInterval(timer);
   }, [resendCooldown]);
 
+  // Switching the box between text and password keeps its value; put the caret back where it was.
+  useLayoutEffect(() => {
+    const input = secretInputRef.current;
+    const [start, end] = secretSelection.current;
+    if (!input || start === null || document.activeElement !== input) return;
+    try {
+      input.setSelectionRange(start, end ?? start);
+    } catch {
+      // Selection is not supported on this input type; nothing to restore.
+    }
+  }, [secretMasked]);
+
   const isSignedInStep = (res: { isSignedIn?: boolean; nextStep?: { signInStep?: string } }) =>
     res?.isSignedIn || res?.nextStep?.signInStep === 'DONE';
 
@@ -121,10 +255,42 @@ export function Login() {
     typeof res?.nextStep?.signInStep === 'string' &&
     res.nextStep.signInStep.startsWith('CONFIRM_SIGN_IN_WITH');
 
+  /** Shows the code step. `acceptsPassword`: the code was sent for a phone/email sign-in. */
+  const enterCodeStep = (acceptsPassword: boolean) => {
+    setCode('');
+    setSecretForcedPassword(false);
+    setCodeAcceptsPassword(acceptsPassword);
+    setCodeSessionLive(true);
+    setStep('OTP');
+    setResendCooldown(60);
+  };
+
+  /**
+   * Handles the result of a password sign-in (identifier step, code step or right after setting one).
+   * `save`: a password the member typed, offered to the browser to save once signed in (never one
+   * picked from the saved passwords, which is saved already). lib/saved-password.ts never saves a code.
+   */
+  const finishPasswordSignIn = (
+    response: { isSignedIn?: boolean; nextStep?: { signInStep?: string } },
+    save?: PasswordToSave
+  ) => {
+    if (!isSignedInStep(response) && needsCodeStep(response)) {
+      // e.g. an additional MFA/OTP challenge.
+      pendingPasswordSave.current = save ?? null;
+      enterCodeStep(false);
+      showToast('Enter the verification code to continue.', 'info');
+      return;
+    }
+    if (save) offerToSavePassword(save.id, save.password, { force: save.force });
+    setAuthenticated(true);
+    navigate('/auth/setup', { replace: true });
+  };
+
   const handleIdentifierSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setLoading(true);
+    pendingPasswordSave.current = null;
 
     try {
       const submitted = resolveIdentifier();
@@ -141,29 +307,57 @@ export function Login() {
           throw new Error('Please enter your password');
         }
         const response = await cognitoAuth.loginWithPassword(submitted, password);
-        if (isSignedInStep(response)) {
-          setAuthenticated(true);
-          navigate('/auth/setup', { replace: true });
-        } else if (needsCodeStep(response)) {
-          // e.g. an additional MFA/OTP challenge.
-          setStep('OTP');
-          setResendCooldown(60);
-          showToast('Enter the verification code to continue.', 'info');
-        } else {
-          setAuthenticated(true);
-          navigate('/auth/setup', { replace: true });
-        }
+        finishPasswordSignIn(response, { id: submitted, password });
         return;
       }
 
-      // One-time-code flow (phone or email).
+      // Phone or email. Ask Cognito which first factors the account has (nothing is sent). Any probe
+      // failure, including "user does not exist", goes on to the code request, which reports it.
+      // Passkeys can't run on localhost (lib/local-dev.ts), so there it goes straight to the code.
+      const probeFactors = async (): Promise<string[]> => {
+        try {
+          return localDev ? [] : await cognitoAuth.getAvailableFirstFactors(submitted);
+        } catch {
+          return [];
+        }
+      };
+      // The Immediate UI capability check runs alongside the probe, so the passkey request still
+      // follows the Sign in click closely (Chrome requires a recent user gesture for it).
+      const [factors, immediate] = await Promise.all([
+        probeFactors(),
+        localDev ? Promise.resolve(false) : supportsImmediatePasskey(),
+      ]);
+      // Never open a passkey window when this browser has no matching passkey. With Immediate UI mode
+      // (Chrome) the browser checks silently and shows its small dialog only when it has one. Other
+      // browsers can't check silently, so the passkey is tried only for a remembered account with a
+      // passkey that matches the identifier.
+      const tryPasskey = !factors.includes('WEB_AUTHN')
+        ? null
+        : immediate
+          ? () => withImmediateMediation(() => cognitoAuth.loginWithPasskey(submitted))
+          : rememberedPasskeyAccountFor(submitted, loadRememberedAccounts())
+            ? () => cognitoAuth.loginWithPasskey(submitted)
+            : null;
+      if (tryPasskey) {
+        try {
+          const passkey = await tryPasskey();
+          if (isSignedInStep(passkey)) {
+            setAuthenticated(true);
+            navigate('/auth/setup', { replace: true });
+            return;
+          }
+        } catch {
+          // Cancelled, declined, no passkey on this device, or any other failure: send a code instead.
+        }
+      }
+
+      // One-time-code flow.
       const response = await cognitoAuth.requestOtp(submitted);
       if (isSignedInStep(response)) {
         setAuthenticated(true);
         navigate('/auth/setup', { replace: true });
       } else {
-        setStep('OTP');
-        setResendCooldown(60);
+        enterCodeStep(true);
         showToast(`Verification code sent to your ${identifierLabel}!`, 'info');
       }
     } catch (err: any) {
@@ -185,18 +379,156 @@ export function Login() {
     }
   };
 
+  /**
+   * Password sign-in from the code-or-password box, with the identifier the member submitted (a saved
+   * password is the account's password whichever identifier it was saved under).
+   */
+  const signInWithCodeBoxPassword = async (secretPassword: string) => {
+    try {
+      return await getCognitoAuth().loginWithPassword(submittedIdentifier, secretPassword);
+    } catch (err) {
+      // A failed attempt ends the code's sign-in session in Amplify; Resend starts a new one.
+      setCodeSessionLive(false);
+      setResendCooldown(0);
+      const name = (err as { name?: string } | null)?.name;
+      const message = err instanceof Error ? err.message : '';
+      if (name === 'NotAuthorizedException' && /incorrect username or password/i.test(message)) {
+        throw new Error(SIGN_IN_COPY.wrongPassword);
+      }
+      throw err;
+    }
+  };
+
+  /** Puts the code-or-password box in password mode and focuses it, so the browser offers its passwords. */
+  const showSavedPasswordsOnBox = () => {
+    flushSync(() => {
+      setLoading(false);
+      setSecretForcedPassword(true);
+    });
+    secretInputRef.current?.focus();
+  };
+
+  /**
+   * "Use a saved password". Chrome / Edge (Credential Management API): the browser's chooser, then a
+   * sign-in with the submitted identifier and the chosen password (the credential's id is ignored; it
+   * may be another identifier of the account). It is saved already, so it is not offered for saving.
+   * Elsewhere, or when nothing is chosen: the box turns into a password field the browser fills.
+   */
+  const handleUseSavedPassword = async () => {
+    setError(null);
+    if (!canGetSavedPassword()) {
+      showSavedPasswordsOnBox();
+      return;
+    }
+    setLoading(true);
+    const saved = await getSavedPassword();
+    if (!saved) {
+      showSavedPasswordsOnBox();
+      return;
+    }
+    setSecretForcedPassword(true);
+    setCode(saved.password);
+    try {
+      // Saved under another identifier of this account: also offer it for the one typed.
+      const alsoSave =
+        normalizeIdentifier(saved.id) !== normalizeIdentifier(submittedIdentifier)
+          ? { id: submittedIdentifier, password: saved.password }
+          : undefined;
+      finishPasswordSignIn(await signInWithCodeBoxPassword(saved.password), alsoSave);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Sign in failed. Please try again.';
+      setError(message);
+      showToast(message, 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /** Puts `id` in the identifier box of the `kind` tab (switching to it) and focuses the box. */
+  const fillIdentifier = (kind: IdentifierMode, id: string) => {
+    flushSync(() => {
+      setError(null);
+      setPasskeyNote(null);
+      setIdentifierMode(kind);
+      if (kind === 'phone') {
+        setPhone({ e164: id, isValid: false });
+        setPhoneSeed((seed) => seed + 1);
+      } else {
+        setIdentifier(id);
+      }
+    });
+    if (kind === 'phone') document.getElementById('phone-national')?.focus();
+    else identifierInputRef.current?.focus();
+  };
+
+  /**
+   * "Saved passwords" chip (Chrome / Edge only): the browser's chooser, then a password sign-in with
+   * the chosen identifier, on its tab. It is saved already, so it is not offered for saving. Nothing
+   * chosen: nothing happens.
+   */
+  const handleSavedPasswordChip = async () => {
+    setError(null);
+    setLoading(true);
+    const saved = await getSavedPassword();
+    setKnownIdentifiers(savedIdentifiers());
+    if (!saved?.id.trim()) {
+      setLoading(false);
+      return;
+    }
+    const kind = identifierKind(saved.id);
+    const id =
+      kind === 'phone' ? normalizeIdentifier(saved.id) : kind === 'username' ? normalizeUsername(saved.id) : saved.id.trim();
+    pendingPasswordSave.current = null;
+    fillIdentifier(kind, id);
+    if (kind === 'username') setPassword(saved.password);
+    setSubmittedIdentifier(id);
+    try {
+      finishPasswordSignIn(await getCognitoAuth().loginWithPassword(id, saved.password));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Sign in failed. Please try again.';
+      setError(message);
+      showToast(message, 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /**
+   * Before the form's submit event (a click on Verify, or Enter in the box): a code in a box still in
+   * password mode goes back to a text one-time-code box first, so no browser offers to save it.
+   */
+  const unmaskCodeBeforeSubmit = () => {
+    if (secretForcedPassword && showsSignInSecretAsCode(code)) flushSync(() => setSecretForcedPassword(false));
+  };
+
   const handleCodeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setLoading(true);
 
     try {
-      if (!code.trim()) {
-        throw new Error('Please enter the verification code');
+      const secret = codeAcceptsPassword
+        ? classifySignInSecret(code)
+        : code.trim()
+          ? ({ kind: 'code', code: code.trim() } as const)
+          : ({ kind: 'empty' } as const);
+      if (secret.kind === 'empty') {
+        throw new Error(codeAcceptsPassword ? SIGN_IN_COPY.emptySecret : 'Please enter the verification code');
       }
       const cognitoAuth = getCognitoAuth();
-      const response = await cognitoAuth.confirmLogin(code);
+
+      if (secret.kind === 'password') {
+        const response = await signInWithCodeBoxPassword(secret.password);
+        finishPasswordSignIn(response, { id: submittedIdentifier, password: secret.password });
+        return;
+      }
+
+      if (!codeSessionLive) throw new Error(SIGN_IN_COPY.codeNeedsResend);
+      const response = await cognitoAuth.confirmLogin(secret.code);
       if (isSignedInStep(response)) {
+        const save = pendingPasswordSave.current;
+        pendingPasswordSave.current = null;
+        if (save) offerToSavePassword(save.id, save.password, { force: save.force });
         setAuthenticated(true);
         navigate('/auth/setup', { replace: true });
       } else {
@@ -235,14 +567,25 @@ export function Login() {
     setError(null);
     try {
       if (!code.trim()) throw new Error('Please enter the verification code');
-      // Same rule as the user pool (12+ characters with a symbol), so a password the form accepts
-      // is never rejected by Cognito afterwards.
+      // Same rule as iOS and the backend (12+ characters with a letter, a number and a symbol), so a
+      // password the form accepts is never rejected by Cognito afterwards.
       const invalid = passwordError(password, confirmPassword);
       if (invalid) throw new Error(invalid);
       setLoading(true);
-      await getCognitoAuth().confirmPasswordSet(submittedIdentifier, code.trim(), password);
+      const cognitoAuth = getCognitoAuth();
+      await cognitoAuth.confirmPasswordSet(submittedIdentifier, code.trim(), password);
+      // Sign straight in with the new password; if that fails, go back to the identifier step.
+      try {
+        const response = await cognitoAuth.loginWithPassword(submittedIdentifier, password);
+        // A new password: offered even if this identifier is saved, so the saved one is updated.
+        finishPasswordSignIn(response, { id: submittedIdentifier, password, force: true });
+        setPassword('');
+        setConfirmPassword('');
+        return;
+      } catch {
+        // Fall through to the old behaviour.
+      }
       showToast('Password set. Sign in with your new password.', 'success');
-      setPasswordChosen(true);
       setStep('IDENTIFIER');
       setCode('');
       setPassword('');
@@ -276,7 +619,9 @@ export function Login() {
     setLoading(true);
     setError(null);
     try {
-      await getCognitoAuth().federatedSignInApple();
+      await getCognitoAuth().signInWithApple();
+      setAuthenticated(true);
+      navigate('/auth/setup', { replace: true });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Apple sign-in failed.';
       setError(message);
@@ -320,6 +665,109 @@ export function Login() {
     }
   };
 
+  /**
+   * Passkey sign-in for an account whose username is already known (a remembered account, or one
+   * resolved from a chosen passkey): one Cognito WEB_AUTHN prompt. A failure is shown, and every other
+   * sign-in method stays available.
+   */
+  const signInWithPasskeyAs = async (username: string, account?: RememberedAccount) => {
+    setError(null);
+    setForgetOffer(null);
+    setPasskeyNote(null);
+    setLoading(true);
+    try {
+      const response = await getCognitoAuth().loginWithPasskey(username);
+      if (isSignedInStep(response)) {
+        setAuthenticated(true);
+        navigate('/auth/setup', { replace: true });
+        return;
+      }
+      setError(PASSKEY_SIGN_IN_COPY.noPasskey);
+    } catch (err) {
+      const failure = describePasskeySignInError(err);
+      setError(failure.message);
+      if (failure.kind === 'not_found' && account) setForgetOffer(account);
+      if (failure.kind !== 'cancelled') showToast(failure.message, 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /**
+   * "Use a different passkey": a first, discoverable prompt only picks the account (its user handle
+   * names it; the assertion is never sent anywhere), then {@link signInWithPasskeyAs} signs in.
+   */
+  const handleDifferentPasskey = async () => {
+    setError(null);
+    setForgetOffer(null);
+    setPasskeyNote(null);
+    setLoading(true);
+    let choice: PasskeyAccountResolution;
+    try {
+      choice = await choosePasskeyAccount(remembered);
+    } catch (err) {
+      setError(describePasskeySignInError(err, 'choose').message);
+      setLoading(false);
+      return;
+    }
+    if (choice.kind === 'unknown') {
+      setIdentifierMode('phone');
+      setPasskeyNote(PASSKEY_SIGN_IN_COPY.unknownAccount);
+      setLoading(false);
+      return;
+    }
+    await signInWithPasskeyAs(choice.username, choice.kind === 'remembered' ? choice.account : undefined);
+  };
+
+  const forgetAccount = (account: RememberedAccount) => {
+    setRemembered(forgetRememberedAccount(account.sub));
+    if (forgetOffer?.sub === account.sub) {
+      setForgetOffer(null);
+      setError(null);
+    }
+    showToast(`${accountLabel(account)} won\u2019t be suggested on this browser any more.`, 'info');
+  };
+
+  /** One remembered account: "Continue as <name>" (one passkey prompt) and "Forget on this browser". */
+  const renderRememberedAccount = (account: RememberedAccount, primary: boolean) => {
+    const label = accountLabel(account);
+    return (
+      <div className="space-y-1">
+        <button
+          type="button"
+          onClick={() => void signInWithPasskeyAs(account.username, account)}
+          disabled={loading}
+          {...trackProps(UiElement.LOGIN_PASSKEY, { value: 'remembered' })}
+          className={`w-full px-4 rounded flex items-center gap-3 text-left transition-opacity disabled:opacity-50 disabled:cursor-not-allowed ${
+            primary
+              ? 'py-4 bg-accent text-white hover:opacity-90'
+              : 'py-3 border border-border text-text hover:bg-surface-hover'
+          }`}
+        >
+          <Fingerprint className={`w-5 h-5 shrink-0 ${primary ? '' : 'text-accent'}`} aria-hidden="true" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-xs font-black uppercase tracking-[0.2em] truncate">
+              Continue as {label}
+            </span>
+            {account.displayName && account.maskedPhone && (
+              <span className="block text-[11px] opacity-80 font-mono">{account.maskedPhone}</span>
+            )}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => forgetAccount(account)}
+          disabled={loading}
+          aria-label={`Forget ${label} on this browser`}
+          {...trackProps(UiElement.LOGIN_REMEMBERED_ACCOUNT_FORGET)}
+          className="w-full text-right text-[10px] font-bold uppercase tracking-[0.2em] opacity-40 hover:opacity-100 transition-opacity disabled:opacity-30"
+        >
+          Forget on this browser
+        </button>
+      </div>
+    );
+  };
+
   const handleResendOtp = async () => {
     if (resendCooldown > 0 || resendLoading || !submittedIdentifier) return;
     setError(null);
@@ -328,6 +776,8 @@ export function Login() {
       const cognitoAuth = getCognitoAuth();
       await cognitoAuth.requestOtp(submittedIdentifier);
       setCode('');
+      setSecretForcedPassword(false);
+      setCodeSessionLive(true);
       setResendCooldown(60);
       showToast(`Verification code sent to your ${identifierLabel}!`, 'info');
     } catch (err: any) {
@@ -341,14 +791,31 @@ export function Login() {
     }
   };
 
+  /** "Wrong number?": back to the first step with the number or email kept, to fix it. */
+  const editIdentifier = async () => {
+    try {
+      await getCognitoAuth().logout();
+    } catch {
+      // Ignore if not logged in or during partial auth
+    }
+    pendingPasswordSave.current = null;
+    setStep('IDENTIFIER');
+    setCode('');
+    setPassword('');
+    setError(null);
+    setResendCooldown(0);
+  };
+
   const resetToIdentifier = async () => {
     try {
       await getCognitoAuth().logout();
     } catch {
       // Ignore if not logged in or during partial auth
     }
+    pendingPasswordSave.current = null;
     setStep('IDENTIFIER');
     setIdentifier('');
+    setPhone({ e164: '', isValid: false });
     setSubmittedIdentifier('');
     setPhoneTouched(false);
     setPassword('');
@@ -374,19 +841,29 @@ export function Login() {
             {step === 'IDENTIFIER' && <h1 className="sr-only">Sign in to OneHook</h1>}
             {step !== 'IDENTIFIER' && (
               <h1 className="text-4xl font-serif italic uppercase tracking-tighter">
-                {step === 'SET_PASSWORD' ? 'Set a Password' : 'Verify It\u2019s You'}
+                {step === 'SET_PASSWORD'
+                  ? 'Set a Password'
+                  : codeAcceptsPassword
+                    ? SIGN_IN_COPY.codeOrPasswordHeading
+                    : 'Verify It\u2019s You'}
               </h1>
             )}
             <p className="text-sm opacity-60 italic">
               {step === 'IDENTIFIER'
-                ? 'Sign in with your phone number, email or username'
+                ? SIGN_IN_COPY.intro[identifierMode]
                 : step === 'SET_PASSWORD'
                   ? `Enter the code sent to your ${identifierLabel}, then choose a password`
-                  : `Enter the code sent to your ${identifierLabel}`}
+                  : codeAcceptsPassword
+                    ? SIGN_IN_COPY.codeOrPasswordSubtitle(submittedIdentifier)
+                    : `Enter the code sent to your ${identifierLabel}`}
             </p>
           </div>
 
+          {/* One form per step (keyed by step), each with its own submit button: password managers
+              (Safari / iCloud Keychain, Chrome, Edge) offer to save on a form's submission, and see
+              the form go away once the step succeeds. */}
           <form
+            key={step}
             onSubmit={
               step === 'IDENTIFIER'
                 ? handleIdentifierSubmit
@@ -407,17 +884,77 @@ export function Login() {
               </motion.div>
             )}
 
+            {forgetOffer && step === 'IDENTIFIER' && (
+              <button
+                type="button"
+                onClick={() => forgetAccount(forgetOffer)}
+                disabled={loading}
+                {...trackProps(UiElement.LOGIN_REMEMBERED_ACCOUNT_FORGET)}
+                className="w-full py-3 border border-red-200 text-red-700 text-xs font-bold uppercase tracking-[0.2em] rounded hover:bg-red-50 transition-colors disabled:opacity-50"
+              >
+                Forget this account on this browser
+              </button>
+            )}
+
             {step === 'IDENTIFIER' ? (
               <>
+                {/* Passkeys can't run on localhost (lib/local-dev.ts), so the shortcut is not offered there. */}
+                {!localDev && lastUsedAccount && (
+                  <div className="space-y-3" data-testid="remembered-accounts">
+                    {renderRememberedAccount(lastUsedAccount, true)}
+                    {otherAccounts.length > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setShowOtherAccounts((open) => !open)}
+                          disabled={loading}
+                          aria-expanded={showOtherAccounts}
+                          aria-controls="other-remembered-accounts"
+                          {...trackProps(UiElement.LOGIN_REMEMBERED_ACCOUNT_SWITCH)}
+                          className="w-full text-center text-[11px] font-bold uppercase tracking-[0.25em] opacity-60 hover:opacity-100 transition-opacity inline-flex items-center justify-center gap-1"
+                        >
+                          Other accounts ({otherAccounts.length})
+                          <ChevronDown
+                            className={`w-3 h-3 transition-transform ${showOtherAccounts ? 'rotate-180' : ''}`}
+                            aria-hidden="true"
+                          />
+                        </button>
+                        {showOtherAccounts && (
+                          <ul id="other-remembered-accounts" aria-label="Other accounts on this browser" className="space-y-2">
+                            {otherAccounts.map((account) => (
+                              <li key={account.sub}>{renderRememberedAccount(account, false)}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </>
+                    )}
+                    <div className="flex items-center gap-4">
+                      <div className="flex-1 border-t border-border" />
+                      <span className="text-xs opacity-30 font-mono">OR SIGN IN ANOTHER WAY</span>
+                      <div className="flex-1 border-t border-border" />
+                    </div>
+                  </div>
+                )}
+
+                {passkeyNote && (
+                  <p role="status" className="text-center text-xs text-text-secondary">
+                    {passkeyNote}
+                  </p>
+                )}
+
                 {identifierMode === 'phone' ? (
-                  <PhoneNumberInput
-                    label="Phone number"
-                    onChange={setPhone}
-                    disabled={loading}
-                    showError={phoneTouched}
-                    onEnter={() => void handleIdentifierSubmit(new Event('submit') as unknown as React.FormEvent)}
-                    autoFocus
-                  />
+                  // Keyed so a picked saved number remounts it, seeded from `initialE164`.
+                  <React.Fragment key={phoneSeed}>
+                    <PhoneNumberInput
+                      label="Phone number"
+                      initialE164={phone.e164 || undefined}
+                      onChange={setPhone}
+                      disabled={loading}
+                      showError={phoneTouched}
+                      autoFocus
+                      name="username"
+                    />
+                  </React.Fragment>
                 ) : identifierMode === 'username' ? (
                   <div className="space-y-2">
                     <label
@@ -427,7 +964,9 @@ export function Login() {
                       Username
                     </label>
                     <input
+                      ref={identifierInputRef}
                       id="identifier"
+                      name="username"
                       type="text"
                       autoComplete="username webauthn"
                       autoCapitalize="none"
@@ -449,16 +988,54 @@ export function Login() {
                       Email
                     </label>
                     <input
+                      ref={identifierInputRef}
                       id="identifier"
+                      name="username"
                       type="email"
                       inputMode="email"
-                      autoComplete="username webauthn"
+                      autoComplete="email"
                       placeholder="you@example.com"
                       value={identifier}
                       onChange={(e) => setIdentifier(e.target.value)}
                       disabled={loading}
                       className="w-full px-4 py-3 border border-border rounded focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent placeholder:opacity-30 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
                     />
+                  </div>
+                )}
+
+                {/* Identifiers with a password saved in this browser, for the selected tab only; none,
+                    no row (the browser's own autocomplete on the box still offers its entries). */}
+                {savedSuggestions.length > 0 && (
+                  <div
+                    role="group"
+                    aria-label={SIGN_IN_COPY.savedIdentifiersLabel}
+                    data-testid="saved-identifiers"
+                    className="flex flex-wrap items-center justify-center gap-2"
+                  >
+                    {savedSuggestions.map((id) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => fillIdentifier(identifierMode, id)}
+                        disabled={loading}
+                        {...trackProps(UiElement.LOGIN_SAVED_IDENTIFIER)}
+                        className="max-w-full truncate px-3 py-1.5 text-xs font-semibold rounded-full border border-border hover:bg-surface-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        {displayIdentifier(id)}
+                      </button>
+                    ))}
+                    {canGetSavedPassword() && (
+                      <button
+                        type="button"
+                        onClick={() => void handleSavedPasswordChip()}
+                        disabled={loading}
+                        {...trackProps(UiElement.LOGIN_SAVED_PASSWORD)}
+                        className="px-3 py-1.5 text-xs font-semibold rounded-full border border-border hover:bg-surface-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
+                      >
+                        <KeyRound className="w-3 h-3 text-accent" aria-hidden="true" />
+                        <span>{SIGN_IN_COPY.savedPasswordsChip}</span>
+                      </button>
+                    )}
                   </div>
                 )}
 
@@ -472,6 +1049,7 @@ export function Login() {
                         if (mode !== 'phone' && identifierMode !== 'phone') setIdentifier('');
                         setIdentifierMode(mode);
                         setError(null);
+                        setPasskeyNote(null);
                       }}
                       disabled={identifierMode === mode}
                       aria-pressed={identifierMode === mode}
@@ -497,6 +1075,7 @@ export function Login() {
                     </label>
                     <input
                       id="password"
+                      name="password"
                       type="password"
                       autoComplete="current-password"
                       placeholder="\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"
@@ -515,33 +1094,18 @@ export function Login() {
                     (identifierMode === 'phone' ? !phone.isValid : !identifier.trim()) ||
                     (usePassword && !password.trim())
                   }
-                  {...trackProps(UiElement.LOGIN_SUBMIT, { value: usePassword ? 'password' : 'request_otp' })}
+                  {...trackProps(UiElement.LOGIN_SUBMIT, { value: usePassword ? 'password' : 'sign_in' })}
                   className="w-full py-4 bg-accent text-white text-xs font-black uppercase tracking-[0.3em] rounded hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
                   {loading ? (
                     <>
                       <Loader className="w-4 h-4 animate-spin" />
-                      <span>{usePassword ? 'Signing in...' : 'Sending...'}</span>
+                      <span>Signing in...</span>
                     </>
                   ) : (
-                    <span>{usePassword ? 'Sign In' : 'Send Code'}</span>
+                    <span>Sign in</span>
                   )}
                 </button>
-
-                {/* Toggle: OTP <-> password (a username signs in with a password only) */}
-                {identifierMode !== 'username' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPasswordChosen((prev) => !prev);
-                      setError(null);
-                    }}
-                    {...trackProps(UiElement.LOGIN_PASSWORD_MODE, { value: usePassword ? 'otp' : 'password' })}
-                    className="w-full text-center text-[11px] font-bold uppercase tracking-[0.25em] opacity-50 hover:opacity-100 transition-opacity"
-                  >
-                    {usePassword ? 'Use a one-time code instead' : 'Sign in with password instead'}
-                  </button>
-                )}
 
                 <button
                   type="button"
@@ -605,49 +1169,120 @@ export function Login() {
                     <Fingerprint className="w-4 h-4 text-accent" /> Use a Passkey
                   </LocalUnavailableButton>
                 ) : (
-                  /* TODO(telemetry-parity): promote login.passkey to include "web" in telemetry catalog */
                   <button
                     type="button"
                     onClick={handlePasskeySignIn}
                     disabled={loading}
-                    data-track-exempt="disabled: pending telemetry web parity enablement for login.passkey"
+                    {...trackProps(UiElement.LOGIN_PASSKEY, { value: 'identifier' })}
                     className="w-full py-3 border border-border text-text text-xs font-bold uppercase tracking-[0.3em] rounded hover:bg-surface-hover transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
                   >
                     <Fingerprint className="w-4 h-4 text-accent" /> Use a Passkey
                   </button>
                 )}
+
+                {localDev ? (
+                  <LocalUnavailableButton
+                    feature="passkey"
+                    className="w-full py-3 border border-border text-text text-xs font-bold uppercase tracking-[0.3em] rounded flex items-center justify-center gap-2"
+                  >
+                    <Fingerprint className="w-4 h-4 text-accent" /> Use a different passkey
+                  </LocalUnavailableButton>
+                ) : (
+                  <div className="space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => void handleDifferentPasskey()}
+                      disabled={loading}
+                      aria-describedby="different-passkey-hint"
+                      {...trackProps(UiElement.LOGIN_PASSKEY, { value: 'discoverable' })}
+                      className="w-full py-3 border border-border text-text text-xs font-bold uppercase tracking-[0.3em] rounded hover:bg-surface-hover transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                    >
+                      <Fingerprint className="w-4 h-4 text-accent" /> Use a different passkey
+                    </button>
+                    <p id="different-passkey-hint" className="text-center text-[11px] opacity-50">
+                      {PASSKEY_SIGN_IN_COPY.twoPrompts}
+                    </p>
+                  </div>
+                )}
               </>
             ) : step === 'OTP' ? (
               <>
+                {/* The password in "Code or password" is saved to / filled from this account. */}
+                {codeAcceptsPassword && (
+                  <AutofillUsernameField id="code-username" value={submittedIdentifier} />
+                )}
+                {codeAcceptsPassword && (
+                  <div className="flex items-baseline justify-center gap-3" data-testid="sent-to-row">
+                    <span className="text-sm font-bold">{SIGN_IN_COPY.sentTo(submittedIdentifier)}</span>
+                    <button
+                      type="button"
+                      onClick={() => void editIdentifier()}
+                      disabled={loading || resendLoading}
+                      {...trackProps(UiElement.LOGIN_CHANGE_IDENTIFIER)}
+                      className="text-xs font-bold underline opacity-70 hover:opacity-100 disabled:opacity-40"
+                    >
+                      {SIGN_IN_COPY.wrongIdentifier(submittedIdentifier)}
+                    </button>
+                  </div>
+                )}
                 <div className="space-y-2">
                   <label
                     htmlFor="code"
                     className="block text-center text-xs font-bold uppercase tracking-widest opacity-60"
                   >
-                    Verification Code
+                    {codeAcceptsPassword ? SIGN_IN_COPY.codeOrPasswordLabel : 'Verification Code'}
                   </label>
+                  {/* Not a numeric-only box: it also takes a password. Shown while it holds a code,
+                      masked once it holds anything else; its autocomplete follows, so password
+                      managers offer the texted code while it is empty or digits, and fill or save
+                      the password once it holds one. */}
                   <input
+                    ref={secretInputRef}
                     id="code"
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    placeholder="000000"
+                    name={secretMasked ? 'password' : 'code'}
+                    type={secretMasked ? 'password' : 'text'}
+                    autoComplete={secretMasked ? 'current-password' : 'one-time-code'}
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    placeholder={codeAcceptsPassword ? '' : '000000'}
                     value={code}
-                    onChange={(e) => setCode(e.target.value)}
+                    onChange={(e) => {
+                      secretSelection.current = [e.target.selectionStart, e.target.selectionEnd];
+                      setSecretForcedPassword(false);
+                      setCode(e.target.value);
+                    }}
                     disabled={loading || resendLoading}
                     className="w-full px-4 py-3 border border-border rounded focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent placeholder:opacity-30 disabled:opacity-50 disabled:cursor-not-allowed transition-all text-center tracking-widest text-lg"
                   />
-                  {submittedIdentifier && (
+                  {submittedIdentifier && !codeAcceptsPassword && (
                     <p className="text-center text-xs opacity-40 italic">
                       Sent to {submittedIdentifier}
                     </p>
                   )}
                 </div>
 
+                {codeAcceptsPassword && (
+                  <button
+                    type="button"
+                    onClick={() => void handleUseSavedPassword()}
+                    disabled={loading || resendLoading}
+                    {...trackProps(UiElement.LOGIN_SAVED_PASSWORD)}
+                    className="w-full text-center text-[11px] font-bold uppercase tracking-[0.25em] opacity-50 hover:opacity-100 transition-opacity disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                  >
+                    <KeyRound className="w-3 h-3" aria-hidden="true" />
+                    <span>{SIGN_IN_COPY.useSavedPassword}</span>
+                  </button>
+                )}
+
                 <button
                   type="submit"
+                  onClick={unmaskCodeBeforeSubmit}
                   disabled={loading || resendLoading || !code.trim()}
-                  {...trackProps(UiElement.LOGIN_SUBMIT, { value: 'verify_otp' })}
+                  {...trackProps(UiElement.LOGIN_SUBMIT, {
+                    value:
+                      codeAcceptsPassword && classifySignInSecret(code).kind === 'password' ? 'password' : 'verify_otp',
+                  })}
                   className="w-full py-4 bg-accent text-white text-xs font-black uppercase tracking-[0.3em] rounded hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
                   {loading ? (
@@ -691,6 +1326,8 @@ export function Login() {
               </>
             ) : (
               <>
+                {/* The new password is saved to this account. */}
+                <AutofillUsernameField id="reset-username" value={submittedIdentifier} />
                 <div className="space-y-2">
                   <label
                     htmlFor="reset-code"
@@ -700,6 +1337,7 @@ export function Login() {
                   </label>
                   <input
                     id="reset-code"
+                    name="code"
                     type="text"
                     inputMode="numeric"
                     autoComplete="one-time-code"
@@ -720,8 +1358,8 @@ export function Login() {
                   </label>
                   <input
                     id="new-password"
-                    type="password"
-                    autoComplete="new-password"
+                    name="new-password"
+                    {...NEW_PASSWORD_AUTOFILL}
                     placeholder={PASSWORD_RULES_COPY}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -739,8 +1377,8 @@ export function Login() {
                   </label>
                   <input
                     id="confirm-password"
-                    type="password"
-                    autoComplete="new-password"
+                    name="confirm-password"
+                    {...NEW_PASSWORD_AUTOFILL}
                     placeholder="Re-enter your password"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}

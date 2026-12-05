@@ -3,6 +3,7 @@ import {
   type AccountHistoryKey,
   type DeviceRecord,
   type DeviceRegistry,
+  type EstablishEpochResponse,
   type HistoryState,
 } from '../api/chat';
 import {
@@ -60,7 +61,7 @@ import {
  *    epoch is established through an endpoint that REQUIRES a wrap set in the same call, so an account
  *    can never hold a history key that nothing can unlock.
  *  - A device without a wrap is not in a dead end. `unlockHistoryKey` walks the ladder — a device wrap
- *    sealed to it, then PRF. QR transfer
+ *    sealed to it, then PRF — and `resetHistoryKey` is the floor when every rung fails. QR transfer
  *    (see key-recovery.ts, `exportRecoveryBundle` / `importRecoveryBundle`) is the manual fallback, no
  *    longer the mechanism. Every path that obtains the key also PUBLISHES a wrap for the device that
  *    obtained it, so the holder set grows and the account becomes progressively harder to strand.
@@ -369,6 +370,14 @@ export async function secureHistoryKeyForSignOut(userId: string, timeoutMs = 400
   } finally {
     resetSharedEncryptionState();
   }
+}
+
+/**
+ * One spelling for a WebAuthn credential id, so a PRF wrap's `wrapId` (base64url of `rawId`) can be
+ * compared with the id Cognito lists for the same passkey, whichever base64 variant either side used.
+ */
+export function normalizeCredentialId(id: string): string {
+  return id.trim().replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
 function isUsableV2Device(device: DeviceRecord): boolean {
@@ -1042,25 +1051,150 @@ export class ChatEncryptionManager {
     prf: number;
     device: number;
     prfSupportedHere: boolean;
+    /** Credential ids (base64url) of the passkeys holding a PRF wrap on the active epoch. */
+    prfWrapIds: string[];
   }> {
     const state = await this.historyStateFresh();
     const wraps = state.wraps ?? [];
+    const prfWraps = wraps.filter((w) => w.method === 'PRF');
     return {
       activeEpoch: state.activeEpoch,
       escrow: wraps.filter((w) => w.method === 'ESCROW').length,
-      prf: wraps.filter((w) => w.method === 'PRF').length,
+      prf: prfWraps.length,
       device: wraps.filter((w) => w.method === 'DEVICE').length,
       prfSupportedHere: await isPrfSupported(),
+      prfWrapIds: prfWraps.map((w) => w.wrapId),
     };
+  }
+
+  /**
+   * Removes the PRF wrap a passkey holds on the active epoch, after the member deleted that passkey.
+   *
+   * The wrap is useless without the passkey, but leaving it makes recovery look "on" when nothing can
+   * open it. `DELETE /chat/history/wraps/{epoch}/PRF/{wrapId}`; a 404 (already gone) counts as done.
+   *
+   * @param credentialId the deleted passkey's credential id, in any base64 / base64url spelling
+   * @returns true when a wrap existed for it (and is now gone), false when it backed no wrap
+   */
+  async revokePasskeyUnlock(credentialId: string): Promise<boolean> {
+    const state = await ChatApi.getHistoryState();
+    this.invalidateHistoryState();
+    const activeEpoch = state.activeEpoch;
+    if (!activeEpoch) return false;
+    const target = normalizeCredentialId(credentialId);
+    const wrap = (state.wraps ?? []).find(
+      (w) => w.method === 'PRF' && normalizeCredentialId(w.wrapId) === target
+    );
+    if (!wrap) return false;
+    try {
+      await ChatApi.revokeHistoryWrap(activeEpoch, 'PRF', wrap.wrapId);
+    } catch (error) {
+      if ((error as { status?: number })?.status !== 404) throw error;
+    } finally {
+      this.invalidateHistoryState();
+    }
+    return true;
+  }
+
+  /**
+   * "Start over with new encryption keys": establishes epoch N+1 with a fresh history key, deliberately
+   * abandoning access to earlier history on this account. The floor of the unlock ladder, and the web
+   * counterpart of the iOS and Android `resetHistoryKey`.
+   *
+   * Records a HORIZON (`horizonAt` = now) rather than deleting anything. The chat store keeps one shared
+   * copy of each message, so deleting would destroy the peer's copy too, and it buys no confidentiality
+   * since that ciphertext is already unreadable without the old key. See
+   * OneHookBackend/docs/account-key-recovery.md §4.
+   *
+   * Recovery for the new key: a DEVICE wrap for this browser goes in the same call (the backend refuses
+   * an epoch nothing can open), then a passkey PRF wrap is added where the browser supports it. Web has
+   * no platform escrow.
+   *
+   * Callers MUST confirm with the member first: a reset cannot reveal history, but it ends this
+   * account's ability to restore it.
+   *
+   * @returns true when this browser established the new epoch and now holds its key; false when another
+   *          device established an epoch first (409), in which case nothing changed here
+   */
+  async resetHistoryKey(): Promise<boolean> {
+    // The backend authorises epoch writes for registered devices only.
+    await this.ensureDeviceRegistered();
+    const identity = await this.loadIdentity();
+    if (!identity.deviceId || !identity.devicePublicKey) {
+      throw new Error('This device is not registered for encrypted chat yet.');
+    }
+
+    // Read fresh, never from the cache: the epoch number is the compare-and-set token.
+    const state = await ChatApi.getHistoryState();
+    const currentEpoch = state.activeEpoch ?? 0;
+    const nextEpoch = currentEpoch + 1;
+
+    // Extractable on purpose: this key must be transferable to future devices and to other unlock
+    // methods, exactly like the epoch it replaces.
+    const pair = await generateKeyPair(true);
+    const pkcs8 = new Uint8Array(await subtle().exportKey('pkcs8', pair.privateKey));
+    const keyId = randomId();
+
+    let established: EstablishEpochResponse;
+    try {
+      established = await ChatApi.establishHistoryEpoch({
+        epoch: nextEpoch,
+        expectedEpoch: currentEpoch,
+        keyId,
+        publicKey: await exportPublicKey(pair.publicKey),
+        // Every epoch after the first is a reset, so the backend requires a horizon (and rejects one on
+        // the first epoch). This is the line the chat renders as "earlier messages aren't available".
+        horizonAt: currentEpoch > 0 ? Date.now() : undefined,
+        wraps: [
+          {
+            method: 'DEVICE',
+            wrapId: identity.deviceId,
+            wrappedKey: await wrapToDeviceKey(pkcs8, await exportPublicKey(identity.devicePublicKey), {
+              userId: this.userId,
+              epoch: nextEpoch,
+              method: 'DEVICE',
+              wrapId: identity.deviceId,
+            }),
+          },
+        ],
+      });
+    } catch (error) {
+      this.invalidateHistoryState();
+      // 409: another device established that epoch first. Our key is not the account's key.
+      if ((error as { status?: number })?.status === 409) return false;
+      throw error;
+    }
+    this.invalidateHistoryState();
+    if (!established.established) return false;
+
+    const db = await openDatabase();
+    identity.historyKeyId = keyId;
+    identity.historyEpoch = nextEpoch;
+    identity.historyPrivateKey = pair.privateKey;
+    identity.historyPublicKey = pair.publicKey;
+    identity.historyPrivateKeyPkcs8 = pkcs8;
+    await writeIdentity(db, identity);
+    this.identity = Promise.resolve(identity);
+    // New messages must wrap to the NEW history public key, which the registry now advertises.
+    this.selfRegistry = null;
+
+    // A second holder straight away where possible, so the fresh epoch is not a single point of
+    // failure the way the one it replaced was. Best effort: the device wrap above already stands.
+    try {
+      await this.addPasskeyUnlock();
+    } catch {
+      /* PRF unavailable or declined; the device wrap above still stands */
+    }
+    return true;
   }
 
   /**
    * The active epoch's history horizon, if it has one.
    *
-   * Set only on an epoch created by a reset ("Start over on this device", offered by the iOS and Android
-   * apps; web has no reset, but another of the member's devices may have started over). Messages older
-   * than this cannot be read on this account, so the UI shows one marker instead of a wall of
-   * individually locked bubbles.
+   * Set only on an epoch created by a reset ("Start over with new encryption keys", offered in account
+   * settings here and as "Start over on this device" in the iOS and Android apps). Messages older than
+   * this cannot be read on this account, so the UI shows one marker instead of a wall of individually
+   * locked bubbles.
    */
   async historyHorizon(): Promise<number | undefined> {
     const state = await this.historyStateFresh();

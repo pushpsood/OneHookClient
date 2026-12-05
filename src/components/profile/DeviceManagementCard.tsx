@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Loader, MonitorSmartphone, ShieldCheck, History, Trash2 } from 'lucide-react';
+import { Loader, MonitorSmartphone, ShieldCheck, History, Trash2, RotateCcw } from 'lucide-react';
 import { ChatEncryptionManager, type DeviceOverview } from '../../lib/chat-encryption';
 import { useAppStore } from '../../store/app-store';
 import { useToast } from '../common/Toast';
 import { HistoryRecoveryModal } from '../chat/HistoryRecoveryModal';
 import { SecondPasskeyNudge } from './SecondPasskeyNudge';
 import { ModalDialog } from '../common/ModalDialog';
-import { UiElement, trackProps } from '../../lib/analytics/analytics';
+import { StartOverDialog } from './StartOverDialog';
+import { onAccountChanged } from '../../lib/account-events';
+import { Screen, UiElement, trackProps } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
 
 /**
@@ -30,6 +32,7 @@ export function DeviceManagementCard() {
   const [revoking, setRevoking] = useState<string | null>(null);
   const [confirmRevoke, setConfirmRevoke] = useState<{ deviceId: string; label: string } | null>(null);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
+  const [startOverOpen, setStartOverOpen] = useState(false);
 
   const load = useCallback(async () => {
     if (!manager) return;
@@ -52,6 +55,10 @@ export function DeviceManagementCard() {
 
   useEffect(() => {
     void load();
+    // A reset or recovery change elsewhere in settings changes this browser's status.
+    return onAccountChanged((change) => {
+      if (change === 'history-reset' || change === 'recovery') void load();
+    });
   }, [load]);
 
   const handleRevoke = useCallback(
@@ -79,12 +86,14 @@ export function DeviceManagementCard() {
     // for no reason.
     if (overview?.historyStatus === 'holding') {
       return {
-        text: 'This device can open your full message history, and can pass that access to your other devices.',
+        title: 'This browser can read all your messages',
+        text: 'It can open your earlier messages too, and can give your other devices access to them.',
         tone: 'text-green-600',
       };
     }
     return {
-      text: 'This device can’t open messages sent before it was added — yet. Unlock it with a passkey, or approve this device from one that already has access.',
+      title: 'This browser can read new messages only, for now',
+      text: 'Messages that arrive from now on open here as usual. Messages sent before this browser was added are locked with a key it doesn’t have yet. That’s normal on a browser you’ve just signed in on. To read them here, restore with your passkey, or approve this device from a phone or browser that can already read them.',
       tone: 'text-amber-600',
     };
   }, [overview?.historyStatus]);
@@ -115,7 +124,10 @@ export function DeviceManagementCard() {
           <span className="text-[9px] uppercase tracking-[0.25em] font-black opacity-60 block">
             History Recovery Key
           </span>
-          <p className={`text-xs leading-relaxed ${historyLabel.tone}`}>{historyLabel.text}</p>
+          <p className={`text-xs font-semibold ${historyLabel.tone}`} data-testid="history-status-title">
+            {historyLabel.title}
+          </p>
+          <p className="text-xs leading-relaxed text-text-secondary">{historyLabel.text}</p>
           {canRestoreHistory && (
             // Second entry point into the same flow the chat prompt opens. Users who notice missing
             // history often come looking here first, and a transfer started from settings behaves
@@ -131,6 +143,23 @@ export function DeviceManagementCard() {
               <History className={ICON_SECTION.section.actionIcon} aria-hidden="true" />
               Restore earlier messages
             </button>
+          )}
+          {canRestoreHistory && (
+            <>
+              <p className="text-xs leading-relaxed text-text-secondary">
+                No passkey and no other device that can read them? You can start over with new
+                encryption keys instead. Earlier messages then can&rsquo;t be restored anywhere.
+              </p>
+              <button
+                type="button"
+                onClick={() => setStartOverOpen(true)}
+                {...trackProps(UiElement.CHAT_HISTORY_RECOVER_STEP, { value: 'reset_open', context: Screen.SETTINGS })}
+                className="py-2 px-4 border border-border text-text hover:bg-surface-hover text-[10px] uppercase tracking-[0.2em] font-bold hover:border-red-500 hover:text-red-500 transition-colors inline-flex items-center gap-2"
+              >
+                <RotateCcw className={ICON_SECTION.section.actionIcon} aria-hidden="true" />
+                Start over
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -211,6 +240,13 @@ export function DeviceManagementCard() {
         onClose={() => setRecoveryOpen(false)}
         // Re-read the registry so the status flips to "holding" straight away.
         onRecovered={() => void load()}
+      />
+
+      <StartOverDialog
+        userId={userId}
+        open={startOverOpen}
+        onClose={() => setStartOverOpen(false)}
+        onDone={() => void load()}
       />
 
       <ModalDialog

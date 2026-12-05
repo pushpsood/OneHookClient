@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ChevronRight, Heart, ShieldCheck } from 'lucide-react';
 import { AccountRecoveryDialog } from '../../components/profile/AccountRecoveryDialog';
 import { readRecoveryStatus, type RecoveryStatus } from '../../lib/account-recovery';
+import { onAccountChanged } from '../../lib/account-events';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
 import { MATCHING_INTRO_COPY } from '../matching/MatchingIntroView';
 import { ICON_SECTION } from '../../lib/icon-tokens';
@@ -30,11 +31,18 @@ export function ProfileAccountRows({
   useEffect(() => {
     if (!userId) return;
     let active = true;
-    void readRecoveryStatus(userId).then((status) => {
-      if (active) setRecoveryStatus(status);
+    const read = () =>
+      void readRecoveryStatus(userId).then((status) => {
+        if (active && status) setRecoveryStatus(status);
+      });
+    read();
+    // A passkey removed (or a reset) in settings can change it; re-read in the background.
+    const unsubscribe = onAccountChanged((change) => {
+      if (change !== 'identity') read();
     });
     return () => {
       active = false;
+      unsubscribe();
     };
   }, [userId]);
 

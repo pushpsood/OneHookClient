@@ -60,8 +60,13 @@ The member picks **Phone**, **Email** or **Username**:
 ### One-time code (default for phone and email)
 
 1. `requestOtp(identifier)` calls `signIn` with `authFlowType: 'CUSTOM_WITHOUT_SRP'` and
-   `clientMetadata.authStrategy` set to `email` (identifier contains `@`) or `phone`.
-2. The screen switches to the code step. Resend is disabled for 60 seconds after each send.
+   `clientMetadata.authStrategy` set to `email` (identifier contains `@`) or `phone`. The backend
+   answers with the `CHOOSE_DELIVERY` challenge and sends nothing yet.
+2. It then answers that challenge with `{"send":"email"}` or `{"send":"phone"}` (same
+   `clientMetadata`). Only now is the code emailed or texted, and the next challenge
+   (`PROVIDE_EMAIL_OTP` / `PROVIDE_PHONE_OTP`) asks for it. This answer is not a wrong code.
+   The screen switches to the code step. Resend repeats both calls and is disabled for 60 seconds
+   after each send.
 3. `confirmLogin(code)` calls `confirmSignIn`. On `isSignedIn` or `DONE` the member is signed in.
 
 "Use a different account" calls `logout()` to drop the half-finished sign-in and resets the form.
@@ -85,10 +90,12 @@ password mode.
 
 1. Google Identity Services returns a Google ID token in the page.
 2. `POST /identity/auth/social` (`IdentityApi.authSocial('GOOGLE', token)`) verifies the token and
-   returns the linked OneHook `userId`. With no linked account it throws "No OneHook account is linked
-   to this Google account...".
-3. `signIn({ username: userId, authFlowType: 'CUSTOM_WITHOUT_SRP' })` starts custom auth, and the
-   `PROVIDE_SOCIAL_TOKEN` challenge is answered with `{ provider: 'google', token }`.
+   returns the linked account's Cognito username, `signInUsername` (`userId` is the `sub`, which
+   Cognito does not accept as a username; it is only a fallback). With no linked account it throws
+   "No OneHook account is linked to this Google account...".
+3. `signIn({ username: signInUsername, authFlowType: 'CUSTOM_WITHOUT_SRP' })` starts custom auth,
+   and the FIRST challenge is answered with `{ provider: 'google', token }`. There is no send step,
+   so no code goes out.
 
 Google sign-in works only for accounts that already linked Google (from onboarding or account
 settings). `VITE_GOOGLE_CLIENT_ID` must match the backend `GOOGLE_CLIENT_ID`, because the backend
@@ -96,10 +103,18 @@ pins the token audience. Covered by `src/tests/google-signin.test.ts`.
 
 ### Apple
 
-`federatedSignInApple()` calls `signInWithRedirect({ provider: 'Apple' })`, which requires Hosted UI
-OAuth. With the current configuration Amplify rejects the call (OAuth is not configured) and the
-screen shows the error. OneHookBackend `infra/config/auth.ts` also still uses a placeholder Apple
-Services ID. See [Prerequisites if A or B is ever adopted](../README.md#prerequisites-if-a-or-b-is-ever-adopted).
+`signInWithApple()` works like Google, without the Hosted UI: Sign in with Apple JS
+(`src/lib/apple-identity.ts`) opens Apple in a popup (`AppleID.auth.init({ clientId, scope,
+redirectURI, usePopup: true })`, `AppleID.auth.signIn()`), then `authSocial('APPLE', id_token,
+code)` returns `signInUsername` and the first challenge is answered with
+`{ provider: 'apple', token }`.
+
+It needs a Services ID (`appleServicesId` in `src/config/deployment.config.ts`, or
+`VITE_APPLE_SERVICES_ID`) registered for the site's domain with the return URL
+`appleRedirectUri` (default: the page origin, or `VITE_APPLE_REDIRECT_URI`), and that Services ID
+must be in the backend's `appleClientId` for the stage. None is registered yet, so the button
+says Sign in with Apple is not set up for this site. Apple does not allow localhost, so the button
+is disabled there.
 
 Passkeys can be registered on the web (see below), but `/login` has no passkey sign-in option.
 

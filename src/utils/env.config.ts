@@ -30,6 +30,8 @@ interface RuntimeEnv extends ImportMetaEnv {
   readonly VITE_COGNITO_REDIRECT_SIGN_IN?: string;
   readonly VITE_COGNITO_REDIRECT_SIGN_OUT?: string;
   readonly VITE_GOOGLE_CLIENT_ID?: string;
+  readonly VITE_APPLE_SERVICES_ID?: string;
+  readonly VITE_APPLE_REDIRECT_URI?: string;
   readonly VITE_ENABLE_ANALYTICS?: string;
   readonly VITE_ENABLE_DEBUG?: string;
   readonly VITE_API_TIMEOUT_MS?: string;
@@ -55,6 +57,10 @@ interface EnvConfig {
   googleClientId: string;
   /** True when Google is linked with an authorization code (revocable server-side); see social-link.ts. */
   googleLinkUsesCodeFlow: boolean;
+  /** Sign in with Apple JS Services ID; empty when the web has none (see deployment.config.ts). */
+  appleServicesId: string;
+  /** Return URL registered for the Services ID; Apple requires it even in popup mode. */
+  appleRedirectUri: string;
   enableAnalytics: boolean;
   enableDebug: boolean;
   requestTimeoutMs: number;
@@ -171,6 +177,8 @@ export function createEnvConfig(envName: Environment = detectEnvironment()): Env
     googleClientId: resolvedGoogleClientId,
     // Only the stage's own web client has its secret in the backend, so only it can use the code flow.
     googleLinkUsesCodeFlow: resolvedGoogleClientId === deployment.googleClientId,
+    appleServicesId: env.VITE_APPLE_SERVICES_ID?.trim() || deployment.appleServicesId || '',
+    appleRedirectUri: normalizeUrl(env.VITE_APPLE_REDIRECT_URI, redirectOrigin),
     enableAnalytics: parseBoolean(
       'VITE_ENABLE_ANALYTICS',
       env.VITE_ENABLE_ANALYTICS,
@@ -206,6 +214,8 @@ export const cognitoRedirectSignIn = config.cognitoRedirectSignIn;
 export const cognitoRedirectSignOut = config.cognitoRedirectSignOut;
 export const googleClientId = config.googleClientId;
 export const googleLinkUsesCodeFlow = config.googleLinkUsesCodeFlow;
+export const appleServicesId = config.appleServicesId;
+export const appleRedirectUri = config.appleRedirectUri;
 export const enableAnalytics = config.enableAnalytics;
 export const enableDebug = config.enableDebug;
 export const requestTimeoutMs = config.requestTimeoutMs;

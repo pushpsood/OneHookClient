@@ -42,8 +42,12 @@ export const IdentityApi = {
   },
 
   // --- Social auth (login for already-linked accounts) ---
-  authSocial: async (provider: 'APPLE' | 'GOOGLE', token: string) => {
-    return sdkClient.authSocial({ provider, token });
+  /**
+   * Resolves the linked account for a verified Google/Apple identity token. `authorizationCode` is
+   * Apple only (same ceremony): optional, it lets Identity keep a revocable Apple grant.
+   */
+  authSocial: async (provider: 'APPLE' | 'GOOGLE', token: string, authorizationCode?: string) => {
+    return sdkClient.authSocial({ provider, token, ...(authorizationCode ? { authorizationCode } : {}) });
   },
 
   linkSocial: async (provider: 'APPLE' | 'GOOGLE', identityToken: string) => {
