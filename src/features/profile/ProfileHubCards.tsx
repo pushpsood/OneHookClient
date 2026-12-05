@@ -21,6 +21,7 @@ import {
 import { MrOneHookPlan } from 'onehook-mr-onehook-client';
 import { ModalDialog } from '../../components/common/ModalDialog';
 import { useOptionalToast } from '../../components/common/Toast';
+import { errorMessage } from '../../lib/api-errors';
 import { IdentityApi } from '../../api/identity';
 import { MatchingApi } from '../../api/matching';
 import type { RoseQuota } from '../../api/rest';
@@ -121,95 +122,215 @@ export function WalletTilesCard() {
   );
 }
 
-export function InviteFriendCard({ userId, initialCode }: { userId: string; initialCode?: string }) {
+type InviteSummary = {
+  inviteCode: string;
+  createdAt?: number;
+  expiresAt: number;
+  maxUses: number;
+  usedCount: number;
+  status: 'ACTIVE' | 'EXPIRING_SOON' | 'USED' | string;
+};
+type InviteAllowance = {
+  canGenerate: boolean;
+  blockedReason?: 'ACTIVE_INVITE' | 'MONTHLY_LIMIT' | string;
+  nextAvailableAt?: number;
+  usesPerInvite: number;
+  validityDays: number;
+};
+
+const DAY_MS = 86_400_000;
+
+/** "Expires in 3 days" / "Expires today" from an epoch-seconds end. */
+export function inviteExpiryText(expiresAt: number, nowMs = Date.now()): string {
+  const days = Math.ceil((expiresAt * 1000 - nowMs) / DAY_MS);
+  if (days <= 0) return 'Expires today';
+  return days === 1 ? 'Expires tomorrow' : `Expires in ${days} days`;
+}
+
+/** Why "Create invite" is unavailable, and when it opens. */
+export function inviteBlockedText(allowance: InviteAllowance): string {
+  const when = allowance.nextAvailableAt
+    ? new Date(allowance.nextAvailableAt * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+    : null;
+  if (allowance.blockedReason === 'ACTIVE_INVITE') {
+    return when
+      ? `You can create your next invite once this one is used up or expires (by ${when}).`
+      : 'You can create your next invite once this one is used up or expires.';
+  }
+  return when ? `You've used this month's invite. Your next one opens on ${when}.` : "You've used this month's invite.";
+}
+
+const peopleText = (n: number) => (n === 1 ? '1 person' : `${n} people`);
+
+export function InviteFriendCard({ userId }: { userId: string; initialCode?: string }) {
   const { showToast } = useOptionalToast();
-  const [code, setCode] = useState<string>(initialCode || '');
-  const [generating, setGenerating] = useState(false);
+  const [invites, setInvites] = useState<InviteSummary[] | null>(null);
+  const [allowance, setAllowance] = useState<InviteAllowance | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [creating, setCreating] = useState(false);
 
-  const ensureCode = async (): Promise<string | null> => {
-    if (code) return code;
-    setGenerating(true);
+  const load = async () => {
     try {
-      const res = await IdentityApi.generateInvite(userId);
-      const next = (res as { code?: string; inviteCode?: string })?.code ?? (res as { inviteCode?: string })?.inviteCode ?? '';
-      if (next) setCode(next);
-      return next || null;
+      const res = (await IdentityApi.listMyInvites()) as { invites?: InviteSummary[]; allowance?: InviteAllowance };
+      setInvites(res.invites ?? []);
+      setAllowance(res.allowance ?? null);
+      setLoadFailed(false);
     } catch {
-      showToast('Could not generate an invite code right now.', 'error');
-      return null;
-    } finally {
-      setGenerating(false);
+      setLoadFailed(true);
     }
   };
 
-  const handleCopy = async () => {
-    const val = await ensureCode();
-    if (!val) return;
+  useEffect(() => {
+    void load();
+  }, [userId]);
+
+  const shareText = (code: string) => `Join me on OneHook using my invite code: ${code} (https://onehook.club/redeem)`;
+
+  const copy = async (code: string) => {
     try {
-      await navigator.clipboard.writeText(val);
-      showToast(`Invite code ${val} copied!`, 'success');
+      await navigator.clipboard.writeText(code);
+      showToast('Invite code copied.', 'success');
     } catch {
-      showToast(`Your invite code: ${val}`, 'info');
+      showToast(`Your invite code: ${code}`, 'info');
     }
   };
 
-  const handleShare = async () => {
-    const val = await ensureCode();
-    if (!val) return;
-    const shareText = `Join me on OneHook using my invite code: ${val} (https://onehook.club/redeem)`;
+  const share = async (code: string) => {
     if (typeof navigator.share === 'function') {
       try {
-        await navigator.share({ title: 'Join me on OneHook', text: shareText });
+        await navigator.share({ title: 'Join me on OneHook', text: shareText(code) });
         return;
       } catch {
-        /* fallback to copy */
+        /* cancelled or unsupported: copy instead */
       }
     }
     try {
-      await navigator.clipboard.writeText(shareText);
-      showToast('Invite link copied to clipboard.', 'success');
+      await navigator.clipboard.writeText(shareText(code));
+      showToast('Invite copied. Paste it to share.', 'success');
     } catch {
-      showToast(`Invite code: ${val}`, 'info');
+      showToast(`Invite code: ${code}`, 'info');
+    }
+  };
+
+  const create = async () => {
+    setCreating(true);
+    try {
+      const res = (await IdentityApi.generateInvite(userId)) as { inviteCode?: string };
+      await load();
+      if (res.inviteCode) showToast('Invite created. Share it with someone thoughtful.', 'success');
+    } catch (err) {
+      await load();
+      showToast(errorMessage(err, 'Could not create an invite right now.'), 'error');
+    } finally {
+      setCreating(false);
     }
   };
 
   return (
-    <div className="bg-surface-card border border-border rounded-2xl p-5 flex items-center justify-between gap-4 flex-wrap text-text">
-      <div className="flex items-start gap-3 min-w-0">
+    <section
+      aria-labelledby="invites-title"
+      className="bg-surface-card border border-border rounded-2xl p-5 space-y-4 text-text"
+    >
+      <div className="flex items-start gap-3">
         <span className="w-10 h-10 rounded-xl bg-accent/10 text-accent flex items-center justify-center shrink-0">
           <Gift className={ICON_SECTION.header.icon} aria-hidden="true" />
         </span>
-        <div className="min-w-0">
-          <h3 className="text-sm font-bold text-text">Invite a friend</h3>
+        <div className="min-w-0 flex-1">
+          <h3 id="invites-title" className="text-sm font-bold text-text">
+            Invite a friend
+          </h3>
           <p className="text-xs text-text-secondary">
-            {code ? `Code: ${code}` : 'OneHook is invite-gated. Share an invite with someone thoughtful.'}
+            {allowance
+              ? `One invite a month. Each lets ${peopleText(allowance.usesPerInvite)} join on your plan and lasts ${allowance.validityDays} days.`
+              : 'OneHook is invite-only. Share an invite with someone thoughtful.'}
           </p>
         </div>
       </div>
 
-      <div className="flex items-center gap-2 shrink-0">
+      {loadFailed ? (
+        <p role="alert" className="text-xs text-text-secondary">
+          Couldn't load your invites.{' '}
+          <button
+            type="button"
+            onClick={() => void load()}
+            data-track-exempt="duplicate: retry of the invite list load; no new user intent"
+            className="underline font-semibold cursor-pointer"
+          >
+            Try again
+          </button>
+        </p>
+      ) : null}
+
+      {invites && invites.length > 0 ? (
+        <ul className="space-y-2" aria-label="Your invites">
+          {invites.map((inv) => {
+            const used = inv.status === 'USED';
+            const soon = inv.status === 'EXPIRING_SOON';
+            const tone = used
+              ? 'border-green-500/40 bg-green-500/5'
+              : soon
+                ? 'border-red-500/50 bg-red-500/5'
+                : 'border-border bg-surface';
+            const badge = used
+              ? { text: 'Used', cls: 'bg-green-500/15 text-green-700 dark:text-green-400' }
+              : soon
+                ? { text: 'Expiring soon', cls: 'bg-red-500/15 text-red-700 dark:text-red-400' }
+                : { text: 'Active', cls: 'bg-accent/10 text-accent' };
+            return (
+              <li key={inv.inviteCode} className={`rounded-xl border p-3 space-y-2 ${tone}`} data-invite-status={inv.status}>
+                <div className="flex items-center justify-between gap-2">
+                  <code className="text-xs font-mono truncate min-w-0" title={inv.inviteCode}>
+                    {inv.inviteCode}
+                  </code>
+                  <span className={`text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full shrink-0 ${badge.cls}`}>
+                    {badge.text}
+                  </span>
+                </div>
+                <p className="text-xs text-text-secondary">
+                  {used
+                    ? `All ${inv.maxUses} used`
+                    : `${inv.usedCount} of ${inv.maxUses} used · ${inviteExpiryText(inv.expiresAt)}`}
+                </p>
+                {!used ? (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void copy(inv.inviteCode)}
+                      {...trackProps(UiElement.PROFILE_INVITE_CODE_COPY)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-surface hover:bg-surface-hover text-xs font-semibold cursor-pointer"
+                    >
+                      <Copy className={ICON_SECTION.section.actionIcon} aria-hidden="true" /> Copy
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void share(inv.inviteCode)}
+                      {...trackProps(UiElement.PROFILE_INVITE_CODE_SHARE)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-accent text-bg text-xs font-semibold hover:opacity-90 cursor-pointer"
+                    >
+                      <Share2 className={ICON_SECTION.section.actionIcon} aria-hidden="true" /> Share
+                    </button>
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+
+      {allowance?.canGenerate ? (
         <button
           type="button"
-          disabled={generating}
-          onClick={() => void handleCopy()}
-          // TODO(telemetry-parity): switch to UiElement.PROFILE_INVITE_CODE_COPY once enabled on web.
-          data-track-exempt="disabled: pending telemetry web parity enablement for profile.invite_code_copy"
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-surface hover:bg-surface-hover text-xs font-semibold cursor-pointer"
+          disabled={creating}
+          onClick={() => void create()}
+          {...trackProps(UiElement.PROFILE_INVITE_CREATE)}
+          className="w-full py-2.5 px-4 rounded-xl bg-accent text-bg text-xs font-semibold hover:opacity-90 disabled:opacity-50 cursor-pointer"
         >
-          <Copy className={ICON_SECTION.section.actionIcon} /> {code ? 'Copy' : generating ? 'Getting…' : 'Get code'}
+          {creating ? 'Creating…' : "Create this month's invite"}
         </button>
-        <button
-          type="button"
-          disabled={generating}
-          onClick={() => void handleShare()}
-          // TODO(telemetry-parity): switch to UiElement.PROFILE_INVITE_CODE_SHARE once enabled on web.
-          data-track-exempt="disabled: pending telemetry web parity enablement for profile.invite_code_share"
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-accent text-bg text-xs font-semibold hover:opacity-90 cursor-pointer"
-        >
-          <Share2 className={ICON_SECTION.section.actionIcon} /> Share
-        </button>
-      </div>
-    </div>
+      ) : allowance ? (
+        <p className="text-xs text-text-secondary">{inviteBlockedText(allowance)}</p>
+      ) : null}
+    </section>
   );
 }
 

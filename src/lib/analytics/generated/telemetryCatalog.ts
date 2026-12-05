@@ -1,16 +1,16 @@
 // GENERATED FILE - DO NOT EDIT.
-// telemetry-integrity: sha256 a5cb086271ba16241913c8c7d317150a6740073b8d825224b9b997bfbea96d98
+// telemetry-integrity: sha256 6a8a24c15e3d7150d25c3a2643ef70f47840c9511b386ea9ed700b9d42654c69
 // Source of truth: OneHookBackend/packages/telemetry/src/catalog.ts
 // Regenerate: (OneHookBackend) npm run telemetry:generate && npm run telemetry:sync.
 // iOS / Android copies: pulled from onehook-api-client (telemetry/) by OneHookPlatform scripts/sync-api-specs.mjs.
-// Catalog version 1.36.0, hash 928b04cc989a8353.
+// Catalog version 1.36.0, hash 88d8a32b4af12cc9.
 //
 // HARD RULE: every user interaction MUST emit ui_interaction with an id from THIS file, and
 // ids are controlled by the backend. Read TELEMETRY_CONTRACT.txt (printed by every build).
 /* eslint-disable */
 
 export const TELEMETRY_CATALOG_VERSION = "1.36.0";
-export const TELEMETRY_CATALOG_HASH = "928b04cc989a8353";
+export const TELEMETRY_CATALOG_HASH = "88d8a32b4af12cc9";
 
 /** Every signal type the ingest accepts. */
 export const SignalType = {
@@ -295,9 +295,14 @@ export const UiElement = {
   LOGIN_GOOGLE: "login.google",
   LOGIN_APPLE: "login.apple",
   LOGIN_PASSKEY: "login.passkey",
+  LOGIN_REMEMBERED_ACCOUNT_SWITCH: "login.remembered_account_switch",
+  LOGIN_REMEMBERED_ACCOUNT_FORGET: "login.remembered_account_forget",
   LOGIN_IDENTIFIER_MODE: "login.identifier_mode",
   LOGIN_PASSWORD_MODE: "login.password_mode",
   LOGIN_FORGOT_PASSWORD: "login.forgot_password",
+  LOGIN_SAVED_PASSWORD: "login.saved_password",
+  LOGIN_SAVED_IDENTIFIER: "login.saved_identifier",
+  LOGIN_CHANGE_IDENTIFIER: "login.change_identifier",
   LOGIN_RESEND_CODE: "login.resend_code",
   LOGIN_REDEEM_INVITE: "login.redeem_invite",
   LOGIN_CLOSE: "login.close",
@@ -568,6 +573,7 @@ export const UiElement = {
   PROFILE_PHOTO_OPEN: "profile.photo_open",
   PROFILE_VERIFY_IDENTITY: "profile.verify_identity",
   PROFILE_SHARE_INVITE: "profile.share_invite",
+  PROFILE_INVITE_CREATE: "profile.invite_create",
   PROFILE_INVITE_CODE_COPY: "profile.invite_code_copy",
   PROFILE_WALLET_TILE: "profile.wallet_tile",
   PROFILE_INVITE_CODE_SHARE: "profile.invite_code_share",
@@ -700,13 +706,18 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "landing.demo_interact": { screen: "LANDING", kind: "button", actions: ["tap"], values: ["opener_shuffle", "relationship_mode", "how_it_works_prev", "how_it_works_next", "how_it_works_step", "mascot_video", "mascot", "science_chapter", "science_signal_kind", "science_signal_send", "science_tab", "science_swipe", "science_erasure"], platforms: ["web"] },
   "landing.chatbot_widget": { screen: "LANDING", kind: "button", actions: ["tap"], values: ["open", "close", "fullscreen", "start", "send"], platforms: ["web"] },
   "landing.notice_retry": { screen: "LANDING", kind: "button", actions: ["tap"], values: null, platforms: ["web"] },
-  "login.submit": { screen: "LOGIN", kind: "button", actions: ["submit"], values: ["request_otp", "verify_otp", "password", "reset_password"], platforms: ["web", "ios", "android"] },
+  "login.submit": { screen: "LOGIN", kind: "button", actions: ["submit"], values: ["sign_in", "request_otp", "verify_otp", "password", "reset_password"], platforms: ["web", "ios", "android"] },
   "login.google": { screen: "LOGIN", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
   "login.apple": { screen: "LOGIN", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios"] },
-  "login.passkey": { screen: "LOGIN", kind: "button", actions: ["tap"], values: null, platforms: ["ios"] },
+  "login.passkey": { screen: "LOGIN", kind: "button", actions: ["tap"], values: ["identifier", "remembered", "discoverable"], platforms: ["web", "ios"] },
+  "login.remembered_account_switch": { screen: "LOGIN", kind: "menu_item", actions: ["tap"], values: null, platforms: ["web", "ios"] },
+  "login.remembered_account_forget": { screen: "LOGIN", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios"] },
   "login.identifier_mode": { screen: "LOGIN", kind: "toggle", actions: ["toggle"], values: ["phone", "email", "username"], platforms: ["web", "ios", "android"] },
-  "login.password_mode": { screen: "LOGIN", kind: "toggle", actions: ["toggle"], values: ["password", "otp"], platforms: ["web", "ios", "android"] },
+  "login.password_mode": { screen: "LOGIN", kind: "toggle", actions: ["toggle"], values: ["password", "otp"], platforms: ["android"] },
   "login.forgot_password": { screen: "LOGIN", kind: "link", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
+  "login.saved_password": { screen: "LOGIN", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios"] },
+  "login.saved_identifier": { screen: "LOGIN", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios"] },
+  "login.change_identifier": { screen: "LOGIN", kind: "link", actions: ["tap"], values: null, platforms: ["web", "ios"] },
   "login.resend_code": { screen: "LOGIN", kind: "link", actions: ["tap"], values: null, platforms: ["web", "ios"] },
   "login.redeem_invite": { screen: "LOGIN", kind: "link", actions: ["tap"], values: null, platforms: ["web", "ios"] },
   "login.close": { screen: "LOGIN", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
@@ -977,9 +988,10 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "profile.photo_open": { screen: "PROFILE", kind: "gesture", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
   "profile.verify_identity": { screen: "PROFILE", kind: "button", actions: ["tap"], values: null, platforms: ["ios", "android"] },
   "profile.share_invite": { screen: "PROFILE", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["ios", "android"] },
-  "profile.invite_code_copy": { screen: "PROFILE", kind: "button", actions: ["tap"], values: null, platforms: ["ios"] },
+  "profile.invite_create": { screen: "PROFILE", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios"] },
+  "profile.invite_code_copy": { screen: "PROFILE", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios"] },
   "profile.wallet_tile": { screen: "PROFILE", kind: "button", actions: ["tap"], values: ["archives", "boosts", "roses"], platforms: ["ios"] },
-  "profile.invite_code_share": { screen: "PROFILE", kind: "button", actions: ["tap"], values: null, platforms: ["ios"] },
+  "profile.invite_code_share": { screen: "PROFILE", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios"] },
   "profile.upgrade_open": { screen: "PROFILE", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["web", "ios", "android"] },
   "profile.mr_onehook_pro_open": { screen: "PROFILE", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["web", "ios", "android"] },
   "profile.unhook": { screen: "PROFILE", kind: "button", actions: ["tap"], values: null, platforms: ["android"] },

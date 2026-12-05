@@ -13,8 +13,14 @@ import { sdkClient } from './sdk-client';
  */
 export const IdentityApi = {
   // --- Invites ---
-  generateInvite: async (referrerId: string, maxUses?: number) => {
-    return sdkClient.generateInvite({ referrerId, maxUses });
+  /** This month's invite (docs/invites.md): its uses come from the member's plan. 409 when not allowed now. */
+  generateInvite: async (referrerId: string) => {
+    return sdkClient.generateInvite({ referrerId });
+  },
+
+  /** The member's invites still within their validity, and whether they can create one now. */
+  listMyInvites: async () => {
+    return sdkClient.listMyInvites({});
   },
 
   validateInvite: async (inviteCode: string) => {

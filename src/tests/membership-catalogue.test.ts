@@ -26,13 +26,14 @@ describe('membership catalogue — mirrors onehook-api-client', () => {
   it('has exactly the SDK tiers in SDK order, with SDK display names and ceilings', () => {
     expect(
       MEMBERSHIP_TIERS.map(
-        ({ wire, displayName, maxConnections, archivePlanAllowance, archiveValidityDays, includesMrOneHookPro }) => ({
+        ({ wire, displayName, maxConnections, archivePlanAllowance, archiveValidityDays, includesMrOneHookPro, inviteUses }) => ({
           wire,
           displayName,
           maxConnections,
           archivePlanAllowance,
           archiveValidityDays,
           includesMrOneHookPro,
+          inviteUses,
         }),
       ),
     ).toEqual(SUBSCRIPTION_TIERS.map((t) => ({ ...t })));

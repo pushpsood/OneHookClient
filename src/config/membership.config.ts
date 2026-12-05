@@ -75,6 +75,8 @@ export interface MembershipTier extends TierCopy {
   readonly archiveValidityDays: number;
   /** The membership includes Mr OneHook Pro (from the SDK); such members are never sold Pro. */
   readonly includesMrOneHookPro: boolean;
+  /** People one invite generated on this tier admits (docs/invites.md). Identity is authoritative. */
+  readonly inviteUses: number;
   /**
    * Display name of the tier this one builds on (the next-lower tier in SDK order). Cards render
    * "Everything in X, plus …" instead of repeating the lower tier's benefits.
@@ -162,6 +164,7 @@ export const MEMBERSHIP_TIERS: readonly MembershipTier[] = SUBSCRIPTION_TIERS.ma
   archivePlanAllowance: info.archivePlanAllowance,
   archiveValidityDays: info.archiveValidityDays,
   includesMrOneHookPro: info.includesMrOneHookPro,
+  inviteUses: info.inviteUses,
   inheritsFrom: i > 0 ? SUBSCRIPTION_TIERS[i - 1].displayName : undefined,
 }));
 
