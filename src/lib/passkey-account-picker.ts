@@ -1,13 +1,17 @@
 /**
- * "Use a different passkey": find out which account a passkey belongs to without the member typing
- * anything.
+ * "Use a different passkey" (and "Use a Passkey" with nothing typed): find out which account a
+ * passkey belongs to without the member typing anything.
  *
- * Cognito's passkey sign-in needs a username first, so this runs a discoverable WebAuthn assertion
- * (empty `allowCredentials`) whose only purpose is to let the member pick a passkey; its `userHandle`
- * names the account (see {@link resolvePasskeyAccount}). The assertion is NOT a sign-in: its challenge
- * is random, and its signature is never sent anywhere. The real, Cognito-verified sign-in is a second
- * prompt (`loginWithPasskey(username)`).
+ * Cognito's passkey sign-in needs the account's Cognito username first, so this runs a discoverable
+ * WebAuthn assertion (empty `allowCredentials`) whose only purpose is to let the member pick a
+ * passkey; its `userHandle` is the account's `sub` as UTF-8 text (see {@link resolvePasskeyAccount}),
+ * which a remembered account or `POST /identity/auth/passkey-account` maps to the username
+ * ({@link findPasskeyAccount}). The assertion is NOT a sign-in: its challenge is random, and its
+ * signature is never sent anywhere. The real, Cognito-verified sign-in is a second prompt
+ * (`loginWithPasskey(username)`), started by a tap on "Continue as … with your passkey".
  */
+import { IdentityApi } from '../api/identity';
+import { errorMessage, errorStatus } from './api-errors';
 import {
   resolvePasskeyAccount,
   userHandleToBase64Url,
@@ -17,6 +21,12 @@ import {
 
 /** OneHook's Cognito passkeys belong to this relying party on every stage (see local-dev.ts). */
 export const PASSKEY_RP_ID = 'onehook.club';
+
+/**
+ * The least time between the account-choosing prompt ending and the sign-in prompt starting: some
+ * browsers drop a WebAuthn request that starts while the previous sheet is still closing.
+ */
+export const PASSKEY_PROMPT_GAP_MS = 600;
 
 export class PasskeyPickerUnavailableError extends Error {
   constructor() {
@@ -32,6 +42,12 @@ interface PickerDeps {
 
 const defaultRandom = (length: number) => globalThis.crypto.getRandomValues(new Uint8Array(length));
 
+/** The chosen passkey: which account it names, its user handle and credential id (both base64url). */
+export type PasskeyChoice = PasskeyAccountResolution & {
+  userHandle: string | null;
+  credentialId: string | null;
+};
+
 /**
  * Asks the member to choose a passkey and resolves the account it belongs to. Throws the browser's
  * error (e.g. NotAllowedError when they cancel) and {@link PasskeyPickerUnavailableError} when the
@@ -40,7 +56,7 @@ const defaultRandom = (length: number) => globalThis.crypto.getRandomValues(new 
 export async function choosePasskeyAccount(
   remembered: readonly RememberedAccount[],
   deps: PickerDeps = {}
-): Promise<PasskeyAccountResolution> {
+): Promise<PasskeyChoice> {
   const credentials =
     deps.credentials ?? (typeof navigator !== 'undefined' ? navigator.credentials : undefined);
   if (!credentials?.get) throw new PasskeyPickerUnavailableError();
@@ -55,13 +71,83 @@ export async function choosePasskeyAccount(
     },
   })) as PublicKeyCredential | null;
 
-  const userHandle = (assertion?.response as AuthenticatorAssertionResponse | undefined)?.userHandle;
-  // Only the user handle is read; the signature and authenticator data are discarded here.
-  return resolvePasskeyAccount(userHandle ? userHandleToBase64Url(userHandle) : null, remembered);
+  // Only the user handle and credential id are read; the signature and authenticator data are
+  // discarded here.
+  const rawHandle = (assertion?.response as AuthenticatorAssertionResponse | undefined)?.userHandle;
+  const userHandle = rawHandle ? userHandleToBase64Url(rawHandle) : null;
+  const credentialId = assertion?.rawId ? userHandleToBase64Url(assertion.rawId) : null;
+  return { ...resolvePasskeyAccount(userHandle, remembered), userHandle, credentialId };
+}
+
+/** The account a chosen passkey signs in to, for "Continue as <label> with your passkey". */
+export interface PasskeySignInTarget {
+  /** Cognito username, the USERNAME for the passkey sign-in. */
+  username: string;
+  /** The account id (`sub`), when known. */
+  sub: string | null;
+  /** The remembered account's masked phone (or name); empty for an account this browser doesn't know. */
+  label: string;
+  account?: RememberedAccount;
+  /** The passkey's WebAuthn user handle (base64url). */
+  userHandle: string | null;
+}
+
+export type PasskeyAccountLookup =
+  | { kind: 'found'; target: PasskeySignInTarget }
+  /** No account has this passkey's `sub` any more (404): the account was deleted. */
+  | { kind: 'deleted' }
+  /** The passkey carries no OneHook account id. */
+  | { kind: 'unknown' }
+  | { kind: 'error'; message: string };
+
+type ResolveAccount = (userHandle: string) => Promise<{ signInUsername?: string | null }>;
+
+/**
+ * The Cognito username for a chosen passkey: a remembered account's (no network call), else
+ * `POST /identity/auth/passkey-account` with the decoded `sub`. Never throws.
+ */
+export async function findPasskeyAccount(
+  choice: PasskeyChoice,
+  resolveAccount: ResolveAccount = (userHandle) => IdentityApi.resolvePasskeyAccount(userHandle)
+): Promise<PasskeyAccountLookup> {
+  if (choice.kind === 'remembered') {
+    const { account } = choice;
+    return {
+      kind: 'found',
+      target: {
+        username: choice.username,
+        sub: account.sub,
+        label: account.maskedPhone ?? account.displayName ?? choice.username,
+        account,
+        userHandle: choice.userHandle,
+      },
+    };
+  }
+  if (choice.kind === 'unknown') return { kind: 'unknown' };
+  try {
+    const response = await resolveAccount(choice.sub);
+    const username = typeof response?.signInUsername === 'string' ? response.signInUsername.trim() : '';
+    if (!username) return { kind: 'error', message: PASSKEY_SIGN_IN_COPY.lookupFailed };
+    return {
+      kind: 'found',
+      // The Cognito username is an opaque id, never shown: an account this browser doesn't know has no label.
+      target: { username, sub: choice.sub, label: '', userHandle: choice.userHandle },
+    };
+  } catch (err) {
+    if (errorStatus(err) === 404) return { kind: 'deleted' };
+    return { kind: 'error', message: errorMessage(err, PASSKEY_SIGN_IN_COPY.lookupFailed) };
+  }
 }
 
 export const PASSKEY_SIGN_IN_COPY = {
   twoPrompts: 'You’ll confirm twice: once to choose the account, once to sign in.',
+  /** "Use a Passkey" for a typed identifier whose account Cognito offers no passkey for. */
+  noPasskeyForAccount: 'No passkey for this account. Tap Sign in for a code, or use your password.',
+  /** The chosen passkey's account id is unknown to the backend (404). */
+  deletedAccount: 'This passkey belongs to a OneHook account that no longer exists. Sign in another way.',
+  lookupFailed: 'We couldn’t find the account for this passkey. Try again, or sign in another way below.',
+  /** The tap that starts the second (sign-in) prompt. */
+  continueWithPasskey: (label: string) => (label ? `Continue as ${label} with your passkey` : 'Continue with your passkey'),
   unknownAccount:
     'We couldn’t tell which account this passkey belongs to. Enter your phone number, then tap Use a Passkey.',
   cancelled: 'No passkey was used. Try again, or sign in another way below.',

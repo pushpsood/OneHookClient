@@ -22,8 +22,11 @@ import {
 
 interface Props {
   label?: string;
-  /** Reports the E.164 value and whether it is currently complete. */
-  onChange: (value: { e164: string; isValid: boolean }) => void;
+  /**
+   * Reports the E.164 value, whether it is currently complete, and whether the number box is empty
+   * (no digits typed; `e164` is then the calling code alone).
+   */
+  onChange: (value: { e164: string; isValid: boolean; isEmpty: boolean }) => void;
   /** Seeds the control from a stored number, selecting the matching country. */
   initialE164?: string;
   disabled?: boolean;
@@ -71,7 +74,7 @@ export function PhoneNumberInput({
   const isValid = error === null;
 
   useEffect(() => {
-    onChange({ e164: toE164(digits, country), isValid });
+    onChange({ e164: toE164(digits, country), isValid, isEmpty: digits === '' });
     // `onChange` is intentionally excluded: callers commonly pass an inline lambda, which would make
     // this fire on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps

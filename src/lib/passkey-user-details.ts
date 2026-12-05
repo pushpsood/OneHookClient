@@ -13,6 +13,9 @@
  * - After the account is deleted, {@link signalAccountPasskeysRemoved} tells the password manager that
  *   none of the account's passkeys are accepted any more (`signalAllAcceptedCredentials` with an
  *   empty list), so it hides or removes them.
+ * - When a chosen passkey's account no longer exists (sign-in screen), {@link
+ *   signalUnknownPasskeyCredential} tells the password manager that credential is unknown
+ *   (`signalUnknownCredential`).
  *
  * The signals are fire and forget: feature detected, never thrown, never awaited by the flow that
  * triggers them, and skipped on localhost (the passkeys belong to onehook.club, see local-dev.ts).
@@ -118,6 +121,7 @@ interface SignalApi {
     userId: string;
     allAcceptedCredentialIds: string[];
   }) => Promise<void>;
+  signalUnknownCredential?: (options: { rpId: string; credentialId: string }) => Promise<void>;
 }
 
 export interface SignalDeps {
@@ -200,5 +204,23 @@ export function signalAccountPasskeysRemoved(
     const api = signalApi(deps);
     if (typeof api?.signalAllAcceptedCredentials !== 'function') return undefined;
     return api.signalAllAcceptedCredentials({ rpId: PASSKEY_RP_ID, userId: handle, allAcceptedCredentialIds: [] });
+  });
+}
+
+/**
+ * Tells the password manager that this passkey is not accepted (`PublicKeyCredential
+ * .signalUnknownCredential`), when the account it belongs to no longer exists. `credentialId` is
+ * base64url. Same guards as {@link signalPasskeyUserDetails}. Never rejects; callers don't wait for it.
+ */
+export function signalUnknownPasskeyCredential(
+  credentialId: string | null | undefined,
+  deps: SignalDeps = {}
+): Promise<void> {
+  const id = credentialId ? normalizeUserHandle(credentialId) : '';
+  if (!id) return Promise.resolve();
+  return settle(() => {
+    const api = signalApi(deps);
+    if (typeof api?.signalUnknownCredential !== 'function') return undefined;
+    return api.signalUnknownCredential({ rpId: PASSKEY_RP_ID, credentialId: id });
   });
 }

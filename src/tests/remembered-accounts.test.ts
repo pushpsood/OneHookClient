@@ -276,24 +276,25 @@ describe('"Use a different passkey" account resolution', () => {
     expect(resolvePasskeyAccount(`${HANDLE.replace(/-/g, '+').replace(/_/g, '/')}==`, accounts).kind).toBe('remembered');
   });
 
-  it('2. else the handle decoded as a Cognito username', () => {
+  it("2. else Cognito's handle (the account id) for the backend, never sent to Cognito as a username", () => {
     expect(usernameFromUserHandle(handleOf('8c1f2e3a-1111-2222-3333-444455556666'))).toBe(
       '8c1f2e3a-1111-2222-3333-444455556666'
     );
-    expect(resolvePasskeyAccount(handleOf('someone.else@x'), remembered())).toEqual({
-      kind: 'decoded',
-      username: 'someone.else@x',
+    expect(resolvePasskeyAccount(handleOf('8c1f2e3a-1111-2222-3333-444455556666'), remembered())).toEqual({
+      kind: 'account_id',
+      sub: '8c1f2e3a-1111-2222-3333-444455556666',
     });
+    // Not an account id: no OneHook passkey.
+    expect(resolvePasskeyAccount(handleOf('someone.else@x'), remembered())).toEqual({ kind: 'unknown' });
   });
 
-  it("maps Cognito's handle (the account id) to a remembered account, and never sends an unknown id as a username", () => {
+  it("maps Cognito's handle (the account id) to a remembered account", () => {
     recordSignIn({ username: 'user-jamir', sub: 'd1d3ed5a-50d1-7029-14ba-0ded0c6cc82a', hasPasskey: true }, 2_000);
     const accounts = loadRememberedAccounts();
     expect(resolvePasskeyAccount(handleOf('d1d3ed5a-50d1-7029-14ba-0ded0c6cc82a'), accounts)).toMatchObject({
       kind: 'remembered',
       username: 'user-jamir',
     });
-    expect(resolvePasskeyAccount(handleOf('8c1f2e3a-1111-2222-3333-444455556666'), accounts)).toEqual({ kind: 'unknown' });
   });
 
   it('3. else unknown (random bytes, spaces, too long, or no handle)', () => {
@@ -313,7 +314,12 @@ describe('"Use a different passkey" account resolution', () => {
       },
     });
     const result = await choosePasskeyAccount(remembered(), { credentials: { get } });
-    expect(result).toMatchObject({ kind: 'remembered', username: 'user-asha' });
+    expect(result).toMatchObject({
+      kind: 'remembered',
+      username: 'user-asha',
+      userHandle: HANDLE,
+      credentialId: toBase64Url(new Uint8Array([1, 2, 3])),
+    });
 
     expect(get).toHaveBeenCalledTimes(1);
     const options = get.mock.calls[0][0];

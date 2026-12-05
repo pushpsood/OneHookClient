@@ -13,7 +13,7 @@ import { Seo } from '../common/Seo';
 import { ROUTE_SEO } from '../../config/seo-routes';
 import { SOCIALS } from '../common/socials';
 import { useAppStore } from '../../store/app-store';
-import { normalizeUsername, passwordError, PASSWORD_RULES_COPY } from '../../lib/account-setup';
+import { normalizeUsername, passwordError, PASSWORD_RULES_COPY, usernameFormatError } from '../../lib/account-setup';
 import { UiElement, trackProps, trackScreenView, Screen } from '../../lib/analytics/analytics';
 import { isLocalDevHost } from '../../lib/local-dev';
 import { LocalUnavailableButton } from '../common/LocalUnavailableButton';
@@ -22,16 +22,21 @@ import {
   forgetRememberedAccount,
   loadRememberedAccounts,
   passkeyAccounts,
+  recordSignIn,
   rememberedPasskeyAccountFor,
-  type PasskeyAccountResolution,
   type RememberedAccount,
 } from '../../lib/remembered-accounts';
 import { supportsImmediatePasskey, withImmediateMediation } from '../../lib/passkey-immediate';
 import {
+  PASSKEY_PROMPT_GAP_MS,
   PASSKEY_SIGN_IN_COPY,
   choosePasskeyAccount,
   describePasskeySignInError,
+  findPasskeyAccount,
+  type PasskeyChoice,
+  type PasskeySignInTarget,
 } from '../../lib/passkey-account-picker';
+import { signalUnknownPasskeyCredential } from '../../lib/passkey-user-details';
 import { classifySignInSecret, showsSignInSecretAsCode } from '../../lib/sign-in-secret';
 import { dialCodeDisplay, groupDigits, splitE164 } from '../../lib/phone-numbers';
 import { NEW_PASSWORD_AUTOFILL } from '../../lib/password-autofill';
@@ -66,6 +71,14 @@ const IDENTIFIER_MODES: readonly { mode: IdentifierMode; label: string }[] = [
 
 /** At most this many saved identifiers are suggested under the identifier box. */
 const MAX_SAVED_SUGGESTIONS = 3;
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** What "Use a Passkey" found in the visible identifier box. */
+type TypedPasskeyIdentifier =
+  | { kind: 'empty' }
+  | { kind: 'identifier'; value: string }
+  | { kind: 'invalid'; message: string };
 
 /** A phone number grouped the way it is typed ("+91 81309 28886"); anything else as is. */
 export function displayIdentifier(identifier: string): string {
@@ -122,7 +135,12 @@ export function Login() {
    * selector and per-country length instead.
    */
   const [identifierMode, setIdentifierMode] = useState<IdentifierMode>('phone');
-  const [phone, setPhone] = useState<{ e164: string; isValid: boolean }>({ e164: '', isValid: false });
+  /** `isEmpty`: no digits typed (unknown until the phone input reports, e.g. right after a refill). */
+  const [phone, setPhone] = useState<{ e164: string; isValid: boolean; isEmpty?: boolean }>({
+    e164: '',
+    isValid: false,
+    isEmpty: true,
+  });
   const [phoneTouched, setPhoneTouched] = useState(false);
   /**
    * The identifier actually submitted, kept because later steps (resend, verify, password reset) must
@@ -175,6 +193,12 @@ export function Login() {
   const [forgetOffer, setForgetOffer] = useState<RememberedAccount | null>(null);
   /** Shown when "Use a different passkey" could not tell which account the passkey belongs to. */
   const [passkeyNote, setPasskeyNote] = useState<string | null>(null);
+  /**
+   * The account a passkey chosen in the discoverable picker belongs to: "Continue as <label> with your
+   * passkey" starts the sign-in prompt. It takes a tap rather than starting by itself because Safari
+   * needs a fresh user gesture for the second WebAuthn request and fails it silently otherwise.
+   */
+  const [passkeyContinue, setPasskeyContinue] = useState<PasskeySignInTarget | null>(null);
 
   /**
    * Identifiers this browser has a saved OneHook password for (lib/saved-password.ts), most recent
@@ -289,6 +313,7 @@ export function Login() {
   const handleIdentifierSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setPasskeyContinue(null);
     setLoading(true);
     pendingPasswordSave.current = null;
 
@@ -449,6 +474,7 @@ export function Login() {
     flushSync(() => {
       setError(null);
       setPasskeyNote(null);
+      setPasskeyContinue(null);
       setIdentifierMode(kind);
       if (kind === 'phone') {
         setPhone({ e164: id, isValid: false });
@@ -631,46 +657,100 @@ export function Login() {
     }
   };
 
-  const handlePasskeySignIn = async () => {
+  /**
+   * The identifier in the visible box, for "Use a Passkey": a complete E.164 number on the phone tab,
+   * a valid email on the email tab, a valid username on the username tab. Nothing typed is `empty`;
+   * anything else typed is `invalid`, with the reason.
+   */
+  const typedPasskeyIdentifier = (): TypedPasskeyIdentifier => {
+    if (identifierMode === 'phone') {
+      if (phone.isValid) return { kind: 'identifier', value: phone.e164 };
+      return phone.isEmpty === false
+        ? { kind: 'invalid', message: 'Check your phone number and try again.' }
+        : { kind: 'empty' };
+    }
+    const trimmed = identifier.trim();
+    if (!trimmed) return { kind: 'empty' };
+    if (identifierMode === 'username') {
+      const username = normalizeUsername(trimmed);
+      const invalid = usernameFormatError(username);
+      return invalid ? { kind: 'invalid', message: `Check your username. ${invalid}` } : { kind: 'identifier', value: username };
+    }
+    return EMAIL_PATTERN.test(trimmed)
+      ? { kind: 'identifier', value: trimmed }
+      : { kind: 'invalid', message: 'Check your email address and try again.' };
+  };
+
+  /** Shows a failure inline and as a toast, like the other sign-in errors on this screen. */
+  const showFailure = (message: string) => {
+    setError(message);
+    showToast(message, 'error');
+  };
+
+  const clearPasskeyMessages = () => {
     setError(null);
-    const target = resolveIdentifier();
-    if (!target) {
-      showToast(
-        'Enter the phone number, email, or username tied to your account first, then use Passkey.',
-        'info'
-      );
+    setForgetOffer(null);
+    setPasskeyNote(null);
+    setPasskeyContinue(null);
+  };
+
+  /**
+   * "Use a Passkey". With an identifier in the box: Cognito's first factors for it (nothing is sent);
+   * without WEB_AUTHN an inline note says so, otherwise the passkey sign-in for that identifier (the
+   * browser's sheet, which also offers a passkey on another device). Nothing typed: the discoverable
+   * picker ({@link handleDiscoverablePasskey}). A cancelled prompt shows nothing; any other outcome
+   * shows a message.
+   */
+  const handlePasskeySignIn = async () => {
+    clearPasskeyMessages();
+    const typed = typedPasskeyIdentifier();
+    if (typed.kind === 'empty') {
+      await handleDiscoverablePasskey();
       return;
     }
+    if (typed.kind === 'invalid') {
+      if (identifierMode === 'phone') setPhoneTouched(true);
+      setError(typed.message);
+      return;
+    }
+    const target = typed.value;
     setSubmittedIdentifier(target);
     setLoading(true);
     try {
-      const response = await getCognitoAuth().loginWithPasskey(target);
-      if (isSignedInStep(response)) {
-        setAuthenticated(true);
-        navigate('/auth/setup', { replace: true });
-      } else {
-        throw new Error(
-          'This account cannot sign in with a passkey yet. Enroll a passkey from Settings first, or use another sign-in method.'
+      let factors: string[];
+      try {
+        factors = await getCognitoAuth().getAvailableFirstFactors(target);
+      } catch (err) {
+        const name = (err as { name?: string } | null)?.name;
+        const message = err instanceof Error ? err.message : '';
+        showFailure(
+          name === 'UserNotFoundException' || /User does not exist/i.test(message)
+            ? 'Account not found. Please check your details or sign up.'
+            : message || PASSKEY_SIGN_IN_COPY.failed
         );
-      }
-    } catch (err: any) {
-      if (err?.name === 'NotAllowedError' || err?.name === 'AbortError') {
         return;
       }
-      const message = err instanceof Error ? err.message : 'Passkey sign-in failed.';
-      setError(message);
-      showToast(message, 'error');
+      if (!factors.includes('WEB_AUTHN')) {
+        setPasskeyNote(PASSKEY_SIGN_IN_COPY.noPasskeyForAccount);
+        return;
+      }
+      await signInWithPasskeyAs(target, { quietCancel: true });
     } finally {
       setLoading(false);
     }
   };
 
   /**
-   * Passkey sign-in for an account whose username is already known (a remembered account, or one
-   * resolved from a chosen passkey): one Cognito WEB_AUTHN prompt. A failure is shown, and every other
-   * sign-in method stays available.
+   * Passkey sign-in for an account whose username is already known (a typed identifier, a remembered
+   * account, or one resolved from a chosen passkey): one Cognito WEB_AUTHN prompt. A failure is shown,
+   * and every other sign-in method stays available. `quietCancel`: a cancelled prompt shows nothing
+   * ("Continue as <remembered account>" says no passkey was used). `onSignedIn` runs before the app
+   * becomes signed in.
    */
-  const signInWithPasskeyAs = async (username: string, account?: RememberedAccount) => {
+  const signInWithPasskeyAs = async (
+    username: string,
+    options: { account?: RememberedAccount; quietCancel?: boolean; onSignedIn?: () => void } = {}
+  ) => {
     setError(null);
     setForgetOffer(null);
     setPasskeyNote(null);
@@ -678,6 +758,7 @@ export function Login() {
     try {
       const response = await getCognitoAuth().loginWithPasskey(username);
       if (isSignedInStep(response)) {
+        options.onSignedIn?.();
         setAuthenticated(true);
         navigate('/auth/setup', { replace: true });
         return;
@@ -685,8 +766,12 @@ export function Login() {
       setError(PASSKEY_SIGN_IN_COPY.noPasskey);
     } catch (err) {
       const failure = describePasskeySignInError(err);
+      if (failure.kind === 'cancelled' && options.quietCancel) return;
       setError(failure.message);
-      if (failure.kind === 'not_found' && account) setForgetOffer(account);
+      if (failure.kind === 'not_found') {
+        setPasskeyContinue(null);
+        if (options.account) setForgetOffer(options.account);
+      }
       if (failure.kind !== 'cancelled') showToast(failure.message, 'error');
     } finally {
       setLoading(false);
@@ -694,30 +779,67 @@ export function Login() {
   };
 
   /**
-   * "Use a different passkey": a first, discoverable prompt only picks the account (its user handle
-   * names it; the assertion is never sent anywhere), then {@link signInWithPasskeyAs} signs in.
+   * "Use a different passkey" (and "Use a Passkey" with nothing typed): a first, discoverable prompt
+   * only picks the passkey; its user handle (the account's `sub`) names the account, through a
+   * remembered account or else the backend ({@link findPasskeyAccount}). The assertion is never sent
+   * anywhere. Then "Continue as <label> with your passkey" is offered, at least
+   * {@link PASSKEY_PROMPT_GAP_MS} after the first prompt ended, and its tap starts the sign-in prompt.
    */
-  const handleDifferentPasskey = async () => {
-    setError(null);
-    setForgetOffer(null);
-    setPasskeyNote(null);
+  const handleDiscoverablePasskey = async () => {
+    clearPasskeyMessages();
     setLoading(true);
-    let choice: PasskeyAccountResolution;
     try {
-      choice = await choosePasskeyAccount(remembered);
-    } catch (err) {
-      setError(describePasskeySignInError(err, 'choose').message);
+      let choice: PasskeyChoice;
+      try {
+        choice = await choosePasskeyAccount(remembered);
+      } catch (err) {
+        const failure = describePasskeySignInError(err, 'choose');
+        if (failure.kind !== 'cancelled') showFailure(failure.message);
+        return;
+      }
+      const chosenAt = Date.now();
+      const found = await findPasskeyAccount(choice);
+      if (found.kind === 'deleted') {
+        void signalUnknownPasskeyCredential(choice.credentialId);
+        showFailure(PASSKEY_SIGN_IN_COPY.deletedAccount);
+        return;
+      }
+      if (found.kind === 'unknown') {
+        setIdentifierMode('phone');
+        setPasskeyNote(PASSKEY_SIGN_IN_COPY.unknownAccount);
+        return;
+      }
+      if (found.kind === 'error') {
+        showFailure(found.message);
+        return;
+      }
+      const wait = PASSKEY_PROMPT_GAP_MS - (Date.now() - chosenAt);
+      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+      setPasskeyContinue(found.target);
+    } finally {
       setLoading(false);
-      return;
     }
-    if (choice.kind === 'unknown') {
-      setIdentifierMode('phone');
-      setPasskeyNote(PASSKEY_SIGN_IN_COPY.unknownAccount);
-      setLoading(false);
-      return;
-    }
-    await signInWithPasskeyAs(choice.username, choice.kind === 'remembered' ? choice.account : undefined);
   };
+
+  /**
+   * "Continue as <label> with your passkey": the sign-in prompt for the chosen passkey's account. Once
+   * signed in, this browser remembers the account with that passkey's user handle, so "Continue as …"
+   * is offered next time.
+   */
+  const continueWithChosenPasskey = (target: PasskeySignInTarget) =>
+    signInWithPasskeyAs(target.username, {
+      account: target.account,
+      quietCancel: true,
+      onSignedIn: () => {
+        if (!target.sub) return;
+        recordSignIn({
+          username: target.username,
+          sub: target.sub,
+          hasPasskey: true,
+          passkeyUserHandle: target.userHandle ?? undefined,
+        });
+      },
+    });
 
   const forgetAccount = (account: RememberedAccount) => {
     setRemembered(forgetRememberedAccount(account.sub));
@@ -735,7 +857,10 @@ export function Login() {
       <div className="space-y-1">
         <button
           type="button"
-          onClick={() => void signInWithPasskeyAs(account.username, account)}
+          onClick={() => {
+            setPasskeyContinue(null);
+            void signInWithPasskeyAs(account.username, { account });
+          }}
           disabled={loading}
           {...trackProps(UiElement.LOGIN_PASSKEY, { value: 'remembered' })}
           className={`w-full px-4 rounded flex items-center gap-3 text-left transition-opacity disabled:opacity-50 disabled:cursor-not-allowed ${
@@ -815,7 +940,7 @@ export function Login() {
     pendingPasswordSave.current = null;
     setStep('IDENTIFIER');
     setIdentifier('');
-    setPhone({ e164: '', isValid: false });
+    setPhone({ e164: '', isValid: false, isEmpty: true });
     setSubmittedIdentifier('');
     setPhoneTouched(false);
     setPassword('');
@@ -898,6 +1023,22 @@ export function Login() {
 
             {step === 'IDENTIFIER' ? (
               <>
+                {passkeyContinue && (
+                  <button
+                    type="button"
+                    autoFocus
+                    onClick={() => void continueWithChosenPasskey(passkeyContinue)}
+                    disabled={loading}
+                    {...trackProps(UiElement.LOGIN_PASSKEY, { value: 'discoverable' })}
+                    className="w-full px-4 py-4 rounded flex items-center gap-3 text-left bg-accent text-white hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <Fingerprint className="w-5 h-5 shrink-0" aria-hidden="true" />
+                    <span className="min-w-0 flex-1 text-xs font-black uppercase tracking-[0.2em] break-all">
+                      {PASSKEY_SIGN_IN_COPY.continueWithPasskey(passkeyContinue.label)}
+                    </span>
+                  </button>
+                )}
+
                 {/* Passkeys can't run on localhost (lib/local-dev.ts), so the shortcut is not offered there. */}
                 {!localDev && lastUsedAccount && (
                   <div className="space-y-3" data-testid="remembered-accounts">
@@ -1050,6 +1191,7 @@ export function Login() {
                         setIdentifierMode(mode);
                         setError(null);
                         setPasskeyNote(null);
+                        setPasskeyContinue(null);
                       }}
                       disabled={identifierMode === mode}
                       aria-pressed={identifierMode === mode}
@@ -1171,9 +1313,11 @@ export function Login() {
                 ) : (
                   <button
                     type="button"
-                    onClick={handlePasskeySignIn}
+                    onClick={() => void handlePasskeySignIn()}
                     disabled={loading}
-                    {...trackProps(UiElement.LOGIN_PASSKEY, { value: 'identifier' })}
+                    {...trackProps(UiElement.LOGIN_PASSKEY, {
+                      value: typedPasskeyIdentifier().kind === 'empty' ? 'discoverable' : 'identifier',
+                    })}
                     className="w-full py-3 border border-border text-text text-xs font-bold uppercase tracking-[0.3em] rounded hover:bg-surface-hover transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
                   >
                     <Fingerprint className="w-4 h-4 text-accent" /> Use a Passkey
@@ -1191,7 +1335,7 @@ export function Login() {
                   <div className="space-y-1">
                     <button
                       type="button"
-                      onClick={() => void handleDifferentPasskey()}
+                      onClick={() => void handleDiscoverablePasskey()}
                       disabled={loading}
                       aria-describedby="different-passkey-hint"
                       {...trackProps(UiElement.LOGIN_PASSKEY, { value: 'discoverable' })}

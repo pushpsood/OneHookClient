@@ -297,6 +297,8 @@ describe('Profile Hub, Settings & Security end-to-end flows', () => {
     const passkeySpy = vi.fn().mockResolvedValue({ isSignedIn: true, nextStep: { signInStep: 'DONE' } });
     vi.spyOn(cognitoMod, 'getCognitoAuth').mockReturnValue({
       loginWithPasskey: passkeySpy,
+      // "Use a Passkey" asks Cognito's first factors for the typed identifier first.
+      getAvailableFirstFactors: vi.fn().mockResolvedValue(['PASSWORD', 'WEB_AUTHN']),
     } as never);
 
     render(wrap(<Login />));

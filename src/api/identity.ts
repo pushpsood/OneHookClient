@@ -50,6 +50,16 @@ export const IdentityApi = {
     return sdkClient.authSocial({ provider, token, ...(authorizationCode ? { authorizationCode } : {}) });
   },
 
+  /**
+   * `POST /identity/auth/passkey-account` (public): the Cognito username (`signInUsername`) to start a
+   * passkey sign-in with, for a passkey's WebAuthn user handle decoded as UTF-8 text (the account's
+   * `sub`). Cognito does not accept the `sub` as USERNAME. 404 when no account has that `sub` (the
+   * account was deleted), 400 when it is not a UUID.
+   */
+  resolvePasskeyAccount: async (userHandle: string) => {
+    return sdkClient.resolvePasskeyAccount({ userHandle });
+  },
+
   linkSocial: async (provider: 'APPLE' | 'GOOGLE', identityToken: string) => {
     return sdkClient.linkSocial({ provider, identityToken });
   },

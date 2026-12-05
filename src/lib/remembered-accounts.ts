@@ -229,13 +229,16 @@ export function usernameFromUserHandle(userHandle: string): string | null {
 
 export type PasskeyAccountResolution =
   | { kind: 'remembered'; username: string; account: RememberedAccount }
-  | { kind: 'decoded'; username: string }
+  /** Not remembered here: the backend maps this account id to its Cognito username. */
+  | { kind: 'account_id'; sub: string }
   | { kind: 'unknown' };
 
 /**
- * Which account a passkey belongs to, from the user handle of a discoverable assertion: (1) a
- * remembered account with that handle, else (2) the handle decoded as a Cognito username, else (3)
- * unknown, and the member is asked for their phone number.
+ * Which account a passkey belongs to, from the user handle of a discoverable assertion. Cognito's
+ * passkey user handle is the account id (`sub`) as UTF-8 text, and Cognito does not accept the `sub`
+ * as USERNAME. So: (1) a remembered account with that handle or `sub`, else (2) the account id, for
+ * `POST /identity/auth/passkey-account` to resolve, else (3) unknown (no handle, or not an account
+ * id), and the member is asked for their phone number.
  */
 export function resolvePasskeyAccount(
   userHandle: string | null,
@@ -247,12 +250,12 @@ export function resolvePasskeyAccount(
   if (account) return { kind: 'remembered', username: account.username, account };
   const decoded = usernameFromUserHandle(handle);
   if (!decoded) return { kind: 'unknown' };
-  // Cognito's passkey user handle is the account id (`sub`). A remembered account with that id maps
-  // to its username; an unknown id is NOT a username (InitiateAuth answers "User does not exist").
+  // A remembered account with that id maps to its username; an unknown id is NOT a username
+  // (InitiateAuth treats it as an unknown account), so the backend resolves it.
   const bySub = accounts.find((a) => a.sub === decoded || a.username === decoded);
   if (bySub) return { kind: 'remembered', username: bySub.username, account: bySub };
-  if (ACCOUNT_ID.test(decoded)) return { kind: 'unknown' };
-  return { kind: 'decoded', username: decoded };
+  if (ACCOUNT_ID.test(decoded)) return { kind: 'account_id', sub: decoded };
+  return { kind: 'unknown' };
 }
 
 const ACCOUNT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
