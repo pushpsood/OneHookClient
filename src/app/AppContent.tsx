@@ -634,14 +634,15 @@ export function AppContent() {
           onOpenCreate={() => setIsCreateOpen(true)}
         />
       </div>
+    </div>
 
       {/* The sign-in page's footer (legal links), across the whole width under the sidebar and the
-          content. Desktop only: on a phone the bottom tab bar is there. */}
-      {/* data-call-widget-floor: a minimized call widget stays above the footer. */}
+          content. Desktop only: on a phone the bottom tab bar is there. The main body row closes on
+          the line above (the indentation inside it is off by one level); this sits in the app column.
+          data-call-widget-floor: a minimized call widget stays above the footer. */}
       <div className="hidden md:block shrink-0 relative z-40" data-call-widget-floor="">
         <SiteFooter compact inApp />
       </div>
-    </div>
 
       {/* Modern Instagram Sliding Search Drawer (searches the discovery deck, so matching only) */}
       {matchingOn && (
