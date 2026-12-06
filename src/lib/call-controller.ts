@@ -29,7 +29,7 @@ import {
   type DeviceKind,
   type ScreenShareState,
 } from './call-session';
-import { DEFAULT_SELF_VIEW, type SelfViewPrefs } from './call-video-layout';
+import { DEFAULT_PEER_VIDEO, DEFAULT_SELF_VIEW, type SelfViewPrefs } from './call-video-layout';
 import {
   CaptionSession,
   type CaptionEnginePorts,
@@ -67,7 +67,7 @@ export type ScreenShareNotice = 'declined' | 'timeout';
 /** How long the "declined" / "didn't answer" banner stays up. */
 export const SCREEN_SHARE_NOTICE_MS = 6_000;
 
-export { DEFAULT_SELF_VIEW, type SelfViewPrefs } from './call-video-layout';
+export { DEFAULT_PEER_VIDEO, DEFAULT_SELF_VIEW, type SelfViewPrefs } from './call-video-layout';
 
 /** Immutable snapshot the UI renders. */
 export interface GlobalCallSnapshot {
@@ -91,6 +91,11 @@ export interface GlobalCallSnapshot {
   canSendScreen: boolean;
   /** My own video on the full screen / in the widget, for this call (§6). */
   selfView: SelfViewPrefs;
+  /**
+   * The other person's camera video is shown (§5): one setting for the full screen and the minimized
+   * windows; shown by default, kept for the rest of the call, a new call starts shown.
+   */
+  peerVideo: boolean;
   /** This device's cameras (§8). The menu shows only when there is more than one. */
   cameras: CameraOption[];
   /** The camera in use, when known. */
@@ -202,6 +207,7 @@ export class GlobalCallController {
       peerDevice: null,
       canSendScreen: Boolean(deps.canSendScreen),
       selfView: { ...DEFAULT_SELF_VIEW },
+      peerVideo: DEFAULT_PEER_VIDEO,
       cameras: [],
       cameraId: null,
       lastEndReason: null,
@@ -480,6 +486,15 @@ export class GlobalCallController {
     this.set({ selfView: { ...this.snapshot.selfView, [surface]: visible } });
   }
 
+  /**
+   * Show / hide the other person's camera video for the rest of this call (§5). One setting for the
+   * full screen and the minimized windows. View only: the received tracks and audio are untouched.
+   */
+  setPeerVideo(visible: boolean): void {
+    if (this.snapshot.peerVideo === visible) return;
+    this.set({ peerVideo: visible });
+  }
+
   /** Switch to another camera (§8); the choice holds for the rest of the call. */
   async selectCamera(deviceId: string): Promise<void> {
     const session = this.session;
@@ -637,8 +652,9 @@ export class GlobalCallController {
       screenRequest: null,
       screenShareNotice: null,
       peerDevice: null,
-      // The next call starts from the defaults (§6) with its own camera.
+      // The next call starts from the defaults (§6, §5) with its own camera.
       selfView: { ...DEFAULT_SELF_VIEW },
+      peerVideo: DEFAULT_PEER_VIDEO,
       cameras: [],
       cameraId: null,
       captions: null,

@@ -8,11 +8,13 @@ import {
   type MouseEvent,
   type PointerEvent,
   type ReactNode,
-  type RefObject,
 } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Captions,
   CaptionsOff,
+  Eye,
+  EyeOff,
   Languages,
   Mic,
   MicOff,
@@ -34,6 +36,7 @@ import { peerDeviceLabel } from '../../lib/call-device';
 import { UiElement, trackProps, trackUi, type UiElementId } from '../../lib/analytics/analytics';
 import {
   ControlsVisibilityController,
+  DEFAULT_PEER_VIDEO,
   DEFAULT_PIP_CORNER,
   DEFAULT_SELF_VIEW,
   PIP_MARGIN,
@@ -44,6 +47,7 @@ import {
   controlsMayAutoHide,
   fitRect,
   isTapGesture,
+  isZoomed,
   nearestScreenCorner,
   pipBottomInset,
   pipSizeForAspect,
@@ -57,7 +61,9 @@ import {
   videoAspect,
   type BigFeed,
   type ControlsTimer,
+  type FeedAssignment,
   type FeedView,
+  type PipCorner,
   type PipLayout,
   type PipPlacement,
   type Point,
@@ -316,6 +322,9 @@ function stateLabel(state: CallSessionState, media: CallMedia, reconnecting = fa
 /** Fade + slight slide for the controls / top strip. Reduced motion: no animation. */
 const FADE_TRANSITION =
   'motion-safe:transition motion-safe:duration-300 motion-safe:ease-out motion-reduce:transition-none';
+/** A small window settling into place after a drag (slight overshoot). Reduced motion: none. */
+const SNAP_TRANSITION =
+  'motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-[cubic-bezier(0.34,1.4,0.64,1)] motion-reduce:transition-none';
 
 /** Long side of the small window: larger on a desktop-sized call screen. */
 const PIP_LONG_SIDE_PHONE = 150;
@@ -323,11 +332,77 @@ const PIP_LONG_SIDE_WIDE = 180;
 /** Space around (and between) the two windows of a side-by-side screen share. */
 const SIDE_BY_SIDE_PADDING = 16;
 const SIDE_BY_SIDE_GAP = 16;
-/** The widget's video area fits in this box; the widget is never narrower than its controls. */
+/** The minimized window's video area fits in this box; the window is never narrower than its controls. */
 const WIDGET_VIDEO_MAX_HEIGHT = 220;
-const WIDGET_MIN_WIDTH = 208;
-/** Long side of my own video inside the widget. */
-const WIDGET_SELF_LONG_SIDE = 72;
+const WIDGET_MIN_WIDTH = 256;
+/** Long side of my own camera's separate window while minimized (§3). */
+const MINIMIZED_SELF_LONG_SIDE = 120;
+/** Where the other person's camera window starts while a shared screen is viewed (mine: top-trailing). */
+const DEFAULT_PEER_PIP_CORNER: PipCorner = 'top-leading';
+
+/**
+ * Drag a small window anywhere on the full call screen; released near a corner it snaps there, and it
+ * always stays inside the call area (safe area, top strip and controls kept clear). A press that
+ * barely moves is a tap (left to the window's click handler). `onSettled` runs once per finished drag
+ * with where the window settled.
+ */
+function useSmallWindowDrag(
+  layout: PipLayout,
+  defaultCorner: PipCorner,
+  onSettled?: (settled: PipPlacement, layout: PipLayout) => void
+) {
+  const [placement, setPlacement] = useState<PipPlacement>({ kind: 'corner', corner: defaultCorner });
+  const [dragPos, setDragPos] = useState<Point | null>(null);
+  const drag = useRef<{ id: number; startX: number; startY: number; origin: Point; moved: boolean } | null>(null);
+  const suppressClick = useRef(false);
+  const position = dragPos ?? placementPosition(placement, layout);
+
+  const dropPosition = (d: NonNullable<typeof drag.current>, e: PointerEvent<HTMLElement>): Point =>
+    clampPipPosition({ x: d.origin.x + e.clientX - d.startX, y: d.origin.y + e.clientY - d.startY }, layout);
+
+  const onPointerDown = (e: PointerEvent<HTMLElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.stopPropagation(); // the stage's zoom / pan must not see a press on a small window
+    suppressClick.current = false;
+    drag.current = { id: e.pointerId, startX: e.clientX, startY: e.clientY, origin: position, moved: false };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  };
+  const onPointerMove = (e: PointerEvent<HTMLElement>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    if (!d.moved && isTapGesture(e.clientX - d.startX, e.clientY - d.startY)) return;
+    d.moved = true;
+    setDragPos(dropPosition(d, e));
+  };
+  const onPointerUp = (e: PointerEvent<HTMLElement>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    drag.current = null;
+    if (!d.moved) return; // a tap: the click handler decides
+    suppressClick.current = true;
+    const settled = settlePlacement(dropPosition(d, e), layout);
+    setPlacement(settled);
+    setDragPos(null);
+    onSettled?.(settled, layout);
+  };
+  const onPointerCancel = () => {
+    drag.current = null;
+    setDragPos(null);
+  };
+  /** True (and consumed) when this click only ended a drag. Keyboard activation (detail 0) never is. */
+  const consumeDragClick = (e: MouseEvent<HTMLElement>) => {
+    const swallow = suppressClick.current && e.detail !== 0;
+    suppressClick.current = false;
+    return swallow;
+  };
+  return {
+    placement,
+    position,
+    dragging: dragPos !== null,
+    handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel },
+    consumeDragClick,
+  };
+}
 
 /** The sharer's banner: waiting for an answer, the answer, or what is being shared. */
 function shareBannerText(input: {
@@ -355,20 +430,24 @@ function shareBannerText(input: {
  *
  * VIDEO calls: every video is shown whole (aspect-fit) in a window of its own shape, letterboxed in
  * the space it has, and the viewer can zoom (pinch, trackpad pinch / ctrl+wheel, +/-; 1x-4x), pan and
- * double-tap back to fit. My own camera shows in a small window of its own shape (it can be hidden);
- * tapping the window swaps the two feeds, dragging moves it anywhere and it snaps to a corner when
- * dropped near one. Once the peer's video is showing, the controls and the top strip hide after a
- * few seconds without interaction and a tap on the video toggles them. A received screen share gets
- * the main area with the sharer's camera in the small window, or, on a wide screen, a portrait share
- * sits side by side with their camera.
+ * double-tap back to fit. Zoomed in, the picture uses the whole call area instead of its fitted
+ * window (panning clamped to the picture's edges); the controls and small windows stay above it. My
+ * own camera shows in a small window of its own shape (it can be hidden); tapping the window swaps
+ * the two feeds. The other person's video can be hidden too (one setting with the minimized mode):
+ * their name and initial show instead. Once the peer's video is showing, the controls and the top
+ * strip hide after a few seconds without interaction and a tap on the video toggles them. A received
+ * screen share gets the main area and BOTH cameras stay on screen: the sharer's camera and mine, each
+ * in its own small window (or, on a wide screen, a portrait share sits side by side with their
+ * camera). Every small window can be dragged anywhere and snaps to a corner when dropped near one.
  *
  * MINIMIZE: once the call is ringing, connecting or connected, a Minimize control collapses the
- * surface into a small floating widget (name, duration, a live view of the peer's video or shared
- * screen in its own shape, Mute / my video / Expand / End) so the rest of the app stays usable during
- * the call. It can be dragged anywhere (snapping to corners) and always stays above the chat composer
- * / tab bar. It is the SAME component instance with the SAME root: the main <video> and the remote
- * <audio> stay mounted and only the layout changes, so minimizing never re-binds media, renegotiates
- * or interrupts audio. While minimized the root is a plain labelled region (no aria-modal, nothing
+ * surface into two separate windows at fixed corners so the rest of the app stays usable during the
+ * call: the other person's window at the bottom-left (name, duration, a live view of their video or
+ * shared screen in its own shape, Mute / my video / their video / Expand / End), above the chat
+ * composer / tab bar, and, when shown, my own camera at the top-right below the header. The bottom
+ * window is the SAME component instance with the SAME root: the main <video> and the remote <audio>
+ * stay mounted and only the layout changes, so minimizing never re-binds media, renegotiates or
+ * interrupts audio. While minimized the root is a plain labelled region (no aria-modal, nothing
  * full-screen), so the conversation underneath takes pointer, keyboard and screen-reader input.
  */
 export function InCallScreen({
@@ -388,6 +467,7 @@ export function InCallScreen({
   captions,
   captionsSupported,
   selfView = DEFAULT_SELF_VIEW,
+  peerVideo = DEFAULT_PEER_VIDEO,
   cameras = [],
   cameraId = null,
   onToggleMute,
@@ -401,6 +481,7 @@ export function InCallScreen({
   onDisableCaptions,
   onSelectCaptionLanguage,
   onSetSelfView,
+  onSetPeerVideo,
   onSelectCamera,
   onHangup,
   minimized = false,
@@ -431,6 +512,8 @@ export function InCallScreen({
   captionsSupported: boolean;
   /** My own video on the full screen / in the widget, for this call (§6). */
   selfView?: SelfViewPrefs;
+  /** The other person's camera video is shown, full screen and minimized alike (§5). Default true. */
+  peerVideo?: boolean;
   /** This device's cameras; the camera menu shows when there is more than one (§8). */
   cameras?: CameraOption[];
   cameraId?: string | null;
@@ -446,6 +529,7 @@ export function InCallScreen({
   onDisableCaptions: () => void;
   onSelectCaptionLanguage: (lang: string) => void;
   onSetSelfView?: (surface: keyof SelfViewPrefs, visible: boolean) => void;
+  onSetPeerVideo?: (visible: boolean) => void;
   onSelectCamera?: (deviceId: string) => void;
   onHangup: () => void;
   /** Collapsed into the floating call widget (the call and its media keep running). */
@@ -489,7 +573,6 @@ export function InCallScreen({
   const rootEl = useRef<HTMLDivElement | null>(null);
   const stageEl = useRef<HTMLDivElement | null>(null);
   const controlsEl = useRef<HTMLDivElement | null>(null);
-  const mainWindowEl = useRef<HTMLDivElement | null>(null);
   const setRootRef = useCallback(
     (el: HTMLDivElement | null) => {
       rootEl.current = el;
@@ -530,6 +613,10 @@ export function InCallScreen({
   const onPipAspect = useCallback((aspect: number | null) => {
     if (aspect !== null) setPipAspect(aspect);
   }, []);
+  const [peerPipAspect, setPeerPipAspect] = useState<number | null>(null);
+  const onPeerPipAspect = useCallback((aspect: number | null) => {
+    if (aspect !== null) setPeerPipAspect(aspect);
+  }, []);
   const [selfAspect, setSelfAspect] = useState<number | null>(null);
   const onSelfAspect = useCallback((aspect: number | null) => {
     if (aspect !== null) setSelfAspect(aspect);
@@ -544,16 +631,18 @@ export function InCallScreen({
   const selfCameraOff = cameraOff || Boolean(localStream && !localVideoTrack);
   const localMirrored = shouldMirrorLocal(localVideoTrack?.getSettings?.().facingMode);
   const canSwap = isVideo && !viewingShare && selfView.full;
+  // The other person's camera is on screen: receiving frames and not hidden by the viewer (§5).
+  const peerVideoShown = isVideo && remoteVideoLive && peerVideo;
   const shareLayout =
     !minimized && viewingShare
       ? shareLayoutFor({
           stageWidth: stage.width,
           stageHeight: stage.height,
           shareAspect: mainAspect,
-          peerVideoLive: isVideo && remoteVideoLive,
+          peerVideoLive: peerVideoShown,
         })
       : 'main';
-  const feeds = assignFeeds<MediaStream>({
+  const unzoomedFeeds = assignFeeds<MediaStream>({
     // The widget always shows the peer (or their shared screen). Only the stream bound to the
     // existing <video> elements changes; neither element is remounted.
     bigFeed: canSwap && !minimized ? bigFeed : 'peer',
@@ -564,44 +653,57 @@ export function InCallScreen({
     remoteVideoLive: isVideo && remoteVideoLive,
     localMirrored,
     selfViewVisible: selfView.full,
+    peerVideoVisible: peerVideo,
     shareLayout,
   });
-  const mainShowsMedia = feeds.main.kind === 'share' || feeds.main.kind === 'video';
+  const mainShowsMedia = unzoomedFeeds.main.kind === 'share' || unzoomedFeeds.main.kind === 'video';
 
   // ── Window sizes: each video whole, in a window of its own shape ────────────────────────────────
-  const widgetMaxWidth = typeof window !== 'undefined' && window.innerWidth >= 640 ? 288 : 240;
+  const widgetMaxWidth = typeof window !== 'undefined' && window.innerWidth >= 640 ? 288 : WIDGET_MIN_WIDTH;
   const widgetVideo = fitRect(mainAspect ?? 16 / 9, widgetMaxWidth, WIDGET_VIDEO_MAX_HEIGHT);
   const widgetWidth = mainShowsMedia ? Math.max(WIDGET_MIN_WIDTH, Math.round(widgetVideo.width)) : widgetMaxWidth;
-  let mainWindow: Size;
+  // The main video at 1x, fitted to the whole call area: the zoom's base (§1).
+  const fullFit = fitRect(mainAspect, stage.width, stage.height);
+  let fittedWindow: Size;
   let sideWindow: Size | null = null;
   if (minimized) {
-    mainWindow = widgetVideo;
-  } else if (feeds.side) {
+    fittedWindow = widgetVideo;
+  } else if (unzoomedFeeds.side) {
     const area = {
       width: stage.width - 2 * SIDE_BY_SIDE_PADDING,
       height: stage.height - 2 * SIDE_BY_SIDE_PADDING,
     };
-    [mainWindow, sideWindow] = sideBySideSizes(area, [mainAspect ?? 9 / 16, sideAspect ?? 1], SIDE_BY_SIDE_GAP);
+    [fittedWindow, sideWindow] = sideBySideSizes(area, [mainAspect ?? 9 / 16, sideAspect ?? 1], SIDE_BY_SIDE_GAP);
   } else {
-    mainWindow = fitRect(mainAspect, stage.width, stage.height);
+    fittedWindow = fullFit;
   }
 
   // ── Zoom / pan on the main video (full screen only) ─────────────────────────────────────────────
+  // Zoomed in, the viewport is the WHOLE call area (the stage), not the fitted window.
   const zoomEnabled = !minimized && mainShowsMedia;
+  const main0 = unzoomedFeeds.main;
   const { zoom, handlers: zoomHandlers, consumeGestureClick } = useVideoZoom({
     enabled: zoomEnabled,
-    windowRef: mainWindowEl,
     gestureRef: stageEl,
-    windowSize: mainWindow.width > 0 ? mainWindow : stage,
-    resetKey: `${feeds.main.kind}:${feeds.main.kind === 'share' ? 'share' : feeds.main.who}:${mainShapeEpoch}`,
+    base: fullFit,
+    viewport: stage,
+    resetKey: `${main0.kind}:${main0.kind === 'share' ? 'share' : main0.who}:${mainShapeEpoch}`,
   });
+  const zoomed = zoomEnabled && isZoomed(zoom);
+  // Zoomed, the shared screen takes the whole area: a camera shown beside it moves into its own
+  // small window above the zoomed picture (back beside it on reset).
+  const feeds: FeedAssignment<MediaStream> =
+    zoomed && unzoomedFeeds.side
+      ? { main: unzoomedFeeds.main, pip: unzoomedFeeds.pip, peerPip: unzoomedFeeds.side }
+      : unzoomedFeeds;
+  const mainWindow = zoomed ? fullFit : fittedWindow;
 
   // ── Controls visibility ───────────────────────────────────────────────────────────────────────
   const [focusPinned, setFocusPinned] = useState(false);
   const autoHideAllowed = controlsMayAutoHide({
     isVideo,
     state,
-    peerVideoShowing: remoteVideoLive,
+    peerVideoShowing: peerVideoShown,
     screenShareState,
     screenRequestOpen: Boolean(screenRequest),
     focusWithinControls: focusPinned,
@@ -651,18 +753,15 @@ export function InCallScreen({
     if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocusPinned(false);
   };
 
-  // ── The small window: its shape, and where it sits ─────────────────────────────────────────────
+  // ── The small windows: their shapes, and where they sit ─────────────────────────────────────────
+  const pipLongSide = rootSize.width >= WIDE_STAGE_MIN_WIDTH ? PIP_LONG_SIDE_WIDE : PIP_LONG_SIDE_PHONE;
   const pipShowsVideo = feeds.pip?.kind === 'video' || feeds.pip?.kind === 'share';
-  const pipSize = pipSizeForAspect(
-    pipShowsVideo ? pipAspect : null,
-    rootSize.width >= WIDE_STAGE_MIN_WIDTH ? PIP_LONG_SIDE_WIDE : PIP_LONG_SIDE_PHONE
-  );
+  const pipSize = pipSizeForAspect(pipShowsVideo ? pipAspect : null, pipLongSide);
+  const peerPipSize = pipSizeForAspect(feeds.peerPip?.kind === 'video' ? peerPipAspect : null, pipLongSide);
   const captionsBottom = controlsVisible ? Math.max(controlsSize.height, safe.bottom) : safe.bottom;
-  const layout: PipLayout = {
+  const areaLayout: Omit<PipLayout, 'pipWidth' | 'pipHeight'> = {
     stageWidth: rootSize.width,
     stageHeight: rootSize.height,
-    pipWidth: pipSize.width,
-    pipHeight: pipSize.height,
     margin: PIP_MARGIN,
     topInset: pipTopInset({
       stripVisible: controlsVisible && stripSize.height > 0,
@@ -679,56 +778,24 @@ export function InCallScreen({
     rightInset: safe.right,
     rtl: safe.rtl,
   };
+  const layout: PipLayout = { ...areaLayout, pipWidth: pipSize.width, pipHeight: pipSize.height };
+  const peerPipLayout: PipLayout = { ...areaLayout, pipWidth: peerPipSize.width, pipHeight: peerPipSize.height };
   const measured = rootSize.width > 0 && rootSize.height > 0;
 
-  // Drag to move it anywhere (snaps to a corner when dropped near one), tap to swap.
+  // Every small window: drag to move it anywhere (snaps to a corner when dropped near one). My own
+  // window reports where it settled (call.self_view_move) and a tap on it swaps the feeds.
   const hintId = useId();
-  const [pipPlacement, setPipPlacement] = useState<PipPlacement>({ kind: 'corner', corner: DEFAULT_PIP_CORNER });
-  const [dragPos, setDragPos] = useState<Point | null>(null);
-  const drag = useRef<{ id: number; startX: number; startY: number; origin: Point; moved: boolean } | null>(null);
-  const suppressClick = useRef(false);
-  const pipPos = dragPos ?? placementPosition(pipPlacement, layout);
-
-  const dropPosition = (d: NonNullable<typeof drag.current>, e: PointerEvent<HTMLElement>): Point =>
-    clampPipPosition({ x: d.origin.x + e.clientX - d.startX, y: d.origin.y + e.clientY - d.startY }, layout);
-
-  const onPipPointerDown = (e: PointerEvent<HTMLButtonElement>) => {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    e.stopPropagation(); // the stage's zoom / pan must not see a press on the small window
-    suppressClick.current = false;
-    drag.current = { id: e.pointerId, startX: e.clientX, startY: e.clientY, origin: pipPos, moved: false };
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-  };
-  const onPipPointerMove = (e: PointerEvent<HTMLButtonElement>) => {
-    const d = drag.current;
-    if (!d || d.id !== e.pointerId) return;
-    if (!d.moved && isTapGesture(e.clientX - d.startX, e.clientY - d.startY)) return;
-    d.moved = true;
-    setDragPos(dropPosition(d, e));
-  };
-  const onPipPointerUp = (e: PointerEvent<HTMLButtonElement>) => {
-    const d = drag.current;
-    if (!d || d.id !== e.pointerId) return;
-    drag.current = null;
-    if (!d.moved) return; // a tap: the click handler swaps
-    suppressClick.current = true;
-    const settled = settlePlacement(dropPosition(d, e), layout);
-    setPipPlacement(settled);
-    setDragPos(null);
-    trackUi(UiElement.CALL_SELF_VIEW_MOVE, { value: nearestScreenCorner(placementPosition(settled, layout), layout) });
-  };
-  const onPipPointerCancel = () => {
-    drag.current = null;
-    setDragPos(null);
-  };
+  const ownWindow = useSmallWindowDrag(layout, DEFAULT_PIP_CORNER, (settled, l) =>
+    trackUi(UiElement.CALL_SELF_VIEW_MOVE, { value: nearestScreenCorner(placementPosition(settled, l), l) })
+  );
+  // The other person's camera window (while a shared screen is viewed). call.self_view_move is
+  // defined for MY window only, so its moves are not reported (a gesture exemption).
+  const peerWindow = useSmallWindowDrag(peerPipLayout, DEFAULT_PEER_PIP_CORNER);
+  const pipPos = ownWindow.position;
   const onPipClick = (e: MouseEvent<HTMLButtonElement>) => {
     // A drag ends with a click on the captured element; that is not a tap. Keyboard and
     // screen-reader activation (detail 0) always swap.
-    if (suppressClick.current && e.detail !== 0) {
-      suppressClick.current = false;
-      return;
-    }
-    suppressClick.current = false;
+    if (ownWindow.consumeDragClick(e)) return;
     if (!canSwap) return;
     const next = swapBigFeed(bigFeed);
     setBigFeed(next);
@@ -740,6 +807,7 @@ export function InCallScreen({
   const minimizeRef = useRef<HTMLButtonElement>(null);
   const expandRef = useRef<HTMLButtonElement>(null);
   const widget = useWidgetPlacement(rootEl, minimized, safe);
+  const minimizedSelfSize = pipSizeForAspect(selfAspect, MINIMIZED_SELF_LONG_SIDE);
   // Keyboard focus follows the surface: into the widget on minimize, back to Minimize on expand.
   // (The control that had focus has just been removed, which would otherwise drop focus to <body>.)
   const wasMinimized = useRef(minimized);
@@ -759,23 +827,32 @@ export function InCallScreen({
     // A shared screen is unreadable in the widget: accepting it from there opens the full call.
     onExpand?.();
   };
-  const widgetSelfVisible = isVideo && selfView.widget;
-  const widgetSelfTile =
-    minimized && widgetSelfVisible && localVideoOn && localStream ? (
-      <span
-        className="pointer-events-none block shrink-0 overflow-hidden rounded-lg border border-white/30 bg-neutral-800 shadow"
-        style={pipSizeForAspect(selfAspect, WIDGET_SELF_LONG_SIDE)}
-        data-testid="call-widget-self"
-      >
-        <VideoTile
-          stream={localStream}
-          muted
-          onAspect={onSelfAspect}
-          className={`w-full h-full object-contain ${localMirrored ? '-scale-x-100' : ''}`}
-          label="Your video"
-        />
-      </span>
-    ) : null;
+  // Minimized (§3): my own camera is a SEPARATE window at the top-right (hidden by default). It is
+  // portalled to <body> so it is positioned against the screen, not inside the bottom-left window.
+  const minimizedSelfPos = widget.selfPosition(minimizedSelfSize);
+  const minimizedSelfWindow =
+    minimized && isVideo && selfView.widget && localVideoOn && localStream && typeof document !== 'undefined'
+      ? createPortal(
+          <div
+            className="fixed z-[110] left-0 top-0 overflow-hidden rounded-xl border border-white/30 bg-neutral-800 shadow-2xl motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out motion-reduce:transition-none"
+            style={{
+              width: minimizedSelfSize.width,
+              height: minimizedSelfSize.height,
+              transform: `translate3d(${minimizedSelfPos.x}px, ${minimizedSelfPos.y}px, 0)`,
+            }}
+            data-testid="call-widget-self"
+          >
+            <VideoTile
+              stream={localStream}
+              muted
+              onAspect={onSelfAspect}
+              className={`pointer-events-none w-full h-full object-contain ${localMirrored ? '-scale-x-100' : ''}`}
+              label="Your video"
+            />
+          </div>,
+          document.body
+        )
+      : null;
 
   const pipLabel = feeds.pip && feeds.pip.kind !== 'share' && feeds.pip.who === 'peer' ? `${peerName}'s video` : 'Your video';
   const showNameInStrip = isVideo
@@ -833,13 +910,9 @@ export function InCallScreen({
       ref={setRootRef}
       className={
         minimized
-          ? // Floating widget, placed by useWidgetPlacement (above the composer / tab bar). z-[110]
-            // keeps it above app dialogs and the photo lightbox (z-[100]).
-            `fixed z-[110] left-0 top-0 max-w-[calc(100vw-1.5rem)] flex flex-col overflow-hidden rounded-2xl border border-white/15 bg-neutral-900/95 text-white shadow-2xl backdrop-blur-md ${
-              widget.dragging
-                ? ''
-                : 'motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out motion-reduce:transition-none'
-            }`
+          ? // The other person's window, fixed at the bottom-left by useWidgetPlacement (above the
+            // composer / tab bar). z-[110] keeps it above app dialogs and the photo lightbox (z-[100]).
+            'fixed z-[110] left-0 top-0 max-w-[calc(100vw-1.5rem)] flex flex-col overflow-hidden rounded-2xl border border-white/15 bg-neutral-900/95 text-white shadow-2xl backdrop-blur-md motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out motion-reduce:transition-none'
           : `fixed inset-0 z-[100] flex flex-col overflow-hidden bg-neutral-950 text-white ${
               isVideo ? '' : 'pt-[env(safe-area-inset-top)]'
             }`
@@ -859,6 +932,7 @@ export function InCallScreen({
       data-testid="call-surface"
       data-call-mode={minimized ? 'minimized' : 'full'}
       data-controls-visible={controlsVisible ? 'true' : 'false'}
+      data-peer-video={peerVideo ? 'shown' : 'hidden'}
     >
       {/* Reads env(safe-area-inset-*) for the small window's corner math. */}
       <div
@@ -905,7 +979,7 @@ export function InCallScreen({
           reconnecting={reconnecting}
           connectedAt={connectedSince}
           window={mainWindow}
-          windowRef={mainWindowEl}
+          zoomed={zoomed}
           zoom={zoom}
           onAspect={onMainAspect}
         />
@@ -923,9 +997,6 @@ export function InCallScreen({
               label={`${peerName}'s video`}
             />
           </div>
-        )}
-        {minimized && mainShowsMedia && widgetSelfTile && (
-          <span className="absolute bottom-1.5 end-1.5">{widgetSelfTile}</span>
         )}
       </div>
 
@@ -990,17 +1061,13 @@ export function InCallScreen({
         </div>
       )}
 
-      {/* Small window (video calls only): me by default, the peer after a swap or while sharing. */}
+      {/* Small window (video calls only): me by default, the peer after a swap. */}
       {isVideo && feeds.pip && (
         <button
           type="button"
           className={`${minimized ? 'hidden ' : ''}absolute z-20 overflow-hidden rounded-xl border border-white/30 bg-neutral-800 shadow-lg touch-none select-none cursor-grab active:cursor-grabbing ${
             measured ? 'left-0 top-0' : 'top-[calc(env(safe-area-inset-top)+12px)] right-3'
-          } ${
-            dragPos
-              ? ''
-              : 'motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-[cubic-bezier(0.34,1.4,0.64,1)] motion-reduce:transition-none'
-          }`}
+          } ${ownWindow.dragging ? '' : SNAP_TRANSITION}`}
           style={{
             width: pipSize.width,
             height: pipSize.height,
@@ -1009,12 +1076,9 @@ export function InCallScreen({
           aria-label={pipLabel}
           aria-describedby={canSwap ? hintId : undefined}
           data-testid="call-pip"
-          data-pip-corner={pipPlacement.kind === 'corner' ? pipPlacement.corner : 'free'}
+          data-pip-corner={ownWindow.placement.kind === 'corner' ? ownWindow.placement.corner : 'free'}
           data-pip-feed={feeds.pip.kind === 'share' ? 'share' : feeds.pip.who}
-          onPointerDown={onPipPointerDown}
-          onPointerMove={onPipPointerMove}
-          onPointerUp={onPipPointerUp}
-          onPointerCancel={onPipPointerCancel}
+          {...ownWindow.handlers}
           onClick={onPipClick}
           data-track-exempt="continuous: dragging the small video window moves it (a pointer stream; where it settles is reported once as call.self_view_move via trackUi on release); a tap swaps the feeds and emits call.video_swap via trackUi in onClick."
         >
@@ -1025,6 +1089,30 @@ export function InCallScreen({
             </span>
           )}
         </button>
+      )}
+
+      {/* While a shared screen is viewed: the other person's camera in a small window of its own, next
+          to mine (§2). Movable like mine; no tap action. */}
+      {isVideo && !minimized && feeds.peerPip && (
+        <div
+          role="group"
+          aria-label={`${peerName}'s camera`}
+          className={`absolute z-20 overflow-hidden rounded-xl border border-white/30 bg-neutral-800 shadow-lg touch-none select-none cursor-grab active:cursor-grabbing ${
+            measured ? 'left-0 top-0' : 'top-[calc(env(safe-area-inset-top)+12px)] left-3'
+          } ${peerWindow.dragging ? '' : SNAP_TRANSITION}`}
+          style={{
+            width: peerPipSize.width,
+            height: peerPipSize.height,
+            ...(measured ? { transform: `translate3d(${peerWindow.position.x}px, ${peerWindow.position.y}px, 0)` } : {}),
+          }}
+          data-testid="call-peer-pip"
+          data-pip-corner={peerWindow.placement.kind === 'corner' ? peerWindow.placement.corner : 'free'}
+          data-pip-feed={feeds.peerPip.kind === 'share' ? 'share' : feeds.peerPip.who}
+          {...peerWindow.handlers}
+          data-track-exempt="gesture: dragging the other person's camera window only moves it on screen; call.self_view_move is defined for the viewer's own window, so this window's moves are not reported."
+        >
+          <PipView view={feeds.peerPip} peerName={peerName} selfCameraOff={selfCameraOff} onAspect={onPeerPipAspect} />
+        </div>
       )}
 
       {/* Incoming screen-share request (§11.5: the receiver must accept each share). */}
@@ -1088,19 +1176,19 @@ export function InCallScreen({
           screenRequest={screenRequest}
           shareBanner={shareBanner}
           selfViewVisible={isVideo && onSetSelfView ? selfView.widget : undefined}
-          selfTile={mainShowsMedia ? null : widgetSelfTile}
+          peerVideoVisible={isVideo && onSetPeerVideo ? peerVideo : undefined}
           expandRef={expandRef}
           onToggleMute={onToggleMute}
           onToggleSelfView={onSetSelfView ? () => onSetSelfView('widget', !selfView.widget) : undefined}
+          onTogglePeerVideo={onSetPeerVideo ? () => onSetPeerVideo(!peerVideo) : undefined}
           onHangup={onHangup}
           onExpand={() => onExpand?.()}
           onAcceptScreenShare={acceptShareFromWidget}
           onDeclineScreenShare={onDeclineScreenShare}
           onCancelScreenShare={onCancelScreenShare}
-          onBodyPointerDown={widget.onPointerDown}
-          consumeDragClick={widget.consumeDragClick}
         />
       )}
+      {minimizedSelfWindow}
 
       {/* Minimize: collapse to the floating widget and keep using the app during the call. Fades
           with the video-call controls; reachable by keyboard while they are hidden. */}
@@ -1200,6 +1288,19 @@ export function InCallScreen({
               trackValue={selfView.full ? 'off' : 'on'}
             >
               {selfView.full ? <UserRound className="w-6 h-6" /> : <UserRoundX className="w-6 h-6" />}
+            </ControlButton>
+          )}
+
+          {/* The other person's video (§5): one setting for this screen and the minimized windows. */}
+          {isVideo && onSetPeerVideo && (
+            <ControlButton
+              onClick={() => onSetPeerVideo(!peerVideo)}
+              active={!peerVideo}
+              label={peerVideo ? `Hide ${peerName}'s video` : `Show ${peerName}'s video`}
+              trackId={UiElement.CALL_PEER_VIDEO}
+              trackValue={peerVideo ? 'off' : 'on'}
+            >
+              {peerVideo ? <Eye className="w-6 h-6" /> : <EyeOff className="w-6 h-6" />}
             </ControlButton>
           )}
 
@@ -1310,7 +1411,7 @@ function MainView({
   reconnecting,
   connectedAt,
   window: windowSize,
-  windowRef,
+  zoomed,
   zoom,
   onAspect,
 }: {
@@ -1322,7 +1423,8 @@ function MainView({
   reconnecting: boolean;
   connectedAt: number | null;
   window: Size;
-  windowRef: RefObject<HTMLDivElement | null>;
+  /** Zoomed in: the picture may spill out of its fitted window over the whole call area (§1). */
+  zoomed: boolean;
   zoom: ZoomState;
   onAspect: (aspect: number | null) => void;
 }) {
@@ -1331,14 +1433,16 @@ function MainView({
     const mirrored = view.kind === 'video' && view.mirrored;
     return (
       <div
-        ref={windowRef}
-        className="relative shrink-0 overflow-hidden"
+        // Fitted: the window clips its picture. Zoomed: the stage (the whole call area) clips it.
+        className={`relative shrink-0 ${zoomed ? 'overflow-visible' : 'overflow-hidden'}`}
         style={sized ? { width: windowSize.width, height: windowSize.height } : { width: '100%', height: '100%' }}
         data-testid="call-main-window"
         data-zoom={zoom.scale.toFixed(2)}
+        data-zoom-viewport={zoomed ? 'full' : 'window'}
       >
         <div
           className="w-full h-full"
+          data-testid="call-main-picture"
           style={
             zoom.scale !== 1 || zoom.x !== 0 || zoom.y !== 0
               ? { transform: `translate3d(${zoom.x}px, ${zoom.y}px, 0) scale(${zoom.scale})`, transformOrigin: 'center' }
@@ -1375,11 +1479,17 @@ function MainView({
     );
   }
   return (
-    <div className="flex flex-col items-center gap-4 px-6 text-center">
+    <div className="flex flex-col items-center gap-4 px-6 text-center" data-testid="call-peer-placeholder">
       <div className="w-28 h-28 rounded-full bg-white/10 flex items-center justify-center text-4xl font-semibold">
         {peerName.charAt(0).toUpperCase()}
       </div>
       <p className="text-xl font-medium break-words max-w-full">{peerName}</p>
+      {view.hidden && (
+        <p className="-mt-2 flex items-center gap-1.5 text-sm text-white/50" data-testid="call-peer-video-hidden">
+          <EyeOff className="w-4 h-4" aria-hidden="true" />
+          Video hidden
+        </p>
+      )}
       <p className="text-sm text-white/60 tabular-nums" data-testid="call-status">
         {connectedAt !== null && !reconnecting ? (
           <CallDurationText connectedAt={connectedAt} />
@@ -1423,10 +1533,11 @@ function PipView({
     );
   }
   return (
-    <span className="pointer-events-none flex w-full h-full items-center justify-center">
+    <span className="pointer-events-none flex w-full h-full flex-col items-center justify-center gap-1.5 px-2">
       <span className="w-14 h-14 rounded-full bg-white/10 flex items-center justify-center text-2xl font-semibold">
         {peerName.charAt(0).toUpperCase()}
       </span>
+      <span className="max-w-full truncate text-xs font-medium text-white/80">{peerName}</span>
     </span>
   );
 }

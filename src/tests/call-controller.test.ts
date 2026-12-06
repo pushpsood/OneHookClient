@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  DEFAULT_PEER_VIDEO,
   DEFAULT_SELF_VIEW,
   GlobalCallController,
   SCREEN_SHARE_NOTICE_MS,
@@ -471,6 +472,35 @@ describe('GlobalCallController — screen share from the click', () => {
     expect(controller.getSnapshot().peerDevice).toBe('phone');
     sessions[0].handlers.onEnded?.('HANGUP');
     expect(controller.getSnapshot().peerDevice).toBeNull();
+  });
+});
+
+describe('GlobalCallController — the other person\'s video (§5, one setting for both modes)', () => {
+  it('is shown by default', () => {
+    const { controller } = harness();
+    expect(DEFAULT_PEER_VIDEO).toBe(true);
+    expect(controller.getSnapshot().peerVideo).toBe(true);
+  });
+
+  it('is remembered for the rest of the call; the next call starts shown', async () => {
+    const { controller, sessions } = harness();
+    await controller.startCall({ matchId: 'm1', peerId: 'p1', peerName: 'Sam', media: 'VIDEO' });
+    const notified = vi.fn();
+    controller.subscribe(notified);
+    controller.setPeerVideo(false);
+    expect(controller.getSnapshot().peerVideo).toBe(false);
+    expect(notified).toHaveBeenCalledTimes(1);
+    controller.setPeerVideo(false); // no change: no update
+    expect(notified).toHaveBeenCalledTimes(1);
+    // Call progress and the self-view choices do not reset it.
+    sessions[0].handlers.onStateChange?.('connected');
+    controller.setSelfView('widget', true);
+    expect(controller.getSnapshot().peerVideo).toBe(false);
+
+    sessions[0].handlers.onEnded?.('HANGUP');
+    expect(controller.getSnapshot().peerVideo).toBe(true);
+    await controller.startCall({ matchId: 'm1', peerId: 'p1', peerName: 'Sam', media: 'VIDEO' });
+    expect(controller.getSnapshot().peerVideo).toBe(true);
   });
 });
 

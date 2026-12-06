@@ -7,9 +7,14 @@
  *    tap-vs-drag decision. The same geometry places the minimized call widget above the composer /
  *    tab bar (bottom gap = side margin);
  *  - video shape: every video is shown whole (aspect-fit) in a window of its own shape, and the
- *    viewer's zoom (1x-4x) / pan, clamped so the picture never leaves empty space inside its window;
- *  - which feed is shown big and which small (swap), including mirroring, the self-view toggle and
- *    the side-by-side layout for a portrait screen share on a wide screen;
+ *    viewer's zoom (1x-4x) / pan. Zoomed in, the picture uses the whole call area (not just its
+ *    fitted window); panning is clamped to the picture's edges within that area, and an axis on
+ *    which the zoomed picture is still smaller than the area stays centred;
+ *  - which feed is shown big and which small (swap), including mirroring, the self-view and
+ *    peer-video toggles, both camera windows during a screen share and the side-by-side layout for
+ *    a portrait screen share on a wide screen;
+ *  - the minimized call: two separate windows at fixed corners (my camera top-right, the other
+ *    person's window bottom-left above the composer / tab bar);
  *  - when the controls may auto-hide, and a small timer-driven controller for show / hide / toggle.
  *
  * Swapping only changes which MediaStream each <video> element renders. It never touches the tracks,
@@ -240,6 +245,34 @@ export function widgetLayout(input: {
   };
 }
 
+/**
+ * The minimized call's two windows (§3) sit at FIXED screen corners (not mirrored for right-to-left;
+ * the user cannot move them): my camera at the top-right, below the top bar / conversation header,
+ * and the other person's window (with the call controls) at the bottom-left, one side margin above
+ * the composer / tab bar. Returns the window's top-left position in viewport px.
+ */
+export function minimizedWindowPosition(
+  which: 'self' | 'peer',
+  input: {
+    viewportWidth: number;
+    floorY: number;
+    size: Size;
+    safeArea?: { top: number; left: number; right: number };
+    topReserved?: number;
+  }
+): Point {
+  const layout = widgetLayout({
+    viewportWidth: input.viewportWidth,
+    floorY: input.floorY,
+    widgetWidth: input.size.width,
+    widgetHeight: input.size.height,
+    safeArea: input.safeArea,
+    topReserved: input.topReserved,
+    rtl: false,
+  });
+  return pipCornerPosition(which === 'self' ? 'top-trailing' : 'bottom-leading', layout);
+}
+
 // ── Video shape: whole (aspect-fit), in a window of its own shape ─────────────────────────────────
 
 export interface Size {
@@ -300,27 +333,35 @@ export interface ZoomState {
 
 export const ZOOM_FIT: ZoomState = { scale: 1, x: 0, y: 0 };
 
-/** Scale kept within 1x-4x and the offset clamped so the picture always covers its window. */
-export function clampZoom(zoom: ZoomState, size: Size): ZoomState {
+/**
+ * Scale kept within 1x-4x and the offset clamped to the picture's edges. `base` is the picture at 1x
+ * (its fitted window) and `viewport` the area it is shown in while zoomed (the whole call area),
+ * both centred on the same point. On each axis the zoomed picture (scale x base):
+ *  - larger than the viewport: may move until its edge meets the viewport's edge, never further
+ *    (no empty space beyond the frame);
+ *  - not larger: stays centred.
+ * Without a viewport the picture is clamped to its own window (the zoomed picture always covers it).
+ */
+export function clampZoom(zoom: ZoomState, base: Size, viewport: Size = base): ZoomState {
   const scale = clamp(Number.isFinite(zoom.scale) ? zoom.scale : 1, ZOOM_MIN, ZOOM_MAX);
-  const maxX = ((scale - 1) * Math.max(0, size.width)) / 2;
-  const maxY = ((scale - 1) * Math.max(0, size.height)) / 2;
-  return { scale, x: clamp(zoom.x, -maxX, maxX), y: clamp(zoom.y, -maxY, maxY) };
+  const maxX = Math.max(0, (scale * Math.max(0, base.width) - Math.max(0, viewport.width)) / 2);
+  const maxY = Math.max(0, (scale * Math.max(0, base.height) - Math.max(0, viewport.height)) / 2);
+  return { scale, x: clamp(zoom.x, -maxX, maxX) || 0, y: clamp(zoom.y, -maxY, maxY) || 0 };
 }
 
 /**
- * Zoom by `factor` keeping the point under `focal` (px from the window's centre) still, as a pinch or
- * a ctrl+wheel at the pointer does.
+ * Zoom by `factor` keeping the point under `focal` (px from the viewport's centre) still, as a pinch
+ * or a ctrl+wheel at the pointer does (as far as the clamp allows).
  */
-export function zoomAround(zoom: ZoomState, factor: number, focal: Point, size: Size): ZoomState {
+export function zoomAround(zoom: ZoomState, factor: number, focal: Point, base: Size, viewport: Size = base): ZoomState {
   const scale = clamp(zoom.scale * factor, ZOOM_MIN, ZOOM_MAX);
   const k = scale / zoom.scale;
-  return clampZoom({ scale, x: focal.x - k * (focal.x - zoom.x), y: focal.y - k * (focal.y - zoom.y) }, size);
+  return clampZoom({ scale, x: focal.x - k * (focal.x - zoom.x), y: focal.y - k * (focal.y - zoom.y) }, base, viewport);
 }
 
-/** Move the zoomed picture by (dx, dy), clamped to the window. */
-export function panZoom(zoom: ZoomState, dx: number, dy: number, size: Size): ZoomState {
-  return clampZoom({ scale: zoom.scale, x: zoom.x + dx, y: zoom.y + dy }, size);
+/** Move the zoomed picture by (dx, dy), clamped to its edges within the viewport. */
+export function panZoom(zoom: ZoomState, dx: number, dy: number, base: Size, viewport: Size = base): ZoomState {
+  return clampZoom({ scale: zoom.scale, x: zoom.x + dx, y: zoom.y + dy }, base, viewport);
 }
 
 export function isZoomed(zoom: ZoomState): boolean {
@@ -372,6 +413,13 @@ export interface SelfViewPrefs {
 
 export const DEFAULT_SELF_VIEW: Readonly<SelfViewPrefs> = { full: true, widget: false };
 
+/**
+ * Whether the other person's camera video shows (§5). ONE setting for the full call screen and the
+ * minimized windows alike; shown by default, remembered for the rest of the call, and a new call
+ * starts shown. Audio is never affected.
+ */
+export const DEFAULT_PEER_VIDEO = true;
+
 // ── Swap: which feed is big, which is small ───────────────────────────────────────────────────────
 
 /** Whose video fills the big area. Also the `call.video_swap` telemetry value. */
@@ -392,12 +440,18 @@ export function shouldMirrorLocal(facingMode: string | undefined | null): boolea
 export type FeedView<S> =
   | { kind: 'share'; stream: S }
   | { kind: 'video'; who: BigFeed; stream: S; mirrored: boolean }
-  | { kind: 'placeholder'; who: BigFeed };
+  /** `hidden`: the peer's video is hidden by the viewer (§5), not missing. */
+  | { kind: 'placeholder'; who: BigFeed; hidden?: true };
 
 export interface FeedAssignment<S> {
   main: FeedView<S>;
-  /** The small (movable) window, or null when nothing shows there (my video is hidden). */
+  /** The small (movable, swappable) window, or null when nothing shows there (my video is hidden). */
   pip: FeedView<S> | null;
+  /**
+   * While a shared screen is viewed: the other person's camera in a small window of its own (§2),
+   * next to mine. Their placeholder when their video is hidden or not arriving.
+   */
+  peerPip?: FeedView<S>;
   /** The sharer's camera beside a portrait shared screen (wide screens only). */
   side?: FeedView<S>;
 }
@@ -408,9 +462,9 @@ export interface FeedAssignment<S> {
  * and a shared screen never are).
  *
  * Self view off (§6): my video is not shown anywhere and the peer stays big.
- * A viewed shared screen owns the big area; the sharer's camera goes in the small window (or beside a
- * portrait share on a wide screen, with my video in the small window), and without their camera the
- * small window shows me.
+ * Peer video off (§5): the peer's feed is their placeholder (name / initial) wherever it would show.
+ * A viewed shared screen owns the big area and BOTH cameras stay on screen (§2): mine in the small
+ * window and theirs in a small window of its own (or beside a portrait share on a wide screen).
  */
 export function assignFeeds<S>(input: {
   bigFeed: BigFeed;
@@ -424,24 +478,27 @@ export function assignFeeds<S>(input: {
   localMirrored: boolean;
   /** My own video is shown (the self-view toggle). Default true. */
   selfViewVisible?: boolean;
+  /** The other person's camera video is shown (the peer-video toggle, §5). Default true. */
+  peerVideoVisible?: boolean;
   /** {@link shareLayoutFor}'s choice while a share is viewed. Default 'main'. */
   shareLayout?: 'side-by-side' | 'main';
 }): FeedAssignment<S> {
   const selfVisible = input.selfViewVisible !== false;
+  const peerVisible = input.peerVideoVisible !== false;
   const self: FeedView<S> =
     input.localVideoOn && input.localStream
       ? { kind: 'video', who: 'self', stream: input.localStream, mirrored: input.localMirrored }
       : { kind: 'placeholder', who: 'self' };
-  const peer: FeedView<S> =
-    input.remoteVideoLive && input.remoteStream
+  const peer: FeedView<S> = !peerVisible
+    ? { kind: 'placeholder', who: 'peer', hidden: true }
+    : input.remoteVideoLive && input.remoteStream
       ? { kind: 'video', who: 'peer', stream: input.remoteStream, mirrored: false }
       : { kind: 'placeholder', who: 'peer' };
   const mine = selfVisible ? self : null;
   if (input.screenStream) {
     const share: FeedView<S> = { kind: 'share', stream: input.screenStream };
-    const camera = peer.kind === 'video' ? peer : null;
-    if (camera && input.shareLayout === 'side-by-side') return { main: share, side: camera, pip: mine };
-    return { main: share, pip: camera ?? mine };
+    if (peer.kind === 'video' && input.shareLayout === 'side-by-side') return { main: share, side: peer, pip: mine };
+    return { main: share, pip: mine, peerPip: peer };
   }
   const big = selfVisible ? input.bigFeed : 'peer';
   return big === 'peer' ? { main: peer, pip: mine } : { main: self, pip: peer };

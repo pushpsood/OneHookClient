@@ -312,6 +312,7 @@ export function CallProvider({ currentUserId, children }: { currentUserId: strin
           screenShareNotice={snapshot.screenShareNotice}
           peerDevice={snapshot.peerDevice}
           selfView={snapshot.selfView}
+          peerVideo={snapshot.peerVideo}
           cameras={snapshot.cameras}
           cameraId={snapshot.cameraId}
           captions={snapshot.captions}
@@ -323,6 +324,7 @@ export function CallProvider({ currentUserId, children }: { currentUserId: strin
           onStopScreenShare={() => controller.stopScreenShare()}
           onCancelScreenShare={() => controller.cancelScreenShare()}
           onSetSelfView={(surface, visible) => controller.setSelfView(surface, visible)}
+          onSetPeerVideo={(visible) => controller.setPeerVideo(visible)}
           onSelectCamera={(deviceId) => void controller.selectCamera(deviceId)}
           onAcceptScreenShare={() => controller.acceptScreenShare()}
           onDeclineScreenShare={() => controller.declineScreenShare()}

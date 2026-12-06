@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CONTROLS_AUTO_HIDE_MS,
   ControlsVisibilityController,
+  DEFAULT_PEER_VIDEO,
   DEFAULT_PIP_CORNER,
   PIP_CORNERS,
   PIP_HEIGHT,
@@ -17,6 +18,7 @@ import {
   clampZoom,
   fitRect,
   isZoomed,
+  minimizedWindowPosition,
   nearestScreenCorner,
   panZoom,
   pipSizeForAspect,
@@ -245,14 +247,32 @@ describe('swap', () => {
     });
   });
 
-  it("a viewed shared screen owns the big area; the sharer's camera is the small window", () => {
+  it('a viewed shared screen owns the big area and BOTH cameras stay, each in its own small window (§2)', () => {
     const viewing = assignFeeds({ ...base, bigFeed: 'self', screenStream: share });
     expect(viewing.main).toEqual({ kind: 'share', stream: share });
-    expect(viewing.pip).toMatchObject({ kind: 'video', who: 'peer' });
+    expect(viewing.pip).toEqual({ kind: 'video', who: 'self', stream: local, mirrored: true });
+    expect(viewing.peerPip).toEqual({ kind: 'video', who: 'peer', stream: remote, mirrored: false });
     expect(viewing.side).toBeUndefined();
-    // Without their camera the small window shows me.
+    // Their camera not arriving: their window shows their placeholder; mine stays.
     const noCamera = assignFeeds({ ...base, bigFeed: 'peer', screenStream: share, remoteVideoLive: false });
     expect(noCamera.pip).toMatchObject({ kind: 'video', who: 'self' });
+    expect(noCamera.peerPip).toEqual({ kind: 'placeholder', who: 'peer' });
+    // The hide toggles are respected: my window goes; their window shows their name instead.
+    const hidden = assignFeeds({ ...base, bigFeed: 'peer', screenStream: share, selfViewVisible: false, peerVideoVisible: false });
+    expect(hidden.pip).toBeNull();
+    expect(hidden.peerPip).toEqual({ kind: 'placeholder', who: 'peer', hidden: true });
+  });
+
+  it('peer video hidden (§5): their placeholder wherever their video would be; my video unaffected', () => {
+    expect(DEFAULT_PEER_VIDEO).toBe(true);
+    const big = assignFeeds({ ...base, bigFeed: 'peer', peerVideoVisible: false });
+    expect(big.main).toEqual({ kind: 'placeholder', who: 'peer', hidden: true });
+    expect(big.pip).toEqual({ kind: 'video', who: 'self', stream: local, mirrored: true });
+    const swapped = assignFeeds({ ...base, bigFeed: 'self', peerVideoVisible: false });
+    expect(swapped.main).toMatchObject({ kind: 'video', who: 'self' });
+    expect(swapped.pip).toEqual({ kind: 'placeholder', who: 'peer', hidden: true });
+    // A hidden camera is never put beside a portrait share.
+    expect(shareLayoutFor({ stageWidth: 1440, stageHeight: 900, shareAspect: 9 / 19.5, peerVideoLive: false })).toBe('main');
   });
 
   it('side by side: the share and the sharer\'s camera, with me in the small window', () => {
@@ -305,6 +325,30 @@ describe('free placement with corner snapping (own video and the call widget)', 
     expect(nearestScreenCorner({ x: 1000, y: 1000 }, layout)).toBe('bottom_right');
     // RTL: leading is on the right, but the value names the screen corner.
     expect(nearestScreenCorner({ x: 0, y: 0 }, layoutFor(375, 667, true, true))).toBe('top_left');
+  });
+
+  describe('minimized (§3): two separate windows at fixed corners', () => {
+    const env = (floorY: number, size: { width: number; height: number }) => ({
+      viewportWidth: 390,
+      floorY,
+      size,
+      safeArea: { top: 47, left: 0, right: 0 },
+    });
+
+    it("the other person's window sits bottom-left, one side margin above the composer / tab bar", () => {
+      for (const floorY of [610, 790, 430]) {
+        const p = minimizedWindowPosition('peer', env(floorY, { width: 256, height: 200 }));
+        expect(p.x).toBe(WIDGET_MARGIN);
+        expect(floorY - (p.y + 200)).toBe(WIDGET_MARGIN);
+      }
+    });
+
+    it('my own camera sits top-right, below the top bar / header', () => {
+      const p = minimizedWindowPosition('self', env(790, { width: 68, height: 120 }));
+      expect(390 - (p.x + 68)).toBe(WIDGET_MARGIN);
+      expect(p.y).toBe(47 + 108 + WIDGET_MARGIN); // safe area + top bar / conversation header + margin
+    });
+
   });
 
   describe('the call widget: above the composer / tab bar, the bottom gap equal to the side margin', () => {
@@ -395,6 +439,46 @@ describe('zoom and pan', () => {
     expect(panZoom({ scale: 2, x: 190, y: 0 }, 50, 0, size).x).toBe(200);
     // At fit nothing can move.
     expect(panZoom(ZOOM_FIT, 30, 30, size)).toEqual(ZOOM_FIT);
+  });
+
+  describe('zoomed in, the picture uses the whole call area (§1)', () => {
+    // A portrait video (450 x 800 fitted window) on a 1000 x 800 call area.
+    const fitted = { width: 450, height: 800 };
+    const area = { width: 1000, height: 800 };
+
+    it('an axis on which the zoomed picture is still smaller than the area stays centred', () => {
+      // 2x: 900 x 1600. Narrower than the area: x is held at 0; taller: y may move 400 px either way.
+      expect(clampZoom({ scale: 2, x: 300, y: 999 }, fitted, area)).toEqual({ scale: 2, x: 0, y: 400 });
+      expect(panZoom({ scale: 2, x: 0, y: 0 }, -80, -50, fitted, area)).toEqual({ scale: 2, x: 0, y: -50 });
+    });
+
+    it('an axis on which it is larger pans to the picture edge and no further (no empty space)', () => {
+      // 3x: 1350 x 2400 in 1000 x 800: at most 175 / 800 px from centre.
+      expect(clampZoom({ scale: 3, x: -999, y: -999 }, fitted, area)).toEqual({ scale: 3, x: -175, y: -800 });
+      const z = clampZoom({ scale: 3, x: 175, y: 800 }, fitted, area);
+      // The picture's left / top edges meet the area's edges exactly.
+      expect(z).toEqual({ scale: 3, x: 175, y: 800 });
+      expect(z.x - (3 * fitted.width) / 2).toBe(-area.width / 2);
+      expect(z.y - (3 * fitted.height) / 2).toBe(-area.height / 2);
+    });
+
+    it('fills beyond the fitted window: the pan range is larger than clamping to the window allowed', () => {
+      const inWindow = clampZoom({ scale: 2, x: 0, y: 999 }, fitted);
+      const inArea = clampZoom({ scale: 2, x: 0, y: 999 }, fitted, area);
+      expect(inWindow.y).toBe(400);
+      expect(inArea.y).toBe(400);
+      // Width: the window clamp would allow 225 px of sideways pan, the whole area none (centred).
+      expect(clampZoom({ scale: 2, x: 999, y: 0 }, fitted).x).toBe(225);
+      expect(clampZoom({ scale: 2, x: 999, y: 0 }, fitted, area).x).toBe(0);
+    });
+
+    it('zooming around a point keeps it still as far as the clamp allows', () => {
+      const focal = { x: 0, y: 200 };
+      const z = zoomAround(ZOOM_FIT, 2, focal, fitted, area);
+      expect(z.scale).toBe(2);
+      expect((focal.y - z.y) / z.scale).toBeCloseTo(focal.y);
+      expect(z.x).toBe(0);
+    });
   });
 
   it('keeps the point under the fingers / pointer still while zooming', () => {

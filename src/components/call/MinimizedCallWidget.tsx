@@ -1,34 +1,16 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type MouseEvent,
-  type PointerEvent,
-  type ReactNode,
-  type RefObject,
-} from 'react';
-import { Maximize2, Mic, MicOff, PhoneOff, UserRound, UserRoundX } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Eye, EyeOff, Maximize2, Mic, MicOff, PhoneOff, UserRound, UserRoundX } from 'lucide-react';
 import type { ScreenShareState } from '../../lib/call-session';
 import { UiElement, trackProps, type UiElementId } from '../../lib/analytics/analytics';
-import {
-  clampPipPosition,
-  isTapGesture,
-  placementPosition,
-  settlePlacement,
-  widgetFloorY,
-  widgetLayout,
-  type PipPlacement,
-  type Point,
-} from '../../lib/call-video-layout';
+import { minimizedWindowPosition, widgetFloorY, type Point, type Size } from '../../lib/call-video-layout';
 
 /**
- * Pieces of the MINIMIZED call (the floating picture-in-picture widget). The widget is not a
- * separate surface: {@link InCallScreen} keeps its root, its main video and its remote <audio>
- * mounted and only changes layout, so minimizing never re-binds media, renegotiates or stops audio.
- * This module holds the widget-only UI (status row, compact controls, the share prompt and banners)
- * and the placement + duration helpers it needs.
+ * Pieces of the MINIMIZED call: two separate windows at fixed corners (§3). The other person's
+ * window (with the call controls) is not a separate surface: {@link InCallScreen} keeps its root,
+ * its main video and its remote <audio> mounted and only changes layout, so minimizing never
+ * re-binds media, renegotiates or stops audio. My own camera is a second, separate window at the
+ * top-right. This module holds the minimized-only UI (status row, compact controls, the share prompt
+ * and banners) and the placement + duration helpers it needs.
  */
 
 /** "m:ss" under an hour, "h:mm:ss" from there. Negative / NaN input reads as 0:00. */
@@ -102,37 +84,22 @@ function sameEnv(a: WidgetEnv, b: WidgetEnv): boolean {
 }
 
 /**
- * Where the floating widget sits (§7): anywhere the user drops it, snapping to a corner when dropped
- * near one, always inside the screen with {@link WIDGET_MARGIN} at the sides and the SAME gap above
- * the chat composer / tab bar (any element marked {@link CALL_WIDGET_FLOOR_ATTR}). When the composer
- * grows (keyboard, several lines) or the page changes, the widget moves up to keep the gap.
- *
- * Window listeners (no pointer capture) so a press still lands as a click on the widget body when it
- * was a tap; a real drag swallows that trailing click.
+ * Where the minimized call's windows sit (§3). FIXED corners, the user cannot move them:
+ *  - the other person's window (the root, with the controls) at the BOTTOM-LEFT, {@link WIDGET_MARGIN}
+ *    from the side and the SAME gap above the chat composer / tab bar (any element marked
+ *    {@link CALL_WIDGET_FLOOR_ATTR}), else above the bottom of the visible screen;
+ *  - my own camera at the TOP-RIGHT, below the top bar / conversation header.
+ * When the composer grows (keyboard, several lines) or the page changes, the bottom window moves up
+ * to keep the gap.
  */
 export function useWidgetPlacement(
   rootRef: RefObject<HTMLElement | null>,
   enabled: boolean,
   insets: WidgetInsets
 ) {
-  const [placement, setPlacement] = useState<PipPlacement>({ kind: 'corner', corner: 'top-trailing' });
-  const [dragPos, setDragPos] = useState<Point | null>(null);
   const [env, setEnv] = useState<WidgetEnv>({ viewportWidth: 0, floorY: 0, width: 0, height: 0 });
   const insetsRef = useRef(insets);
   insetsRef.current = insets;
-  const suppressClick = useRef(false);
-  const stopDrag = useRef<(() => void) | null>(null);
-
-  const layout = widgetLayout({
-    viewportWidth: env.viewportWidth,
-    floorY: env.floorY,
-    widgetWidth: env.width,
-    widgetHeight: env.height,
-    safeArea: insets,
-    rtl: insets.rtl,
-  });
-  const layoutRef = useRef(layout);
-  layoutRef.current = layout;
 
   const remeasure = useCallback(() => {
     if (typeof window === 'undefined') return;
@@ -144,14 +111,8 @@ export function useWidgetPlacement(
     if (enabled) remeasure();
   });
 
-  useEffect(() => () => stopDrag.current?.(), []);
-  useEffect(() => {
-    if (enabled || typeof window === 'undefined') return;
-    stopDrag.current?.();
-  }, [enabled]);
-
   // Re-read the floor whenever it can move: resize, the on-screen keyboard (visual viewport), the
-  // composer growing, or the page under the widget changing (another tab, a conversation opening).
+  // composer growing, or the page under the windows changing (another tab, a conversation opening).
   useEffect(() => {
     if (!enabled || typeof window === 'undefined') return;
     let frame: number | null = null;
@@ -194,61 +155,20 @@ export function useWidgetPlacement(
     };
   }, [enabled, remeasure, rootRef]);
 
-  const position = dragPos ?? placementPosition(placement, layout);
-  const positionRef = useRef(position);
-  positionRef.current = position;
+  const place = (which: 'self' | 'peer', size: Size): Point =>
+    minimizedWindowPosition(which, {
+      viewportWidth: env.viewportWidth,
+      floorY: env.floorY,
+      size,
+      safeArea: insets,
+    });
 
-  const onPointerDown = useCallback(
-    (e: PointerEvent<HTMLElement>) => {
-      suppressClick.current = false;
-      if (!enabled || typeof window === 'undefined') return;
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      stopDrag.current?.();
-      remeasure();
-      const d = { id: e.pointerId, startX: e.clientX, startY: e.clientY, origin: positionRef.current, moved: false };
-      const at = (ev: globalThis.PointerEvent): Point =>
-        clampPipPosition({ x: d.origin.x + ev.clientX - d.startX, y: d.origin.y + ev.clientY - d.startY }, layoutRef.current);
-      const move = (ev: globalThis.PointerEvent) => {
-        if (ev.pointerId !== d.id) return;
-        if (!d.moved && isTapGesture(ev.clientX - d.startX, ev.clientY - d.startY)) return;
-        d.moved = true;
-        setDragPos(at(ev));
-      };
-      const up = (ev: globalThis.PointerEvent) => {
-        if (ev.pointerId !== d.id) return;
-        if (d.moved) {
-          suppressClick.current = true;
-          setPlacement(settlePlacement(at(ev), layoutRef.current));
-        }
-        setDragPos(null);
-        stop();
-      };
-      const cancel = () => {
-        setDragPos(null);
-        stop();
-      };
-      const stop = () => {
-        window.removeEventListener('pointermove', move);
-        window.removeEventListener('pointerup', up);
-        window.removeEventListener('pointercancel', cancel);
-        stopDrag.current = null;
-      };
-      window.addEventListener('pointermove', move);
-      window.addEventListener('pointerup', up);
-      window.addEventListener('pointercancel', cancel);
-      stopDrag.current = stop;
-    },
-    [enabled, remeasure]
-  );
-
-  /** True (and consumed) when this click only ended a drag. Keyboard activation (detail 0) never is. */
-  const consumeDragClick = useCallback((e: MouseEvent<HTMLElement>) => {
-    const swallow = suppressClick.current && e.detail !== 0;
-    suppressClick.current = false;
-    return swallow;
-  }, []);
-
-  return { position, dragging: dragPos !== null, placement, onPointerDown, consumeDragClick };
+  return {
+    /** The other person's window (the root): bottom-left. */
+    position: place('peer', { width: env.width, height: env.height }),
+    /** My own camera window of `size`: top-right. */
+    selfPosition: (size: Size) => place('self', size),
+  };
 }
 
 /** The ticking call duration (m:ss, h:mm:ss past an hour), or `fallback` before the call connects. */
@@ -258,10 +178,10 @@ export function CallDurationText({ connectedAt, fallback = '' }: { connectedAt: 
 }
 
 /**
- * The widget's own content: who and how long, the screen-share prompt and the sharer's banners (so a
- * request that arrives while minimized can still be answered, and a pending one cancelled), and
- * compact Mute / [my video] / Expand / End controls. The body (name, status, video) is one button
- * that restores the full-screen call; it is also the drag handle.
+ * The other person's minimized window's own content: who and how long, the screen-share prompt and
+ * the sharer's banners (so a request that arrives while minimized can still be answered, and a
+ * pending one cancelled), and compact Mute / [my video] / [their video] / Expand / End controls. The
+ * body (name, status, video) is one button that restores the full-screen call.
  */
 export function MinimizedCallPanel({
   peerName,
@@ -275,17 +195,16 @@ export function MinimizedCallPanel({
   screenRequest,
   shareBanner,
   selfViewVisible,
-  selfTile,
+  peerVideoVisible,
   expandRef,
   onToggleMute,
   onToggleSelfView,
+  onTogglePeerVideo,
   onHangup,
   onExpand,
   onAcceptScreenShare,
   onDeclineScreenShare,
   onCancelScreenShare,
-  onBodyPointerDown,
-  consumeDragClick,
 }: {
   peerName: string;
   isVideo: boolean;
@@ -296,26 +215,25 @@ export function MinimizedCallPanel({
   /** The connected call dropped: "Reconnecting…" replaces the duration. */
   reconnecting: boolean;
   muted: boolean;
-  /** Show the peer's initial (no live video / shared screen in the widget). */
+  /** Show the peer's initial (no live / shown video and no shared screen in the window). */
   showAvatar: boolean;
   screenShareState: ScreenShareState;
   screenRequest: string | null;
   /** The sharer's banner text (waiting / declined / didn't answer / sharing), if any. */
   shareBanner: string | null;
-  /** My own video in the widget (§6, hidden by default). Undefined: no toggle (voice call). */
+  /** My own video window while minimized (§6, hidden by default). Undefined: no toggle (voice call). */
   selfViewVisible?: boolean;
-  /** My video, shown in the status row when the widget has no video area. */
-  selfTile?: ReactNode;
+  /** The other person's video (§5, one setting for both modes). Undefined: no toggle (voice call). */
+  peerVideoVisible?: boolean;
   expandRef: RefObject<HTMLButtonElement | null>;
   onToggleMute: () => void;
   onToggleSelfView?: () => void;
+  onTogglePeerVideo?: () => void;
   onHangup: () => void;
   onExpand: () => void;
   onAcceptScreenShare: () => void;
   onDeclineScreenShare: () => void;
   onCancelScreenShare?: () => void;
-  onBodyPointerDown: (e: PointerEvent<HTMLElement>) => void;
-  consumeDragClick: (e: MouseEvent<HTMLElement>) => boolean;
 }) {
   const detail =
     screenShareState === 'receiving' ? 'Viewing shared screen' : shareBanner;
@@ -326,18 +244,15 @@ export function MinimizedCallPanel({
         {screenRequest ? `${peerName} wants to share their screen.` : ''}
       </p>
 
-      {/* Tap anywhere on the widget body to return to the full-screen call; drag it to move it. */}
+      {/* Tap anywhere on the other person's window to return to the full-screen call. The window
+          stays at its corner (the minimized layout is fixed). */}
       <button
         type="button"
-        className="absolute inset-0 z-0 w-full h-full cursor-pointer touch-none select-none rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-white"
+        className="absolute inset-0 z-0 w-full h-full cursor-pointer select-none rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-white"
         aria-label={`Return to ${isVideo ? 'video' : 'voice'} call with ${peerName}`}
-        title="Return to call (drag to move)"
+        title="Return to call"
         data-testid="call-widget-body"
-        onPointerDown={onBodyPointerDown}
-        onClick={(e) => {
-          if (consumeDragClick(e)) return;
-          onExpand();
-        }}
+        onClick={onExpand}
         {...trackProps(UiElement.CALL_EXPAND, { value: 'widget' })}
       />
 
@@ -363,7 +278,6 @@ export function MinimizedCallPanel({
             {detail ? ` · ${detail}` : ''}
           </p>
         </div>
-        {selfTile}
       </div>
 
       {screenShareState === 'requesting' && onCancelScreenShare && (
@@ -431,6 +345,17 @@ export function MinimizedCallPanel({
             trackValue={selfViewVisible ? 'off' : 'on'}
           >
             {selfViewVisible ? <UserRound className="w-5 h-5" /> : <UserRoundX className="w-5 h-5" />}
+          </WidgetButton>
+        )}
+        {peerVideoVisible !== undefined && onTogglePeerVideo && (
+          <WidgetButton
+            onClick={onTogglePeerVideo}
+            active={!peerVideoVisible}
+            label={peerVideoVisible ? `Hide ${peerName}'s video` : `Show ${peerName}'s video`}
+            trackId={UiElement.CALL_PEER_VIDEO}
+            trackValue={peerVideoVisible ? 'off' : 'on'}
+          >
+            {peerVideoVisible ? <Eye className="w-5 h-5" /> : <EyeOff className="w-5 h-5" />}
           </WidgetButton>
         )}
         <button

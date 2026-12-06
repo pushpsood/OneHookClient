@@ -37,32 +37,34 @@ interface Gesture {
 }
 
 /**
- * The viewer's zoom and pan on a video window (§1): pinch on touch, trackpad pinch / ctrl+wheel and
- * the +/- keys on desktop, 1x-4x, dragging moves the zoomed picture (clamped so no empty space shows
- * inside the window), double-tap / double-click goes back to fit. `call.video_zoom` reports
- * `zoomed` once when a zoom gesture ends above 1x and `reset` on a double-tap back to fit.
+ * The viewer's zoom and pan on the main video (§1): pinch on touch, trackpad pinch / ctrl+wheel and
+ * the +/- keys on desktop, 1x-4x, dragging moves the zoomed picture, double-tap / double-click goes
+ * back to the fitted window. `call.video_zoom` reports `zoomed` once when a zoom gesture ends above
+ * 1x and `reset` on a double-tap back to fit.
  *
- * `windowRef` is the video window (its centre is the zoom origin); the returned pointer handlers go
- * on the element that receives the gestures. `resetKey` changing (the video's shape, which feed is
- * shown) returns to fit. Disabled: always fit, no listeners.
+ * Zoomed in, the picture uses the WHOLE call area: `viewport` is that area (the element behind
+ * `gestureRef`, whose centre is the zoom origin) and `base` the picture's fitted window at 1x,
+ * centred in it. Panning is clamped to the picture's edges within the viewport, and an axis on which
+ * the zoomed picture is still smaller than the viewport stays centred. `resetKey` changing (the
+ * video's shape, which feed is shown) returns to fit. Disabled: always fit, no listeners.
  */
 export function useVideoZoom({
   enabled,
-  windowRef,
   gestureRef,
-  windowSize,
+  base,
+  viewport,
   resetKey,
 }: {
   enabled: boolean;
-  windowRef: RefObject<HTMLElement | null>;
   gestureRef: RefObject<HTMLElement | null>;
-  windowSize: Size;
+  base: Size;
+  viewport: Size;
   resetKey: string;
 }) {
   const [zoom, setZoomState] = useState<ZoomState>(ZOOM_FIT);
   const zoomRef = useRef(zoom);
-  const sizeRef = useRef(windowSize);
-  sizeRef.current = windowSize;
+  const sizeRef = useRef({ base, viewport });
+  sizeRef.current = { base, viewport };
   const pointers = useRef(new Map<number, PointerInfo>());
   const gesture = useRef<Gesture | null>(null);
   const lastTap = useRef<{ at: number; x: number; y: number } | null>(null);
@@ -87,20 +89,35 @@ export function useVideoZoom({
     }, ZOOM_SETTLE_MS);
   }, [endZoomGesture]);
 
-  /** Focal point of a client position, in px from the window's centre. */
+  /** Focal point of a client position, in px from the viewport's centre. */
   const focalOf = useCallback(
     (clientX: number, clientY: number): Point => {
-      const rect = windowRef.current?.getBoundingClientRect();
+      const rect = gestureRef.current?.getBoundingClientRect();
       if (!rect) return { x: 0, y: 0 };
       return { x: clientX - (rect.left + rect.width / 2), y: clientY - (rect.top + rect.height / 2) };
     },
-    [windowRef]
+    [gestureRef]
   );
 
   const zoomBy = useCallback(
-    (factor: number, focal: Point) => setZoom(zoomAround(zoomRef.current, factor, focal, sizeRef.current)),
+    (factor: number, focal: Point) =>
+      setZoom(zoomAround(zoomRef.current, factor, focal, sizeRef.current.base, sizeRef.current.viewport)),
     [setZoom]
   );
+  const panBy = useCallback(
+    (from: ZoomState, dx: number, dy: number) => panZoom(from, dx, dy, sizeRef.current.base, sizeRef.current.viewport),
+    []
+  );
+
+  // The viewport or the fitted window changed size (window resize, rotation): keep the pan inside.
+  const { width: baseW, height: baseH } = base;
+  const { width: viewW, height: viewH } = viewport;
+  useEffect(() => {
+    const z = zoomRef.current;
+    if (!isZoomed(z)) return;
+    const next = panZoom(z, 0, 0, { width: baseW, height: baseH }, { width: viewW, height: viewH });
+    if (next.x !== z.x || next.y !== z.y) setZoom(next);
+  }, [baseW, baseH, viewW, viewH, setZoom]);
 
   // Back to fit when disabled, when the shown video changes, or when its shape changes (rotation).
   useEffect(() => {
@@ -129,7 +146,7 @@ export function useVideoZoom({
         settleSoon();
       } else if (isZoomed(zoomRef.current)) {
         e.preventDefault();
-        setZoom(panZoom(zoomRef.current, -e.deltaX, -e.deltaY, sizeRef.current));
+        setZoom(panBy(zoomRef.current, -e.deltaX, -e.deltaY));
       }
     };
     // Safari's gesture events also fire for a two-finger TOUCH pinch, which the pointer handlers
@@ -146,7 +163,7 @@ export function useVideoZoom({
       const scale = (e as Event & { scale?: number }).scale ?? 1;
       if (!safariStart) safariStart = zoomRef.current;
       const { clientX = 0, clientY = 0 } = e as Event & { clientX?: number; clientY?: number };
-      setZoom(zoomAround(safariStart, scale, focalOf(clientX, clientY), sizeRef.current));
+      setZoom(zoomAround(safariStart, scale, focalOf(clientX, clientY), sizeRef.current.base, sizeRef.current.viewport));
     };
     const onGestureEnd = (e: Event) => {
       e.preventDefault();
@@ -175,7 +192,7 @@ export function useVideoZoom({
       el.removeEventListener('gestureend', onGestureEnd);
       window.removeEventListener('keydown', onKey);
     };
-  }, [enabled, gestureRef, zoomBy, focalOf, settleSoon, setZoom, endZoomGesture]);
+  }, [enabled, gestureRef, zoomBy, panBy, focalOf, settleSoon, setZoom, endZoomGesture]);
 
   const onPointerDown = (e: PointerEvent<HTMLElement>) => {
     if (!enabled) return;
@@ -212,14 +229,15 @@ export function useVideoZoom({
     if (g.pinched && pts.length >= 2 && g.startDistance && g.startMid) {
       const [a, b] = pts;
       const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-      const zoomed = zoomAround(g.start, Math.hypot(a.x - b.x, a.y - b.y) / g.startDistance, focalOf(g.startMid.x, g.startMid.y), sizeRef.current);
-      setZoom(panZoom(zoomed, mid.x - g.startMid.x, mid.y - g.startMid.y, sizeRef.current));
+      const { base: b0, viewport: v0 } = sizeRef.current;
+      const zoomed = zoomAround(g.start, Math.hypot(a.x - b.x, a.y - b.y) / g.startDistance, focalOf(g.startMid.x, g.startMid.y), b0, v0);
+      setZoom(panBy(zoomed, mid.x - g.startMid.x, mid.y - g.startMid.y));
       return;
     }
     if (!g.downAt || !g.last || !isZoomed(zoomRef.current)) return;
     if (!g.moved && isTapGesture(e.clientX - g.downAt.x, e.clientY - g.downAt.y)) return;
     g.moved = true;
-    setZoom(panZoom(zoomRef.current, e.clientX - g.last.x, e.clientY - g.last.y, sizeRef.current));
+    setZoom(panBy(zoomRef.current, e.clientX - g.last.x, e.clientY - g.last.y));
     g.last = { x: e.clientX, y: e.clientY };
   };
 
