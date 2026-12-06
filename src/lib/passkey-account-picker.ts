@@ -199,6 +199,9 @@ export const PASSKEY_SIGN_IN_COPY = {
   /** In-page taps for a prompt the browser wouldn't open without one. */
   showDevicePasskeys: 'Show passkeys on this device',
   usePhoneOrTablet: 'Use a phone or tablet',
+  /** Browsers that can't open the QR code directly (Safari, Firefox): where it is in their own window. */
+  qrInPasskeyWindow:
+    'To use a passkey on your phone or tablet, tap Use a Passkey and choose “Other options”, then your phone, for a QR code.',
   useTypedPasskey: (who: string) => `Use the passkey for ${who}`,
   confirmWithPasskey: 'Confirm with your passkey',
   back: 'Back',

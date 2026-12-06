@@ -35,6 +35,7 @@ import { startAnalytics, stopAnalytics, trackScreenView, trackHookedStateView, A
 import { appTabsFor, canDiscover, defaultTabFor, isMatchingOn, resolveTab, type AppTab } from '../lib/app-mode';
 import { ownAvatar } from '../lib/profile-model';
 import { BottomTabBar } from './BottomTabBar';
+import { SiteFooter } from '../components/common/SiteFooter';
 import { TopBar } from './TopBar';
 import { DesktopSidebar } from './DesktopSidebar';
 import { SearchDrawer } from './SearchDrawer';
@@ -620,6 +621,11 @@ export function AppContent() {
             )}
           </AnimatePresence>
         </main>
+
+        {/* The sign-in page's footer (legal links). Desktop only: on a phone the tab bar is there. */}
+        <div className="hidden md:block">
+          <SiteFooter compact inApp />
+        </div>
 
         {/* Instagram Mobile Bottom Tab Bar */}
         <BottomTabBar

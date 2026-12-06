@@ -2,7 +2,7 @@ import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
-import { AlertCircle, ChevronDown, Fingerprint, KeyRound, Loader } from 'lucide-react';
+import { AlertCircle, ChevronDown, Fingerprint, KeyRound, Loader, Trash2 } from 'lucide-react';
 import { getCognitoAuth } from '../../lib/cognito-auth';
 import { useToast } from '../common/Toast';
 import { AppleIcon, GoogleIcon } from '../common/BrandIcons';
@@ -22,11 +22,17 @@ import {
   forgetRememberedAccount,
   loadRememberedAccounts,
   passkeyAccounts,
+  hideRememberedAccount,
   recordSignIn,
   rememberedPasskeyAccountFor,
   type RememberedAccount,
 } from '../../lib/remembered-accounts';
-import { restrictToCredential, supportsImmediatePasskey, withCredentialRequest } from '../../lib/passkey-immediate';
+import {
+  restrictToCredential,
+  supportsCredentialHints,
+  supportsImmediatePasskey,
+  withCredentialRequest,
+} from '../../lib/passkey-immediate';
 import {
   PASSKEY_PROMPT_GAP_MS,
   runPasskeyPrompt,
@@ -831,6 +837,12 @@ export function Login() {
     }
     const noneHere = outcome.kind === 'not_shown';
     if (options.thenQr) {
+      // Only browsers that honour `hints` can open the QR code directly; elsewhere the same list would
+      // just open again, so say where the QR option is in their own window instead.
+      if (!supportsCredentialHints()) {
+        passkeyBackToMain(PASSKEY_SIGN_IN_COPY.qrInPasskeyWindow);
+        return;
+      }
       await passkeyGap(noneHere ? 0 : Date.now());
       await pickFromOtherDevice();
       return;
@@ -974,20 +986,33 @@ export function Login() {
     }
   };
 
-  const forgetAccount = (account: RememberedAccount) => {
-    setRemembered(forgetRememberedAccount(account.sub));
+  /**
+   * The trash icon on "Continue as …": hides the shortcut only. The account's passkey still works
+   * everywhere else on this screen. An account Cognito says is gone (`deleted`) is removed instead.
+   */
+  const forgetAccount = (account: RememberedAccount, options: { deleted?: boolean } = {}) => {
+    setRemembered(options.deleted ? forgetRememberedAccount(account.sub) : hideRememberedAccount(account.sub));
     if (forgetOffer?.sub === account.sub) {
       setForgetOffer(null);
       setError(null);
     }
-    showToast(`${accountLabel(account)} won\u2019t be suggested on this browser any more.`, 'info');
+    showToast(
+      options.deleted
+        ? `${accountLabel(account)} won\u2019t be suggested on this browser any more.`
+        : `${accountLabel(account)} won\u2019t be shown here any more. Its passkey still works.`,
+      'info'
+    );
   };
 
-  /** One remembered account: "Continue as <name>" (one passkey prompt) and "Forget on this browser". */
+  /**
+   * One remembered account: "Continue as <name>" (one passkey prompt) with a trash icon beside it that
+   * hides the shortcut ("Forget … on this browser" on hover).
+   */
   const renderRememberedAccount = (account: RememberedAccount, primary: boolean) => {
     const label = accountLabel(account);
+    const forgetLabel = `Forget ${label} on this browser`;
     return (
-      <div className="space-y-1">
+      <div className="flex items-stretch gap-2">
         <button
           type="button"
           onClick={() => {
@@ -996,7 +1021,7 @@ export function Login() {
           }}
           disabled={loading}
           {...trackProps(UiElement.LOGIN_PASSKEY, { value: 'remembered' })}
-          className={`w-full px-4 rounded flex items-center gap-3 text-left transition-opacity disabled:opacity-50 disabled:cursor-not-allowed ${
+          className={`min-w-0 flex-1 px-4 rounded flex items-center gap-3 text-left transition-opacity disabled:opacity-50 disabled:cursor-not-allowed ${
             primary
               ? 'py-4 bg-accent text-white hover:opacity-90'
               : 'py-3 border border-border text-text hover:bg-surface-hover'
@@ -1016,11 +1041,12 @@ export function Login() {
           type="button"
           onClick={() => forgetAccount(account)}
           disabled={loading}
-          aria-label={`Forget ${label} on this browser`}
+          aria-label={forgetLabel}
+          title={forgetLabel}
           {...trackProps(UiElement.LOGIN_REMEMBERED_ACCOUNT_FORGET)}
-          className="w-full text-right text-[10px] font-bold uppercase tracking-[0.2em] opacity-40 hover:opacity-100 transition-opacity disabled:opacity-30"
+          className="w-12 shrink-0 rounded border border-border flex items-center justify-center text-text-secondary hover:text-red-700 hover:border-red-200 hover:bg-red-50 transition-colors disabled:opacity-40"
         >
-          Forget on this browser
+          <Trash2 className="w-4 h-4" aria-hidden="true" />
         </button>
       </div>
     );
@@ -1145,7 +1171,7 @@ export function Login() {
             {forgetOffer && step === 'IDENTIFIER' && (
               <button
                 type="button"
-                onClick={() => forgetAccount(forgetOffer)}
+                onClick={() => forgetAccount(forgetOffer, { deleted: true })}
                 disabled={loading}
                 {...trackProps(UiElement.LOGIN_REMEMBERED_ACCOUNT_FORGET)}
                 className="w-full py-3 border border-red-200 text-red-700 text-xs font-bold uppercase tracking-[0.2em] rounded hover:bg-red-50 transition-colors disabled:opacity-50"

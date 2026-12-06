@@ -100,6 +100,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // Back to jsdom's own user agent (some tests pretend to be Chrome or Safari).
+  delete (navigator as { userAgent?: string }).userAgent;
   cleanup();
   vi.restoreAllMocks();
 });
@@ -237,21 +239,37 @@ describe('Continue as <last used account>', () => {
     expect(auth.loginWithPasskey).toHaveBeenCalledWith('user-ravi');
   });
 
-  it('"Forget on this browser" removes the account and promotes the next one', () => {
+  it('the trash icon hides the shortcut only: the account stays known to sign-in, and comes back after signing in', async () => {
     rememberAsha(3_000);
     rememberOthers();
     render(wrap(<Login />));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Forget Asha on this browser' }));
-    expect(loadRememberedAccounts().map((a) => a.sub)).toEqual(['sub-noor', 'sub-ravi', 'sub-mei']);
+    const trash = screen.getByRole('button', { name: 'Forget Asha on this browser' });
+    expect(trash.getAttribute('title')).toBe('Forget Asha on this browser');
+    expect(trash.textContent).toBe('');
+    fireEvent.click(trash);
     expect(continueAs('Asha')).toBeNull();
     expect(continueAs('Ravi')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Other accounts \(1\)/ })).toBeTruthy();
-    expect(auth.loginWithPasskey).not.toHaveBeenCalled();
+    // Still known: a passkey picked from a list resolves to it with no backend call.
+    const asha = loadRememberedAccounts().find((a) => a.sub === 'sub-asha');
+    expect(asha).toMatchObject({ hasPasskey: true, hiddenFromSignIn: true });
+    credentialsGet.mockResolvedValue(assertion(new TextEncoder().encode('asha-handle')));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /Use a different passkey/i })));
+    await waitFor(() => expect(auth.loginWithPasskey).toHaveBeenCalledWith('user-asha'), { timeout: 3000 });
+    expect(resolveAccount).not.toHaveBeenCalled();
+    // Signing in to it again brings the shortcut back.
+    await waitFor(() => expect(loadRememberedAccounts().find((a) => a.sub === 'sub-asha')?.hiddenFromSignIn).toBe(false));
+  });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Forget Ravi on this browser' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Forget Mei on this browser' }));
+  it('forgetting every shortcut leaves the other methods', () => {
+    rememberAsha(3_000);
+    rememberOthers();
+    render(wrap(<Login />));
+    for (const name of ['Asha', 'Ravi', 'Mei']) {
+      fireEvent.click(screen.getByRole('button', { name: `Forget ${name} on this browser` }));
+    }
     expect(screen.queryByTestId('remembered-accounts')).toBeNull();
+    expect(loadRememberedAccounts()).toHaveLength(4);
     expectOtherMethodsAvailable();
   });
 
@@ -547,7 +565,26 @@ describe('Use a different passkey / Use a Passkey with nothing typed', () => {
     expectOtherMethodsAvailable();
   });
 
-  it('list cancelled: the QR step for a phone or tablet; cancelled again: back, no message', async () => {
+  const browserIs = (userAgent: string) =>
+    Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => userAgent });
+  const CHROME = 'Mozilla/5.0 (Macintosh) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+  const SAFARI = 'Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15';
+
+  it('Safari: list cancelled does not reopen the same list; it says where its QR option is', async () => {
+    browserIs(SAFARI);
+    rememberAsha();
+    credentialsGet.mockImplementation(cancelLater);
+    render(wrap(<Login />));
+    await click();
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe(PASSKEY_SIGN_IN_COPY.qrInPasskeyWindow), {
+      timeout: 3000,
+    });
+    expect(credentialsGet).toHaveBeenCalledTimes(1);
+    expect(redError()).toBeNull();
+  });
+
+  it('Chrome: list cancelled: the QR step for a phone or tablet; cancelled again: back, no message', async () => {
+    browserIs(CHROME);
     rememberAsha();
     credentialsGet.mockImplementation(cancelLater);
     render(wrap(<Login />));

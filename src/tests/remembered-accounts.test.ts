@@ -136,7 +136,7 @@ describe('saving the account after sign-in', () => {
     expect(raw).not.toMatch(/token|password|secret|challenge/i);
     const [saved] = JSON.parse(raw);
     expect(Object.keys(saved).sort()).toEqual(
-      ['displayName', 'hasPasskey', 'lastUsedAt', 'maskedPhone', 'passkeyUserHandle', 'sub', 'username'].sort()
+      ['displayName', 'hasPasskey', 'hiddenFromSignIn', 'lastUsedAt', 'maskedPhone', 'passkeyUserHandle', 'sub', 'username'].sort()
     );
     expect(saved).toEqual({
       username: 'user-asha',
@@ -144,6 +144,7 @@ describe('saving the account after sign-in', () => {
       displayName: 'Asha',
       maskedPhone: '+91 ••••• •8886',
       hasPasskey: true,
+      hiddenFromSignIn: false,
       passkeyUserHandle: HANDLE,
       lastUsedAt: 1_000,
     });

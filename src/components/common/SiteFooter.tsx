@@ -41,7 +41,7 @@ function renderSocial({ label, href, Icon }: { label: string; href: string; Icon
  * scroll in-page when already on the landing page, otherwise they navigate to
  * the landing page with a hash so it can scroll to the right section.
  */
-export function SiteFooter({ compact = false }: { compact?: boolean }) {
+export function SiteFooter({ compact = false, inApp = false }: { compact?: boolean; inApp?: boolean }) {
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -53,10 +53,17 @@ export function SiteFooter({ compact = false }: { compact?: boolean }) {
     }
   };
 
-  // Compact footer (auth pages): just legal links + copyright, no Made-in-India strip.
+  // Compact footer (auth pages, and inside the signed-in app with `inApp`): just legal links +
+  // copyright, no Made-in-India strip.
   if (compact) {
     return (
-      <footer className="sticky bottom-0 z-40 py-6 px-6 border-t border-border bg-white">
+      <footer
+        className={
+          inApp
+            ? 'shrink-0 py-3 px-6 border-t border-border bg-surface-card text-text'
+            : 'sticky bottom-0 z-40 py-6 px-6 border-t border-border bg-white'
+        }
+      >
         <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] opacity-50">
           <p>© 2026 OneHook. All rights reserved.</p>
           <div className="flex items-center gap-6">

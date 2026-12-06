@@ -111,3 +111,24 @@ export function restrictToCredential(credentialId: string | null) {
     return { ...options, publicKey: { ...options.publicKey, allowCredentials: match } };
   };
 }
+
+/**
+ * Whether this browser honours WebAuthn `hints` (e.g. `['hybrid']`: go straight to the QR code for a
+ * phone or tablet). Only Chromium 128+ does (Chrome, Edge); Safari and Firefox ignore it and would show
+ * their normal passkey list again. Chrome on iOS is WebKit, so it doesn't count.
+ */
+export function supportsCredentialHints(
+  nav: { userAgent?: string; userAgentData?: { brands?: { brand: string; version: string }[] } } | undefined =
+    typeof navigator !== 'undefined' ? (navigator as never) : undefined
+): boolean {
+  const brands = nav?.userAgentData?.brands;
+  if (brands?.length) {
+    const chromium = brands.find((b) => b.brand === 'Chromium' || b.brand === 'Google Chrome' || b.brand === 'Microsoft Edge');
+    return !!chromium && Number.parseInt(chromium.version, 10) >= 128;
+  }
+  const ua = nav?.userAgent ?? '';
+  if (/CriOS|FxiOS|EdgiOS|Firefox\//.test(ua)) return false;
+  const match = /(?:Chrome|Chromium|Edg)\/(\d+)/.exec(ua);
+  return !!match && Number.parseInt(match[1], 10) >= 128;
+}
+

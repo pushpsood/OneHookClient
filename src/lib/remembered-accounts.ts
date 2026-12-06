@@ -30,6 +30,12 @@ export interface RememberedAccount {
   passkeyUserHandle: string | null;
   /** Epoch ms of the last sign-in on this browser. */
   lastUsedAt: number;
+  /**
+   * "Forget" on the sign-in screen: the account is no longer offered there ("Continue as …"), but is
+   * still known to the sign-in itself (its passkey is still tried for it, and a passkey picked from a
+   * list still resolves to it). Cleared by the next sign-in to that account.
+   */
+  hiddenFromSignIn?: boolean;
 }
 
 function storage(): Storage | null {
@@ -59,6 +65,7 @@ function sanitize(raw: unknown): RememberedAccount | null {
     hasPasskey: value.hasPasskey === true,
     passkeyUserHandle: text(value.passkeyUserHandle, 256),
     lastUsedAt: Number.isFinite(lastUsedAt) && lastUsedAt > 0 ? lastUsedAt : 0,
+    hiddenFromSignIn: value.hiddenFromSignIn === true,
   };
 }
 
@@ -120,6 +127,8 @@ export function recordSignIn(
     ...existing,
     ...defined,
     lastUsedAt: now,
+    // Signing in to it again brings back its shortcut.
+    hiddenFromSignIn: false,
   });
   if (!entry) return null;
   saveRememberedAccounts([entry, ...list.filter((a) => a.sub !== account.sub)]);
@@ -148,8 +157,20 @@ export function forgetRememberedAccount(subOrUsername: string): RememberedAccoun
 }
 
 /** Remembered accounts that can sign in with a passkey, most recently used first. */
+/** The "Continue as …" shortcuts: remembered passkey accounts not forgotten on the sign-in screen. */
 export function passkeyAccounts(list: readonly RememberedAccount[]): RememberedAccount[] {
-  return list.filter((a) => a.hasPasskey);
+  return list.filter((a) => a.hasPasskey && !a.hiddenFromSignIn);
+}
+
+/**
+ * "Forget on this browser" on the sign-in screen: hides the account's shortcut only. The sign-in still
+ * knows it (see {@link RememberedAccount.hiddenFromSignIn}). A deleted account is removed instead
+ * ({@link forgetRememberedAccount}).
+ */
+export function hideRememberedAccount(sub: string): RememberedAccount[] {
+  return saveRememberedAccounts(
+    loadRememberedAccounts().map((a) => (a.sub === sub ? { ...a, hiddenFromSignIn: true } : a))
+  );
 }
 
 /**

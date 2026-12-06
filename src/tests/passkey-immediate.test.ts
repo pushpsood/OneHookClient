@@ -172,3 +172,18 @@ describe('rememberedPasskeyAccountFor', () => {
     expect(rememberedPasskeyAccountFor('asha@onehook.club', [account({})])).toBeNull();
   });
 });
+
+describe('supportsCredentialHints', () => {
+  it('is true for Chromium 128+ only', async () => {
+    const { supportsCredentialHints } = await import('../lib/passkey-immediate');
+    const ua = (userAgent: string) => supportsCredentialHints({ userAgent });
+    expect(ua('Mozilla/5.0 (Macintosh) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36')).toBe(true);
+    expect(ua('Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0')).toBe(true);
+    expect(ua('Mozilla/5.0 (Macintosh) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36')).toBe(false);
+    expect(ua('Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15')).toBe(false);
+    expect(ua('Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0 Mobile/15E148 Safari/604.1')).toBe(false);
+    expect(ua('Mozilla/5.0 (Macintosh; rv:133.0) Gecko/20100101 Firefox/133.0')).toBe(false);
+    expect(supportsCredentialHints({ userAgentData: { brands: [{ brand: 'Chromium', version: '131' }] } })).toBe(true);
+  });
+});
+
