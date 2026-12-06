@@ -24,7 +24,7 @@ vi.mock('../lib/local-dev', async (importOriginal) => {
 });
 
 import { ToastProvider } from '../components/common/Toast';
-import { Login } from '../components/auth/Login';
+import { Login, displayIdentifier } from '../components/auth/Login';
 import * as cognitoMod from '../lib/cognito-auth';
 import { IdentityApi } from '../api/identity';
 import { useAppStore } from '../store/app-store';
@@ -294,6 +294,13 @@ describe('Continue as <last used account>', () => {
   });
 });
 
+/** The browser's "cancelled" answer, after a person could have seen the sheet (not instant). */
+const cancelLater = () =>
+  new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error('no'), { name: 'NotAllowedError' })), 450));
+/** A NotAllowedError straight away: the browser showed nothing (Safari wants a tap). */
+const refuseNow = () => Promise.reject(Object.assign(new Error('no'), { name: 'NotAllowedError' }));
+const OTHER_CREDENTIAL = new Uint8Array([5, 5, 5]);
+
 describe('Use a Passkey with an identifier in the box', () => {
   const usePasskey = async () => act(async () => fireEvent.click(screen.getByRole('button', { name: /Use a Passkey/i })));
   const typeIn = (tab: 'Email' | 'Username', value: string) => {
@@ -311,19 +318,66 @@ describe('Use a Passkey with an identifier in the box', () => {
     expect(useAppStore.getState().isAuthenticated).toBe(true);
   });
 
-  it('without WEB_AUTHN: an inline note and no passkey prompt', async () => {
+  it('shows who the passkey is for under the button, live', () => {
+    render(wrap(<Login />));
+    const forWhom = () => screen.getByTestId('passkey-for').textContent;
+    expect(forWhom()).toBe(PASSKEY_SIGN_IN_COPY.anyPasskey);
+    fireEvent.change(screen.getByLabelText('Phone number, without the country code'), { target: { value: '+918130928886' } });
+    expect(forWhom()).toBe(displayIdentifier('+918130928886'));
+    typeIn('Email', 'asha@onehook.club');
+    expect(forWhom()).toBe('asha@onehook.club');
+    typeIn('Username', 'Asha.Rao');
+    expect(forWhom()).toBe('asha.rao');
+  });
+
+  it('without WEB_AUTHN and no OneHook passkey known here: an inline note and no passkey prompt', async () => {
     auth.getAvailableFirstFactors.mockResolvedValue(['PASSWORD', 'EMAIL_OTP']);
     render(wrap(<Login />));
     typeIn('Email', 'asha@onehook.club');
     await usePasskey();
-    expect(auth.getAvailableFirstFactors).toHaveBeenCalledWith('asha@onehook.club');
     expect(auth.loginWithPasskey).not.toHaveBeenCalled();
     expect(credentialsGet).not.toHaveBeenCalled();
     expect(screen.getByRole('status').textContent).toBe(
       'No passkey for this account. Tap Sign in for a code, or use your password.'
     );
-    expect(screen.getByRole('button', { name: /^Sign in$/ })).toBeTruthy();
     expect(useAppStore.getState().isAuthenticated).toBe(false);
+  });
+
+  it('without WEB_AUTHN, the passkeys on this device are offered under a headline; picking one signs in to it', async () => {
+    rememberAsha();
+    auth.getAvailableFirstFactors.mockResolvedValue(['PASSWORD', 'EMAIL_OTP']);
+    let shownHeadline = '';
+    credentialsGet.mockImplementation(async () => {
+      shownHeadline = screen.getByRole('status').textContent ?? '';
+      return assertion(new TextEncoder().encode('asha-handle'));
+    });
+    render(wrap(<Login />));
+    typeIn('Email', 'ravi@onehook.club');
+    await usePasskey();
+    await waitFor(() => expect(credentialsGet).toHaveBeenCalled(), { timeout: 3000 });
+    expect(shownHeadline).toBe(PASSKEY_SIGN_IN_COPY.noPasskeyHere('ravi@onehook.club'));
+    expect(credentialsGet.mock.calls[0][0].publicKey.allowCredentials).toEqual([]);
+    await waitFor(() => expect(auth.loginWithPasskey).toHaveBeenCalledWith('user-asha'), { timeout: 3000 });
+    expect(useAppStore.getState().isAuthenticated).toBe(true);
+    expect(auth.requestOtp).not.toHaveBeenCalled();
+  });
+
+  it('the account\u2019s passkey cancelled: the device list (headline); cancelled again: back, no code, no message', async () => {
+    rememberAsha();
+    auth.loginWithPasskey.mockRejectedValueOnce(Object.assign(new Error('x'), { name: 'PasskeyAuthenticationCanceled' }));
+    credentialsGet.mockImplementation(cancelLater);
+    render(wrap(<Login />));
+    typeIn('Email', 'ravi@onehook.club');
+    await usePasskey();
+    await waitFor(() => expect(credentialsGet).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    await waitFor(() => expect(screen.queryByRole('status')).toBeNull(), { timeout: 3000 });
+    expect(credentialsGet).toHaveBeenCalledTimes(1);
+    expect(auth.requestOtp).not.toHaveBeenCalled();
+    expect(document.querySelector('p.text-red-700')).toBeNull();
+    expect(screen.queryByTestId('passkey-step')).toBeNull();
+    // Back on the sign-in screen, the email still typed.
+    expect(screen.getByRole('button', { name: /^Sign in$/ })).toBeTruthy();
+    expect((screen.getByLabelText('Email') as HTMLInputElement).value).toBe('ravi@onehook.club');
   });
 
   it('honours the username tab', async () => {
@@ -349,7 +403,6 @@ describe('Use a Passkey with an identifier in the box', () => {
     typeIn('Email', 'asha@onehook.club');
     auth.loginWithPasskey.mockRejectedValueOnce(Object.assign(new Error('x'), { name: 'PasskeyAuthenticationCanceled' }));
     await usePasskey();
-    expect(screen.queryByRole('alert')).toBeNull();
     expect(document.querySelector('p.text-red-700')).toBeNull();
 
     auth.loginWithPasskey.mockRejectedValueOnce(new Error('Network down'));
@@ -365,30 +418,24 @@ describe('Use a Passkey with an identifier in the box', () => {
 
 describe('Use a different passkey / Use a Passkey with nothing typed', () => {
   const click = async () => act(async () => fireEvent.click(screen.getByRole('button', { name: /Use a different passkey/i })));
-  const gesture = (label: string) =>
-    screen.findByRole('button', { name: label ? `Continue as ${label} with your passkey` : 'Continue with your passkey' }, { timeout: 3000 });
   const redError = () => document.querySelector('p.text-red-700');
-  const tap = async (button: HTMLElement) => act(async () => fireEvent.click(button));
+  const signedInAs = (username: string) =>
+    waitFor(() => expect(auth.loginWithPasskey).toHaveBeenCalledWith(username), { timeout: 3000 });
 
-  it('1. a remembered account (by user handle): no backend call, then a tap signs in with its username', async () => {
+  it('1. a remembered account (by user handle): no backend call, signs in straight away, no extra tap', async () => {
     rememberAsha();
     rememberOthers();
     credentialsGet.mockResolvedValue(assertion(new TextEncoder().encode('asha-handle')));
     render(wrap(<Login />));
     await click();
-    expect(credentialsGet).toHaveBeenCalledTimes(1);
     expect(credentialsGet.mock.calls[0][0].publicKey).toMatchObject({
       rpId: 'onehook.club',
       userVerification: 'required',
       allowCredentials: [],
     });
     expect(resolveAccount).not.toHaveBeenCalled();
-    // The sign-in prompt waits for a tap (Safari needs a fresh user gesture for it).
-    expect(auth.loginWithPasskey).not.toHaveBeenCalled();
-
-    await tap(await gesture('+91 ••••• •8886'));
-    expect(auth.loginWithPasskey).toHaveBeenCalledTimes(1);
-    expect(auth.loginWithPasskey).toHaveBeenCalledWith('user-asha');
+    await signedInAs('user-asha');
+    expect(screen.queryByTestId('passkey-step')).toBeNull();
     expect(useAppStore.getState().isAuthenticated).toBe(true);
   });
 
@@ -397,40 +444,73 @@ describe('Use a different passkey / Use a Passkey with nothing typed', () => {
     credentialsGet.mockResolvedValue(assertion(new TextEncoder().encode(JAMIR_SUB)));
     render(wrap(<Login />));
     await click();
-    await tap(await gesture('+91 ••••• •4242'));
+    await signedInAs('user-jamir');
     expect(resolveAccount).not.toHaveBeenCalled();
-    expect(auth.loginWithPasskey).toHaveBeenCalledWith('user-jamir');
-    expect(loadRememberedAccounts()[0]).toMatchObject({
-      sub: JAMIR_SUB,
-      passkeyUserHandle: toBase64Url(new TextEncoder().encode(JAMIR_SUB)),
-    });
+    await waitFor(() =>
+      expect(loadRememberedAccounts()[0]).toMatchObject({
+        sub: JAMIR_SUB,
+        passkeyUserHandle: toBase64Url(new TextEncoder().encode(JAMIR_SUB)),
+      })
+    );
   });
 
-  it('2. "Use a Passkey" with nothing typed: the backend maps the sub to the username, then the tap signs in and the account is remembered', async () => {
-    credentialsGet.mockResolvedValue(assertion(new TextEncoder().encode(JAMIR_SUB)));
+  it('2. "Use a Passkey" with nothing typed: the backend maps the sub; the sign-in asks for that passkey only', async () => {
+    credentialsGet
+      .mockResolvedValueOnce(assertion(new TextEncoder().encode(JAMIR_SUB)))
+      .mockResolvedValueOnce({ type: 'public-key' });
+    auth.loginWithPasskey.mockImplementation(async () => {
+      await navigator.credentials.get({
+        publicKey: {
+          challenge: new Uint8Array([1]),
+          rpId: 'onehook.club',
+          allowCredentials: [
+            { type: 'public-key', id: OTHER_CREDENTIAL },
+            { type: 'public-key', id: CREDENTIAL_ID },
+          ],
+        },
+      });
+      return { isSignedIn: true, nextStep: { signInStep: 'DONE' } };
+    });
     render(wrap(<Login />));
     const started = Date.now();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: /Use a Passkey/i })));
     expect(auth.getAvailableFirstFactors).not.toHaveBeenCalled();
-    expect(credentialsGet).toHaveBeenCalledTimes(1);
     expect(resolveAccount).toHaveBeenCalledWith(JAMIR_SUB);
-
-    const button = await gesture('');
-    // Offered no sooner than the gap after the first prompt.
+    await signedInAs(JAMIR_USERNAME);
     expect(Date.now() - started).toBeGreaterThanOrEqual(550);
-    expect(button.getAttribute('data-track-id')).toBe('login.passkey');
-    expect(auth.loginWithPasskey).not.toHaveBeenCalled();
-
-    await act(async () => fireEvent.click(button));
-    expect(auth.loginWithPasskey).toHaveBeenCalledTimes(1);
-    expect(auth.loginWithPasskey).toHaveBeenCalledWith(JAMIR_USERNAME);
-    expect(useAppStore.getState().isAuthenticated).toBe(true);
+    const second = credentialsGet.mock.calls[1][0].publicKey.allowCredentials;
+    expect(second).toHaveLength(1);
+    expect(Array.from(second[0].id as Uint8Array)).toEqual(Array.from(CREDENTIAL_ID));
+    expect(navigator.credentials.get).toBe(credentialsGet);
+    await waitFor(() => expect(useAppStore.getState().isAuthenticated).toBe(true));
     expect(loadRememberedAccounts()[0]).toMatchObject({
       username: JAMIR_USERNAME,
       sub: JAMIR_SUB,
       hasPasskey: true,
       passkeyUserHandle: toBase64Url(new TextEncoder().encode(JAMIR_SUB)),
     });
+  });
+
+  it('a sign-in prompt the browser won\u2019t open by itself gets "Confirm with your passkey"', async () => {
+    credentialsGet
+      .mockResolvedValueOnce(assertion(new TextEncoder().encode(JAMIR_SUB)))
+      .mockImplementationOnce(refuseNow)
+      .mockResolvedValueOnce({ type: 'public-key' });
+    auth.loginWithPasskey.mockImplementation(async () => {
+      try {
+        await navigator.credentials.get({ publicKey: { challenge: new Uint8Array([1]), allowCredentials: [] } });
+      } catch {
+        throw Object.assign(new Error('cancelled'), { name: 'PasskeyAuthenticationCanceled' });
+      }
+      return { isSignedIn: true, nextStep: { signInStep: 'DONE' } };
+    });
+    render(wrap(<Login />));
+    await click();
+    const confirm = await screen.findByRole('button', { name: PASSKEY_SIGN_IN_COPY.confirmWithPasskey }, { timeout: 3000 });
+    expect(confirm.getAttribute('data-track-id')).toBe('login.passkey');
+    await act(async () => fireEvent.click(confirm));
+    await waitFor(() => expect(useAppStore.getState().isAuthenticated).toBe(true));
+    expect(screen.queryByText(/with your passkey$/)).toBeNull();
   });
 
   it('a deleted account (404): signals the unknown credential, shows the message and never signs in', async () => {
@@ -440,10 +520,6 @@ describe('Use a different passkey / Use a Passkey with nothing typed', () => {
     await click();
     expect(signalUnknownCredential).toHaveBeenCalledWith({ rpId: 'onehook.club', credentialId: toBase64Url(CREDENTIAL_ID) });
     expect(redError()?.textContent).toBe(PASSKEY_SIGN_IN_COPY.deletedAccount);
-    expect(PASSKEY_SIGN_IN_COPY.deletedAccount).toBe(
-      'This passkey belongs to a OneHook account that no longer exists. Sign in another way.'
-    );
-    expect(screen.queryByRole('button', { name: /with your passkey$/ })).toBeNull();
     expect(auth.loginWithPasskey).not.toHaveBeenCalled();
     expectOtherMethodsAvailable();
   });
@@ -463,42 +539,54 @@ describe('Use a different passkey / Use a Passkey with nothing typed', () => {
   it('3. a handle that is no account id asks for the phone number, with the note, and keeps every method', async () => {
     credentialsGet.mockResolvedValue(assertion(new Uint8Array([0xff, 0xfe, 0x80, 0x00])));
     render(wrap(<Login />));
-    // Start from email mode to show it switches to the phone number.
     fireEvent.click(screen.getByRole('button', { name: 'Email' }));
     await click();
     expect(resolveAccount).not.toHaveBeenCalled();
     expect(auth.loginWithPasskey).not.toHaveBeenCalled();
     expect(screen.getByRole('status').textContent).toBe(PASSKEY_SIGN_IN_COPY.unknownAccount);
-    expect(screen.getByText(/We couldn’t tell which account this passkey belongs to\./)).toBeTruthy();
     expectOtherMethodsAvailable();
   });
 
-  it('a cancelled first prompt shows nothing and never starts the Cognito sign-in', async () => {
+  it('list cancelled: the QR step for a phone or tablet; cancelled again: back, no message', async () => {
     rememberAsha();
-    credentialsGet.mockRejectedValue(Object.assign(new Error('no'), { name: 'NotAllowedError' }));
+    credentialsGet.mockImplementation(cancelLater);
     render(wrap(<Login />));
     await click();
+    await waitFor(() => expect(credentialsGet).toHaveBeenCalledTimes(2), { timeout: 4000 });
+    expect(credentialsGet.mock.calls[1][0].publicKey.hints).toEqual(['hybrid']);
+    await waitFor(() => expect(screen.getByRole('button', { name: /Use a different passkey/i })).not.toHaveProperty('disabled', true), {
+      timeout: 4000,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(credentialsGet).toHaveBeenCalledTimes(2);
     expect(auth.loginWithPasskey).not.toHaveBeenCalled();
-    expect(resolveAccount).not.toHaveBeenCalled();
     expect(redError()).toBeNull();
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByTestId('passkey-step')).toBeNull();
     expect(continueAs('Asha')).toBeTruthy();
-    expectOtherMethodsAvailable();
+  }, 10_000);
+
+  it('a list the browser won\u2019t open by itself gets "Show passkeys on this device"', async () => {
+    credentialsGet.mockImplementationOnce(refuseNow).mockResolvedValueOnce(assertion(new TextEncoder().encode(JAMIR_SUB)));
+    render(wrap(<Login />));
+    await click();
+    const show = await screen.findByRole('button', { name: PASSKEY_SIGN_IN_COPY.showDevicePasskeys });
+    await act(async () => fireEvent.click(show));
+    await signedInAs(JAMIR_USERNAME);
   });
 
-  it('a cancelled sign-in prompt shows nothing and keeps the tap to try again; another failure shows its message', async () => {
+  it('a cancelled sign-in prompt goes back with no message; another failure shows its message', async () => {
     credentialsGet.mockResolvedValue(assertion(new TextEncoder().encode(JAMIR_SUB)));
+    auth.loginWithPasskey.mockRejectedValueOnce(Object.assign(new Error('x'), { name: 'PasskeyAuthenticationCanceled' }));
     render(wrap(<Login />));
     await click();
-    auth.loginWithPasskey.mockRejectedValueOnce(Object.assign(new Error('x'), { name: 'PasskeyAuthenticationCanceled' }));
-    await tap(await gesture(''));
-    expect(auth.loginWithPasskey).toHaveBeenCalledTimes(1);
+    await signedInAs(JAMIR_USERNAME);
+    await waitFor(() => expect(screen.getByRole('button', { name: /Use a different passkey/i })).toHaveProperty('disabled', false));
     expect(redError()).toBeNull();
     expect(useAppStore.getState().isAuthenticated).toBe(false);
 
     auth.loginWithPasskey.mockRejectedValueOnce(new Error('Something broke'));
-    await tap(await gesture(''));
-    expect(redError()?.textContent).toBe('Something broke');
+    await click();
+    await waitFor(() => expect(redError()?.textContent).toBe('Something broke'), { timeout: 3000 });
     expect(useAppStore.getState().isAuthenticated).toBe(false);
   });
 

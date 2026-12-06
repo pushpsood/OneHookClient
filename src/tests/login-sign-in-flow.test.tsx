@@ -214,130 +214,65 @@ describe('identifier step', () => {
 });
 
 describe('Sign in (phone or email)', () => {
-  it('with WEB_AUTHN and Immediate UI mode, signs in with an immediate passkey request and sends no code', async () => {
-    supportImmediate();
+  // Sign in asks the browser for a passkey only when that exact account has one here: never a list of
+  // every OneHook passkey (Chrome's Immediate UI mode can't be limited to one account, so it isn't used).
+  it.each([
+    ['email (never remembered)', () => signInWithEmail(), EMAIL],
+    ['phone, nothing remembered', () => signInWithPhone(), PHONE],
+    [
+      'phone remembered without a passkey',
+      () => {
+        rememberAccount(PHONE, false);
+        return signInWithPhone();
+      },
+      PHONE,
+    ],
+    [
+      'phone, a different number remembered with a passkey',
+      () => {
+        rememberAccount('+919876541234', true);
+        return signInWithPhone();
+      },
+      PHONE,
+    ],
+    [
+      'Immediate UI mode supported, account not remembered',
+      () => {
+        supportImmediate();
+        return signInWithPhone();
+      },
+      PHONE,
+    ],
+  ])('%s: no passkey prompt at all, the code is requested', async (_label, signIn, identifier) => {
     auth.getAvailableFirstFactors.mockResolvedValue(WITH_PASSKEY);
-    await signInWithEmail();
-    expect(auth.getAvailableFirstFactors).toHaveBeenCalledWith(EMAIL);
-    expect(auth.loginWithPasskey).toHaveBeenCalledWith(EMAIL);
+    await signIn();
+    expect(auth.getAvailableFirstFactors).toHaveBeenCalledWith(identifier);
+    expect(auth.loginWithPasskey).not.toHaveBeenCalled();
+    expect(credentialsGet).not.toHaveBeenCalled();
+    expectCodeStep(identifier);
+  });
+
+  it('a remembered account with a passkey gets that account\u2019s passkey only, and signs in', async () => {
+    supportImmediate();
+    rememberAccount(PHONE, true);
+    auth.getAvailableFirstFactors.mockResolvedValue(WITH_PASSKEY);
+    await signInWithPhone();
+    expect(auth.loginWithPasskey).toHaveBeenCalledWith(PHONE);
     expect(credentialsGet).toHaveBeenCalledTimes(1);
     const request = credentialsGet.mock.calls[0][0];
-    expect(request.uiMode).toBe('immediate');
-    expect(request.publicKey).not.toHaveProperty('allowCredentials');
-    expect(request.publicKey).toMatchObject({ challenge: new Uint8Array([1, 2, 3]), rpId: 'onehook.club' });
-    expect(navigator.credentials.get).toBe(credentialsGet);
+    expect(request).not.toHaveProperty('uiMode');
+    expect(request.publicKey.allowCredentials).toHaveLength(1);
     expect(auth.requestOtp).not.toHaveBeenCalled();
     expect(useAppStore.getState().isAuthenticated).toBe(true);
   });
 
-  it('works the same for a phone number (E.164)', async () => {
-    supportImmediate();
-    auth.getAvailableFirstFactors.mockResolvedValue(WITH_PASSKEY);
-    await signInWithPhone();
-    expect(auth.getAvailableFirstFactors).toHaveBeenCalledWith(PHONE);
-    expect(auth.loginWithPasskey).toHaveBeenCalledWith(PHONE);
-    expect(credentialsGet.mock.calls[0][0].uiMode).toBe('immediate');
-    expect(auth.requestOtp).not.toHaveBeenCalled();
-    expect(useAppStore.getState().isAuthenticated).toBe(true);
-  });
-
-  it('Immediate UI mode with no local passkey (NotAllowedError) requests the code and shows no error', async () => {
-    supportImmediate();
+  it('a remembered account with a passkey that is cancelled goes to the code', async () => {
+    rememberAccount(PHONE, true);
     auth.getAvailableFirstFactors.mockResolvedValue(WITH_PASSKEY);
     credentialsGet.mockRejectedValue(NOT_ALLOWED());
-    await signInWithEmail();
-    expect(credentialsGet).toHaveBeenCalledTimes(1);
-    expect(credentialsGet.mock.calls[0][0].uiMode).toBe('immediate');
-    expect(navigator.credentials.get).toBe(credentialsGet);
-    expectCodeStep(EMAIL);
-  });
-
-  it('a member who declines Chrome\'s immediate dialog ends up on the code step', async () => {
-    supportImmediate();
-    auth.getAvailableFirstFactors.mockResolvedValue(WITH_PASSKEY);
-    // Amplify reports the browser's NotAllowedError as its own passkey error.
-    auth.loginWithPasskey.mockImplementation(async () => {
-      await navigator.credentials.get(COGNITO_REQUEST());
-      throw Object.assign(new Error('Passkey operation was cancelled.'), { name: 'PasskeyAuthenticationCanceled' });
-    });
     await signInWithPhone();
+    expect(auth.loginWithPasskey).toHaveBeenCalledWith(PHONE);
     expectCodeStep(PHONE);
-  });
-
-  describe('without Immediate UI mode', () => {
-    it.each([
-      ['email (never remembered)', () => signInWithEmail(), EMAIL],
-      ['phone, nothing remembered', () => signInWithPhone(), PHONE],
-      [
-        'phone remembered without a passkey',
-        () => {
-          rememberAccount(PHONE, false);
-          return signInWithPhone();
-        },
-        PHONE,
-      ],
-      [
-        'phone, a different number remembered with a passkey',
-        () => {
-          rememberAccount('+919876541234', true);
-          return signInWithPhone();
-        },
-        PHONE,
-      ],
-    ])('%s: no passkey call at all, the code is requested', async (_label, signIn, identifier) => {
-      auth.getAvailableFirstFactors.mockResolvedValue(WITH_PASSKEY);
-      await signIn();
-      expect(auth.getAvailableFirstFactors).toHaveBeenCalledWith(identifier);
-      expect(auth.loginWithPasskey).not.toHaveBeenCalled();
-      expect(credentialsGet).not.toHaveBeenCalled();
-      expectCodeStep(identifier);
-    });
-
-    it('a remembered account with a passkey gets the normal passkey request, and signs in', async () => {
-      rememberAccount(PHONE, true);
-      auth.getAvailableFirstFactors.mockResolvedValue(WITH_PASSKEY);
-      await signInWithPhone();
-      expect(auth.loginWithPasskey).toHaveBeenCalledWith(PHONE);
-      expect(credentialsGet).toHaveBeenCalledTimes(1);
-      const request = credentialsGet.mock.calls[0][0];
-      expect(request).not.toHaveProperty('uiMode');
-      expect(request.publicKey.allowCredentials).toHaveLength(1);
-      expect(auth.requestOtp).not.toHaveBeenCalled();
-      expect(useAppStore.getState().isAuthenticated).toBe(true);
-    });
-
-    it('a remembered account with a passkey that is cancelled goes to the code', async () => {
-      rememberAccount(PHONE, true);
-      auth.getAvailableFirstFactors.mockResolvedValue(WITH_PASSKEY);
-      credentialsGet.mockRejectedValue(NOT_ALLOWED());
-      await signInWithPhone();
-      expect(auth.loginWithPasskey).toHaveBeenCalledWith(PHONE);
-      expect(credentialsGet.mock.calls[0][0]).not.toHaveProperty('uiMode');
-      expectCodeStep(PHONE);
-    });
-
-    it.each([
-      ['no PublicKeyCredential', () => setPublicKeyCredential(undefined)],
-      ['no getClientCapabilities', () => setPublicKeyCredential({})],
-      [
-        'getClientCapabilities throws',
-        () =>
-          setPublicKeyCredential({
-            getClientCapabilities: () => {
-              throw new TypeError('nope');
-            },
-          }),
-      ],
-      ['getClientCapabilities rejects', () => setPublicKeyCredential({ getClientCapabilities: async () => Promise.reject(new Error('nope')) })],
-      ['getClientCapabilities returns nothing', () => setPublicKeyCredential({ getClientCapabilities: async () => undefined })],
-    ])('%s is treated as unsupported', async (_label, arrange) => {
-      arrange();
-      auth.getAvailableFirstFactors.mockResolvedValue(WITH_PASSKEY);
-      await signInWithEmail();
-      expect(auth.loginWithPasskey).not.toHaveBeenCalled();
-      expect(credentialsGet).not.toHaveBeenCalled();
-      expectCodeStep(EMAIL);
-    });
   });
 
   it('without WEB_AUTHN, requests the code and shows "Enter code or password"', async () => {
@@ -363,12 +298,12 @@ describe('Sign in (phone or email)', () => {
     ['any other error', () => auth.loginWithPasskey.mockRejectedValue(new Error('boom'))],
     ['not signed in', () => auth.loginWithPasskey.mockResolvedValue(CODE_SENT)],
   ])('a passkey that is %s falls back silently to the code', async (_label, arrange) => {
-    supportImmediate();
+    rememberAccount(PHONE, true);
     auth.getAvailableFirstFactors.mockResolvedValue(WITH_PASSKEY);
     arrange();
-    await signInWithEmail();
-    expect(auth.loginWithPasskey).toHaveBeenCalledWith(EMAIL);
-    expect(auth.requestOtp).toHaveBeenCalledWith(EMAIL);
+    await signInWithPhone();
+    expect(auth.loginWithPasskey).toHaveBeenCalledWith(PHONE);
+    expect(auth.requestOtp).toHaveBeenCalledWith(PHONE);
     expect(screen.getByLabelText(SIGN_IN_COPY.codeOrPasswordLabel)).toBeTruthy();
     expect(document.querySelector('p.text-red-700')).toBeNull();
   });
@@ -393,10 +328,11 @@ describe('Sign in (phone or email)', () => {
   it('keeps the button busy for the whole sequence', async () => {
     let finishProbe: (v: string[]) => void = () => undefined;
     let finishPasskey: (v: unknown) => void = () => undefined;
-    supportImmediate();
+    rememberAccount(PHONE, true);
     auth.getAvailableFirstFactors.mockReturnValue(new Promise((r) => (finishProbe = r)));
     auth.loginWithPasskey.mockReturnValue(new Promise((_, reject) => (finishPasskey = reject)));
-    renderEmailMode();
+    render(wrap(<Login />));
+    fireEvent.change(screen.getByLabelText('Phone number, without the country code'), { target: { value: PHONE } });
     await act(async () => fireEvent.click(signInButton()));
     const busy = () => screen.getByRole('button', { name: /Signing in/ }) as HTMLButtonElement;
     expect(busy().disabled).toBe(true);

@@ -11,6 +11,7 @@
  * (`loginWithPasskey(username)`), started by a tap on "Continue as … with your passkey".
  */
 import { IdentityApi } from '../api/identity';
+import { withCredentialRequest } from './passkey-immediate';
 import { errorMessage, errorStatus } from './api-errors';
 import {
   resolvePasskeyAccount,
@@ -38,6 +39,14 @@ export class PasskeyPickerUnavailableError extends Error {
 interface PickerDeps {
   credentials?: Pick<CredentialsContainer, 'get'>;
   randomBytes?: (length: number) => Uint8Array;
+  /**
+   * `device`: the passkeys on this device. With `immediate` (Chrome's Immediate UI mode) the browser
+   * shows nothing and rejects at once when there are none, instead of jumping to its QR code.
+   * `hybrid`: straight to a phone or tablet (the QR code), via the `hints` option (Chrome 128+,
+   * Safari 18+; other browsers show their normal sheet, which also offers another device).
+   */
+  mode?: 'device' | 'hybrid';
+  immediate?: boolean;
 }
 
 const defaultRandom = (length: number) => globalThis.crypto.getRandomValues(new Uint8Array(length));
@@ -62,14 +71,18 @@ export async function choosePasskeyAccount(
   if (!credentials?.get) throw new PasskeyPickerUnavailableError();
 
   const challenge = (deps.randomBytes ?? defaultRandom)(32);
-  const assertion = (await credentials.get({
-    publicKey: {
-      challenge: challenge as unknown as ArrayBuffer,
-      rpId: PASSKEY_RP_ID,
-      userVerification: 'required',
-      allowCredentials: [],
-    },
-  })) as PublicKeyCredential | null;
+  const publicKey: PublicKeyCredentialRequestOptions & { hints?: string[] } = {
+    challenge: challenge as unknown as ArrayBuffer,
+    rpId: PASSKEY_RP_ID,
+    userVerification: 'required',
+  };
+  // Chrome rejects an immediate request that lists allowCredentials, even an empty list.
+  if (!(deps.mode === 'device' && deps.immediate)) publicKey.allowCredentials = [];
+  if (deps.mode === 'hybrid') publicKey.hints = ['hybrid'];
+  const request = (
+    deps.mode === 'device' && deps.immediate ? { publicKey, uiMode: 'immediate' } : { publicKey }
+  ) as CredentialRequestOptions;
+  const assertion = (await credentials.get(request)) as PublicKeyCredential | null;
 
   // Only the user handle and credential id are read; the signature and authenticator data are
   // discarded here.
@@ -139,8 +152,56 @@ export async function findPasskeyAccount(
   }
 }
 
+/**
+ * How a passkey prompt ended. `not_shown`: the browser refused before showing anything (Safari wants a
+ * fresh tap; Chrome's immediate mode found no passkey). Told apart from a cancel by how fast the
+ * NotAllowedError came back: no person cancels a sheet within {@link PASSKEY_NOT_SHOWN_MS}.
+ */
+export type PasskeyPromptOutcome<T> =
+  | { kind: 'ok'; value: T }
+  | { kind: 'cancelled' }
+  | { kind: 'not_shown' }
+  | { kind: 'error'; error: unknown };
+
+export const PASSKEY_NOT_SHOWN_MS = 400;
+
+export async function runPasskeyPrompt<T>(
+  prompt: () => Promise<T>,
+  now: () => number = () => Date.now()
+): Promise<PasskeyPromptOutcome<T>> {
+  // Timed from the browser prompt itself (`navigator.credentials.get`), not from the network calls
+  // that may come before it (Amplify's InitiateAuth).
+  let promptStarted: number | null = null;
+  try {
+    return {
+      kind: 'ok',
+      value: await withCredentialRequest((options) => {
+        promptStarted = now();
+        return options;
+      }, prompt),
+    };
+  } catch (error) {
+    const failure = describePasskeySignInError(error);
+    if (failure.kind !== 'cancelled') return { kind: 'error', error };
+    return promptStarted !== null && now() - promptStarted < PASSKEY_NOT_SHOWN_MS
+      ? { kind: 'not_shown' }
+      : { kind: 'cancelled' };
+  }
+}
+
 export const PASSKEY_SIGN_IN_COPY = {
   twoPrompts: 'You’ll confirm twice: once to choose the account, once to sign in.',
+  /** Under "Use a Passkey": who the passkey is for. */
+  anyPasskey: 'Any passkey on this device',
+  /** The typed account has no passkey here: the device's other OneHook passkeys are offered. */
+  noPasskeyHere: (who: string) =>
+    `No passkey for ${who} on this device. These are the OneHook passkeys saved here. Continue with one?`,
+  /** In-page taps for a prompt the browser wouldn't open without one. */
+  showDevicePasskeys: 'Show passkeys on this device',
+  usePhoneOrTablet: 'Use a phone or tablet',
+  useTypedPasskey: (who: string) => `Use the passkey for ${who}`,
+  confirmWithPasskey: 'Confirm with your passkey',
+  back: 'Back',
   /** "Use a Passkey" for a typed identifier whose account Cognito offers no passkey for. */
   noPasskeyForAccount: 'No passkey for this account. Tap Sign in for a code, or use your password.',
   /** The chosen passkey's account id is unknown to the backend (404). */

@@ -26,9 +26,10 @@ import {
   rememberedPasskeyAccountFor,
   type RememberedAccount,
 } from '../../lib/remembered-accounts';
-import { supportsImmediatePasskey, withImmediateMediation } from '../../lib/passkey-immediate';
+import { restrictToCredential, supportsImmediatePasskey, withCredentialRequest } from '../../lib/passkey-immediate';
 import {
   PASSKEY_PROMPT_GAP_MS,
+  runPasskeyPrompt,
   PASSKEY_SIGN_IN_COPY,
   choosePasskeyAccount,
   describePasskeySignInError,
@@ -73,6 +74,9 @@ const IDENTIFIER_MODES: readonly { mode: IdentifierMode; label: string }[] = [
 const MAX_SAVED_SUGGESTIONS = 3;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** An in-page tap that starts a passkey step (see `passkeyAction`). */
+type PasskeyAction = { label: string; value: 'identifier' | 'discoverable'; run: () => void };
 
 /** What "Use a Passkey" found in the visible identifier box. */
 type TypedPasskeyIdentifier =
@@ -198,7 +202,16 @@ export function Login() {
    * passkey" starts the sign-in prompt. It takes a tap rather than starting by itself because Safari
    * needs a fresh user gesture for the second WebAuthn request and fails it silently otherwise.
    */
-  const [passkeyContinue, setPasskeyContinue] = useState<PasskeySignInTarget | null>(null);
+  /** An in-page tap for a passkey step the browser wouldn't open without one (Safari wants a tap). */
+  const [passkeyAction, setPasskeyAction] = useState<PasskeyAction | null>(null);
+  /** Chrome's Immediate UI mode: the device's passkey list can be checked without showing a QR code. */
+  const immediateSupported = useRef(false);
+  useEffect(() => {
+    if (localDev) return;
+    void supportsImmediatePasskey().then((supported) => {
+      immediateSupported.current = supported;
+    });
+  }, [localDev]);
 
   /**
    * Identifiers this browser has a saved OneHook password for (lib/saved-password.ts), most recent
@@ -313,7 +326,7 @@ export function Login() {
   const handleIdentifierSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    setPasskeyContinue(null);
+    setPasskeyAction(null);
     setLoading(true);
     pendingPasswordSave.current = null;
 
@@ -346,23 +359,13 @@ export function Login() {
           return [];
         }
       };
-      // The Immediate UI capability check runs alongside the probe, so the passkey request still
-      // follows the Sign in click closely (Chrome requires a recent user gesture for it).
-      const [factors, immediate] = await Promise.all([
-        probeFactors(),
-        localDev ? Promise.resolve(false) : supportsImmediatePasskey(),
-      ]);
-      // Never open a passkey window when this browser has no matching passkey. With Immediate UI mode
-      // (Chrome) the browser checks silently and shows its small dialog only when it has one. Other
-      // browsers can't check silently, so the passkey is tried only for a remembered account with a
-      // passkey that matches the identifier.
-      const tryPasskey = !factors.includes('WEB_AUTHN')
-        ? null
-        : immediate
-          ? () => withImmediateMediation(() => cognitoAuth.loginWithPasskey(submitted))
-          : rememberedPasskeyAccountFor(submitted, loadRememberedAccounts())
-            ? () => cognitoAuth.loginWithPasskey(submitted)
-            : null;
+      // Only that exact account's passkey, and only when this browser knows the account has one here:
+      // its passkeys are the only ones the browser is asked for. Otherwise straight to the code.
+      const factors = await probeFactors();
+      const tryPasskey =
+        factors.includes('WEB_AUTHN') && rememberedPasskeyAccountFor(submitted, loadRememberedAccounts())
+          ? () => cognitoAuth.loginWithPasskey(submitted)
+          : null;
       if (tryPasskey) {
         try {
           const passkey = await tryPasskey();
@@ -474,7 +477,7 @@ export function Login() {
     flushSync(() => {
       setError(null);
       setPasskeyNote(null);
-      setPasskeyContinue(null);
+      setPasskeyAction(null);
       setIdentifierMode(kind);
       if (kind === 'phone') {
         setPhone({ e164: id, isValid: false });
@@ -691,21 +694,44 @@ export function Login() {
     setError(null);
     setForgetOffer(null);
     setPasskeyNote(null);
-    setPasskeyContinue(null);
+    setPasskeyAction(null);
   };
 
+  const passkeyGap = (since: number) => {
+    const wait = PASSKEY_PROMPT_GAP_MS - (Date.now() - since);
+    return wait > 0 ? new Promise((resolve) => setTimeout(resolve, wait)) : Promise.resolve();
+  };
+
+  /** Back to the main sign-in screen: no passkey step on screen and no message. */
+  const passkeyBackToMain = (note: string | null = null) => {
+    setPasskeyAction(null);
+    setError(null);
+    setPasskeyNote(note);
+  };
+
+  /** Shows the in-page tap for a step the browser refused to open on its own. */
+  const offerPasskeyTap = (label: string, value: 'identifier' | 'discoverable', run: () => Promise<void>) =>
+    setPasskeyAction({
+      label,
+      value,
+      run: () => {
+        setPasskeyAction(null);
+        void run();
+      },
+    });
+
   /**
-   * "Use a Passkey". With an identifier in the box: Cognito's first factors for it (nothing is sent);
-   * without WEB_AUTHN an inline note says so, otherwise the passkey sign-in for that identifier (the
-   * browser's sheet, which also offers a passkey on another device). Nothing typed: the discoverable
-   * picker ({@link handleDiscoverablePasskey}). A cancelled prompt shows nothing; any other outcome
-   * shows a message.
+   * "Use a Passkey" with an identifier typed: that exact account's passkey (the browser shows it, or
+   * its QR code for a phone or tablet when it isn't here). Not signed in that way: the other OneHook
+   * passkeys on this device, under a line saying there's none for what was typed (skipped when there
+   * are none here). Cancelled again: back to the sign-in screen. With nothing typed it is "Use a
+   * different passkey" ({@link pickFromDevice}).
    */
   const handlePasskeySignIn = async () => {
     clearPasskeyMessages();
     const typed = typedPasskeyIdentifier();
     if (typed.kind === 'empty') {
-      await handleDiscoverablePasskey();
+      await pickFromDevice({ thenQr: true });
       return;
     }
     if (typed.kind === 'invalid') {
@@ -716,41 +742,216 @@ export function Login() {
     const target = typed.value;
     setSubmittedIdentifier(target);
     setLoading(true);
+    let factors: string[];
     try {
-      let factors: string[];
-      try {
-        factors = await getCognitoAuth().getAvailableFirstFactors(target);
-      } catch (err) {
-        const name = (err as { name?: string } | null)?.name;
-        const message = err instanceof Error ? err.message : '';
-        showFailure(
-          name === 'UserNotFoundException' || /User does not exist/i.test(message)
-            ? 'Account not found. Please check your details or sign up.'
-            : message || PASSKEY_SIGN_IN_COPY.failed
-        );
+      factors = await getCognitoAuth().getAvailableFirstFactors(target);
+    } catch (err) {
+      const name = (err as { name?: string } | null)?.name;
+      const message = err instanceof Error ? err.message : '';
+      if (name === 'UserNotFoundException' || /User does not exist/i.test(message)) {
+        factors = [];
+      } else {
+        showFailure(message || PASSKEY_SIGN_IN_COPY.failed);
         return;
       }
-      if (!factors.includes('WEB_AUTHN')) {
-        setPasskeyNote(PASSKEY_SIGN_IN_COPY.noPasskeyForAccount);
-        return;
-      }
-      await signInWithPasskeyAs(target, { quietCancel: true });
     } finally {
       setLoading(false);
+    }
+    await typedPasskeyFlow(target, factors.includes('WEB_AUTHN'));
+  };
+
+  const typedPasskeyFlow = async (target: string, accountHasPasskey: boolean) => {
+    const who = displayIdentifier(target);
+    let promptEnded = 0;
+    if (accountHasPasskey) {
+      setLoading(true);
+      let outcome;
+      try {
+        outcome = await runPasskeyPrompt(() => getCognitoAuth().loginWithPasskey(target));
+      } finally {
+        setLoading(false);
+      }
+      promptEnded = Date.now();
+      if (outcome.kind === 'ok' && isSignedInStep(outcome.value)) {
+        setAuthenticated(true);
+        navigate('/auth/setup', { replace: true });
+        return;
+      }
+      if (outcome.kind === 'not_shown') {
+        offerPasskeyTap(PASSKEY_SIGN_IN_COPY.useTypedPasskey(who), 'identifier', () => typedPasskeyFlow(target, true));
+        return;
+      }
+      if (outcome.kind === 'error') {
+        const failure = describePasskeySignInError(outcome.error);
+        showFailure(failure.message);
+        return;
+      }
+      // Cancelled (the account's passkey isn't here and no other device was used): the device's others.
+    }
+    const noneForAccount = accountHasPasskey ? null : PASSKEY_SIGN_IN_COPY.noPasskeyForAccount;
+    // Without Chrome's silent check, the only sign of OneHook passkeys here is a remembered one.
+    if (!immediateSupported.current && !remembered.some((account) => account.hasPasskey)) {
+      passkeyBackToMain(noneForAccount);
+      return;
+    }
+    await passkeyGap(promptEnded);
+    await pickFromDevice({ headline: PASSKEY_SIGN_IN_COPY.noPasskeyHere(who), thenQr: false, emptyNote: noneForAccount });
+  };
+
+  /**
+   * The OneHook passkeys on this device (`headline` above them, when given). A pick signs in to that
+   * passkey's account. Cancelled, or none here: the QR step when `thenQr` ("Use a different passkey"),
+   * else back to the sign-in screen (with `emptyNote` when none was here).
+   */
+  const pickFromDevice = async (options: { headline?: string; thenQr: boolean; emptyNote?: string | null }) => {
+    clearPasskeyMessages();
+    // On screen before the browser's sheet opens over it.
+    if (options.headline) flushSync(() => setPasskeyNote(options.headline ?? null));
+    setLoading(true);
+    let outcome;
+    try {
+      outcome = await runPasskeyPrompt(() =>
+        choosePasskeyAccount(remembered, { mode: 'device', immediate: immediateSupported.current })
+      );
+    } finally {
+      setLoading(false);
+    }
+    if (outcome.kind === 'ok') {
+      await signInWithChosenPasskey(outcome.value);
+      return;
+    }
+    if (outcome.kind === 'error') {
+      passkeyBackToMain();
+      showFailure(describePasskeySignInError(outcome.error, 'choose').message);
+      return;
+    }
+    if (outcome.kind === 'not_shown' && !immediateSupported.current) {
+      offerPasskeyTap(PASSKEY_SIGN_IN_COPY.showDevicePasskeys, 'discoverable', () => pickFromDevice(options));
+      return;
+    }
+    const noneHere = outcome.kind === 'not_shown';
+    if (options.thenQr) {
+      await passkeyGap(noneHere ? 0 : Date.now());
+      await pickFromOtherDevice();
+      return;
+    }
+    passkeyBackToMain(noneHere ? options.emptyNote ?? null : null);
+  };
+
+  /** A passkey on a phone or tablet (the QR code). A pick signs in; cancelled: back to the sign-in screen. */
+  const pickFromOtherDevice = async () => {
+    passkeyBackToMain();
+    setLoading(true);
+    let outcome;
+    try {
+      outcome = await runPasskeyPrompt(() => choosePasskeyAccount(remembered, { mode: 'hybrid' }));
+    } finally {
+      setLoading(false);
+    }
+    if (outcome.kind === 'ok') {
+      await signInWithChosenPasskey(outcome.value);
+      return;
+    }
+    if (outcome.kind === 'error') {
+      showFailure(describePasskeySignInError(outcome.error, 'choose').message);
+      return;
+    }
+    if (outcome.kind === 'not_shown') {
+      offerPasskeyTap(PASSKEY_SIGN_IN_COPY.usePhoneOrTablet, 'discoverable', pickFromOtherDevice);
     }
   };
 
   /**
-   * Passkey sign-in for an account whose username is already known (a typed identifier, a remembered
-   * account, or one resolved from a chosen passkey): one Cognito WEB_AUTHN prompt. A failure is shown,
-   * and every other sign-in method stays available. `quietCancel`: a cancelled prompt shows nothing
-   * ("Continue as <remembered account>" says no passkey was used). `onSignedIn` runs before the app
-   * becomes signed in.
+   * A passkey picked from a list: find its account (remembered, else the backend), then sign in to it
+   * straight away. Cognito needs the account before it issues its challenge, so the browser asks once
+   * more, for that one passkey only. Only if the browser won't open that second prompt by itself is a
+   * "Confirm with your passkey" tap shown.
    */
-  const signInWithPasskeyAs = async (
-    username: string,
-    options: { account?: RememberedAccount; quietCancel?: boolean; onSignedIn?: () => void } = {}
-  ) => {
+  const signInWithChosenPasskey = async (choice: PasskeyChoice) => {
+    const chosenAt = Date.now();
+    setLoading(true);
+    let found;
+    try {
+      found = await findPasskeyAccount(choice);
+    } finally {
+      setLoading(false);
+    }
+    if (found.kind === 'deleted') {
+      void signalUnknownPasskeyCredential(choice.credentialId);
+      passkeyBackToMain();
+      showFailure(PASSKEY_SIGN_IN_COPY.deletedAccount);
+      return;
+    }
+    if (found.kind === 'unknown') {
+      setIdentifierMode('phone');
+      passkeyBackToMain(PASSKEY_SIGN_IN_COPY.unknownAccount);
+      return;
+    }
+    if (found.kind === 'error') {
+      passkeyBackToMain();
+      showFailure(found.message);
+      return;
+    }
+    await passkeyGap(chosenAt);
+    await confirmChosenPasskey(found.target, choice.credentialId);
+  };
+
+  const confirmChosenPasskey = async (target: PasskeySignInTarget, credentialId: string | null) => {
+    setPasskeyAction(null);
+    setPasskeyNote(null);
+    setLoading(true);
+    let outcome;
+    try {
+      outcome = await runPasskeyPrompt(() =>
+        withCredentialRequest(restrictToCredential(credentialId), () => getCognitoAuth().loginWithPasskey(target.username))
+      );
+    } finally {
+      setLoading(false);
+    }
+    if (outcome.kind === 'ok') {
+      if (!isSignedInStep(outcome.value)) {
+        showFailure(PASSKEY_SIGN_IN_COPY.noPasskey);
+        return;
+      }
+      if (target.sub) {
+        recordSignIn({
+          username: target.username,
+          sub: target.sub,
+          hasPasskey: true,
+          passkeyUserHandle: target.userHandle ?? undefined,
+        });
+      }
+      setAuthenticated(true);
+      navigate('/auth/setup', { replace: true });
+      return;
+    }
+    if (outcome.kind === 'not_shown') {
+      offerPasskeyTap(PASSKEY_SIGN_IN_COPY.confirmWithPasskey, 'discoverable', () =>
+        confirmChosenPasskey(target, credentialId)
+      );
+      return;
+    }
+    if (outcome.kind === 'cancelled') {
+      passkeyBackToMain();
+      return;
+    }
+    const failure = describePasskeySignInError(outcome.error);
+    showFailure(failure.message);
+    if (failure.kind === 'not_found' && target.account) setForgetOffer(target.account);
+  };
+
+  /** Under "Use a Passkey": who it's for, as typed (or any passkey here when nothing is). */
+  const passkeyFor = (() => {
+    const typed = typedPasskeyIdentifier();
+    if (typed.kind === 'identifier') return displayIdentifier(typed.value);
+    return typed.kind === 'empty' ? PASSKEY_SIGN_IN_COPY.anyPasskey : null;
+  })();
+
+  /**
+   * Passkey sign-in for a remembered account ("Continue as …"): one Cognito WEB_AUTHN prompt. A failure
+   * is shown, and every other sign-in method stays available; a cancel says no passkey was used.
+   */
+  const signInWithPasskeyAs = async (username: string, options: { account?: RememberedAccount } = {}) => {
     setError(null);
     setForgetOffer(null);
     setPasskeyNote(null);
@@ -758,7 +959,6 @@ export function Login() {
     try {
       const response = await getCognitoAuth().loginWithPasskey(username);
       if (isSignedInStep(response)) {
-        options.onSignedIn?.();
         setAuthenticated(true);
         navigate('/auth/setup', { replace: true });
         return;
@@ -766,80 +966,13 @@ export function Login() {
       setError(PASSKEY_SIGN_IN_COPY.noPasskey);
     } catch (err) {
       const failure = describePasskeySignInError(err);
-      if (failure.kind === 'cancelled' && options.quietCancel) return;
       setError(failure.message);
-      if (failure.kind === 'not_found') {
-        setPasskeyContinue(null);
-        if (options.account) setForgetOffer(options.account);
-      }
+      if (failure.kind === 'not_found' && options.account) setForgetOffer(options.account);
       if (failure.kind !== 'cancelled') showToast(failure.message, 'error');
     } finally {
       setLoading(false);
     }
   };
-
-  /**
-   * "Use a different passkey" (and "Use a Passkey" with nothing typed): a first, discoverable prompt
-   * only picks the passkey; its user handle (the account's `sub`) names the account, through a
-   * remembered account or else the backend ({@link findPasskeyAccount}). The assertion is never sent
-   * anywhere. Then "Continue as <label> with your passkey" is offered, at least
-   * {@link PASSKEY_PROMPT_GAP_MS} after the first prompt ended, and its tap starts the sign-in prompt.
-   */
-  const handleDiscoverablePasskey = async () => {
-    clearPasskeyMessages();
-    setLoading(true);
-    try {
-      let choice: PasskeyChoice;
-      try {
-        choice = await choosePasskeyAccount(remembered);
-      } catch (err) {
-        const failure = describePasskeySignInError(err, 'choose');
-        if (failure.kind !== 'cancelled') showFailure(failure.message);
-        return;
-      }
-      const chosenAt = Date.now();
-      const found = await findPasskeyAccount(choice);
-      if (found.kind === 'deleted') {
-        void signalUnknownPasskeyCredential(choice.credentialId);
-        showFailure(PASSKEY_SIGN_IN_COPY.deletedAccount);
-        return;
-      }
-      if (found.kind === 'unknown') {
-        setIdentifierMode('phone');
-        setPasskeyNote(PASSKEY_SIGN_IN_COPY.unknownAccount);
-        return;
-      }
-      if (found.kind === 'error') {
-        showFailure(found.message);
-        return;
-      }
-      const wait = PASSKEY_PROMPT_GAP_MS - (Date.now() - chosenAt);
-      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-      setPasskeyContinue(found.target);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  /**
-   * "Continue as <label> with your passkey": the sign-in prompt for the chosen passkey's account. Once
-   * signed in, this browser remembers the account with that passkey's user handle, so "Continue as …"
-   * is offered next time.
-   */
-  const continueWithChosenPasskey = (target: PasskeySignInTarget) =>
-    signInWithPasskeyAs(target.username, {
-      account: target.account,
-      quietCancel: true,
-      onSignedIn: () => {
-        if (!target.sub) return;
-        recordSignIn({
-          username: target.username,
-          sub: target.sub,
-          hasPasskey: true,
-          passkeyUserHandle: target.userHandle ?? undefined,
-        });
-      },
-    });
 
   const forgetAccount = (account: RememberedAccount) => {
     setRemembered(forgetRememberedAccount(account.sub));
@@ -858,7 +991,7 @@ export function Login() {
         <button
           type="button"
           onClick={() => {
-            setPasskeyContinue(null);
+            setPasskeyAction(null);
             void signInWithPasskeyAs(account.username, { account });
           }}
           disabled={loading}
@@ -1023,20 +1156,30 @@ export function Login() {
 
             {step === 'IDENTIFIER' ? (
               <>
-                {passkeyContinue && (
-                  <button
-                    type="button"
-                    autoFocus
-                    onClick={() => void continueWithChosenPasskey(passkeyContinue)}
-                    disabled={loading}
-                    {...trackProps(UiElement.LOGIN_PASSKEY, { value: 'discoverable' })}
-                    className="w-full px-4 py-4 rounded flex items-center gap-3 text-left bg-accent text-white hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    <Fingerprint className="w-5 h-5 shrink-0" aria-hidden="true" />
-                    <span className="min-w-0 flex-1 text-xs font-black uppercase tracking-[0.2em] break-all">
-                      {PASSKEY_SIGN_IN_COPY.continueWithPasskey(passkeyContinue.label)}
-                    </span>
-                  </button>
+                {passkeyAction && (
+                  <div className="space-y-2" data-testid="passkey-step">
+                    <button
+                      type="button"
+                      autoFocus
+                      onClick={passkeyAction.run}
+                      disabled={loading}
+                      {...trackProps(UiElement.LOGIN_PASSKEY, { value: passkeyAction.value })}
+                      className="w-full px-4 py-4 rounded flex items-center gap-3 text-left bg-accent text-white hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <Fingerprint className="w-5 h-5 shrink-0" aria-hidden="true" />
+                      <span className="min-w-0 flex-1 text-xs font-black uppercase tracking-[0.2em] break-words">
+                        {passkeyAction.label}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => passkeyBackToMain()}
+                      {...trackProps(UiElement.LOGIN_CLOSE)}
+                      className="w-full text-center text-xs font-bold underline opacity-70 hover:opacity-100"
+                    >
+                      {PASSKEY_SIGN_IN_COPY.back}
+                    </button>
+                  </div>
                 )}
 
                 {/* Passkeys can't run on localhost (lib/local-dev.ts), so the shortcut is not offered there. */}
@@ -1191,7 +1334,7 @@ export function Login() {
                         setIdentifierMode(mode);
                         setError(null);
                         setPasskeyNote(null);
-                        setPasskeyContinue(null);
+                        setPasskeyAction(null);
                       }}
                       disabled={identifierMode === mode}
                       aria-pressed={identifierMode === mode}
@@ -1311,17 +1454,25 @@ export function Login() {
                     <Fingerprint className="w-4 h-4 text-accent" /> Use a Passkey
                   </LocalUnavailableButton>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => void handlePasskeySignIn()}
-                    disabled={loading}
-                    {...trackProps(UiElement.LOGIN_PASSKEY, {
-                      value: typedPasskeyIdentifier().kind === 'empty' ? 'discoverable' : 'identifier',
-                    })}
-                    className="w-full py-3 border border-border text-text text-xs font-bold uppercase tracking-[0.3em] rounded hover:bg-surface-hover transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-                  >
-                    <Fingerprint className="w-4 h-4 text-accent" /> Use a Passkey
-                  </button>
+                  <div className="space-y-1">
+                    <button
+                      type="button"
+                      onClick={() => void handlePasskeySignIn()}
+                      disabled={loading}
+                      aria-describedby={passkeyFor ? 'passkey-for' : undefined}
+                      {...trackProps(UiElement.LOGIN_PASSKEY, {
+                        value: typedPasskeyIdentifier().kind === 'empty' ? 'discoverable' : 'identifier',
+                      })}
+                      className="w-full py-3 border border-border text-text text-xs font-bold uppercase tracking-[0.3em] rounded hover:bg-surface-hover transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                    >
+                      <Fingerprint className="w-4 h-4 text-accent" /> Use a Passkey
+                    </button>
+                    {passkeyFor && (
+                      <p id="passkey-for" data-testid="passkey-for" className="text-center text-[11px] opacity-60 break-all">
+                        {passkeyFor}
+                      </p>
+                    )}
+                  </div>
                 )}
 
                 {localDev ? (
@@ -1335,7 +1486,7 @@ export function Login() {
                   <div className="space-y-1">
                     <button
                       type="button"
-                      onClick={() => void handleDiscoverablePasskey()}
+                      onClick={() => void pickFromDevice({ thenQr: true })}
                       disabled={loading}
                       aria-describedby="different-passkey-hint"
                       {...trackProps(UiElement.LOGIN_PASSKEY, { value: 'discoverable' })}

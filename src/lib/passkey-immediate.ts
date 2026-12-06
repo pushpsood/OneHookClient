@@ -55,14 +55,59 @@ export async function withImmediateMediation<T>(
   fn: () => Promise<T>,
   credentials: CredentialsContainer | undefined = typeof navigator !== 'undefined' ? navigator.credentials : undefined
 ): Promise<T> {
+  return withCredentialRequest(toImmediateRequest, fn, credentials);
+}
+
+/**
+ * Runs `fn` with every `navigator.credentials.get` it makes rewritten by `transform`, then restores the
+ * original `get`, whether `fn` succeeds or throws. Same reason as {@link withImmediateMediation}: the
+ * passkey sign-in goes through Amplify, which builds the WebAuthn request itself.
+ */
+export async function withCredentialRequest<T>(
+  transform: (options?: CredentialRequestOptions) => CredentialRequestOptions | undefined,
+  fn: () => Promise<T>,
+  credentials: CredentialsContainer | undefined = typeof navigator !== 'undefined' ? navigator.credentials : undefined
+): Promise<T> {
   if (!credentials || typeof credentials.get !== 'function') return fn();
   const hadOwnGet = Object.prototype.hasOwnProperty.call(credentials, 'get');
   const original = credentials.get;
-  credentials.get = (options?: CredentialRequestOptions) => original.call(credentials, toImmediateRequest(options));
+  credentials.get = (options?: CredentialRequestOptions) => original.call(credentials, transform(options));
   try {
     return await fn();
   } finally {
     if (hadOwnGet) credentials.get = original;
     else delete (credentials as { get?: unknown }).get;
   }
+}
+
+function base64UrlToBytes(value: string): Uint8Array {
+  const base64 = value.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(value.length / 4) * 4, '=');
+  const binary = atob(base64);
+  return Uint8Array.from(binary, (c) => c.charCodeAt(0));
+}
+
+function sameBytes(a: BufferSource, b: Uint8Array): boolean {
+  const view = a instanceof ArrayBuffer ? new Uint8Array(a) : new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+  return view.length === b.length && view.every((byte, i) => byte === b[i]);
+}
+
+/**
+ * A transform that keeps only the passkey `credentialId` (base64url) in `allowCredentials`, so the
+ * browser asks for that one passkey. Cognito's list for the account normally contains it; if it
+ * doesn't, the request is left unchanged rather than made unsatisfiable.
+ */
+export function restrictToCredential(credentialId: string | null) {
+  return (options?: CredentialRequestOptions): CredentialRequestOptions | undefined => {
+    const allowed = options?.publicKey?.allowCredentials;
+    if (!credentialId || !options?.publicKey || !allowed?.length) return options;
+    let wanted: Uint8Array;
+    try {
+      wanted = base64UrlToBytes(credentialId);
+    } catch {
+      return options;
+    }
+    const match = allowed.filter((entry) => sameBytes(entry.id, wanted));
+    if (match.length === 0) return options;
+    return { ...options, publicKey: { ...options.publicKey, allowCredentials: match } };
+  };
 }
