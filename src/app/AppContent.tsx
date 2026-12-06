@@ -424,7 +424,7 @@ export function AppContent() {
       />
 
       {/* Main App Body Row: Left Navigation Rail + Content Area */}
-      <div className="flex-1 flex flex-row min-w-0 h-[calc(100dvh-3.5rem)] overflow-hidden relative">
+      <div className="flex-1 flex flex-row min-w-0 min-h-0 overflow-hidden relative">
         {/* Desktop Left Navigation Rail (items vertically centered in left corner) */}
         <DesktopSidebar
           activeTab={appState}
@@ -622,11 +622,6 @@ export function AppContent() {
           </AnimatePresence>
         </main>
 
-        {/* The sign-in page's footer (legal links). Desktop only: on a phone the tab bar is there. */}
-        <div className="hidden md:block" data-call-widget-floor="">
-          <SiteFooter compact inApp />
-        </div>
-
         {/* Instagram Mobile Bottom Tab Bar */}
         <BottomTabBar
           activeTab={appState}
@@ -638,6 +633,13 @@ export function AppContent() {
           onOpenSearch={() => setIsSearchOpen(true)}
           onOpenCreate={() => setIsCreateOpen(true)}
         />
+      </div>
+
+      {/* The sign-in page's footer (legal links), across the whole width under the sidebar and the
+          content. Desktop only: on a phone the bottom tab bar is there. */}
+      {/* data-call-widget-floor: a minimized call widget stays above the footer. */}
+      <div className="hidden md:block shrink-0 relative z-40" data-call-widget-floor="">
+        <SiteFooter compact inApp />
       </div>
     </div>
 

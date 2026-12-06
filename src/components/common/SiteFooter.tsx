@@ -60,12 +60,31 @@ export function SiteFooter({ compact = false, inApp = false }: { compact?: boole
       <footer
         className={
           inApp
-            ? 'shrink-0 py-3 px-6 border-t border-border bg-surface-card text-text'
+            ? 'shrink-0 py-3 px-4 sm:px-6 border-t border-border bg-surface-card text-text'
             : 'sticky bottom-0 z-40 py-6 px-6 border-t border-border bg-white'
         }
       >
-        <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] opacity-50">
-          <p>© 2026 OneHook. All rights reserved.</p>
+        {/* In the app it lines up with the header: edge to edge, the same side padding as the logo. */}
+        <div
+          className={`${inApp ? 'w-full' : 'max-w-6xl mx-auto'} flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] opacity-50`}
+        >
+          <p className="text-center sm:text-left">
+            © 2026 OneHook. All rights reserved.{' '}
+            {/* Parent company, as in the full footer (a followed link, same tracking). */}
+            <span className="whitespace-nowrap">
+              A{' '}
+              <a
+                href={PARENT_COMPANY.url}
+                target="_blank"
+                rel="noopener"
+                {...trackProps(UiElement.LANDING_SOCIAL_LINK, { value: 'other' })}
+                className="underline underline-offset-2 hover:opacity-100 transition-opacity"
+              >
+                {PARENT_COMPANY.name}
+              </a>{' '}
+              company
+            </span>
+          </p>
           <div className="flex items-center gap-6">
             <Link to="/privacy" {...trackProps(UiElement.LANDING_POLICY_LINK)} className="hover:opacity-100 transition-opacity">
               Privacy
