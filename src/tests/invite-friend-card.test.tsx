@@ -9,6 +9,7 @@ import {
   inviteBlockedText,
   inviteExpiryText,
   inviteStackSummary,
+  stackCardTransform,
   inviteUsageLine,
 } from '../features/profile/ProfileHubCards';
 
@@ -33,7 +34,7 @@ afterEach(() => {
 });
 
 describe('Invite a friend (docs/invites.md)', () => {
-  it('stacks the last invites newest first: one card on top, the rest browsable, used is green and has no share', async () => {
+  it('stacks the shared cards: older ones fanned to the right, the ones passed to the left, details off the card', async () => {
     vi.spyOn(IdentityApi, 'listMyInvites').mockResolvedValue({
       invites: [
         { inviteCode: 'SOON1234567890', expiresAt: now + 2 * DAY, maxUses: 3, usedCount: 1, status: 'EXPIRING_SOON' },
@@ -45,40 +46,54 @@ describe('Invite a friend (docs/invites.md)', () => {
     const { container } = render(wrap(<InviteFriendCard userId="me" inviterName="Asha Rao" />));
     const stack = await screen.findByRole('group', { name: 'Your last invites' });
     expect(screen.getByTestId('invites-summary').textContent).toBe('Last 3 invites: 3 joined · 2 missed · 2 places open');
-    // The card the friend receives is previewed for the invite that still admits someone.
-    expect(screen.getByRole('img', { name: /OneHook invitation from Asha\. Code SOON1234567890/ })).toBeTruthy();
 
-    // Only the top card is rendered as content; the others peek behind it.
-    expect(within(stack).getByRole('group', { name: 'Invite 1 of 3' })).toBeTruthy();
-    expect(within(stack).queryByText('USED1234567890')).toBeNull();
-    const soon = container.querySelector('[data-invite-status="EXPIRING_SOON"]')!;
-    expect(soon.className).toMatch(/red/);
-    expect(soon.textContent).toContain('1 joined · 2 left · Expires in');
-    expect(soon.textContent).toContain('Expiring soon');
-    expect(soon.querySelectorAll('button')).toHaveLength(2);
+    // The front card is the image the friend receives; the others are the same cards, peeking.
+    const front = within(stack).getByRole('group', { name: 'Invite 1 of 3' });
+    expect(within(front).getByRole('img', { name: /OneHook invitation from Asha\. Code SOON1234567890/ })).toBeTruthy();
+    expect(container.querySelectorAll('svg[aria-label^="OneHook invitation"]')).toHaveLength(3);
+    // The uses are not on the card: they're in the details under it.
+    const details = () => screen.getByTestId('invite-details');
+    expect(details().getAttribute('data-invite-status')).toBe('EXPIRING_SOON');
+    expect(screen.getByTestId('invite-badge').className).toMatch(/red/);
+    expect(details().textContent).toContain('Expiring soon');
+    expect(details().textContent).toContain('1 joined · 2 left · Expires in');
+    expect(details().querySelectorAll('button')).toHaveLength(2);
     expect(screen.getByText(/1 of 3 · swipe for older/)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Newer invite' }) as HTMLButtonElement).disabled).toBe(true);
 
     fireEvent.click(screen.getByRole('button', { name: 'Older invite' }));
-    const used = container.querySelector('[data-invite-status="USED"]')!;
-    expect(used.className).toMatch(/green/);
-    expect(used.textContent).toContain('Joined');
-    expect(used.querySelectorAll('button')).toHaveLength(0);
+    expect(details().getAttribute('data-invite-status')).toBe('USED');
+    expect(screen.getByTestId('invite-badge').className).toMatch(/green/);
+    expect(details().textContent).toContain('Joined');
+    expect(details().querySelectorAll('button')).toHaveLength(0);
 
     // A swipe left moves to the older card behind.
-    const surface = used.parentElement!;
+    const surface = screen.getByTestId('invite-stack-surface');
     fireEvent.pointerDown(surface, { clientX: 200, clientY: 10 });
     fireEvent.pointerUp(surface, { clientX: 100, clientY: 14 });
-    const gone = container.querySelector('[data-invite-status="EXPIRED"]')!;
-    expect(gone.textContent).toContain('Expired');
-    expect(gone.textContent).toMatch(/1 joined · 2 missed · Expired /);
-    expect(gone.querySelectorAll('button')).toHaveLength(0);
+    expect(details().getAttribute('data-invite-status')).toBe('EXPIRED');
+    expect(details().textContent).toMatch(/1 joined · 2 missed · Expired /);
+    expect(details().querySelectorAll('button')).toHaveLength(0);
+    expect(within(stack).getByRole('group', { name: 'Invite 3 of 3' }).querySelector('svg')!.getAttribute('class')).toMatch(/grayscale/);
     expect(screen.getByText(/3 of 3 · swipe for newer/)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Older invite' }) as HTMLButtonElement).disabled).toBe(true);
+
+    // The cards passed stay in sight on the left; a click on one goes back.
+    const passed = container.querySelector('[aria-hidden="true"][data-track-value="previous"]') as HTMLElement;
+    expect(passed.style.opacity).toBe('1');
+    fireEvent.click(passed);
+    expect(details().getAttribute('data-invite-status')).toBe('USED');
 
     expect(screen.queryByRole('button', { name: /Create this month/ })).toBeNull();
     expect(container.textContent).toContain('once this one is used up or expires');
     expect(container.textContent).toContain('Each lets 3 people join');
+  });
+
+  it('fans newer cards to the left and older ones to the right, each step smaller', () => {
+    expect(stackCardTransform(0)).toEqual({ transform: 'translateX(-50%) scale(1)', hidden: false });
+    expect(stackCardTransform(1).transform).toBe('translateX(calc(-50% + 3.5% + 16px)) scale(0.93)');
+    expect(stackCardTransform(-2).transform).toBe('translateX(calc(-50% + -7% + -32px)) scale(0.86)');
+    expect(stackCardTransform(4).hidden).toBe(true);
   });
 
   it('puts the name on the invite by default; unchecked, the card says "A OneHook member" and the link has no from', async () => {
@@ -101,7 +116,7 @@ describe('Invite a friend (docs/invites.md)', () => {
     expect(box.checked).toBe(false);
     expect(screen.getByRole('img', { name: /OneHook invitation from A OneHook member\./ })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: /Share/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Share invite/ }));
     await waitFor(() => expect(writeText).toHaveBeenCalled());
     const message = writeText.mock.calls[0][0] as string;
     expect(message).toContain('A OneHook member saved you a place.');

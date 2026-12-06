@@ -197,13 +197,35 @@ export function inviteStackSummary(invites: InviteSummary[]): string {
   return `${invites.length === 1 ? 'Your invite' : `Last ${invites.length} invites`}: ${parts.join(' · ')}`;
 }
 
-const INVITE_TONE: Record<string, { card: string; badge: string; text: string }> = {
-  USED: { card: 'border-green-500/40 bg-green-50 dark:bg-green-950', badge: 'bg-green-500/15 text-green-700 dark:text-green-400', text: 'Used' },
-  EXPIRING_SOON: { card: 'border-red-500/50 bg-red-50 dark:bg-red-950', badge: 'bg-red-500/15 text-red-700 dark:text-red-400', text: 'Expiring soon' },
-  EXPIRED: { card: 'border-border bg-surface text-text-secondary', badge: 'bg-gray-500/15 text-gray-600 dark:text-gray-400', text: 'Expired' },
-  ACTIVE: { card: 'border-border bg-surface', badge: 'bg-accent/10 text-accent', text: 'Active' },
+const INVITE_BADGE: Record<string, { cls: string; text: string }> = {
+  USED: { cls: 'bg-green-500/15 text-green-700 dark:text-green-400', text: 'Used' },
+  EXPIRING_SOON: { cls: 'bg-red-500/15 text-red-700 dark:text-red-400', text: 'Expiring soon' },
+  EXPIRED: { cls: 'bg-gray-500/15 text-gray-600 dark:text-gray-400', text: 'Expired' },
+  ACTIVE: { cls: 'bg-accent/10 text-accent', text: 'Active' },
 };
-const toneOf = (status: string) => INVITE_TONE[status] ?? INVITE_TONE.ACTIVE;
+const badgeOf = (status: string) => INVITE_BADGE[status] ?? INVITE_BADGE.ACTIVE;
+
+/** The fanned stack (as iOS InviteStackView): each step back shows this far past the card in front. */
+const STACK_PEEK_PX = 16;
+/** Cards further than this from the front hide behind the last visible one. */
+const STACK_VISIBLE_DEPTH = 3;
+/** How much smaller each step back is. */
+const STACK_SHRINK = 0.07;
+/** The front card's width: room left for the cards peeking out at both sides. */
+const STACK_CARD_WIDTH = `min(300px, calc(100% - ${2 * STACK_VISIBLE_DEPTH * STACK_PEEK_PX}px))`;
+
+/**
+ * Where a card `depth` steps from the front sits: smaller, its outer edge pushed out by the peek.
+ * Newer cards (already looked at) stay to the left, older ones wait to the right.
+ */
+export function stackCardTransform(depth: number): { transform: string; hidden: boolean } {
+  const steps = Math.min(Math.abs(depth), STACK_VISIBLE_DEPTH);
+  const round = (n: number) => Math.round(n * 100) / 100;
+  const scale = round(1 - steps * STACK_SHRINK);
+  const side = Math.sign(depth);
+  const x = side === 0 ? '-50%' : `calc(-50% + ${round(side * (1 - scale) * 50)}% + ${side * steps * STACK_PEEK_PX}px)`;
+  return { transform: `translateX(${x}) scale(${scale})`, hidden: Math.abs(depth) > STACK_VISIBLE_DEPTH };
+}
 
 /** Pixels a pointer must travel sideways to count as a swipe through the stack. */
 const SWIPE_PX = 40;
@@ -321,19 +343,13 @@ export function InviteFriendCard({ userId, inviterName = '' }: { userId: string;
   const renderStack = (list: InviteSummary[]) => {
     const index = Math.min(current, list.length - 1);
     const inv = list[index];
-    const tone = toneOf(inv.status);
-    const behind = list.slice(index + 1, index + 3);
+    const badge = badgeOf(inv.status);
     const shareable = isOpen(inv);
     return (
-      <div
-        role="group"
-        aria-roledescription="carousel"
-        aria-label="Your last invites"
-        className="space-y-2"
-      >
+      <div role="group" aria-roledescription="carousel" aria-label="Your last invites" className="space-y-3">
         <div
-          className="relative touch-pan-y"
-          style={{ paddingBottom: behind.length * 10 }}
+          className="relative touch-pan-y select-none"
+          data-testid="invite-stack-surface"
           data-track-exempt="gesture: swiping the invite stack; reported as profile.invite_stack_browse in browse()"
           onPointerDown={(e) => {
             swipeStart.current = { x: e.clientX, y: e.clientY };
@@ -349,54 +365,49 @@ export function InviteFriendCard({ userId, inviterName = '' }: { userId: string;
             swipeStart.current = null;
           }}
         >
-          {behind
-            .map((b, i) => (
-              <div
-                key={b.inviteCode}
-                aria-hidden="true"
-                className={`absolute rounded-xl border ${toneOf(b.status).card}`}
-                style={{ top: (i + 1) * 10, bottom: -(i + 1) * 10 + behind.length * 10, left: (i + 1) * 8, right: (i + 1) * 8, zIndex: 2 - i }}
+          {/* Holds the front card's height; the cards are laid over it. */}
+          <div aria-hidden="true" className="mx-auto" style={{ width: STACK_CARD_WIDTH, aspectRatio: '4 / 5' }} />
+          {list.map((card, i) => {
+            const depth = i - index;
+            const { transform, hidden } = stackCardTransform(depth);
+            const style = {
+              width: STACK_CARD_WIDTH,
+              transform,
+              opacity: hidden ? 0 : 1,
+              zIndex: 10 - Math.abs(depth),
+              transition: 'transform 380ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 200ms',
+            };
+            const face = (
+              <InvitationCard
+                content={contentFor(card)}
+                width={300}
+                className={`w-full h-auto rounded-2xl ${card.status === 'EXPIRED' ? 'grayscale' : ''}`}
               />
-            ))
-            .reverse()}
-          <div
-            key={inv.inviteCode}
-            role="group"
-            aria-roledescription="slide"
-            aria-label={`Invite ${index + 1} of ${list.length}`}
-            data-invite-status={inv.status}
-            className={`relative z-10 rounded-xl border p-3 space-y-2 shadow-sm ${tone.card}`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <code className={`text-xs font-mono truncate min-w-0 ${shareable ? '' : 'line-through decoration-1 opacity-70'}`} title={inv.inviteCode}>
-                {inv.inviteCode}
-              </code>
-              <span className={`text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full shrink-0 ${tone.badge}`}>
-                {tone.text}
-              </span>
-            </div>
-            <p className="text-xs text-text-secondary">{inviteUsageLine(inv)}</p>
-            {shareable ? (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => void copy(inv.inviteCode)}
-                  {...trackProps(UiElement.PROFILE_INVITE_CODE_COPY)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-surface hover:bg-surface-hover text-xs font-semibold cursor-pointer"
-                >
-                  <Copy className={ICON_SECTION.section.actionIcon} aria-hidden="true" /> Copy
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void share(inv)}
-                  {...trackProps(UiElement.PROFILE_INVITE_CODE_SHARE)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-accent text-bg text-xs font-semibold hover:opacity-90 cursor-pointer"
-                >
-                  <Share2 className={ICON_SECTION.section.actionIcon} aria-hidden="true" /> Share
-                </button>
+            );
+            return depth === 0 ? (
+              <div
+                key={card.inviteCode}
+                role="group"
+                aria-roledescription="slide"
+                aria-label={`Invite ${index + 1} of ${list.length}`}
+                className="absolute top-0 left-1/2 rounded-2xl shadow-xl"
+                style={style}
+              >
+                {face}
               </div>
-            ) : null}
-          </div>
+            ) : (
+              <div
+                key={card.inviteCode}
+                aria-hidden="true"
+                onClick={() => browse(depth > 0, list.length)}
+                {...trackProps(UiElement.PROFILE_INVITE_STACK_BROWSE, { value: depth > 0 ? 'next' : 'previous' })}
+                className="absolute top-0 left-1/2 rounded-2xl shadow-lg cursor-pointer"
+                style={style}
+              >
+                {face}
+              </div>
+            );
+          })}
         </div>
         {list.length > 1 ? (
           <div className="flex items-center justify-between gap-2">
@@ -425,6 +436,39 @@ export function InviteFriendCard({ userId, inviterName = '' }: { userId: string;
             </button>
           </div>
         ) : null}
+        <p className="text-[11px] text-text-secondary text-center">This is the card your friend receives when you share.</p>
+
+        {/* The front invite's details stay off the card. */}
+        <div className="flex flex-col items-center gap-2" data-testid="invite-details" data-invite-status={inv.status}>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <span className={`text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full ${badge.cls}`} data-testid="invite-badge">
+              {badge.text}
+            </span>
+            <span className={`text-xs font-medium ${inv.status === 'EXPIRING_SOON' ? 'text-red-600 dark:text-red-400' : 'text-text-secondary'}`}>
+              {inviteUsageLine(inv)}
+            </span>
+          </div>
+          {shareable ? (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void copy(inv.inviteCode)}
+                {...trackProps(UiElement.PROFILE_INVITE_CODE_COPY)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-surface hover:bg-surface-hover text-xs font-semibold cursor-pointer"
+              >
+                <Copy className={ICON_SECTION.section.actionIcon} aria-hidden="true" /> Copy code
+              </button>
+              <button
+                type="button"
+                onClick={() => void share(inv)}
+                {...trackProps(UiElement.PROFILE_INVITE_CODE_SHARE)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-accent text-bg text-xs font-semibold hover:opacity-90 cursor-pointer"
+              >
+                <Share2 className={ICON_SECTION.section.actionIcon} aria-hidden="true" /> Share invite
+              </button>
+            </div>
+          ) : null}
+        </div>
       </div>
     );
   };
@@ -474,18 +518,6 @@ export function InviteFriendCard({ userId, inviterName = '' }: { userId: string;
         />
         Show my name on the invite
       </label>
-
-      {(() => {
-        const featured = invites?.find(isOpen);
-        return featured ? (
-          <figure className="space-y-2">
-            <InvitationCard content={contentFor(featured)} width={320} className="w-full max-w-[320px] h-auto mx-auto rounded-2xl shadow-lg" />
-            <figcaption className="text-[11px] text-text-secondary text-center">
-              This is the card your friend receives when you share.
-            </figcaption>
-          </figure>
-        ) : null;
-      })()}
 
       {invites && invites.length > 0 ? (
         <div className="space-y-2">
