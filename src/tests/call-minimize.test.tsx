@@ -13,7 +13,10 @@
  *     aria-hidden on it, typing / sending / picking a file all work);
  *   - a screen-share request while minimized is shown in the widget and can be answered there;
  *   - the widget goes away when the call ends and the next call starts full screen;
- *   - the widget can be dragged, and a drag does not count as a tap.
+ *   - the widget can be dragged anywhere, snaps to a corner near one, a drag does not count as a
+ *     tap, and it always stays above the composer / tab bar with the side margin as the gap;
+ *   - the call duration shows on the full screen too; the self-view toggles; the share banners;
+ *   - the small window moves freely (reporting call.self_view_move) and the video zooms.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -33,6 +36,9 @@ const fake = vi.hoisted(() => {
     declineScreenShare = vi.fn();
     startScreenShare = vi.fn(async () => undefined);
     stopScreenShare = vi.fn();
+    cancelScreenShare = vi.fn();
+    setSelfView = vi.fn();
+    selectCamera = vi.fn(async () => undefined);
     enableCaptions = vi.fn(async () => undefined);
     disableCaptions = vi.fn();
     setCaptionLanguage = vi.fn(async () => undefined);
@@ -52,7 +58,6 @@ const fake = vi.hoisted(() => {
         localStream: null,
         remoteStream: null,
         screenStream: null,
-        sas: null,
         muted: false,
         cameraOff: false,
         screenShareState: 'none',
@@ -104,7 +109,8 @@ vi.mock('../lib/analytics/analytics', async (importOriginal) => ({
 import { CallProvider } from '../app/CallProvider';
 import { ToastProvider } from '../components/common/Toast';
 import { uiInteractionFromTarget } from '../lib/analytics/uiTracking';
-import { clampWidgetOffset, formatCallDuration } from '../components/call/MinimizedCallWidget';
+import { trackUi } from '../lib/analytics/analytics';
+import { formatCallDuration } from '../components/call/MinimizedCallWidget';
 
 // jsdom has no media pipeline: play() is a resolved no-op here (the component calls it on bind).
 const play = vi.fn(() => Promise.resolve());
@@ -429,7 +435,8 @@ describe('Minimize call — the floating widget', () => {
 
     act(() => controller.emit({ screenRequest: 'share-1' }));
     const prompt = within(widget()!).getByRole('dialog', { name: 'Screen share request' });
-    expect(prompt.textContent).toContain('Asha wants to share their screen.');
+    expect(prompt.textContent).toContain('Asha wants to share their screen');
+    expect(prompt.textContent).toContain("You'll see their screen; they can stop any time.");
     const accept = within(prompt).getByRole('button', { name: 'Accept' });
     expect(uiInteractionFromTarget(accept)).toMatchObject({
       elementId: 'call.screen_share_respond',
@@ -478,38 +485,315 @@ describe('Minimize call — the floating widget', () => {
     expect(fullScreen()).toBeTruthy();
     expect(widget()).toBeNull();
   });
+});
 
-  it('can be dragged; the drag does not count as a tap', () => {
+// ── Placement: anywhere, snapping to corners, always above the composer / tab bar ────────────────
+
+/** A stand-in chat with a composer the widget must stay above (its top edge is stubbed). */
+function renderWithComposer(composerTop: { value: number }) {
+  render(
+    <ToastProvider>
+      <CallProvider currentUserId="me">
+        <FakeConversation />
+        <div data-testid="composer" data-call-widget-floor="">
+          composer
+        </div>
+      </CallProvider>
+    </ToastProvider>
+  );
+  const composer = screen.getByTestId('composer');
+  composer.getBoundingClientRect = () =>
+    ({ left: 0, top: composerTop.value, right: 1024, bottom: 768, width: 1024, height: 768 - composerTop.value, x: 0, y: composerTop.value }) as DOMRect;
+  return { controller: fake.FakeGlobalCallController.last! };
+}
+
+/** Give the call surface a size (jsdom has no layout): 240 x 200 once it is the widget. */
+function sizeWidget(width = 240, height = 200) {
+  const root = screen.getByTestId('call-surface');
+  Object.defineProperty(root, 'offsetWidth', { configurable: true, get: () => (root.dataset.callMode === 'minimized' ? width : 1024) });
+  Object.defineProperty(root, 'offsetHeight', { configurable: true, get: () => (root.dataset.callMode === 'minimized' ? height : 768) });
+}
+
+function dragWidget(from: { x: number; y: number }, to: { x: number; y: number }) {
+  const body = within(widget()!).getByTestId('call-widget-body');
+  fireEvent.pointerDown(body, { pointerId: 1, clientX: from.x, clientY: from.y, button: 0, pointerType: 'mouse' });
+  fireEvent.pointerMove(window, { pointerId: 1, clientX: to.x, clientY: to.y });
+  fireEvent.pointerUp(window, { pointerId: 1, clientX: to.x, clientY: to.y });
+  fireEvent.click(body, { detail: 1 });
+}
+
+describe('Minimize call — the widget can be placed anywhere', () => {
+  // jsdom viewport: 1024 x 768. Widget 240 x 200, margin 12, composer top at 600.
+  it('starts top-trailing, moves freely, and a drag does not count as a tap', () => {
+    const top = { value: 600 };
+    const { controller } = renderWithComposer(top);
+    connectVideoCall(controller);
+    sizeWidget();
+    minimize();
+    const w = widget()!;
+    expect(w.style.transform).toBe('translate3d(772px, 120px, 0)');
+
+    dragWidget({ x: 800, y: 150 }, { x: 428, y: 280 }); // to (400, 250): no corner near
+    expect(w.style.transform).toBe('translate3d(400px, 250px, 0)');
+    expect(widget()).toBeTruthy(); // the trailing click of a drag does not expand
+  });
+
+  it('snaps to a corner when dropped within 48 px of it', () => {
+    const top = { value: 600 };
+    const { controller } = renderWithComposer(top);
+    connectVideoCall(controller);
+    sizeWidget();
+    minimize();
+    // Dropped at (40, 360): 28 px from the bottom-left spot (12, 388) on both axes.
+    dragWidget({ x: 800, y: 150 }, { x: 800 - 772 + 40, y: 150 - 120 + 360 });
+    expect(widget()!.style.transform).toBe('translate3d(12px, 388px, 0)');
+  });
+
+  it('stays above the composer with the side margin as the gap, also when the composer grows', async () => {
+    const top = { value: 600 };
+    const { controller } = renderWithComposer(top);
+    connectVideoCall(controller);
+    sizeWidget();
+    minimize();
+    // Dragged far below the composer: held one margin (12 px) above it, like its side gap.
+    dragWidget({ x: 800, y: 150 }, { x: 800, y: 2000 });
+    const bottomGap = () => {
+      const y = Number(/,\s*(-?[\d.]+)px, 0\)/.exec(widget()!.style.transform)![1]);
+      return top.value - (y + 200);
+    };
+    expect(bottomGap()).toBe(12);
+    const x = Number(/translate3d\((-?[\d.]+)px/.exec(widget()!.style.transform)![1]);
+    expect(1024 - (x + 240)).toBe(12); // the bottom-right corner: same gap at the side
+
+    // The composer grows (keyboard, several lines): the widget moves up to keep the gap.
+    top.value = 480;
+    await act(async () => {
+      window.dispatchEvent(new Event('resize'));
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    expect(bottomGap()).toBe(12);
+  });
+
+  it('without a composer it keeps the same gap above the bottom of the screen', () => {
+    const { controller } = renderApp();
+    connectVideoCall(controller);
+    sizeWidget();
+    minimize();
+    dragWidget({ x: 800, y: 150 }, { x: 800, y: 2000 });
+    expect(widget()!.style.transform).toBe('translate3d(772px, 556px, 0)'); // 768 - 12 - 200
+  });
+});
+
+describe('Call duration', () => {
+  it('shows m:ss on the full call screen once connected (video and voice)', () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    vi.setSystemTime(200_000);
+    const { controller } = renderApp();
+    connectVideoCall(controller, { connectedAt: 200_000 - 65_000 });
+    expect(screen.getByTestId('call-duration').textContent).toBe('1:05');
+    act(() => {
+      vi.advanceTimersByTime(2_000);
+    });
+    expect(screen.getByTestId('call-duration').textContent).toBe('1:07');
+
+    act(() => controller.emit({ active: false, state: 'idle', connectedAt: null }));
+    act(() =>
+      controller.emit({ active: true, state: 'connected', media: 'AUDIO', peerName: 'Asha', remoteStream: fakeStream(), connectedAt: 200_000 + 2_000 - 3_725_000 })
+    );
+    expect(screen.getByTestId('call-status').textContent).toBe('1:02:05');
+  });
+
+  it('shows the call state, not a clock, before the call connects', () => {
+    const { controller } = renderApp();
+    act(() => controller.emit({ active: true, state: 'ringing', media: 'AUDIO', peerName: 'Asha' }));
+    expect(screen.getByTestId('call-status').textContent).toBe('Ringing…');
+    expect(screen.queryByTestId('call-duration')).toBeNull();
+  });
+});
+
+describe('Self view (my own video)', () => {
+  it('full screen: shown by default; the toggle reports call.self_view and hides it', () => {
+    const { controller } = renderApp();
+    connectVideoCall(controller);
+    expect(screen.getByTestId('call-pip').getAttribute('data-pip-feed')).toBe('self');
+    const hide = screen.getByRole('button', { name: 'Hide my video' });
+    expect(uiInteractionFromTarget(hide)).toMatchObject({ elementId: 'call.self_view', value: 'off' });
+    fireEvent.click(hide);
+    expect(controller.setSelfView).toHaveBeenCalledWith('full', false);
+
+    act(() => controller.emit({ selfView: { full: false, widget: false } }));
+    expect(screen.queryByTestId('call-pip')).toBeNull();
+    const show = screen.getByRole('button', { name: 'Show my video' });
+    expect(uiInteractionFromTarget(show)).toMatchObject({ elementId: 'call.self_view', value: 'on' });
+  });
+
+  it('widget: hidden by default; the toggle reports call.widget_self_view and shows it', () => {
     const { controller } = renderApp();
     connectVideoCall(controller);
     minimize();
-    const w = widget()!;
-    w.getBoundingClientRect = () =>
-      ({
-        left: 700,
-        top: 120,
-        right: 988,
-        bottom: 370,
-        width: 288,
-        height: 250,
-        x: 700,
-        y: 120,
-      }) as DOMRect;
-    const body = within(w).getByTestId('call-widget-body');
+    expect(within(widget()!).queryByTestId('call-widget-self')).toBeNull();
+    const show = within(widget()!).getByRole('button', { name: 'Show my video' });
+    expect(uiInteractionFromTarget(show)).toMatchObject({ elementId: 'call.widget_self_view', value: 'on' });
+    fireEvent.click(show);
+    expect(controller.setSelfView).toHaveBeenCalledWith('widget', true);
 
-    fireEvent.pointerDown(body, {
-      pointerId: 1,
-      clientX: 800,
-      clientY: 200,
-      button: 0,
-      pointerType: 'mouse',
+    act(() => controller.emit({ selfView: { full: true, widget: true } }));
+    expect(within(widget()!).getByTestId('call-widget-self')).toBeTruthy();
+    expect(within(widget()!).getByRole('button', { name: 'Hide my video' })).toBeTruthy();
+  });
+});
+
+describe('Choosing a camera', () => {
+  const cameras = [
+    { deviceId: 'cam-a', label: 'FaceTime HD Camera' },
+    { deviceId: 'cam-b', label: '' },
+  ];
+
+  it('offers a menu only with more than one camera; reports the position, never the name', () => {
+    vi.mocked(trackUi).mockClear();
+    const { controller } = renderApp();
+    connectVideoCall(controller, { cameras: cameras.slice(0, 1), cameraId: 'cam-a' });
+    expect(screen.queryByTestId('call-camera-select')).toBeNull();
+
+    act(() => controller.emit({ cameras }));
+    const select = screen.getByTestId('call-camera-select') as HTMLSelectElement;
+    expect(select.value).toBe('cam-a');
+    expect([...select.options].map((o) => o.textContent)).toEqual(['FaceTime HD Camera', 'Camera 2']);
+    fireEvent.change(select, { target: { value: 'cam-b' } });
+    expect(trackUi).toHaveBeenCalledWith('call.camera_select', { index: 1 });
+    expect(controller.selectCamera).toHaveBeenCalledWith('cam-b');
+  });
+});
+
+describe('Screen share — banners and the receiver prompt', () => {
+  it('Share opens the picker through the controller inside the click', () => {
+    const { controller } = renderApp();
+    connectVideoCall(controller, { canSendScreen: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Share your screen' }));
+    expect(controller.startScreenShare).toHaveBeenCalledOnce();
+  });
+
+  it('while waiting: names the device, offers Cancel (call.screen_share_cancel)', () => {
+    const { controller } = renderApp();
+    connectVideoCall(controller, { canSendScreen: true, screenShareState: 'requesting', peerDevice: 'phone' });
+    const banner = screen.getByTestId('call-share-banner');
+    expect(banner.textContent).toContain('Waiting for Asha to accept on their phone…');
+    const cancel = within(banner).getByRole('button', { name: 'Cancel' });
+    expect(uiInteractionFromTarget(cancel)).toMatchObject({ elementId: 'call.screen_share_cancel' });
+    fireEvent.click(cancel);
+    expect(controller.cancelScreenShare).toHaveBeenCalledOnce();
+
+    act(() => controller.emit({ peerDevice: null }));
+    expect(screen.getByTestId('call-share-banner').textContent).toContain('on their device…');
+  });
+
+  it('after the answer: declined / did not answer / sharing', () => {
+    const { controller } = renderApp();
+    connectVideoCall(controller, { canSendScreen: true, screenShareNotice: 'declined' });
+    expect(screen.getByTestId('call-share-banner').textContent).toBe('Asha declined. You can ask again.');
+    act(() => controller.emit({ screenShareNotice: 'timeout' }));
+    expect(screen.getByTestId('call-share-banner').textContent).toBe("Asha didn't answer. You can ask again.");
+    act(() => controller.emit({ screenShareNotice: null, screenShareState: 'sending' }));
+    expect(screen.getByTestId('call-share-banner').textContent).toBe('Sharing your screen with Asha');
+  });
+
+  it('receiver: says who and what accepting does', () => {
+    const { controller } = renderApp();
+    connectVideoCall(controller, { screenRequest: 'share-1' });
+    const prompt = screen.getByTestId('call-share-request');
+    expect(prompt.textContent).toContain('Asha wants to share their screen');
+    expect(prompt.textContent).toContain("You'll see their screen; they can stop any time.");
+  });
+});
+
+describe('The small window and zoom on the full call screen', () => {
+  /** jsdom has no layout: give the call surface and stage a desktop size. */
+  function desktopLayout() {
+    const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')!;
+    const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')!;
+    const sized = (el: HTMLElement) => el.dataset.testid === 'call-surface' || el.dataset.testid === 'call-stage';
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return sized(this) ? 1024 : 0;
+      },
     });
-    fireEvent.pointerMove(window, { pointerId: 1, clientX: 700, clientY: 260 });
-    fireEvent.pointerUp(window, { pointerId: 1, clientX: 700, clientY: 260 });
-    fireEvent.click(body, { detail: 1 });
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return sized(this) ? 768 : 0;
+      },
+    });
+    return () => {
+      Object.defineProperty(HTMLElement.prototype, 'offsetWidth', width);
+      Object.defineProperty(HTMLElement.prototype, 'offsetHeight', height);
+    };
+  }
 
-    expect(w.style.transform).toBe('translate3d(-100px, 60px, 0)');
-    expect(widget()).toBeTruthy(); // the trailing click of a drag does not expand
+  function dragPip(from: { x: number; y: number }, to: { x: number; y: number }) {
+    const pip = screen.getByTestId('call-pip');
+    fireEvent.pointerDown(pip, { pointerId: 2, clientX: from.x, clientY: from.y, button: 0, pointerType: 'mouse' });
+    fireEvent.pointerMove(pip, { pointerId: 2, clientX: to.x, clientY: to.y });
+    fireEvent.pointerUp(pip, { pointerId: 2, clientX: to.x, clientY: to.y });
+  }
+
+  it('can be dropped anywhere, snaps near a corner, and reports the nearest corner', () => {
+    const restore = desktopLayout();
+    try {
+      vi.mocked(trackUi).mockClear();
+      const { controller } = renderApp();
+      connectVideoCall(controller);
+      const pip = screen.getByTestId('call-pip');
+      // Desktop: 120 x 180 (portrait until the camera's shape is known), top-trailing.
+      expect(pip.style.width).toBe('120px');
+      expect(pip.style.transform).toBe('translate3d(892px, 12px, 0)');
+
+      dragPip({ x: 900, y: 50 }, { x: 500, y: 250 }); // to (492, 212)
+      expect(pip.style.transform).toBe('translate3d(492px, 212px, 0)');
+      expect(pip.getAttribute('data-pip-corner')).toBe('free');
+      expect(trackUi).toHaveBeenCalledWith('call.self_view_move', { value: 'top_right' });
+
+      dragPip({ x: 500, y: 250 }, { x: 500 - 492 + 40, y: 250 - 212 + 550 }); // to (40, 550)
+      expect(pip.style.transform).toBe('translate3d(12px, 576px, 0)');
+      expect(pip.getAttribute('data-pip-corner')).toBe('bottom-leading');
+      expect(trackUi).toHaveBeenLastCalledWith('call.self_view_move', { value: 'bottom_left' });
+    } finally {
+      restore();
+    }
+  });
+
+  it('zooms with ctrl+wheel and +/-, reports it once the gesture ends, and a double-tap fits again', async () => {
+    const restore = desktopLayout();
+    try {
+      vi.mocked(trackUi).mockClear();
+      const { controller } = renderApp();
+      connectVideoCall(controller);
+      const stage = screen.getByTestId('call-stage');
+      const mainWindow = () => screen.getByTestId('call-main-window');
+      expect(mainWindow().getAttribute('data-zoom')).toBe('1.00');
+
+      await act(async () => {
+        fireEvent.wheel(stage, { ctrlKey: true, deltaY: -50, clientX: 512, clientY: 384 });
+        await new Promise((r) => setTimeout(r, 300));
+      });
+      expect(Number(mainWindow().getAttribute('data-zoom'))).toBeCloseTo(Math.exp(0.5), 2);
+      expect(trackUi).toHaveBeenCalledWith('call.video_zoom', { value: 'zoomed' });
+
+      // Never past 4x.
+      act(() => {
+        for (let i = 0; i < 10; i++) fireEvent.keyDown(window, { key: '+' });
+      });
+      expect(mainWindow().getAttribute('data-zoom')).toBe('4.00');
+
+      for (let i = 0; i < 2; i++) {
+        fireEvent.pointerDown(stage, { pointerId: 5, clientX: 300, clientY: 300, button: 0, pointerType: 'mouse' });
+        fireEvent.pointerUp(stage, { pointerId: 5, clientX: 300, clientY: 300 });
+      }
+      expect(mainWindow().getAttribute('data-zoom')).toBe('1.00');
+      expect(trackUi).toHaveBeenLastCalledWith('call.video_zoom', { value: 'reset' });
+    } finally {
+      restore();
+    }
   });
 });
 
@@ -519,33 +803,6 @@ describe('Minimize call — helpers', () => {
     expect(formatCallDuration(65_400)).toBe('1:05');
     expect(formatCallDuration(3_600_000 + 2 * 60_000 + 3_000)).toBe('1:02:03');
     expect(formatCallDuration(-5)).toBe('0:00');
-  });
-
-  it('keeps a dragged widget inside the viewport and safe areas', () => {
-    const rect = { left: 700, top: 120, width: 288, height: 250 };
-    const viewport = { width: 1000, height: 800 };
-    const insets = { top: 20, bottom: 30, left: 0, right: 0 };
-    // Far past the top-left corner: pinned at the margin inside the safe area.
-    expect(
-      clampWidgetOffset({ rect, origin: { x: 0, y: 0 }, dx: -2000, dy: -2000, viewport, insets })
-    ).toEqual({
-      x: 8 - 700,
-      y: 28 - 120,
-    });
-    // Far past the bottom-right corner.
-    expect(
-      clampWidgetOffset({ rect, origin: { x: 0, y: 0 }, dx: 2000, dy: 2000, viewport, insets })
-    ).toEqual({
-      x: 1000 - 8 - 288 - 700,
-      y: 800 - 30 - 8 - 250 - 120,
-    });
-    // A drag within bounds is applied as is, on top of the previous offset.
-    expect(
-      clampWidgetOffset({ rect, origin: { x: -50, y: 10 }, dx: -10, dy: 5, viewport, insets })
-    ).toEqual({
-      x: -60,
-      y: 15,
-    });
   });
 });
 

@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type MouseEvent,
@@ -8,17 +9,26 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { Maximize2, Mic, MicOff, PhoneOff } from 'lucide-react';
+import { Maximize2, Mic, MicOff, PhoneOff, UserRound, UserRoundX } from 'lucide-react';
 import type { ScreenShareState } from '../../lib/call-session';
 import { UiElement, trackProps, type UiElementId } from '../../lib/analytics/analytics';
-import { isTapGesture, type Point } from '../../lib/call-video-layout';
+import {
+  clampPipPosition,
+  isTapGesture,
+  placementPosition,
+  settlePlacement,
+  widgetFloorY,
+  widgetLayout,
+  type PipPlacement,
+  type Point,
+} from '../../lib/call-video-layout';
 
 /**
  * Pieces of the MINIMIZED call (the floating picture-in-picture widget). The widget is not a
  * separate surface: {@link InCallScreen} keeps its root, its main video and its remote <audio>
  * mounted and only changes layout, so minimizing never re-binds media, renegotiates or stops audio.
- * This module holds the widget-only UI (status row, compact controls, the share prompt) and the
- * drag + duration helpers it needs.
+ * This module holds the widget-only UI (status row, compact controls, the share prompt and banners)
+ * and the placement + duration helpers it needs.
  */
 
 /** "m:ss" under an hour, "h:mm:ss" from there. Negative / NaN input reads as 0:00. */
@@ -47,129 +57,188 @@ export function useCallDuration(
   return connectedAt === null ? null : formatCallDuration(now() - connectedAt);
 }
 
-/** Space kept between the dragged widget and the viewport / safe-area edges. */
-export const WIDGET_EDGE_MARGIN = 8;
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+
+/** Marks an element the floating call widget must stay above (the chat composer, the tab bar). */
+export const CALL_WIDGET_FLOOR_ATTR = 'data-call-widget-floor';
 
 export interface WidgetInsets {
   top: number;
   bottom: number;
   left: number;
   right: number;
+  rtl?: boolean;
 }
 
-/**
- * Where a drag of (dx, dy) leaves the widget, as a translate offset from its default anchor: the
- * widget (whose box was `rect` at offset `origin` when the drag began) stays fully inside the
- * viewport minus the safe areas and a small margin.
- */
-export function clampWidgetOffset(input: {
-  rect: { left: number; top: number; width: number; height: number };
-  origin: Point;
-  dx: number;
-  dy: number;
-  viewport: { width: number; height: number };
-  insets?: WidgetInsets;
-  margin?: number;
-}): Point {
-  const margin = input.margin ?? WIDGET_EDGE_MARGIN;
-  const insets = input.insets ?? { top: 0, bottom: 0, left: 0, right: 0 };
-  const minLeft = insets.left + margin;
-  const maxLeft = Math.max(
-    minLeft,
-    input.viewport.width - insets.right - margin - input.rect.width
-  );
-  const minTop = insets.top + margin;
-  const maxTop = Math.max(
-    minTop,
-    input.viewport.height - insets.bottom - margin - input.rect.height
-  );
-  const left = Math.min(maxLeft, Math.max(minLeft, input.rect.left + input.dx));
-  const top = Math.min(maxTop, Math.max(minTop, input.rect.top + input.dy));
+interface WidgetEnv {
+  viewportWidth: number;
+  floorY: number;
+  width: number;
+  height: number;
+}
+
+/** The floors' top edges and the visible viewport, read from the page. */
+function readWidgetEnv(root: HTMLElement | null, safeBottom: number): WidgetEnv {
+  const vv = window.visualViewport;
+  const viewportBottom = vv ? vv.offsetTop + vv.height : document.documentElement.clientHeight || window.innerHeight;
+  const floorTops: number[] = [];
+  for (const el of document.querySelectorAll<HTMLElement>(`[${CALL_WIDGET_FLOOR_ATTR}]`)) {
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) continue; // not shown (e.g. the phone tab bar on desktop)
+    floorTops.push(rect.top);
+  }
+  // The layout viewport's width without a scrollbar (fixed elements are placed in it); the bottom is
+  // the VISIBLE viewport's, so an on-screen keyboard lifts the floor.
   return {
-    x: input.origin.x + (left - input.rect.left),
-    y: input.origin.y + (top - input.rect.top),
+    viewportWidth: document.documentElement.clientWidth || window.innerWidth,
+    floorY: widgetFloorY({ floorTops, viewportBottom, safeAreaBottom: floorTops.length ? 0 : safeBottom }),
+    width: root?.offsetWidth ?? 0,
+    height: root?.offsetHeight ?? 0,
   };
 }
 
+function sameEnv(a: WidgetEnv, b: WidgetEnv): boolean {
+  return a.viewportWidth === b.viewportWidth && a.floorY === b.floorY && a.width === b.width && a.height === b.height;
+}
+
 /**
- * Drag-to-move for the floating widget. Window listeners (no pointer capture) so the press still
- * lands as a click on the widget body when it was a tap; a real drag swallows that trailing click.
- * The offset is reset when the window resizes, which puts the widget back at its on-screen anchor.
+ * Where the floating widget sits (§7): anywhere the user drops it, snapping to a corner when dropped
+ * near one, always inside the screen with {@link WIDGET_MARGIN} at the sides and the SAME gap above
+ * the chat composer / tab bar (any element marked {@link CALL_WIDGET_FLOOR_ATTR}). When the composer
+ * grows (keyboard, several lines) or the page changes, the widget moves up to keep the gap.
+ *
+ * Window listeners (no pointer capture) so a press still lands as a click on the widget body when it
+ * was a tap; a real drag swallows that trailing click.
  */
-export function useDraggableWidget(
+export function useWidgetPlacement(
   rootRef: RefObject<HTMLElement | null>,
   enabled: boolean,
   insets: WidgetInsets
 ) {
-  const [offset, setOffset] = useState<Point>({ x: 0, y: 0 });
-  const offsetRef = useRef(offset);
-  offsetRef.current = offset;
+  const [placement, setPlacement] = useState<PipPlacement>({ kind: 'corner', corner: 'top-trailing' });
+  const [dragPos, setDragPos] = useState<Point | null>(null);
+  const [env, setEnv] = useState<WidgetEnv>({ viewportWidth: 0, floorY: 0, width: 0, height: 0 });
   const insetsRef = useRef(insets);
   insetsRef.current = insets;
   const suppressClick = useRef(false);
   const stopDrag = useRef<(() => void) | null>(null);
 
+  const layout = widgetLayout({
+    viewportWidth: env.viewportWidth,
+    floorY: env.floorY,
+    widgetWidth: env.width,
+    widgetHeight: env.height,
+    safeArea: insets,
+    rtl: insets.rtl,
+  });
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+
+  const remeasure = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    const next = readWidgetEnv(rootRef.current, insetsRef.current.bottom);
+    setEnv((prev) => (sameEnv(prev, next) ? prev : next));
+  }, [rootRef]);
+
+  useIsomorphicLayoutEffect(() => {
+    if (enabled) remeasure();
+  });
+
   useEffect(() => () => stopDrag.current?.(), []);
   useEffect(() => {
-    if (enabled) return;
+    if (enabled || typeof window === 'undefined') return;
     stopDrag.current?.();
   }, [enabled]);
+
+  // Re-read the floor whenever it can move: resize, the on-screen keyboard (visual viewport), the
+  // composer growing, or the page under the widget changing (another tab, a conversation opening).
   useEffect(() => {
     if (!enabled || typeof window === 'undefined') return;
-    const onResize = () => setOffset({ x: 0, y: 0 });
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, [enabled]);
+    let frame: number | null = null;
+    const schedule = () => {
+      if (frame !== null) return;
+      const run = () => {
+        frame = null;
+        remeasure();
+        observeFloors();
+      };
+      frame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(run) : (setTimeout(run, 16) as unknown as number);
+    };
+    const resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(schedule) : null;
+    const observed = new Set<Element>();
+    const observeFloors = () => {
+      if (!resizeObserver) return;
+      const current = new Set<Element>(document.querySelectorAll(`[${CALL_WIDGET_FLOOR_ATTR}]`));
+      if (rootRef.current) current.add(rootRef.current);
+      for (const el of observed) if (!current.has(el)) resizeObserver.unobserve(el);
+      for (const el of current) if (!observed.has(el)) resizeObserver.observe(el);
+      observed.clear();
+      for (const el of current) observed.add(el);
+    };
+    observeFloors();
+    const mutations = typeof MutationObserver !== 'undefined' ? new MutationObserver(schedule) : null;
+    mutations?.observe(document.body, { childList: true, subtree: true });
+    window.addEventListener('resize', schedule);
+    window.visualViewport?.addEventListener('resize', schedule);
+    window.visualViewport?.addEventListener('scroll', schedule);
+    return () => {
+      if (frame !== null) {
+        if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
+        clearTimeout(frame as unknown as ReturnType<typeof setTimeout>);
+      }
+      resizeObserver?.disconnect();
+      mutations?.disconnect();
+      window.removeEventListener('resize', schedule);
+      window.visualViewport?.removeEventListener('resize', schedule);
+      window.visualViewport?.removeEventListener('scroll', schedule);
+    };
+  }, [enabled, remeasure, rootRef]);
+
+  const position = dragPos ?? placementPosition(placement, layout);
+  const positionRef = useRef(position);
+  positionRef.current = position;
 
   const onPointerDown = useCallback(
     (e: PointerEvent<HTMLElement>) => {
       suppressClick.current = false;
-      const root = rootRef.current;
-      if (!enabled || !root || typeof window === 'undefined') return;
+      if (!enabled || typeof window === 'undefined') return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       stopDrag.current?.();
-      const rect = root.getBoundingClientRect();
-      const d = {
-        id: e.pointerId,
-        startX: e.clientX,
-        startY: e.clientY,
-        origin: offsetRef.current,
-        moved: false,
-      };
+      remeasure();
+      const d = { id: e.pointerId, startX: e.clientX, startY: e.clientY, origin: positionRef.current, moved: false };
+      const at = (ev: globalThis.PointerEvent): Point =>
+        clampPipPosition({ x: d.origin.x + ev.clientX - d.startX, y: d.origin.y + ev.clientY - d.startY }, layoutRef.current);
       const move = (ev: globalThis.PointerEvent) => {
         if (ev.pointerId !== d.id) return;
-        const dx = ev.clientX - d.startX;
-        const dy = ev.clientY - d.startY;
-        if (!d.moved && isTapGesture(dx, dy)) return;
+        if (!d.moved && isTapGesture(ev.clientX - d.startX, ev.clientY - d.startY)) return;
         d.moved = true;
-        setOffset(
-          clampWidgetOffset({
-            rect,
-            origin: d.origin,
-            dx,
-            dy,
-            viewport: { width: window.innerWidth, height: window.innerHeight },
-            insets: insetsRef.current,
-          })
-        );
+        setDragPos(at(ev));
       };
       const up = (ev: globalThis.PointerEvent) => {
         if (ev.pointerId !== d.id) return;
-        if (d.moved) suppressClick.current = true;
+        if (d.moved) {
+          suppressClick.current = true;
+          setPlacement(settlePlacement(at(ev), layoutRef.current));
+        }
+        setDragPos(null);
+        stop();
+      };
+      const cancel = () => {
+        setDragPos(null);
         stop();
       };
       const stop = () => {
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', up);
-        window.removeEventListener('pointercancel', stop);
+        window.removeEventListener('pointercancel', cancel);
         stopDrag.current = null;
       };
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', up);
-      window.addEventListener('pointercancel', stop);
+      window.addEventListener('pointercancel', cancel);
       stopDrag.current = stop;
     },
-    [enabled, rootRef]
+    [enabled, remeasure]
   );
 
   /** True (and consumed) when this click only ended a drag. Keyboard activation (detail 0) never is. */
@@ -179,55 +248,77 @@ export function useDraggableWidget(
     return swallow;
   }, []);
 
-  return { offset, onPointerDown, consumeDragClick };
+  return { position, dragging: dragPos !== null, placement, onPointerDown, consumeDragClick };
+}
+
+/** The ticking call duration (m:ss, h:mm:ss past an hour), or `fallback` before the call connects. */
+export function CallDurationText({ connectedAt, fallback = '' }: { connectedAt: number | null; fallback?: string }) {
+  const duration = useCallDuration(connectedAt, connectedAt !== null);
+  return <>{duration ?? fallback}</>;
 }
 
 /**
- * The widget's own content: who and how long, the screen-share prompt (so a request that arrives
- * while minimized can still be answered), and compact Mute / Expand / End controls. The body (name,
- * status, video) is one button that restores the full-screen call; it is also the drag handle.
+ * The widget's own content: who and how long, the screen-share prompt and the sharer's banners (so a
+ * request that arrives while minimized can still be answered, and a pending one cancelled), and
+ * compact Mute / [my video] / Expand / End controls. The body (name, status, video) is one button
+ * that restores the full-screen call; it is also the drag handle.
  */
 export function MinimizedCallPanel({
   peerName,
   isVideo,
-  status,
+  statusFallback,
+  connectedAt,
+  reconnecting,
   muted,
   showAvatar,
   screenShareState,
   screenRequest,
+  shareBanner,
+  selfViewVisible,
+  selfTile,
   expandRef,
   onToggleMute,
+  onToggleSelfView,
   onHangup,
   onExpand,
   onAcceptScreenShare,
   onDeclineScreenShare,
+  onCancelScreenShare,
   onBodyPointerDown,
   consumeDragClick,
 }: {
   peerName: string;
   isVideo: boolean;
-  /** Duration once connected, else the call state ("Ringing…"). */
-  status: string;
+  /** The call state ("Ringing…") shown until the call connects. */
+  statusFallback: string;
+  /** Epoch ms the call connected: the status line is then the ticking duration. */
+  connectedAt: number | null;
+  /** The connected call dropped: "Reconnecting…" replaces the duration. */
+  reconnecting: boolean;
   muted: boolean;
   /** Show the peer's initial (no live video / shared screen in the widget). */
   showAvatar: boolean;
   screenShareState: ScreenShareState;
   screenRequest: string | null;
+  /** The sharer's banner text (waiting / declined / didn't answer / sharing), if any. */
+  shareBanner: string | null;
+  /** My own video in the widget (§6, hidden by default). Undefined: no toggle (voice call). */
+  selfViewVisible?: boolean;
+  /** My video, shown in the status row when the widget has no video area. */
+  selfTile?: ReactNode;
   expandRef: RefObject<HTMLButtonElement | null>;
   onToggleMute: () => void;
+  onToggleSelfView?: () => void;
   onHangup: () => void;
   onExpand: () => void;
   onAcceptScreenShare: () => void;
   onDeclineScreenShare: () => void;
+  onCancelScreenShare?: () => void;
   onBodyPointerDown: (e: PointerEvent<HTMLElement>) => void;
   consumeDragClick: (e: MouseEvent<HTMLElement>) => boolean;
 }) {
   const detail =
-    screenShareState === 'sending'
-      ? 'Sharing your screen'
-      : screenShareState === 'receiving'
-        ? 'Viewing shared screen'
-        : null;
+    screenShareState === 'receiving' ? 'Viewing shared screen' : shareBanner;
   return (
     <>
       {/* Persistent live region: a share request that arrives while minimized is announced. */}
@@ -268,11 +359,25 @@ export function MinimizedCallPanel({
             className="truncate text-xs text-white/70 tabular-nums"
             data-testid="call-widget-status"
           >
-            {status}
+            {reconnecting ? 'Reconnecting…' : <CallDurationText connectedAt={connectedAt} fallback={statusFallback} />}
             {detail ? ` · ${detail}` : ''}
           </p>
         </div>
+        {selfTile}
       </div>
+
+      {screenShareState === 'requesting' && onCancelScreenShare && (
+        <div className="relative z-10 mx-2 mb-2 flex items-center justify-end" data-testid="call-widget-share-waiting">
+          <button
+            type="button"
+            {...trackProps(UiElement.CALL_SCREEN_SHARE_CANCEL)}
+            onClick={onCancelScreenShare}
+            className="h-8 px-3 rounded-lg bg-white/15 text-white text-xs font-semibold hover:bg-white/25 transition-colors cursor-pointer"
+          >
+            Cancel sharing request
+          </button>
+        </div>
+      )}
 
       {screenRequest && (
         <div
@@ -281,7 +386,8 @@ export function MinimizedCallPanel({
           aria-label="Screen share request"
           data-testid="call-widget-share-request"
         >
-          <p className="text-xs font-medium">{peerName} wants to share their screen.</p>
+          <p className="text-xs font-medium">{peerName} wants to share their screen</p>
+          <p className="mt-0.5 text-[11px] text-text-muted">You'll see their screen; they can stop any time.</p>
           <div className="mt-2 flex gap-2">
             <button
               type="button"
@@ -316,6 +422,17 @@ export function MinimizedCallPanel({
         >
           {muted ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
         </WidgetButton>
+        {selfViewVisible !== undefined && onToggleSelfView && (
+          <WidgetButton
+            onClick={onToggleSelfView}
+            active={selfViewVisible}
+            label={selfViewVisible ? 'Hide my video' : 'Show my video'}
+            trackId={UiElement.CALL_WIDGET_SELF_VIEW}
+            trackValue={selfViewVisible ? 'off' : 'on'}
+          >
+            {selfViewVisible ? <UserRound className="w-5 h-5" /> : <UserRoundX className="w-5 h-5" />}
+          </WidgetButton>
+        )}
         <button
           ref={expandRef}
           type="button"

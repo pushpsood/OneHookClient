@@ -51,7 +51,6 @@ function render(
       localStream={overrides.localStream === undefined ? fakeStream({ video: true, facingMode: 'user' }) : overrides.localStream}
       remoteStream={null}
       screenStream={overrides.screenStream ?? null}
-      sas={null}
       muted={false}
       cameraOff={overrides.cameraOff ?? false}
       canSendScreen={false}

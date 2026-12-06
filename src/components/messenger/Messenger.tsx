@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, MotionConfig, motion, useMotionValue, useMotionValueEvent, useReducedMotion, useScroll, useTransform, type MotionValue } from 'motion/react';
 import {
   ArrowRight,
+  Captions,
   Check,
   EyeOff,
   FileText,
@@ -2417,8 +2418,9 @@ const SCENE_SEALED = 6;
 /**
  * Screen 7's second wave: once the four memories are sealed, more of the messenger loads in the
  * background around them. Every tile is a real capability (see the file header): reactions are stored
- * as ciphertext, calls carry the 4-emoji safety code, screen sharing needs the other person to accept,
- * disappearing messages expire on the server, deletes fan out to both phones, and read receipts /
+ * as ciphertext, call captions are made on the device and travel sealed, screen sharing needs the
+ * other person to accept, disappearing messages expire on the server, deletes fan out to both phones,
+ * and read receipts /
  * typing / last seen are privacy settings. Those last ones are controls, not encryption, so they get
  * a switch badge instead of a lock.
  */
@@ -2430,7 +2432,7 @@ const SEALED_FEATURES: Feature[] = [
   { Icon: Timer, title: 'Disappearing', sub: 'Gone when the timer ends', badge: 'lock' },
   { Icon: Reply, title: 'Replies', sub: 'Quote any message', badge: 'lock' },
   { Icon: ScreenShare, title: 'Screen sharing', sub: 'Only if they accept', badge: 'lock' },
-  { Icon: ShieldCheck, title: 'Safety code', sub: '4 emoji verify every call', badge: 'lock' },
+  { Icon: Captions, title: 'Live captions', sub: 'Made on your device', badge: 'lock' },
   { Icon: Trash2, title: 'Delete for both', sub: 'Gone from both phones', badge: 'switch' },
   { Icon: CheckCheck, title: 'Read receipts', sub: 'On or off, your call', badge: 'switch' },
   { Icon: MessageCircleMore, title: 'Typing & last seen', sub: 'Show it, or don’t', badge: 'switch' },

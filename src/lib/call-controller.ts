@@ -26,8 +26,10 @@ import {
   type CallRole,
   type CallSessionHandlers,
   type CallSessionState,
+  type DeviceKind,
   type ScreenShareState,
 } from './call-session';
+import { DEFAULT_SELF_VIEW, type SelfViewPrefs } from './call-video-layout';
 import {
   CaptionSession,
   type CaptionEnginePorts,
@@ -53,6 +55,20 @@ export interface StartCallArgs {
   media: CallMedia;
 }
 
+/** A camera the user can switch to (§8). The label is shown in the menu only, never reported. */
+export interface CameraOption {
+  deviceId: string;
+  label: string;
+}
+
+/** The sharer's banner after a request ended without a share: "declined" / "didn't answer". */
+export type ScreenShareNotice = 'declined' | 'timeout';
+
+/** How long the "declined" / "didn't answer" banner stays up. */
+export const SCREEN_SHARE_NOTICE_MS = 6_000;
+
+export { DEFAULT_SELF_VIEW, type SelfViewPrefs } from './call-video-layout';
+
 /** Immutable snapshot the UI renders. */
 export interface GlobalCallSnapshot {
   active: boolean;
@@ -64,12 +80,21 @@ export interface GlobalCallSnapshot {
   localStream: MediaStream | null;
   remoteStream: MediaStream | null;
   screenStream: MediaStream | null;
-  sas: string[] | null;
   muted: boolean;
   cameraOff: boolean;
   screenShareState: ScreenShareState;
   screenRequest: string | null;
+  /** SHARER: the last request was declined / went unanswered (cleared after a few seconds). */
+  screenShareNotice: ScreenShareNotice | null;
+  /** The peer's device, from their `capabilities` (names it in the share banners), else null. */
+  peerDevice: DeviceKind | null;
   canSendScreen: boolean;
+  /** My own video on the full screen / in the widget, for this call (§6). */
+  selfView: SelfViewPrefs;
+  /** This device's cameras (§8). The menu shows only when there is more than one. */
+  cameras: CameraOption[];
+  /** The camera in use, when known. */
+  cameraId: string | null;
   lastEndReason: CallEndReason | null;
   error: string | null;
   /** Bumps whenever a call ends, so a conversation can refresh its call-history timeline. */
@@ -121,6 +146,10 @@ export interface GlobalCallControllerDeps {
    * them no recovery runs. `callDeviceId` is the same device id call sessions use.
    */
   getActiveCall?(): Promise<Call | null>;
+  /** The device's cameras (`enumerateDevices` video inputs; labels once camera permission is granted). */
+  listCameras?(): Promise<CameraOption[]>;
+  /** Subscribe to camera hot-plug (`devicechange`). Returns an unsubscribe. */
+  onDeviceChange?(listener: () => void): () => void;
   endCall?(callId: string, reason: CallEndReason): Promise<Call>;
   callDeviceId?(): Promise<string>;
   /**
@@ -148,6 +177,8 @@ export class GlobalCallController {
   /** Cold-start recovery runs once per controller (one per signed-in user per page load). */
   private recoveryStarted = false;
   private releaseCallLock: (() => void) | null = null;
+  private noticeTimer: ReturnType<typeof setTimeout> | null = null;
+  private stopDeviceWatch: (() => void) | null = null;
 
   private snapshot: GlobalCallSnapshot;
 
@@ -163,12 +194,16 @@ export class GlobalCallController {
       localStream: null,
       remoteStream: null,
       screenStream: null,
-      sas: null,
       muted: false,
       cameraOff: false,
       screenShareState: 'none',
       screenRequest: null,
+      screenShareNotice: null,
+      peerDevice: null,
       canSendScreen: Boolean(deps.canSendScreen),
+      selfView: { ...DEFAULT_SELF_VIEW },
+      cameras: [],
+      cameraId: null,
       lastEndReason: null,
       error: null,
       historyNonce: 0,
@@ -403,15 +438,26 @@ export class GlobalCallController {
   toggleCamera(): void {
     this.session?.toggleCamera();
   }
-  async startScreenShare(): Promise<void> {
-    try {
-      await this.session?.startScreenShare();
-    } catch (error) {
+
+  /**
+   * Share my screen. NOT async on purpose: it must reach `getDisplayMedia` inside the user's click,
+   * so nothing here may await before the session opens the screen picker.
+   */
+  startScreenShare(): Promise<void> {
+    const session = this.session;
+    if (!session) return Promise.resolve();
+    const started = session.startScreenShare();
+    this.clearNotice();
+    return started.catch((error: unknown) => {
       this.set({ error: this.deps.friendlyError(error) });
-    }
+    });
   }
   stopScreenShare(): void {
     this.session?.stopScreenShare();
+  }
+  /** The waiting banner's Cancel: withdraw the request the peer has not answered. */
+  cancelScreenShare(): void {
+    this.session?.cancelScreenShareRequest();
   }
   acceptScreenShare(): void {
     const id = this.snapshot.screenRequest;
@@ -425,6 +471,35 @@ export class GlobalCallController {
     if (id) {
       this.session?.declineScreenShare(id);
       this.set({ screenRequest: null });
+    }
+  }
+
+  /** Show / hide my own video on the full screen or in the widget, for the rest of this call (§6). */
+  setSelfView(surface: keyof SelfViewPrefs, visible: boolean): void {
+    if (this.snapshot.selfView[surface] === visible) return;
+    this.set({ selfView: { ...this.snapshot.selfView, [surface]: visible } });
+  }
+
+  /** Switch to another camera (§8); the choice holds for the rest of the call. */
+  async selectCamera(deviceId: string): Promise<void> {
+    const session = this.session;
+    if (!session || deviceId === this.snapshot.cameraId) return;
+    try {
+      await session.selectCamera(deviceId);
+      if (this.session === session) this.set({ cameraId: deviceId });
+    } catch (error) {
+      this.set({ error: this.deps.friendlyError(error) });
+    }
+  }
+
+  /** Re-read the cameras (labels appear once permission is granted; devices can be plugged in). */
+  async refreshCameras(): Promise<void> {
+    if (!this.deps.listCameras || !this.session) return;
+    try {
+      const cameras = await this.deps.listCameras();
+      if (this.session) this.set({ cameras });
+    } catch {
+      /* best effort: the menu just does not show */
     }
   }
 
@@ -479,11 +554,15 @@ export class GlobalCallController {
             ? { state, connectedAt: (this.deps.now ?? Date.now)() }
             : { state }
         ),
-      onLocalStream: (localStream) => this.set({ localStream }),
+      onLocalStream: (localStream) => this.onLocalStream(localStream),
       onRemoteStream: (remoteStream) => this.set({ remoteStream }),
       onScreenStream: (screenStream) => this.set({ screenStream }),
-      onSasChange: (sas) => this.set({ sas }),
       onScreenShareRequest: (screenRequest) => this.set({ screenRequest }),
+      onScreenShareOutcome: (outcome) => {
+        if (outcome === 'declined' || outcome === 'timeout') this.showNotice(outcome);
+        else this.clearNotice();
+      },
+      onPeerDevice: (peerDevice) => this.set({ peerDevice }),
       onScreenShareRequestExpired: (shareId) => {
         if (this.snapshot.screenRequest === shareId) this.set({ screenRequest: null });
       },
@@ -501,6 +580,31 @@ export class GlobalCallController {
     };
   }
 
+  private onLocalStream(localStream: MediaStream): void {
+    const cameraId = localStream.getVideoTracks?.()[0]?.getSettings?.().deviceId ?? this.snapshot.cameraId;
+    this.set({ localStream, cameraId: cameraId ?? null });
+    // Camera labels are readable once the camera is open, so list them now.
+    void this.refreshCameras();
+    if (!this.stopDeviceWatch && this.deps.onDeviceChange) {
+      this.stopDeviceWatch = this.deps.onDeviceChange(() => void this.refreshCameras());
+    }
+  }
+
+  private showNotice(screenShareNotice: ScreenShareNotice): void {
+    if (this.noticeTimer) clearTimeout(this.noticeTimer);
+    this.set({ screenShareNotice });
+    this.noticeTimer = setTimeout(() => {
+      this.noticeTimer = null;
+      this.set({ screenShareNotice: null });
+    }, SCREEN_SHARE_NOTICE_MS);
+  }
+
+  private clearNotice(): void {
+    if (this.noticeTimer) clearTimeout(this.noticeTimer);
+    this.noticeTimer = null;
+    if (this.snapshot.screenShareNotice) this.set({ screenShareNotice: null });
+  }
+
   private acquireLock(): void {
     this.releaseLock();
     this.releaseCallLock = this.deps.holdCallLock?.() ?? null;
@@ -515,6 +619,10 @@ export class GlobalCallController {
     this.disposeCaptions();
     this.session = null;
     this.releaseLock();
+    if (this.noticeTimer) clearTimeout(this.noticeTimer);
+    this.noticeTimer = null;
+    this.stopDeviceWatch?.();
+    this.stopDeviceWatch = null;
     this.set({
       lastEndReason: reason,
       active: false,
@@ -523,11 +631,16 @@ export class GlobalCallController {
       localStream: null,
       remoteStream: null,
       screenStream: null,
-      sas: null,
       muted: false,
       cameraOff: false,
       screenShareState: 'none',
       screenRequest: null,
+      screenShareNotice: null,
+      peerDevice: null,
+      // The next call starts from the defaults (§6) with its own camera.
+      selfView: { ...DEFAULT_SELF_VIEW },
+      cameras: [],
+      cameraId: null,
       captions: null,
       connectedAt: null,
       reconnecting: false,

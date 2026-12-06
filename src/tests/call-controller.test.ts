@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  DEFAULT_SELF_VIEW,
   GlobalCallController,
+  SCREEN_SHARE_NOTICE_MS,
   type GlobalCallControllerDeps,
   type SessionFactoryParams,
 } from '../lib/call-controller';
+import { detectDeviceKind, peerDeviceLabel } from '../lib/call-device';
 import type { Call, CallEvent } from '../api/calls';
 
 /**
@@ -47,7 +50,10 @@ class FakeSession {
   async handleEvent(): Promise<void> {}
   toggleMute(): void {}
   toggleCamera(): void {}
-  async startScreenShare(): Promise<void> {}
+  /** Records whether it was reached synchronously from the controller call (the user's click). */
+  startScreenShare = vi.fn(() => Promise.resolve());
+  cancelScreenShareRequest = vi.fn();
+  selectCamera = vi.fn(async (_deviceId: string) => undefined);
   stopScreenShare(): void {}
   acceptScreenShare(): void {}
   declineScreenShare(): void {}
@@ -414,5 +420,145 @@ describe('GlobalCallController — reconnecting', () => {
     handlers.onReconnectingChange?.(true);
     handlers.onEnded?.('HANGUP');
     expect(controller.getSnapshot().reconnecting).toBe(false);
+  });
+});
+
+describe('GlobalCallController — screen share from the click', () => {
+  it('reaches the session (and so getDisplayMedia) synchronously, before any await', async () => {
+    const { controller, sessions } = harness();
+    await controller.startCall({ matchId: 'm1', peerId: 'p1', peerName: 'Sam', media: 'VIDEO' });
+    const pending = controller.startScreenShare();
+    expect(sessions[0].startScreenShare).toHaveBeenCalledOnce(); // no microtask has run yet
+    await pending;
+  });
+
+  it('shows "declined" / "didn\'t answer" for a few seconds, and clears it on the next request', async () => {
+    vi.useFakeTimers();
+    try {
+      const { controller, sessions } = harness();
+      await controller.startCall({ matchId: 'm1', peerId: 'p1', peerName: 'Sam', media: 'VIDEO' });
+      const { handlers } = sessions[0];
+
+      handlers.onScreenShareOutcome?.('declined');
+      expect(controller.getSnapshot().screenShareNotice).toBe('declined');
+      vi.advanceTimersByTime(SCREEN_SHARE_NOTICE_MS);
+      expect(controller.getSnapshot().screenShareNotice).toBeNull();
+
+      handlers.onScreenShareOutcome?.('timeout');
+      expect(controller.getSnapshot().screenShareNotice).toBe('timeout');
+      void controller.startScreenShare(); // asking again right away is allowed
+      expect(controller.getSnapshot().screenShareNotice).toBeNull();
+
+      handlers.onScreenShareOutcome?.('declined');
+      handlers.onScreenShareOutcome?.('accepted');
+      expect(controller.getSnapshot().screenShareNotice).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('Cancel withdraws the request through the session', async () => {
+    const { controller, sessions } = harness();
+    await controller.startCall({ matchId: 'm1', peerId: 'p1', peerName: 'Sam', media: 'VIDEO' });
+    controller.cancelScreenShare();
+    expect(sessions[0].cancelScreenShareRequest).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the peer's device from capabilities and forgets it when the call ends", async () => {
+    const { controller, sessions } = harness();
+    await controller.startCall({ matchId: 'm1', peerId: 'p1', peerName: 'Sam', media: 'VIDEO' });
+    sessions[0].handlers.onPeerDevice?.('phone');
+    expect(controller.getSnapshot().peerDevice).toBe('phone');
+    sessions[0].handlers.onEnded?.('HANGUP');
+    expect(controller.getSnapshot().peerDevice).toBeNull();
+  });
+});
+
+describe('GlobalCallController — self view (§6)', () => {
+  it('defaults: shown on the full screen, hidden in the widget', () => {
+    const { controller } = harness();
+    expect(DEFAULT_SELF_VIEW).toEqual({ full: true, widget: false });
+    expect(controller.getSnapshot().selfView).toEqual({ full: true, widget: false });
+  });
+
+  it('remembers each surface\'s choice for the rest of the call; the next call starts from the defaults', async () => {
+    const { controller, sessions } = harness();
+    await controller.startCall({ matchId: 'm1', peerId: 'p1', peerName: 'Sam', media: 'VIDEO' });
+    controller.setSelfView('full', false);
+    controller.setSelfView('widget', true);
+    expect(controller.getSnapshot().selfView).toEqual({ full: false, widget: true });
+    // Minimizing / expanding is a view change only: nothing resets the choices mid-call.
+    sessions[0].handlers.onStateChange?.('connected');
+    expect(controller.getSnapshot().selfView).toEqual({ full: false, widget: true });
+
+    sessions[0].handlers.onEnded?.('HANGUP');
+    expect(controller.getSnapshot().selfView).toEqual({ full: true, widget: false });
+    await controller.startCall({ matchId: 'm1', peerId: 'p1', peerName: 'Sam', media: 'VIDEO' });
+    expect(controller.getSnapshot().selfView).toEqual({ full: true, widget: false });
+  });
+});
+
+describe('GlobalCallController — choosing a camera (§8)', () => {
+  const cams = [
+    { deviceId: 'front', label: 'FaceTime HD Camera' },
+    { deviceId: 'usb', label: 'USB Camera' },
+  ];
+
+  function videoStream(deviceId: string): MediaStream {
+    const track = { kind: 'video', getSettings: () => ({ deviceId }) };
+    return { getVideoTracks: () => [track], getAudioTracks: () => [] } as unknown as MediaStream;
+  }
+
+  it('lists the cameras once the camera is open, and again when a camera is plugged in', async () => {
+    let plug: () => void = () => undefined;
+    const listCameras = vi.fn(async () => cams);
+    const { controller, sessions } = harness({
+      listCameras,
+      onDeviceChange: (listener) => {
+        plug = listener;
+        return () => undefined;
+      },
+    });
+    await controller.startCall({ matchId: 'm1', peerId: 'p1', peerName: 'Sam', media: 'VIDEO' });
+    sessions[0].handlers.onLocalStream?.(videoStream('front'));
+    await flush();
+    expect(controller.getSnapshot()).toMatchObject({ cameras: cams, cameraId: 'front' });
+    plug();
+    await flush();
+    expect(listCameras).toHaveBeenCalledTimes(2);
+  });
+
+  it('switches through the session and keeps the choice for the call', async () => {
+    const { controller, sessions } = harness({ listCameras: async () => cams });
+    await controller.startCall({ matchId: 'm1', peerId: 'p1', peerName: 'Sam', media: 'VIDEO' });
+    sessions[0].handlers.onLocalStream?.(videoStream('front'));
+    await controller.selectCamera('usb');
+    expect(sessions[0].selectCamera).toHaveBeenCalledWith('usb');
+    expect(controller.getSnapshot().cameraId).toBe('usb');
+    await controller.selectCamera('usb'); // already in use: nothing to do
+    expect(sessions[0].selectCamera).toHaveBeenCalledOnce();
+    sessions[0].handlers.onEnded?.('HANGUP');
+    expect(controller.getSnapshot()).toMatchObject({ cameras: [], cameraId: null });
+  });
+});
+
+describe('device kind for capabilities.device', () => {
+  it('tells phones, tablets and computers apart', () => {
+    expect(detectDeviceKind({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148' })).toBe('phone');
+    expect(detectDeviceKind({ userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/126 Mobile Safari/537.36' })).toBe('phone');
+    expect(detectDeviceKind({ userAgent: 'Mozilla/5.0 (Linux; Android 14; SM-X710) Chrome/126 Safari/537.36' })).toBe('tablet');
+    expect(detectDeviceKind({ userAgent: 'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)' })).toBe('tablet');
+    // iPadOS Safari reports a Mac, but with a touch screen.
+    expect(detectDeviceKind({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15', maxTouchPoints: 5 })).toBe('tablet');
+    expect(detectDeviceKind({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/126', maxTouchPoints: 0 })).toBe('computer');
+    expect(detectDeviceKind({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126' })).toBe('computer');
+    expect(detectDeviceKind(null)).toBe('computer');
+  });
+
+  it('names the peer device in the banners, falling back to "their device"', () => {
+    expect(peerDeviceLabel('phone')).toBe('their phone');
+    expect(peerDeviceLabel('tablet')).toBe('their tablet');
+    expect(peerDeviceLabel('computer')).toBe('their computer');
+    expect(peerDeviceLabel(null)).toBe('their device');
   });
 });

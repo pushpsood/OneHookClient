@@ -2,9 +2,14 @@
  * Pure layout / visibility logic for the VIDEO call surface (InCallScreen). No React and no DOM, so it
  * runs under the Node test runner:
  *
- *  - the small self-view window (picture-in-picture): its four snap corners, clamping while dragging,
- *    nearest-corner snapping on release, and the tap-vs-drag decision;
- *  - which feed is shown big and which small (swap), including mirroring;
+ *  - the small self-view window (picture-in-picture): free placement anywhere inside the call area,
+ *    snapping to one of its four corners when released near it, clamping while dragging, and the
+ *    tap-vs-drag decision. The same geometry places the minimized call widget above the composer /
+ *    tab bar (bottom gap = side margin);
+ *  - video shape: every video is shown whole (aspect-fit) in a window of its own shape, and the
+ *    viewer's zoom (1x-4x) / pan, clamped so the picture never leaves empty space inside its window;
+ *  - which feed is shown big and which small (swap), including mirroring, the self-view toggle and
+ *    the side-by-side layout for a portrait screen share on a wide screen;
  *  - when the controls may auto-hide, and a small timer-driven controller for show / hide / toggle.
  *
  * Swapping only changes which MediaStream each <video> element renders. It never touches the tracks,
@@ -111,6 +116,51 @@ export function nearestPipCorner(position: Point, layout: PipLayout): PipCorner 
   return best;
 }
 
+// ── Free placement with corner snapping ───────────────────────────────────────────────────────────
+
+/** A release this close (px, on both axes) to a corner's snap position snaps there. */
+export const PIP_SNAP_DISTANCE = 48;
+
+/** Where a small window sits: snapped to a corner, or wherever it was dropped. */
+export type PipPlacement = { kind: 'corner'; corner: PipCorner } | { kind: 'free'; position: Point };
+
+/** Top-left position of a placement in the current layout (a free spot is re-clamped to fit). */
+export function placementPosition(placement: PipPlacement, layout: PipLayout): Point {
+  return placement.kind === 'corner'
+    ? pipCornerPosition(placement.corner, layout)
+    : clampPipPosition(placement.position, layout);
+}
+
+/**
+ * Where a released window settles: in a corner when it was dropped within
+ * {@link PIP_SNAP_DISTANCE} of that corner's spot, otherwise exactly where it was dropped (kept inside
+ * the call area).
+ */
+export function settlePlacement(position: Point, layout: PipLayout, snap: number = PIP_SNAP_DISTANCE): PipPlacement {
+  const dropped = clampPipPosition(position, layout);
+  let best: { corner: PipCorner; distance: number } | null = null;
+  for (const corner of PIP_CORNERS) {
+    const p = pipCornerPosition(corner, layout);
+    const dx = Math.abs(p.x - dropped.x);
+    const dy = Math.abs(p.y - dropped.y);
+    if (dx > snap || dy > snap) continue;
+    const distance = dx * dx + dy * dy;
+    if (!best || distance < best.distance) best = { corner, distance };
+  }
+  return best ? { kind: 'corner', corner: best.corner } : { kind: 'free', position: dropped };
+}
+
+/** On-screen corner names, the `call.self_view_move` values. */
+export type ScreenCorner = 'top_left' | 'top_right' | 'bottom_left' | 'bottom_right';
+
+/** The on-screen corner nearest to where a window settled (leading / trailing resolved for RTL). */
+export function nearestScreenCorner(position: Point, layout: PipLayout): ScreenCorner {
+  const corner = nearestPipCorner(position, layout);
+  const leading = corner.endsWith('-leading');
+  const left = layout.rtl ? !leading : leading;
+  return `${corner.startsWith('top-') ? 'top' : 'bottom'}_${left ? 'left' : 'right'}`;
+}
+
 /** True when a press moved so little that it is a tap (swap) rather than a drag. */
 export function isTapGesture(dx: number, dy: number, slop: number = TAP_SLOP_PX): boolean {
   return Math.abs(dx) < slop && Math.abs(dy) < slop;
@@ -136,6 +186,192 @@ export function pipTopInset(input: { stripVisible: boolean; stripHeight: number;
   return input.stripVisible ? Math.max(input.stripHeight, input.safeAreaTop) : input.safeAreaTop;
 }
 
+// ── The minimized call widget: above the composer / tab bar ──────────────────────────────────────
+
+/** Gap between the widget and the screen sides; the same gap is kept above the composer / tab bar. */
+export const WIDGET_MARGIN = 12;
+/** Kept clear at the top: the app's top bar and a conversation header (with its call buttons). */
+export const WIDGET_TOP_RESERVED = 108;
+
+/**
+ * The y the widget must stay above: the top of the highest "floor" (the chat composer, the tab bar)
+ * that is on screen, else the bottom of the visible viewport minus its safe area. `floorTops` are the
+ * floors' top edges in viewport px; ones above `minFloorFraction` of the viewport are not floors.
+ */
+export function widgetFloorY(input: {
+  floorTops: readonly number[];
+  viewportBottom: number;
+  safeAreaBottom?: number;
+  minFloorFraction?: number;
+}): number {
+  let floor = input.viewportBottom - (input.safeAreaBottom ?? 0);
+  const minTop = input.viewportBottom * (input.minFloorFraction ?? 0.3);
+  for (const top of input.floorTops) {
+    if (Number.isFinite(top) && top >= minTop && top < floor) floor = top;
+  }
+  return floor;
+}
+
+/**
+ * The widget's placement area: the whole viewport width (inside the side safe areas) between the
+ * reserved top and the floor, with {@link WIDGET_MARGIN} on every side, so a widget in a bottom
+ * corner sits exactly one side margin above the composer / tab bar.
+ */
+export function widgetLayout(input: {
+  viewportWidth: number;
+  floorY: number;
+  widgetWidth: number;
+  widgetHeight: number;
+  safeArea?: { top: number; left: number; right: number };
+  topReserved?: number;
+  rtl?: boolean;
+}): PipLayout {
+  return {
+    stageWidth: input.viewportWidth,
+    stageHeight: input.floorY,
+    pipWidth: input.widgetWidth,
+    pipHeight: input.widgetHeight,
+    margin: WIDGET_MARGIN,
+    topInset: (input.safeArea?.top ?? 0) + (input.topReserved ?? WIDGET_TOP_RESERVED),
+    bottomInset: 0,
+    leftInset: input.safeArea?.left ?? 0,
+    rightInset: input.safeArea?.right ?? 0,
+    rtl: input.rtl,
+  };
+}
+
+// ── Video shape: whole (aspect-fit), in a window of its own shape ─────────────────────────────────
+
+export interface Size {
+  width: number;
+  height: number;
+}
+
+/**
+ * The largest box of `aspect` (width / height) that fits in `width` x `height`: the window a video is
+ * shown in, letterboxed in the space it has. Unknown aspect: the whole space.
+ */
+export function fitRect(aspect: number | null | undefined, width: number, height: number): Size {
+  if (!aspect || !(aspect > 0) || width <= 0 || height <= 0) return { width: Math.max(0, width), height: Math.max(0, height) };
+  return width / height > aspect ? { width: height * aspect, height } : { width, height: width / aspect };
+}
+
+/** Extremes (panoramas, slivers) are shown in a window no thinner than this. */
+const PIP_MIN_ASPECT = 9 / 21;
+
+/**
+ * The small window's size for a video of `aspect`: its long side is `longSide`, the other follows the
+ * video, so a portrait camera gets a portrait window and a landscape one a landscape window. Before
+ * the shape is known it is the default portrait 2:3 window.
+ */
+export function pipSizeForAspect(aspect: number | null | undefined, longSide: number = PIP_HEIGHT): Size {
+  if (!aspect || !(aspect > 0)) return { width: Math.round((PIP_WIDTH * longSide) / PIP_HEIGHT), height: longSide };
+  const a = clamp(aspect, PIP_MIN_ASPECT, 1 / PIP_MIN_ASPECT);
+  return a >= 1 ? { width: longSide, height: Math.round(longSide / a) } : { width: Math.round(longSide * a), height: longSide };
+}
+
+/** True when the video's shape changed (e.g. the sender turned the phone): zoom goes back to fit. */
+export function aspectShapeChanged(previous: number | null | undefined, next: number | null | undefined): boolean {
+  if (!previous || !next) return false;
+  return Math.abs(previous - next) / previous > 0.03;
+}
+
+/** The video's shape from its element's intrinsic size, or null before the first frame. */
+export function videoAspect(videoWidth: number | undefined, videoHeight: number | undefined): number | null {
+  return videoWidth && videoHeight && videoWidth > 0 && videoHeight > 0 ? videoWidth / videoHeight : null;
+}
+
+// ── Zoom and pan ───────────────────────────────────────────────────────────────────────────────────
+
+export const ZOOM_MIN = 1;
+export const ZOOM_MAX = 4;
+/** One +/- key press (or button) zooms by this factor. */
+export const ZOOM_STEP = 1.25;
+
+/**
+ * The viewer's zoom on a video window, applied as `translate(x, y) scale(scale)` around the window's
+ * centre. scale 1 with no offset is "fit".
+ */
+export interface ZoomState {
+  scale: number;
+  x: number;
+  y: number;
+}
+
+export const ZOOM_FIT: ZoomState = { scale: 1, x: 0, y: 0 };
+
+/** Scale kept within 1x-4x and the offset clamped so the picture always covers its window. */
+export function clampZoom(zoom: ZoomState, size: Size): ZoomState {
+  const scale = clamp(Number.isFinite(zoom.scale) ? zoom.scale : 1, ZOOM_MIN, ZOOM_MAX);
+  const maxX = ((scale - 1) * Math.max(0, size.width)) / 2;
+  const maxY = ((scale - 1) * Math.max(0, size.height)) / 2;
+  return { scale, x: clamp(zoom.x, -maxX, maxX), y: clamp(zoom.y, -maxY, maxY) };
+}
+
+/**
+ * Zoom by `factor` keeping the point under `focal` (px from the window's centre) still, as a pinch or
+ * a ctrl+wheel at the pointer does.
+ */
+export function zoomAround(zoom: ZoomState, factor: number, focal: Point, size: Size): ZoomState {
+  const scale = clamp(zoom.scale * factor, ZOOM_MIN, ZOOM_MAX);
+  const k = scale / zoom.scale;
+  return clampZoom({ scale, x: focal.x - k * (focal.x - zoom.x), y: focal.y - k * (focal.y - zoom.y) }, size);
+}
+
+/** Move the zoomed picture by (dx, dy), clamped to the window. */
+export function panZoom(zoom: ZoomState, dx: number, dy: number, size: Size): ZoomState {
+  return clampZoom({ scale: zoom.scale, x: zoom.x + dx, y: zoom.y + dy }, size);
+}
+
+export function isZoomed(zoom: ZoomState): boolean {
+  return zoom.scale > ZOOM_MIN + 0.001;
+}
+
+// ── A received screen share: side by side on a wide screen ────────────────────────────────────────
+
+/** A stage at least this wide (and wider than tall) has room to show two videos side by side. */
+export const WIDE_STAGE_MIN_WIDTH = 768;
+
+/**
+ * How a received shared screen is laid out. On a wide screen a PORTRAIT share (a phone's screen) sits
+ * side by side with the sharer's camera, each whole in a window of its own shape; a landscape share
+ * gets the main area with the camera in the small window. On a phone the share always gets the main
+ * area.
+ */
+export function shareLayoutFor(input: {
+  stageWidth: number;
+  stageHeight: number;
+  shareAspect: number | null;
+  peerVideoLive: boolean;
+}): 'side-by-side' | 'main' {
+  const wide = input.stageWidth >= WIDE_STAGE_MIN_WIDTH && input.stageWidth > input.stageHeight;
+  return wide && input.peerVideoLive && input.shareAspect !== null && input.shareAspect < 1 ? 'side-by-side' : 'main';
+}
+
+/** The two side-by-side windows: the same height, each of its own shape, both fitting `area`. */
+export function sideBySideSizes(area: Size, aspects: [number, number], gap: number): [Size, Size] {
+  const [a, b] = aspects.map((x) => (x > 0 ? x : 1)) as [number, number];
+  const height = Math.max(0, Math.min(area.height, (area.width - gap) / (a + b)));
+  return [
+    { width: height * a, height },
+    { width: height * b, height },
+  ];
+}
+
+// ── Self view (my own video) ──────────────────────────────────────────────────────────────────────
+
+/**
+ * Whether my own video shows, per call surface (§6): on the full call screen (shown by default) and
+ * in the minimized widget (hidden by default). Each choice holds for the rest of the call; a new call
+ * starts from these defaults.
+ */
+export interface SelfViewPrefs {
+  full: boolean;
+  widget: boolean;
+}
+
+export const DEFAULT_SELF_VIEW: Readonly<SelfViewPrefs> = { full: true, widget: false };
+
 // ── Swap: which feed is big, which is small ───────────────────────────────────────────────────────
 
 /** Whose video fills the big area. Also the `call.video_swap` telemetry value. */
@@ -160,13 +396,20 @@ export type FeedView<S> =
 
 export interface FeedAssignment<S> {
   main: FeedView<S>;
-  pip: FeedView<S>;
+  /** The small (movable) window, or null when nothing shows there (my video is hidden). */
+  pip: FeedView<S> | null;
+  /** The sharer's camera beside a portrait shared screen (wide screens only). */
+  side?: FeedView<S>;
 }
 
 /**
  * Decide what the big area and the small window show. Only the stream each view renders changes on
  * a swap; mirroring follows the feed (my user-facing camera is mirrored wherever it shows, the peer
- * and a shared screen never are). While a shared screen is being viewed it owns the big area and the
+ * and a shared screen never are).
+ *
+ * Self view off (§6): my video is not shown anywhere and the peer stays big.
+ * A viewed shared screen owns the big area; the sharer's camera goes in the small window (or beside a
+ * portrait share on a wide screen, with my video in the small window), and without their camera the
  * small window shows me.
  */
 export function assignFeeds<S>(input: {
@@ -179,7 +422,12 @@ export function assignFeeds<S>(input: {
   /** The peer's camera track is actually receiving frames. */
   remoteVideoLive: boolean;
   localMirrored: boolean;
+  /** My own video is shown (the self-view toggle). Default true. */
+  selfViewVisible?: boolean;
+  /** {@link shareLayoutFor}'s choice while a share is viewed. Default 'main'. */
+  shareLayout?: 'side-by-side' | 'main';
 }): FeedAssignment<S> {
+  const selfVisible = input.selfViewVisible !== false;
   const self: FeedView<S> =
     input.localVideoOn && input.localStream
       ? { kind: 'video', who: 'self', stream: input.localStream, mirrored: input.localMirrored }
@@ -188,8 +436,15 @@ export function assignFeeds<S>(input: {
     input.remoteVideoLive && input.remoteStream
       ? { kind: 'video', who: 'peer', stream: input.remoteStream, mirrored: false }
       : { kind: 'placeholder', who: 'peer' };
-  if (input.screenStream) return { main: { kind: 'share', stream: input.screenStream }, pip: self };
-  return input.bigFeed === 'peer' ? { main: peer, pip: self } : { main: self, pip: peer };
+  const mine = selfVisible ? self : null;
+  if (input.screenStream) {
+    const share: FeedView<S> = { kind: 'share', stream: input.screenStream };
+    const camera = peer.kind === 'video' ? peer : null;
+    if (camera && input.shareLayout === 'side-by-side') return { main: share, side: camera, pip: mine };
+    return { main: share, pip: camera ?? mine };
+  }
+  const big = selfVisible ? input.bigFeed : 'peer';
+  return big === 'peer' ? { main: peer, pip: mine } : { main: self, pip: peer };
 }
 
 // ── Controls auto-hide ────────────────────────────────────────────────────────────────────────────

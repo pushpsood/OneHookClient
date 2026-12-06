@@ -21,6 +21,7 @@ import {
   type StartCallArgs,
 } from '../lib/call-controller';
 import { createWebCaptionPorts, webCaptionsSupported } from '../lib/call-captions-web';
+import { detectDeviceKind } from '../lib/call-device';
 import { probeTranslatePairs } from '../lib/call-captions';
 import { friendlyCallError, friendlyEndReason, isConversationSuspended } from '../lib/call-errors';
 import { useToast } from '../components/common/Toast';
@@ -97,9 +98,30 @@ function callLockName(userId: string): string {
   return `onehook-call-session:${userId}`;
 }
 
+/** This device's cameras (§8): video inputs, labelled once camera permission has been granted. */
+async function listCameras(): Promise<{ deviceId: string; label: string }[]> {
+  if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) return [];
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  return devices
+    .filter((d) => d.kind === 'videoinput' && d.deviceId)
+    .map((d) => ({ deviceId: d.deviceId, label: d.label }));
+}
+
+function onDeviceChange(listener: () => void): () => void {
+  const mediaDevices = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
+  if (!mediaDevices?.addEventListener) return () => undefined;
+  mediaDevices.addEventListener('devicechange', listener);
+  return () => mediaDevices.removeEventListener('devicechange', listener);
+}
+
 function buildController(currentUserId: string): GlobalCallController {
   const deviceLanguage =
     (typeof navigator !== 'undefined' && navigator.language) || 'en-US';
+  const deviceKind = detectDeviceKind(
+    typeof navigator !== 'undefined'
+      ? (navigator as Navigator & { userAgentData?: { mobile?: boolean } })
+      : null
+  );
   const canSendScreen =
     typeof navigator !== 'undefined' &&
     typeof navigator.mediaDevices?.getDisplayMedia === 'function';
@@ -113,9 +135,11 @@ function buildController(currentUserId: string): GlobalCallController {
       createPeerConnection: (config) => new RTCPeerConnection(config),
       getUserMedia: (constraints) => navigator.mediaDevices.getUserMedia(constraints),
       onNetworkChange,
+      deviceKind,
       getTranslatePairs: () => probeTranslatePairs(createWebCaptionPorts()?.translator ?? null, deviceLanguage),
     };
     if (typeof navigator.mediaDevices.getDisplayMedia === 'function') {
+      // Called synchronously from the Share click (getDisplayMedia needs the user gesture).
       deps.getDisplayMedia = (constraints) => navigator.mediaDevices.getDisplayMedia(constraints);
     }
     return new CallSession(deps, {
@@ -173,6 +197,8 @@ function buildController(currentUserId: string): GlobalCallController {
     },
     deviceLanguage,
     canSendScreen,
+    listCameras,
+    onDeviceChange,
     // Cold-start recovery (§8.1): end a call this device still holds from before a reload.
     getActiveCall: CallApi.getActiveCall,
     endCall: CallApi.endCall,
@@ -278,18 +304,26 @@ export function CallProvider({ currentUserId, children }: { currentUserId: strin
           localStream={snapshot.localStream}
           remoteStream={snapshot.remoteStream}
           screenStream={snapshot.screenStream}
-          sas={snapshot.sas}
           muted={snapshot.muted}
           cameraOff={snapshot.cameraOff}
           canSendScreen={snapshot.canSendScreen}
           screenShareState={snapshot.screenShareState}
           screenRequest={snapshot.screenRequest}
+          screenShareNotice={snapshot.screenShareNotice}
+          peerDevice={snapshot.peerDevice}
+          selfView={snapshot.selfView}
+          cameras={snapshot.cameras}
+          cameraId={snapshot.cameraId}
           captions={snapshot.captions}
           captionsSupported={snapshot.captionsSupported}
           onToggleMute={() => controller.toggleMute()}
           onToggleCamera={() => controller.toggleCamera()}
+          // Synchronous all the way to getDisplayMedia, so the screen picker opens inside this click.
           onStartScreenShare={() => void controller.startScreenShare()}
           onStopScreenShare={() => controller.stopScreenShare()}
+          onCancelScreenShare={() => controller.cancelScreenShare()}
+          onSetSelfView={(surface, visible) => controller.setSelfView(surface, visible)}
+          onSelectCamera={(deviceId) => void controller.selectCamera(deviceId)}
           onAcceptScreenShare={() => controller.acceptScreenShare()}
           onDeclineScreenShare={() => controller.declineScreenShare()}
           onEnableCaptions={() => void controller.enableCaptions()}

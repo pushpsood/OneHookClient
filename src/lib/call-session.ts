@@ -10,7 +10,9 @@
  *   - ICE batched ~250 ms and relayed, sealed, to the SINGLE peer device handling the call;
  *   - ignoring SIGNAL events not addressed to this device, ANSWERED_ELSEWHERE, the 45 s caller ring
  *     timeout (→ endCall MISSED), a 30 s heartbeat once connected, a 4 min ICE-server refresh + ICE
- *     restart, mute / camera toggles, and the §11 screen-share request/accept handshake over `control`;
+ *     restart, mute / camera toggles, choosing a camera, and the §11 screen-share request/accept
+ *     handshake over `control` (the screen is picked first, inside the user's click, and sent only
+ *     once the peer accepts);
  *   - full teardown on ENDED and cold-start recovery via getActiveCall.
  *
  * Every SDP / ICE payload is sealed with the chat E2EE envelope (wire v2 + the `0x02` call frame) by
@@ -20,7 +22,6 @@
  */
 
 import {
-  computeSas,
   extractDtlsFingerprint,
   filterRelayCandidates,
   frameCallSignal,
@@ -57,8 +58,24 @@ export type CallSessionState =
 
 export type CallRole = 'caller' | 'callee';
 
-/** Who/what is currently on the pre-negotiated screen transceiver. */
-export type ScreenShareState = 'none' | 'requesting' | 'sending' | 'receiving';
+/**
+ * Who/what is currently on the pre-negotiated screen transceiver. `picking`: the browser's screen
+ * picker is open (nothing has been sent yet); `requesting`: the screen is captured and the peer has
+ * been asked, nothing is transmitted until they accept.
+ */
+export type ScreenShareState = 'none' | 'picking' | 'requesting' | 'sending' | 'receiving';
+
+/** How an outgoing share request ended, for the sharer's banner. */
+export type ScreenShareOutcome = 'accepted' | 'declined' | 'timeout' | 'cancelled';
+
+/** The kind of device a participant is on, advertised in `capabilities.device` (§11). */
+export type DeviceKind = 'phone' | 'tablet' | 'computer';
+
+const DEVICE_KINDS: readonly DeviceKind[] = ['phone', 'tablet', 'computer'];
+
+function asDeviceKind(value: unknown): DeviceKind | null {
+  return typeof value === 'string' && (DEVICE_KINDS as readonly string[]).includes(value) ? (value as DeviceKind) : null;
+}
 
 /** The injected API surface — exactly the subset of `CallApi` this session calls. */
 export interface CallSessionApi {
@@ -116,6 +133,8 @@ export interface CallSessionDeps {
    * `capabilities` message (§12.3 `translatePairs`). Absent or failing means an empty list.
    */
   getTranslatePairs?: () => Promise<TranslatePair[]>;
+  /** This device's kind, advertised as `capabilities.device` so the peer can name it. */
+  deviceKind?: DeviceKind;
   /** Clock for the ICE-credential age; injectable for tests (defaults to Date.now). */
   now?: () => number;
 }
@@ -126,15 +145,22 @@ export interface CallSessionHandlers {
   onLocalStream?(stream: MediaStream): void;
   onRemoteStream?(stream: MediaStream): void;
   onScreenStream?(stream: MediaStream | null): void;
-  onSasChange?(emojis: string[] | null): void;
-  /** The peer asked to share their screen; the UI must accept or decline (§11.5). */
+  /**
+   * The peer asked to share their screen; the UI must accept or decline (§11.5). A newer request
+   * replaces an older one still on screen (the sharer gave up on it).
+   */
   onScreenShareRequest?(shareId: string): void;
   /**
-   * The peer's request went unanswered for as long as the sharer waits for it, so the sharer has
-   * already given up: the UI must drop the prompt (a late accept would show a share that never starts).
+   * The peer's request is no longer answerable: it went unanswered for as long as the sharer waits,
+   * or the sharer cancelled it. The UI must drop the prompt (a late accept would show a share that
+   * never starts).
    */
   onScreenShareRequestExpired?(shareId: string): void;
   onScreenShareStateChange?(state: ScreenShareState): void;
+  /** SHARER: how our request ended (accepted, declined, unanswered, or cancelled by us). */
+  onScreenShareOutcome?(outcome: ScreenShareOutcome): void;
+  /** The peer's `capabilities` named their device (phone / tablet / computer). */
+  onPeerDevice?(device: DeviceKind): void;
   onMuteChange?(muted: boolean): void;
   onCameraChange?(cameraOff: boolean): void;
   /**
@@ -178,6 +204,7 @@ interface ControlMessage {
   canSendScreen?: boolean;
   canReceiveScreen?: boolean;
   translatePairs?: TranslatePair[];
+  device?: DeviceKind;
 }
 
 const CONTROL_VERSION = 1;
@@ -207,8 +234,10 @@ export class CallSession {
   private cameraTransceiver: RTCRtpTransceiver | null = null;
   private controlChannel: RTCDataChannel | null = null;
 
-  /** OUR screen capture while we share (stopped on stop / teardown). */
+  /** OUR screen capture, from the pick until the share stops (stopped on decline / timeout / cancel / teardown). */
   private displayStream: MediaStream | null = null;
+  /** Bumped by every share attempt and cancel, so a picker that returns late is recognised as stale. */
+  private shareAttempt = 0;
   /**
    * The PEER's screen, as received on the pre-negotiated screen transceiver. Its track arrives once,
    * at negotiation, and is reused for every share in the call, so it is re-shown on each accept.
@@ -216,8 +245,17 @@ export class CallSession {
   private remoteScreenStream: MediaStream | null = null;
   private screenRequestTimer: ReturnType<typeof setTimeout> | null = null;
   private screenShareState: ScreenShareState = 'none';
-  private pendingShareId: string | null = null;
+  /** SHARER: the request we are waiting on. Answers to any other id (an expired request) are ignored. */
+  private outgoingShareId: string | null = null;
+  /** SHARER: the share being sent, named in our `screen.stopped`. */
+  private activeShareId: string | null = null;
+  /** RECEIVER: the peer's request on screen. Only this one can be answered. */
+  private incomingShareId: string | null = null;
   private screenAcceptTimer: ReturnType<typeof setTimeout> | null = null;
+  /** What the peer's `capabilities` said it runs on, if it said. */
+  private peerDevice: DeviceKind | null = null;
+  /** The camera picked in this call (§8), or null for the default one. */
+  private selectedCameraId: string | null = null;
 
   private ringTimer: ReturnType<typeof setTimeout> | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
@@ -244,8 +282,6 @@ export class CallSession {
   private muted = false;
   private cameraOff = false;
   private localFingerprint: string | null = null;
-  private remoteFingerprint: string | null = null;
-  private sas: string[] | null = null;
   private endReason: CallEndReason | null = null;
 
   constructor(deps: CallSessionDeps, params: CallSessionParams) {
@@ -270,8 +306,12 @@ export class CallSession {
     return this.callId;
   }
 
-  getSas(): string[] | null {
-    return this.sas;
+  getPeerDevice(): DeviceKind | null {
+    return this.peerDevice;
+  }
+
+  getSelectedCameraId(): string | null {
+    return this.selectedCameraId;
   }
 
   getRemoteStream(): MediaStream {
@@ -374,7 +414,6 @@ export class CallSession {
 
       // Applies the offer, then puts our tracks on the transceivers the offer created.
       await this.buildPeerConnection(iceConfig, offerSignal.sdp);
-      this.remoteFingerprint = extractDtlsFingerprint(offerSignal.sdp) ?? offerSignal.fingerprint ?? null;
 
       const answer = await this.pc!.createAnswer();
       await this.pc!.setLocalDescription(answer);
@@ -384,7 +423,6 @@ export class CallSession {
       // Candidates gathered so far are inside the answer SDP.
       this.pendingCandidates = [];
       this.localFingerprint = extractDtlsFingerprint(answerSdp);
-      await this.updateSas();
 
       if (!this.peerDeviceId) throw new Error('The caller device is unknown; cannot answer.');
       const answerCiphertext = await this.deps.crypto.sealCallSignalToDevice(
@@ -487,32 +525,137 @@ export class CallSession {
     return this.cameraOff;
   }
 
-  // ── Screen share (§11) ────────────────────────────────────────────────────────
-
-  /** SHARER: request to share. The receiver must accept before any capture starts (§11.5). */
-  async startScreenShare(): Promise<void> {
-    if (!this.canSendScreen()) throw new Error('Screen sharing is not available on this device.');
-    if (this.screenShareState !== 'none') return;
-    const shareId = this.randomId();
-    this.pendingShareId = shareId;
-    this.setScreenShareState('requesting');
-    this.sendControl({ type: 'screen.request', shareId });
-    this.screenAcceptTimer = setTimeout(() => {
-      if (this.screenShareState === 'requesting') {
-        this.pendingShareId = null;
-        this.setScreenShareState('none');
-        this.reportError(new Error('Your match did not respond to the screen-share request.'));
-      }
-    }, SCREEN_ACCEPT_TIMEOUT_MS);
+  /**
+   * Switch the outgoing camera (§8 "Choosing a camera"): the new camera's track replaces the old one
+   * on the camera sender (`replaceTrack`, no renegotiation) and stays the choice for the rest of the
+   * call. The camera-off state carries over. Phones that cannot open two cameras at once get the old
+   * one released first and the switch retried.
+   */
+  async selectCamera(deviceId: string): Promise<void> {
+    if (this.media !== 'VIDEO' || !this.localStream || this.hasEnded()) return;
+    const old = this.localStream.getVideoTracks();
+    if (old[0]?.getSettings?.().deviceId === deviceId) {
+      this.selectedCameraId = deviceId;
+      return;
+    }
+    const constraints: MediaStreamConstraints = { audio: false, video: { deviceId: { exact: deviceId } } };
+    let stream: MediaStream;
+    try {
+      stream = await this.deps.getUserMedia(constraints);
+    } catch {
+      for (const track of old) track.stop();
+      stream = await this.deps.getUserMedia(constraints);
+    }
+    const [track] = stream.getVideoTracks();
+    for (const extra of stream.getTracks()) if (extra !== track) extra.stop();
+    if (!track) throw new Error('That camera could not be started.');
+    if (this.hasEnded() || !this.localStream) {
+      track.stop();
+      return;
+    }
+    track.enabled = !this.cameraOff;
+    await this.cameraTransceiver?.sender.replaceTrack(track);
+    for (const t of old) t.stop();
+    // A new stream object, so the self view re-binds to the new camera.
+    this.localStream = new MediaStream([...this.localStream.getAudioTracks(), track]);
+    this.selectedCameraId = deviceId;
+    this.handlers.onLocalStream?.(this.localStream);
   }
 
-  /** SHARER or RECEIVER: stop the active share from this side. */
+  // ── Screen share (§11) ────────────────────────────────────────────────────────
+
+  /**
+   * SHARER: share this device's screen. Call it straight from the user's click: the browser's screen
+   * picker (`getDisplayMedia`) opens FIRST, synchronously inside that click, because browsers refuse
+   * it outside a user gesture (waiting for the peer's accept first is what broke sharing on desktop).
+   * Once the user has picked what to share, `screen.request` goes out; the captured track is put on
+   * the screen transceiver only after the peer's `screen.accept`, so nothing is transmitted before
+   * they accept (§11.5). On decline, timeout or cancel the capture is stopped.
+   *
+   * Resolves when the request is sent (or the pick was dismissed). Rejects only when this device
+   * cannot share a screen at all.
+   */
+  startScreenShare(): Promise<void> {
+    const getDisplayMedia = this.deps.getDisplayMedia;
+    if (!getDisplayMedia) return Promise.reject(new Error('Screen sharing is not available on this device.'));
+    if (this.screenShareState !== 'none' || this.hasEnded()) return Promise.resolve();
+    let capture: Promise<MediaStream>;
+    try {
+      // No await before this line: it must run inside the click that called us.
+      capture = getDisplayMedia({ video: true, audio: false });
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    const attempt = ++this.shareAttempt;
+    this.setScreenShareState('picking');
+    return this.requestAfterPick(capture, attempt);
+  }
+
+  private async requestAfterPick(capture: Promise<MediaStream>, attempt: number): Promise<void> {
+    let stream: MediaStream;
+    try {
+      stream = await capture;
+    } catch (error) {
+      if (attempt !== this.shareAttempt || this.hasEnded()) return;
+      this.setScreenShareState('none');
+      const reason = screenPickerError(error);
+      if (reason) this.reportError(reason);
+      return;
+    }
+    if (attempt !== this.shareAttempt || this.hasEnded() || this.screenShareState !== 'picking') {
+      // Cancelled or hung up while the picker was open.
+      for (const track of stream.getTracks()) track.stop();
+      return;
+    }
+    const [screenTrack] = stream.getVideoTracks();
+    if (!screenTrack) {
+      for (const track of stream.getTracks()) track.stop();
+      this.setScreenShareState('none');
+      this.reportError(new Error('No screen was captured.'));
+      return;
+    }
+    this.displayStream = stream;
+    // The browser's own "Stop sharing" ends the track: a cancel while waiting, a stop once sending.
+    screenTrack.onended = () => {
+      if (this.displayStream === stream) this.stopScreenShare();
+    };
+    // §11.4: screen content is encoded for detail (readable text) rather than motion.
+    if ('contentHint' in screenTrack) screenTrack.contentHint = 'detail';
+    const shareId = this.randomId();
+    this.outgoingShareId = shareId;
+    this.setScreenShareState('requesting');
+    this.sendControl({ type: 'screen.request', shareId });
+    this.screenAcceptTimer = setTimeout(() => this.onScreenRequestTimeout(shareId), SCREEN_ACCEPT_TIMEOUT_MS);
+  }
+
+  /**
+   * SHARER: withdraw a request the peer has not answered yet (the waiting banner's Cancel). The peer
+   * gets `screen.stopped` with the request's id, which drops its prompt; the capture is stopped.
+   */
+  cancelScreenShareRequest(): void {
+    if (this.screenShareState === 'picking') {
+      this.shareAttempt += 1; // the picker's result is released when it returns
+      this.setScreenShareState('none');
+      return;
+    }
+    if (this.screenShareState !== 'requesting') return;
+    const shareId = this.outgoingShareId;
+    this.endOutgoingRequest('cancelled');
+    this.sendControl({ type: 'screen.stopped', ...(shareId ? { shareId } : {}) });
+  }
+
+  /** SHARER or RECEIVER: stop the active share (or the pending request) from this side. */
   stopScreenShare(): void {
+    if (this.screenShareState === 'picking' || this.screenShareState === 'requesting') {
+      this.cancelScreenShareRequest();
+      return;
+    }
     if (this.screenShareState === 'sending') {
+      const shareId = this.activeShareId;
+      this.activeShareId = null;
       this.replaceScreenTrack(null);
-      for (const track of this.displayStream?.getTracks() ?? []) track.stop();
-      this.displayStream = null;
-      this.sendControl({ type: 'screen.stopped' });
+      this.releaseDisplay();
+      this.sendControl({ type: 'screen.stopped', ...(shareId ? { shareId } : {}) });
     } else if (this.screenShareState === 'receiving') {
       // Ask the sender to stop; they own the capture (§11.5 "Stop viewing").
       this.sendControl({ type: 'screen.stop-request' });
@@ -520,8 +663,13 @@ export class CallSession {
     this.setScreenShareState('none');
   }
 
-  /** RECEIVER: accept an incoming screen-share request. */
+  /**
+   * RECEIVER: accept the peer's request. Only the request currently on screen can be answered: one
+   * that expired, was withdrawn or was replaced by a newer one is ignored.
+   */
   acceptScreenShare(shareId: string): void {
+    if (!shareId || shareId !== this.incomingShareId) return;
+    this.incomingShareId = null;
     this.clearScreenRequestTimer();
     this.sendControl({ type: 'screen.accept', shareId });
     // A 'screen.stopped' from an earlier share cleared the UI's stream; the track is the same one.
@@ -529,8 +677,10 @@ export class CallSession {
     this.setScreenShareState('receiving');
   }
 
-  /** RECEIVER: decline an incoming screen-share request (§11.5). */
+  /** RECEIVER: decline the peer's request (§11.5). A stale request is ignored, as for accept. */
   declineScreenShare(shareId: string): void {
+    if (!shareId || shareId !== this.incomingShareId) return;
+    this.incomingShareId = null;
     this.clearScreenRequestTimer();
     this.sendControl({ type: 'screen.decline', shareId });
   }
@@ -551,9 +701,6 @@ export class CallSession {
       if (!answerSignal?.sdp) throw new Error('The answer could not be read.');
       await this.pc.setRemoteDescription({ type: 'answer', sdp: answerSignal.sdp });
       await this.onRemoteDescriptionApplied();
-      this.remoteFingerprint =
-        extractDtlsFingerprint(answerSignal.sdp) ?? answerSignal.fingerprint ?? null;
-      await this.updateSas();
       this.setState('connecting');
       this.trickleReady = true;
       await this.flushCandidates();
@@ -856,6 +1003,7 @@ export class CallSession {
       canSendScreen: this.canSendScreen(),
       canReceiveScreen: true,
       translatePairs,
+      ...(this.deps.deviceKind ? { device: this.deps.deviceKind } : {}),
     });
   }
 
@@ -904,32 +1052,47 @@ export class CallSession {
     // §12 captions / translation ride this same `control` channel. Forward caption-family messages
     // verbatim to the caption layer (which owns the §12.3 wire format); CallSession never reads the
     // caption TEXT, so the backend still cannot tell captions were used (§9.1 / D9).
+    if (message.type === 'capabilities') {
+      // The device field names the peer's device in the share banners; the rest is the captions'.
+      const device = asDeviceKind(message.device);
+      if (device) {
+        this.peerDevice = device;
+        this.handlers.onPeerDevice?.(device);
+      }
+    }
     if (isCaptionWireType(message.type)) {
       this.handlers.onCaptionControlMessage?.(message);
       return;
     }
     switch (message.type) {
       case 'capabilities':
-        break; // capability info; the UI reads canSendScreen() locally for now.
+        break;
       case 'screen.request':
         if (message.shareId) {
-          this.pendingShareId = message.shareId;
+          // A new request replaces one still pending: the sharer only asks again after giving up on
+          // the old one (it timed out or was cancelled), so the old prompt must not block this one.
+          this.incomingShareId = message.shareId;
           this.armScreenRequestExpiry(message.shareId);
           this.handlers.onScreenShareRequest?.(message.shareId);
         }
         break;
       case 'screen.accept':
-        if (message.shareId && message.shareId === this.pendingShareId) void this.beginSendingScreen();
-        break;
-      case 'screen.decline':
-        if (message.shareId && message.shareId === this.pendingShareId) {
-          this.clearScreenAcceptTimer();
-          this.pendingShareId = null;
-          this.setScreenShareState('none');
-          this.reportError(new Error('Your match declined the screen share.'));
+        if (message.shareId && message.shareId === this.outgoingShareId && this.screenShareState === 'requesting') {
+          this.beginSendingScreen();
         }
+        break; // an answer to an expired / cancelled request is ignored
+      case 'screen.decline':
+        if (message.shareId && message.shareId === this.outgoingShareId) this.endOutgoingRequest('declined');
         break;
       case 'screen.stopped':
+        if (this.incomingShareId && (!message.shareId || message.shareId === this.incomingShareId)) {
+          // The sharer withdrew the request we are showing (Cancel, or its timeout).
+          const withdrawn = this.incomingShareId;
+          this.incomingShareId = null;
+          this.clearScreenRequestTimer();
+          this.handlers.onScreenShareRequestExpired?.(withdrawn);
+          if (message.shareId) break;
+        }
         this.handlers.onScreenStream?.(null);
         if (this.screenShareState === 'receiving') this.setScreenShareState('none');
         break;
@@ -941,30 +1104,47 @@ export class CallSession {
     }
   }
 
-  private async beginSendingScreen(): Promise<void> {
+  /** SHARER: the peer accepted. Only now does the captured screen go on the screen transceiver. */
+  private beginSendingScreen(): void {
     this.clearScreenAcceptTimer();
-    if (!this.deps.getDisplayMedia) return;
-    try {
-      const stream = await this.deps.getDisplayMedia({ video: true, audio: false });
-      this.displayStream = stream;
-      const [screenTrack] = stream.getVideoTracks();
-      if (!screenTrack) throw new Error('No screen track was captured.');
-      screenTrack.onended = () => this.stopScreenShare();
-      // §11.4: screen content is encoded for detail (readable text) rather than motion.
-      if ('contentHint' in screenTrack) screenTrack.contentHint = 'detail';
-      this.replaceScreenTrack(screenTrack);
-      void applyScreenEncoding(this.screenTransceiver?.sender);
-      this.setScreenShareState('sending');
-    } catch (error) {
-      for (const track of this.displayStream?.getTracks() ?? []) track.stop();
-      this.displayStream = null;
-      this.pendingShareId = null;
-      this.setScreenShareState('none');
-      // The peer already accepted and is showing the share area: tell it the share is not coming
-      // (e.g. the screen picker was cancelled), or it waits on an empty "receiving" view.
-      this.sendControl({ type: 'screen.stopped' });
-      this.reportError(error);
+    const shareId = this.outgoingShareId;
+    const screenTrack = this.displayStream?.getVideoTracks()[0];
+    if (!screenTrack || screenTrack.readyState === 'ended') {
+      // The capture ended while we waited: tell the peer, which is about to show the share area.
+      this.endOutgoingRequest('cancelled');
+      this.sendControl({ type: 'screen.stopped', ...(shareId ? { shareId } : {}) });
+      return;
     }
+    this.outgoingShareId = null;
+    this.activeShareId = shareId;
+    this.replaceScreenTrack(screenTrack);
+    void applyScreenEncoding(this.screenTransceiver?.sender);
+    this.setScreenShareState('sending');
+    this.handlers.onScreenShareOutcome?.('accepted');
+  }
+
+  /** SHARER: the peer did not answer in time. Stop the capture and withdraw the request. */
+  private onScreenRequestTimeout(shareId: string): void {
+    this.screenAcceptTimer = null;
+    if (this.screenShareState !== 'requesting' || this.outgoingShareId !== shareId) return;
+    this.endOutgoingRequest('timeout');
+    // A receiver that still shows the prompt (an older build without the expiry) drops it.
+    this.sendControl({ type: 'screen.stopped', shareId });
+  }
+
+  /** SHARER: the request ended without a share. Nothing was ever sent; release the capture. */
+  private endOutgoingRequest(outcome: ScreenShareOutcome): void {
+    this.clearScreenAcceptTimer();
+    this.outgoingShareId = null;
+    this.releaseDisplay();
+    this.setScreenShareState('none');
+    this.handlers.onScreenShareOutcome?.(outcome);
+  }
+
+  private releaseDisplay(): void {
+    const stream = this.displayStream;
+    this.displayStream = null;
+    for (const track of stream?.getTracks() ?? []) track.stop();
   }
 
   private replaceScreenTrack(track: MediaStreamTrack | null): void {
@@ -1108,18 +1288,6 @@ export class CallSession {
     });
   }
 
-  private async updateSas(): Promise<void> {
-    if (!this.localFingerprint || !this.remoteFingerprint || !this.callId) return;
-    const callerFp = this.role === 'caller' ? this.localFingerprint : this.remoteFingerprint;
-    const calleeFp = this.role === 'caller' ? this.remoteFingerprint : this.localFingerprint;
-    try {
-      this.sas = await computeSas(callerFp, calleeFp, this.callId);
-      this.handlers.onSasChange?.(this.sas);
-    } catch (error) {
-      this.reportError(error);
-    }
-  }
-
   private async onRingTimeout(): Promise<void> {
     if (this.state !== 'ringing' || !this.callId) return;
     try {
@@ -1175,6 +1343,8 @@ export class CallSession {
     this.clearRingTimer();
     this.clearScreenAcceptTimer();
     this.clearScreenRequestTimer();
+    this.shareAttempt += 1; // a screen picker still open releases its capture when it returns
+    this.outgoingShareId = this.incomingShareId = this.activeShareId = null;
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
     if (this.iceRefreshTimer) clearInterval(this.iceRefreshTimer);
     if (this.iceBatchTimer) clearTimeout(this.iceBatchTimer);
@@ -1219,6 +1389,8 @@ export class CallSession {
     this.clearScreenRequestTimer();
     this.screenRequestTimer = setTimeout(() => {
       this.screenRequestTimer = null;
+      if (this.incomingShareId !== shareId) return;
+      this.incomingShareId = null; // a late accept / decline of this request is ignored
       if (this.state !== 'ended') this.handlers.onScreenShareRequestExpired?.(shareId);
     }, Math.max(0, SCREEN_ACCEPT_TIMEOUT_MS - SCREEN_REQUEST_EXPIRY_MARGIN_MS));
   }
@@ -1242,6 +1414,21 @@ export class CallSession {
     const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
     return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
   }
+}
+
+/**
+ * The error to show when the screen picker did not return a screen, or null when the user just
+ * dismissed it (nothing to tell them). macOS refusing screen recording to the browser is the one
+ * case that needs a pointer to the system setting.
+ */
+function screenPickerError(error: unknown): Error | null {
+  const name = (error as { name?: string } | null)?.name;
+  const message = String((error as { message?: string } | null)?.message ?? '');
+  if (name === 'NotAllowedError' && /system/i.test(message)) {
+    return new Error('Your computer is blocking screen sharing for this browser. Allow it in the system privacy settings, then try again.');
+  }
+  if (name === 'NotAllowedError' || name === 'AbortError') return null;
+  return new Error('Your screen could not be shared. Please try again.');
 }
 
 function decodeUtf8(data: ArrayBuffer | ArrayBufferView): string | null {

@@ -38,6 +38,8 @@ export function BottomTabBar({
       className="md:hidden sticky bottom-0 z-50 bg-surface-card border-t border-border flex items-center justify-around shrink-0 select-none"
       style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
       aria-label="Mobile Navigation"
+      // A minimized call widget stays above the tab bar (InCallScreen).
+      data-call-widget-floor=""
     >
       {/* Matching tab (chat-only members): the locked Discover preview, so it looks exactly like the
           Home / Feed item below (same label and icon). First, before Chat. */}

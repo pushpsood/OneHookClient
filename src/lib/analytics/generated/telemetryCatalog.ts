@@ -1,16 +1,16 @@
 // GENERATED FILE - DO NOT EDIT.
-// telemetry-integrity: sha256 ab9be33125ea0851766864adb52591b30a7c5ce28523c676ae14067082109231
+// telemetry-integrity: sha256 65ac077db27955c16219a9eb9e1674f75f01ebc0bfee2d7534c9c645268a8ace
 // Source of truth: OneHookBackend/packages/telemetry/src/catalog.ts
 // Regenerate: (OneHookBackend) npm run telemetry:generate && npm run telemetry:sync.
 // iOS / Android copies: pulled from onehook-api-client (telemetry/) by OneHookPlatform scripts/sync-api-specs.mjs.
-// Catalog version 1.36.0, hash 3a1623a1227785a9.
+// Catalog version 1.37.0, hash f0ef68710cbb12c2.
 //
 // HARD RULE: every user interaction MUST emit ui_interaction with an id from THIS file, and
 // ids are controlled by the backend. Read TELEMETRY_CONTRACT.txt (printed by every build).
 /* eslint-disable */
 
-export const TELEMETRY_CATALOG_VERSION = "1.36.0";
-export const TELEMETRY_CATALOG_HASH = "3a1623a1227785a9";
+export const TELEMETRY_CATALOG_VERSION = "1.37.0";
+export const TELEMETRY_CATALOG_HASH = "f0ef68710cbb12c2";
 
 /** Every signal type the ingest accepts. */
 export const SignalType = {
@@ -483,6 +483,13 @@ export const UiElement = {
   CALL_SCREEN_SHARE: "call.screen_share",
   CALL_SCREEN_SHARE_RESPOND: "call.screen_share_respond",
   CALL_CAPTIONS: "call.captions",
+  CALL_CAMERA_SELECT: "call.camera_select",
+  CALL_ORIENTATION_LOCK: "call.orientation_lock",
+  CALL_SELF_VIEW: "call.self_view",
+  CALL_WIDGET_SELF_VIEW: "call.widget_self_view",
+  CALL_SELF_VIEW_MOVE: "call.self_view_move",
+  CALL_VIDEO_ZOOM: "call.video_zoom",
+  CALL_SCREEN_SHARE_CANCEL: "call.screen_share_cancel",
   CALL_CAPTION_LANGUAGE_SELECT: "call.caption_language_select",
   CHAT_SETTINGS_HELP_TRANSLATE_CAPTIONS: "chat_settings.help_translate_captions",
   CHAT_MEDIA_OPEN: "chat.media_open",
@@ -900,6 +907,13 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "call.screen_share": { screen: "CALL", kind: "toggle", actions: ["toggle"], values: ["on", "off"], platforms: ["web", "ios", "android"] },
   "call.screen_share_respond": { screen: "CALL", kind: "dialog_button", actions: ["tap", "dismiss"], values: ["accept", "decline"], platforms: ["web", "ios", "android"] },
   "call.captions": { screen: "CALL", kind: "toggle", actions: ["toggle"], values: ["on", "off"], platforms: ["web", "ios", "android"] },
+  "call.camera_select": { screen: "CALL", kind: "menu_item", actions: ["tap"], values: null, platforms: ["web", "ios"] },
+  "call.orientation_lock": { screen: "CALL", kind: "toggle", actions: ["toggle"], values: ["on", "off"], platforms: ["ios"] },
+  "call.self_view": { screen: "CALL", kind: "toggle", actions: ["toggle"], values: ["on", "off"], platforms: ["web", "ios"] },
+  "call.widget_self_view": { screen: "CALL", kind: "toggle", actions: ["toggle"], values: ["on", "off"], platforms: ["web", "ios"] },
+  "call.self_view_move": { screen: "CALL", kind: "gesture", actions: ["tap"], values: ["top_left", "top_right", "bottom_left", "bottom_right"], platforms: ["web", "ios"] },
+  "call.video_zoom": { screen: "CALL", kind: "gesture", actions: ["tap"], values: ["zoomed", "reset"], platforms: ["web", "ios"] },
+  "call.screen_share_cancel": { screen: "CALL", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios"] },
   "call.caption_language_select": { screen: "CALL", kind: "menu_item", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
   "chat_settings.help_translate_captions": { screen: "CHAT_SETTINGS", kind: "toggle", actions: ["toggle"], values: ["on", "off"], platforms: ["web", "ios", "android"] },
   "chat.media_open": { screen: "CHAT", kind: "gesture", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },

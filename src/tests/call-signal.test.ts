@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   CALL_SIGNAL_FRAME_BYTE,
   CALL_SIGNAL_VERSION,
-  SAS_EMOJI,
-  computeSas,
   extractDtlsFingerprint,
   filterRelayCandidates,
   frameCallSignal,
@@ -14,9 +12,9 @@ import {
 
 /**
  * Pure call-signal guard rails: the 0x02 wire frame, the relay-only candidate filter, DTLS
- * fingerprint parsing, and the fixed SAS safety code. Node ships Web Crypto (globalThis.crypto.subtle)
- * so `computeSas` exercises the real SHA-256 — no mocks. The frame and SAS are a cross-platform
- * contract (OneHookBackend/docs/voice-video-calls.md §8.1), so these pin the exact bytes and emoji.
+ * fingerprint parsing. The frame is a cross-platform contract (OneHookBackend/docs/voice-video-calls.md
+ * §8.1), so these pin the exact bytes. (The 4-emoji safety code was removed from every client: calls
+ * only happen between matched members who know each other, so the code proved nothing to them.)
  */
 
 describe('frameCallSignal / parseCallSignal', () => {
@@ -138,44 +136,5 @@ describe('extractDtlsFingerprint', () => {
     expect(extractDtlsFingerprint('v=0\r\nm=audio 9 UDP 0')).toBeNull();
     expect(extractDtlsFingerprint(null)).toBeNull();
     expect(extractDtlsFingerprint(undefined)).toBeNull();
-  });
-});
-
-describe('SAS safety code', () => {
-  it('exposes exactly the fixed 64-emoji alphabet', () => {
-    expect(SAS_EMOJI).toHaveLength(64);
-    expect(SAS_EMOJI[0]).toBe('🐶');
-    expect(SAS_EMOJI[63]).toBe('📌');
-    expect(new Set(SAS_EMOJI).size).toBe(64); // no duplicates
-  });
-
-  // Pinned vector computed independently (node crypto) from the exact §8.1 algorithm.
-  const caller = 'AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99';
-  const callee = '11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00';
-  const callId = 'call-abc-123';
-
-  it('computes the exact 4-emoji code for a known fingerprint pair', async () => {
-    await expect(computeSas(caller, callee, callId)).resolves.toEqual(['🌙', '🚂', '✏️', '⚓']);
-  });
-
-  it('matches the cross-platform vector pinned on iOS and Android', async () => {
-    await expect(computeSas('AA:BB', 'CC:DD', 'c1')).resolves.toEqual(['😀', '🔒', '🎧', '👓']);
-  });
-
-  it('is independent of caller/callee ordering (fingerprints are sorted)', async () => {
-    const a = await computeSas(caller, callee, callId);
-    const b = await computeSas(callee, caller, callId);
-    expect(a).toEqual(b);
-  });
-
-  it('changes with the callId, so a captured pair cannot be replayed into another call', async () => {
-    const a = await computeSas(caller, callee, callId);
-    const b = await computeSas(caller, callee, 'different-call');
-    expect(a).not.toEqual(b);
-  });
-
-  it('returns null when a fingerprint is missing', async () => {
-    await expect(computeSas(null, callee, callId)).resolves.toBeNull();
-    await expect(computeSas(caller, undefined, callId)).resolves.toBeNull();
   });
 });

@@ -1,6 +1,5 @@
 /**
- * OneHook call signalling — pure framing, relay-only candidate filtering, DTLS fingerprint parsing
- * and the Short Authentication String (SAS) safety code.
+ * OneHook call signalling — pure framing, relay-only candidate filtering and DTLS fingerprint parsing.
  *
  * Every SDP / ICE payload a call exchanges is sealed with the EXISTING chat wire v2 envelope
  * (`encryptV2(plaintext, matchId, targets)`, same `matchId` AAD), exactly like a chat message — see
@@ -16,7 +15,7 @@
  * §8.1 — do not rename a field or change the frame byte here without changing it there.
  *
  * This module is deliberately free of DOM, network and WebRTC dependencies (only the signal shape,
- * strings and Web Crypto `digest`) so it is unit-testable under Node and safe to import anywhere.
+ * strings) so it is unit-testable under Node and safe to import anywhere.
  * `RTCIceCandidateInit` is a plain structural type, so filtering does not need a live peer connection.
  */
 
@@ -48,8 +47,9 @@ export interface CallIceCandidate {
  * A call signal, exactly as it is serialised into the framed plaintext (see §8.1).
  *
  * `sdp` is present on `offer` / `answer` / `restart-*`; `candidates` on `ice`. `fingerprint` is the
- * SHA-256 `a=fingerprint` of the SENDER's DTLS certificate, carried so the receiver can show the SAS
- * before media is even flowing. Unknown fields seen on the wire are ignored on parse.
+ * SHA-256 `a=fingerprint` of the SENDER's DTLS certificate. It stays on the wire for compatibility
+ * (older iOS / Android builds read it); this build no longer shows a safety code computed from it.
+ * Unknown fields seen on the wire are ignored on parse.
  */
 export interface CallSignal {
   v: number;
@@ -62,20 +62,6 @@ export interface CallSignal {
 
 /** Fields a caller supplies to {@link frameCallSignal}; `v` is fixed by this build. */
 export type CallSignalInput = Omit<CallSignal, 'v'>;
-
-/**
- * The fixed 64-emoji SAS alphabet. IDENTICAL on web, iOS and Android (§8.1) — reordering or editing
- * an entry silently changes every safety code, so this list is frozen and must match the doc exactly.
- */
-export const SAS_EMOJI: readonly string[] = [
-  '🐶', '🐱', '🦁', '🐴', '🦄', '🐷', '🐘', '🐰', '🐼', '🐓', '🐧', '🐢', '🐟', '🐙', '🦋', '🌷',
-  '🌳', '🌵', '🍄', '🌏', '🌙', '☁️', '🔥', '🍌', '🍎', '🍓', '🌽', '🍕', '🎂', '❤️', '😀', '🤖',
-  '🎩', '👓', '🔧', '🎅', '👍', '☂️', '⌛', '⏰', '🎁', '💡', '📕', '✏️', '📎', '✂️', '🔒', '🔑',
-  '🔨', '☎️', '🏁', '🚂', '🚲', '✈️', '🚀', '🏆', '⚽', '🎸', '🎺', '🔔', '⚓', '🎧', '📁', '📌',
-];
-
-/** How many emoji a SAS code shows. Four bytes of SHA-256 → four emoji. */
-export const SAS_LENGTH = 4;
 
 /**
  * Frames a call signal into the plaintext that gets sealed by wire v2: the `0x02` byte followed by
@@ -178,11 +164,10 @@ export function filterRelayCandidates<T extends CallIceCandidate | RTCIceCandida
 
 /**
  * Extracts the DTLS certificate fingerprint from an SDP, as the uppercase hex-with-colons string
- * written after `a=fingerprint:sha-256`. This is what the SAS is computed over (§8.1).
+ * written after `a=fingerprint:sha-256`, sent as the signal's `fingerprint` field (§8.1).
  *
  * Returns `null` when the SDP carries no SHA-256 fingerprint line. Only `sha-256` is read: it is what
- * every modern WebRTC stack emits, and mixing hash algorithms into the SAS would make the two sides
- * disagree.
+ * every modern WebRTC stack emits.
  */
 export function extractDtlsFingerprint(sdp: string | null | undefined): string | null {
   if (!sdp) return null;
@@ -211,37 +196,4 @@ export function lastVideoMid(sdp: string | null | undefined): string | null {
     }
   }
   return mid;
-}
-
-/**
- * Computes the 4-emoji Short Authentication String both users compare out loud (§8.1).
- *
- *   sas      = SHA-256( sort([callerFingerprint, calleeFingerprint]).join("|") + "|" + callId )
- *   emoji[i] = SAS_EMOJI[ sas[i] % 64 ]   for i in 0..3
- *
- * The fingerprints are sorted so both sides feed the identical input regardless of who is the caller,
- * and `callId` is mixed in so a captured fingerprint pair cannot be replayed into a different call.
- * A matching code on both screens means no man-in-the-middle rewrote the SDP.
- *
- * Returns `null` if either fingerprint is missing — the UI then shows the code as "computing" rather
- * than a misleading wrong code.
- */
-export async function computeSas(
-  callerFingerprint: string | null | undefined,
-  calleeFingerprint: string | null | undefined,
-  callId: string
-): Promise<string[] | null> {
-  if (!callerFingerprint || !calleeFingerprint || !callId) return null;
-
-  const input = [callerFingerprint, calleeFingerprint].sort().join('|') + '|' + callId;
-  const subtle = globalThis.crypto?.subtle;
-  if (!subtle) {
-    throw new Error('The safety code is unavailable: this environment has no Web Crypto API.');
-  }
-  const digest = new Uint8Array(await subtle.digest('SHA-256', new TextEncoder().encode(input)));
-  const emojis: string[] = [];
-  for (let i = 0; i < SAS_LENGTH; i += 1) {
-    emojis.push(SAS_EMOJI[digest[i] % SAS_EMOJI.length]);
-  }
-  return emojis;
 }

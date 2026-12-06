@@ -27,6 +27,7 @@ export function DecisionWindowBar({
     <div
       className="px-4 py-2.5 bg-amber-500/10 border-t border-amber-500/25 flex items-center justify-between gap-3 text-xs"
       data-testid="decision-window-bar"
+      data-call-widget-floor=""
     >
       <div className="flex items-start gap-2 min-w-0">
         <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />

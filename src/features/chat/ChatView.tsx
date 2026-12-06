@@ -1269,7 +1269,8 @@ function Composer({
 }) {
   const canSend = sendEnabled ?? (!disabled && !readOnlyReason && Boolean(value.trim()));
   return (
-    <div className="p-4 md:p-6 border-t border-border bg-surface-card shrink-0">
+    // data-call-widget-floor: a minimized call widget stays above the composer (InCallScreen).
+    <div className="p-4 md:p-6 border-t border-border bg-surface-card shrink-0" data-call-widget-floor="">
       {above}
       <div className="relative flex items-center">
         {leading}

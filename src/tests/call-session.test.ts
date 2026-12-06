@@ -297,7 +297,6 @@ describe('CallSession — caller happy path', () => {
     } as CallEvent);
 
     expect(session.getState()).toBe('connecting');
-    expect(session.getSas()).toHaveLength(4); // both fingerprints known → SAS computed
 
     // Media comes up.
     const pc = (session as unknown as { pc: FakePeerConnection }).pc;
@@ -383,7 +382,6 @@ describe('CallSession — callee', () => {
     // The answer was sealed to EXACTLY the caller's device.
     expect(answerCiphertext).toContain('dev:caller-dev|');
     expect(session.getState()).toBe('connecting');
-    expect(session.getSas()).toHaveLength(4);
   });
 
   it('declines a ringing call', async () => {
@@ -549,17 +547,21 @@ describe('CallSession — screen share (§11)', () => {
     expect(screenTx).toBeDefined();
   });
 
-  it('SHARER: a peer decline surfaces an error and resets the state', async () => {
+  it('SHARER: a peer decline reports the outcome (no error toast) and resets the state', async () => {
     const { session, channel } = await connectedCaller(true);
     const errors: Error[] = [];
-    (session as unknown as { handlers: CallSessionHandlers }).handlers.onError = (e) => errors.push(e);
+    const outcomes: string[] = [];
+    const handlers = (session as unknown as { handlers: CallSessionHandlers }).handlers;
+    handlers.onError = (e) => errors.push(e);
+    handlers.onScreenShareOutcome = (o) => outcomes.push(o);
 
     await session.startScreenShare();
     const request = channel.sent.map((s) => JSON.parse(s)).find((m) => m.type === 'screen.request');
     channel.emit({ type: 'screen.decline', shareId: request.shareId });
 
     expect(session.getScreenShareState()).toBe('none');
-    expect(errors.some((e) => /declined/i.test(e.message))).toBe(true);
+    expect(outcomes).toEqual(['declined']);
+    expect(errors).toEqual([]);
   });
 });
 
@@ -948,30 +950,342 @@ describe('CallSession — screen share follow-ups', () => {
     expect(expired).toEqual([]);
   });
 
-  it('SHARER: a cancelled screen picker tells the peer the share is not coming', async () => {
+  it('SHARER: a dismissed screen picker asks nothing of the peer and shows no error', async () => {
     const api = makeApi();
     const deps = makeDeps(api, true);
     deps.getDisplayMedia = vi.fn(async () => {
-      throw new Error('Permission denied');
+      throw Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' });
     });
+    const errors: Error[] = [];
     const session = new CallSession(deps, {
       role: 'caller',
       selfUserId: 'caller',
       peerId: 'callee',
       matchId: 'match1',
       media: 'VIDEO',
-      handlers: { onError: () => undefined },
+      handlers: { onError: (e) => errors.push(e) },
     });
     await session.start();
     const channel = dataChannels[0];
 
     await session.startScreenShare();
-    const request = channel.sent.map((m) => JSON.parse(m)).find((m) => m.type === 'screen.request');
-    channel.emit({ type: 'screen.accept', shareId: request.shareId });
-    await flush();
 
     expect(session.getScreenShareState()).toBe('none');
-    expect(channel.sent.map((m) => JSON.parse(m).type)).toContain('screen.stopped');
+    expect(channel.sent.map((m) => JSON.parse(m).type)).not.toContain('screen.request');
+    expect(errors).toEqual([]);
+  });
+
+  it('SHARER: macOS refusing screen recording explains where to allow it', async () => {
+    const api = makeApi();
+    const deps = makeDeps(api, true);
+    deps.getDisplayMedia = vi.fn(async () => {
+      throw Object.assign(new Error('Permission denied by system'), { name: 'NotAllowedError' });
+    });
+    const errors: Error[] = [];
+    const session = new CallSession(deps, {
+      role: 'caller',
+      selfUserId: 'caller',
+      peerId: 'callee',
+      matchId: 'match1',
+      media: 'VIDEO',
+      handlers: { onError: (e) => errors.push(e) },
+    });
+    await session.start();
+    await session.startScreenShare();
+    expect(errors.map((e) => e.message).join(' ')).toMatch(/privacy settings/);
+  });
+});
+
+// ── Screen share: capture first, inside the click (the desktop "user gesture" bug) ────────────────
+
+describe('CallSession — screen share: the screen is picked inside the click, sent only after accept', () => {
+  /** A getDisplayMedia whose picker the test resolves, with the captured tracks exposed. */
+  function controllablePicker() {
+    const tracks: FakeTrack[] = [];
+    let resolve: (stream: MediaStream) => void = () => undefined;
+    const getDisplayMedia = vi.fn(
+      () =>
+        new Promise<MediaStream>((r) => {
+          resolve = r;
+        })
+    );
+    const pick = () => {
+      const track = new FakeTrack('video');
+      tracks.push(track);
+      resolve(new FakeMediaStream([track]) as unknown as MediaStream);
+    };
+    return { getDisplayMedia, pick, tracks };
+  }
+
+  async function sharer(handlers: CallSessionHandlers = {}) {
+    const picker = controllablePicker();
+    const deps = makeDeps(makeApi(), true);
+    deps.getDisplayMedia = picker.getDisplayMedia as unknown as CallSessionDeps['getDisplayMedia'];
+    const outcomes: string[] = [];
+    const session = new CallSession(deps, {
+      role: 'caller',
+      selfUserId: 'caller',
+      peerId: 'callee',
+      matchId: 'match1',
+      media: 'VIDEO',
+      handlers: { onScreenShareOutcome: (o) => outcomes.push(o), ...handlers },
+    });
+    await session.start();
+    const pc = (session as unknown as { pc: FakePeerConnection }).pc;
+    const channel = dataChannels[0];
+    const sent = () => channel.sent.map((m) => JSON.parse(m));
+    const request = () => sent().filter((m) => m.type === 'screen.request').pop();
+    // The screen transceiver is the last one the caller created (audio track, camera, screen).
+    const screenSender = () => pc.transceivers[pc.transceivers.length - 1].sender;
+    return { session, picker, channel, sent, request, screenSender, outcomes };
+  }
+
+  it('calls getDisplayMedia synchronously, before startScreenShare returns (inside the gesture)', async () => {
+    const { session, picker, request } = await sharer();
+    const pending = session.startScreenShare();
+    // Synchronous: no microtask has run yet, so this is still inside the click handler.
+    expect(picker.getDisplayMedia).toHaveBeenCalledOnce();
+    expect(picker.getDisplayMedia).toHaveBeenCalledWith({ video: true, audio: false });
+    expect(session.getScreenShareState()).toBe('picking');
+    // The peer is asked only after the user picked what to share.
+    expect(request()).toBeUndefined();
+    picker.pick();
+    await pending;
+    expect(request()).toMatchObject({ type: 'screen.request' });
+    expect(session.getScreenShareState()).toBe('requesting');
+  });
+
+  it('sends no frames before screen.accept, then puts the captured track on the screen sender', async () => {
+    const { session, picker, channel, request, screenSender, outcomes } = await sharer();
+    const pending = session.startScreenShare();
+    picker.pick();
+    await pending;
+    expect(screenSender().replaceTrack).not.toHaveBeenCalled();
+    expect(picker.tracks[0].stopped).toBe(false);
+
+    channel.emit({ type: 'screen.accept', shareId: request().shareId });
+
+    expect(screenSender().replaceTrack).toHaveBeenCalledWith(picker.tracks[0]);
+    expect(session.getScreenShareState()).toBe('sending');
+    expect(outcomes).toEqual(['accepted']);
+    // getDisplayMedia was not called again after the accept (that call is what browsers refused).
+    expect(picker.getDisplayMedia).toHaveBeenCalledOnce();
+  });
+
+  it('stops the captured tracks on decline, and the sharer can ask again immediately', async () => {
+    const { session, picker, channel, request, screenSender, outcomes } = await sharer();
+    let pending = session.startScreenShare();
+    picker.pick();
+    await pending;
+    channel.emit({ type: 'screen.decline', shareId: request().shareId });
+
+    expect(picker.tracks[0].stopped).toBe(true);
+    expect(screenSender().replaceTrack).not.toHaveBeenCalled();
+    expect(outcomes).toEqual(['declined']);
+
+    pending = session.startScreenShare();
+    expect(picker.getDisplayMedia).toHaveBeenCalledTimes(2);
+    picker.pick();
+    await pending;
+    const second = request();
+    expect(session.getScreenShareState()).toBe('requesting');
+    channel.emit({ type: 'screen.accept', shareId: second.shareId });
+    expect(session.getScreenShareState()).toBe('sending');
+  });
+
+  it('stops the captured tracks on timeout, withdraws the request, and ignores a late accept', async () => {
+    vi.useFakeTimers();
+    const { session, picker, channel, sent, request, screenSender, outcomes } = await sharer();
+    const pending = session.startScreenShare();
+    picker.pick();
+    await pending;
+    const { shareId } = request();
+
+    vi.advanceTimersByTime(SCREEN_ACCEPT_TIMEOUT_MS);
+
+    expect(session.getScreenShareState()).toBe('none');
+    expect(picker.tracks[0].stopped).toBe(true);
+    expect(outcomes).toEqual(['timeout']);
+    expect(sent().pop()).toEqual({ type: 'screen.stopped', shareId });
+
+    channel.emit({ type: 'screen.accept', shareId });
+    expect(session.getScreenShareState()).toBe('none');
+    expect(screenSender().replaceTrack).not.toHaveBeenCalled();
+  });
+
+  it('Cancel stops the captured tracks and sends a screen.stopped the receiver understands', async () => {
+    const { session, picker, channel, sent, request, screenSender, outcomes } = await sharer();
+    const pending = session.startScreenShare();
+    picker.pick();
+    await pending;
+    const { shareId } = request();
+
+    session.cancelScreenShareRequest();
+
+    expect(picker.tracks[0].stopped).toBe(true);
+    expect(session.getScreenShareState()).toBe('none');
+    expect(outcomes).toEqual(['cancelled']);
+    expect(sent().pop()).toEqual({ type: 'screen.stopped', shareId });
+    channel.emit({ type: 'screen.accept', shareId }); // crossed with the cancel: ignored
+    expect(screenSender().replaceTrack).not.toHaveBeenCalled();
+  });
+
+  it('a hang-up while the picker is open releases the screen it returns', async () => {
+    const { session, picker, request } = await sharer();
+    const pending = session.startScreenShare();
+    await session.hangup();
+    picker.pick();
+    await pending;
+    expect(picker.tracks[0].stopped).toBe(true);
+    expect(request()).toBeUndefined();
+  });
+});
+
+describe('CallSession — screen share: the receiver never gets stuck on an old request', () => {
+  async function receiver() {
+    const requests: string[] = [];
+    const expired: string[] = [];
+    const session = new CallSession(makeDeps(makeApi()), {
+      role: 'caller',
+      selfUserId: 'caller',
+      peerId: 'callee',
+      matchId: 'match1',
+      media: 'VIDEO',
+      handlers: {
+        onScreenShareRequest: (id) => requests.push(id),
+        onScreenShareRequestExpired: (id) => expired.push(id),
+      },
+    });
+    await session.start();
+    const channel = dataChannels[0];
+    const sent = () => channel.sent.map((m) => JSON.parse(m));
+    return { session, channel, sent, requests, expired };
+  }
+
+  it('a new screen.request replaces a stale pending one; only the new one can be answered', async () => {
+    const { session, channel, sent, requests } = await receiver();
+    channel.emit({ type: 'screen.request', shareId: 'old' });
+    channel.emit({ type: 'screen.request', shareId: 'new' });
+    expect(requests).toEqual(['old', 'new']);
+
+    session.acceptScreenShare('old'); // a stale prompt: ignored
+    expect(sent().filter((m) => m.type === 'screen.accept')).toEqual([]);
+    session.acceptScreenShare('new');
+    expect(sent().filter((m) => m.type === 'screen.accept')).toEqual([{ type: 'screen.accept', shareId: 'new' }]);
+    expect(session.getScreenShareState()).toBe('receiving');
+  });
+
+  it('an expired request is dropped and a late answer to it is not sent', async () => {
+    vi.useFakeTimers();
+    const { session, channel, sent, expired } = await receiver();
+    channel.emit({ type: 'screen.request', shareId: 's1' });
+    vi.advanceTimersByTime(SCREEN_ACCEPT_TIMEOUT_MS - SCREEN_REQUEST_EXPIRY_MARGIN_MS);
+    expect(expired).toEqual(['s1']);
+
+    session.acceptScreenShare('s1');
+    session.declineScreenShare('s1');
+    expect(sent().filter((m) => m.type === 'screen.accept' || m.type === 'screen.decline')).toEqual([]);
+    expect(session.getScreenShareState()).toBe('none');
+  });
+
+  it("the sharer's cancel (screen.stopped with the request id) drops the prompt", async () => {
+    const { session, channel, sent, expired } = await receiver();
+    channel.emit({ type: 'screen.request', shareId: 's1' });
+    channel.emit({ type: 'screen.stopped', shareId: 's1' });
+    expect(expired).toEqual(['s1']);
+    session.acceptScreenShare('s1');
+    expect(sent().filter((m) => m.type === 'screen.accept')).toEqual([]);
+  });
+
+  it('a decline never blocks the next request', async () => {
+    const { session, channel, sent, requests } = await receiver();
+    channel.emit({ type: 'screen.request', shareId: 's1' });
+    session.declineScreenShare('s1');
+    channel.emit({ type: 'screen.request', shareId: 's2' });
+    expect(requests).toEqual(['s1', 's2']);
+    session.acceptScreenShare('s2');
+    expect(sent().filter((m) => m.type.startsWith('screen.')).map((m) => m.type)).toEqual(['screen.decline', 'screen.accept']);
+  });
+});
+
+describe('CallSession — capabilities name the device (§11 `device`)', () => {
+  it('advertises this device and reads the peer device; unknown values are ignored', async () => {
+    const devices: string[] = [];
+    const deps = makeDeps(makeApi());
+    deps.deviceKind = 'computer';
+    const session = new CallSession(deps, {
+      role: 'caller',
+      selfUserId: 'caller',
+      peerId: 'callee',
+      matchId: 'match1',
+      media: 'VIDEO',
+      handlers: { onPeerDevice: (d) => devices.push(d) },
+    });
+    await session.start();
+    const channel = dataChannels[0];
+    channel.onopen?.();
+    await flush();
+    const caps = channel.sent.map((m) => JSON.parse(m)).find((m) => m.type === 'capabilities');
+    expect(caps).toMatchObject({ type: 'capabilities', v: 1, canReceiveScreen: true, device: 'computer' });
+
+    channel.emit({ type: 'capabilities', v: 1, device: 'toaster' });
+    expect(session.getPeerDevice()).toBeNull();
+    channel.emit({ type: 'capabilities', v: 1, canSendScreen: false, device: 'phone', somethingNew: 1 });
+    expect(session.getPeerDevice()).toBe('phone');
+    expect(devices).toEqual(['phone']);
+  });
+
+  it('omits the field when the device kind is not known (older shape, still valid)', async () => {
+    const session = new CallSession(makeDeps(makeApi()), {
+      role: 'caller',
+      selfUserId: 'caller',
+      peerId: 'callee',
+      matchId: 'match1',
+      media: 'AUDIO',
+    });
+    await session.start();
+    const channel = dataChannels[0];
+    channel.onopen?.();
+    await flush();
+    const caps = channel.sent.map((m) => JSON.parse(m)).find((m) => m.type === 'capabilities');
+    expect(caps).not.toHaveProperty('device');
+  });
+});
+
+describe('CallSession — choosing a camera (§8)', () => {
+  it('switches the camera sender with replaceTrack, keeps camera-off, and releases the old camera', async () => {
+    const api = makeApi();
+    const deps = makeDeps(api);
+    const locals: MediaStream[] = [];
+    const session = new CallSession(deps, {
+      role: 'caller',
+      selfUserId: 'caller',
+      peerId: 'callee',
+      matchId: 'match1',
+      media: 'VIDEO',
+      handlers: { onLocalStream: (s) => locals.push(s) },
+    });
+    await session.start();
+    const pc = (session as unknown as { pc: FakePeerConnection }).pc;
+    const cameraTx = pc.transceivers[0];
+    const oldTrack = locals[0].getVideoTracks()[0] as unknown as FakeTrack;
+    session.toggleCamera(); // camera off before switching
+
+    await session.selectCamera('back-cam');
+
+    expect(deps.getUserMedia).toHaveBeenLastCalledWith({ audio: false, video: { deviceId: { exact: 'back-cam' } } });
+    const newTrack = cameraTx.sender.replaceTrack.mock.calls[0][0] as FakeTrack;
+    expect(newTrack).not.toBe(oldTrack);
+    expect(newTrack.enabled).toBe(false);
+    expect(oldTrack.stopped).toBe(true);
+    expect(session.getSelectedCameraId()).toBe('back-cam');
+    // The UI got a new local stream with the new camera and the same microphone.
+    const latest = locals[locals.length - 1];
+    expect(latest).not.toBe(locals[0]);
+    expect(latest.getVideoTracks()).toEqual([newTrack]);
+    expect(latest.getAudioTracks()).toEqual(locals[0].getAudioTracks());
+    // No renegotiation: no new offer was relayed.
+    expect(api.relayCallSignal).not.toHaveBeenCalled();
   });
 });
 

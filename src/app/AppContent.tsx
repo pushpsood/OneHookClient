@@ -623,7 +623,7 @@ export function AppContent() {
         </main>
 
         {/* The sign-in page's footer (legal links). Desktop only: on a phone the tab bar is there. */}
-        <div className="hidden md:block">
+        <div className="hidden md:block" data-call-widget-floor="">
           <SiteFooter compact inApp />
         </div>
 

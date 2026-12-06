@@ -6,9 +6,27 @@ import {
   PIP_CORNERS,
   PIP_HEIGHT,
   PIP_MARGIN,
+  PIP_SNAP_DISTANCE,
   PIP_WIDTH,
+  WIDGET_MARGIN,
+  ZOOM_FIT,
+  ZOOM_MAX,
+  aspectShapeChanged,
   assignFeeds,
   clampPipPosition,
+  clampZoom,
+  fitRect,
+  isZoomed,
+  nearestScreenCorner,
+  panZoom,
+  pipSizeForAspect,
+  placementPosition,
+  settlePlacement,
+  shareLayoutFor,
+  sideBySideSizes,
+  widgetFloorY,
+  widgetLayout,
+  zoomAround,
   controlsMayAutoHide,
   isTapGesture,
   nearestPipCorner,
@@ -32,7 +50,7 @@ import { UI_ELEMENTS, UiElement } from '../lib/analytics/generated/telemetryCata
 
 const SAFE_TOP = 47;
 const SAFE_BOTTOM = 34;
-const STRIP_HEIGHT = 120; // safe area + name + safety code
+const STRIP_HEIGHT = 120; // safe area + name + duration
 const CONTROLS_HEIGHT = 90; // compact bar incl. bottom safe area
 
 function layoutFor(width: number, height: number, controlsVisible: boolean, rtl = false): PipLayout {
@@ -227,10 +245,168 @@ describe('swap', () => {
     });
   });
 
-  it('a viewed shared screen owns the big area; the small window shows me', () => {
+  it("a viewed shared screen owns the big area; the sharer's camera is the small window", () => {
     const viewing = assignFeeds({ ...base, bigFeed: 'self', screenStream: share });
     expect(viewing.main).toEqual({ kind: 'share', stream: share });
+    expect(viewing.pip).toMatchObject({ kind: 'video', who: 'peer' });
+    expect(viewing.side).toBeUndefined();
+    // Without their camera the small window shows me.
+    const noCamera = assignFeeds({ ...base, bigFeed: 'peer', screenStream: share, remoteVideoLive: false });
+    expect(noCamera.pip).toMatchObject({ kind: 'video', who: 'self' });
+  });
+
+  it('side by side: the share and the sharer\'s camera, with me in the small window', () => {
+    const viewing = assignFeeds({ ...base, bigFeed: 'peer', screenStream: share, shareLayout: 'side-by-side' });
+    expect(viewing.main).toEqual({ kind: 'share', stream: share });
+    expect(viewing.side).toMatchObject({ kind: 'video', who: 'peer' });
     expect(viewing.pip).toMatchObject({ kind: 'video', who: 'self' });
+  });
+
+  it('self view off: my video shows nowhere and the peer stays big', () => {
+    const off = assignFeeds({ ...base, bigFeed: 'self', selfViewVisible: false });
+    expect(off.main).toMatchObject({ kind: 'video', who: 'peer' });
+    expect(off.pip).toBeNull();
+    const sharing = assignFeeds({ ...base, bigFeed: 'peer', screenStream: share, shareLayout: 'side-by-side', selfViewVisible: false });
+    expect(sharing.pip).toBeNull();
+  });
+});
+
+describe('free placement with corner snapping (own video and the call widget)', () => {
+  const layout = layoutFor(375, 667, true);
+
+  it('stays where it is dropped when no corner is near', () => {
+    const dropped = { x: 140, y: 300 };
+    const settled = settlePlacement(dropped, layout);
+    expect(settled).toEqual({ kind: 'free', position: dropped });
+    expect(placementPosition(settled, layout)).toEqual(dropped);
+  });
+
+  it.each(PIP_CORNERS)('snaps to %s when released within 48 px of it', (corner: PipCorner) => {
+    const spot = pipCornerPosition(corner, layout);
+    const inward = (n: number) => ({
+      x: corner.endsWith('leading') ? spot.x + n : spot.x - n,
+      y: corner.startsWith('top') ? spot.y + n : spot.y - n,
+    });
+    expect(PIP_SNAP_DISTANCE).toBe(48);
+    expect(settlePlacement(inward(48), layout)).toEqual({ kind: 'corner', corner });
+    expect(settlePlacement(inward(49), layout).kind).toBe('free');
+  });
+
+  it('a free spot is kept inside the area when the area shrinks', () => {
+    const free = settlePlacement({ x: 200, y: 400 }, layout);
+    const smaller = layoutFor(320, 480, true);
+    const p = placementPosition(free, smaller);
+    expect(p).toEqual(clampPipPosition({ x: 200, y: 400 }, smaller));
+  });
+
+  it('reports the on-screen corner nearest to where it settled (call.self_view_move values)', () => {
+    expect(UI_ELEMENTS[UiElement.CALL_SELF_VIEW_MOVE].values).toEqual(['top_left', 'top_right', 'bottom_left', 'bottom_right']);
+    expect(nearestScreenCorner({ x: 0, y: 0 }, layout)).toBe('top_left');
+    expect(nearestScreenCorner({ x: 1000, y: 1000 }, layout)).toBe('bottom_right');
+    // RTL: leading is on the right, but the value names the screen corner.
+    expect(nearestScreenCorner({ x: 0, y: 0 }, layoutFor(375, 667, true, true))).toBe('top_left');
+  });
+
+  describe('the call widget: above the composer / tab bar, the bottom gap equal to the side margin', () => {
+    const widget = (floorY: number) =>
+      widgetLayout({ viewportWidth: 390, floorY, widgetWidth: 240, widgetHeight: 200, safeArea: { top: 47, left: 0, right: 0 } });
+
+    it('the bottom corners sit one side margin above the floor', () => {
+      for (const floorY of [600, 720, 480]) {
+        const l = widget(floorY);
+        const p = pipCornerPosition('bottom-trailing', l);
+        expect(floorY - (p.y + 200)).toBe(WIDGET_MARGIN);
+        expect(390 - (p.x + 240)).toBe(WIDGET_MARGIN);
+        expect(pipCornerPosition('bottom-leading', l).x).toBe(WIDGET_MARGIN);
+      }
+    });
+
+    it('a drag below the floor is held above it', () => {
+      const l = widget(600);
+      expect(clampPipPosition({ x: 50, y: 5000 }, l).y + 200).toBe(600 - WIDGET_MARGIN);
+    });
+
+    it('the floor is the highest composer / tab bar on screen, else the bottom of the screen', () => {
+      // Chat on a phone: the composer (top 610) sits above the tab bar (top 790).
+      expect(widgetFloorY({ floorTops: [610, 790], viewportBottom: 844 })).toBe(610);
+      // Any other tab: the tab bar.
+      expect(widgetFloorY({ floorTops: [790], viewportBottom: 844 })).toBe(790);
+      // Desktop without a tab bar: the bottom of the screen less its safe area.
+      expect(widgetFloorY({ floorTops: [], viewportBottom: 900, safeAreaBottom: 0 })).toBe(900);
+      expect(widgetFloorY({ floorTops: [], viewportBottom: 844, safeAreaBottom: 34 })).toBe(810);
+      // The keyboard is up: the visible viewport ends at 500 and the composer moved to 430.
+      expect(widgetFloorY({ floorTops: [430], viewportBottom: 500 })).toBe(430);
+      // Something marked but near the top of the screen is not a floor.
+      expect(widgetFloorY({ floorTops: [40, 790], viewportBottom: 844 })).toBe(790);
+    });
+  });
+});
+
+describe('video shape: whole, in a window of its own shape', () => {
+  it('fits the window to the video and letterboxes it in the space it has', () => {
+    expect(fitRect(9 / 16, 1000, 800)).toEqual({ width: 450, height: 800 }); // portrait on a wide screen
+    expect(fitRect(16 / 9, 390, 844)).toEqual({ width: 390, height: 390 / (16 / 9) }); // landscape on a phone
+    expect(fitRect(null, 390, 844)).toEqual({ width: 390, height: 844 }); // unknown: the whole space
+  });
+
+  it('the small window follows the video: portrait, landscape, or the default 100 x 150', () => {
+    expect(pipSizeForAspect(null)).toEqual({ width: PIP_WIDTH, height: PIP_HEIGHT });
+    expect(pipSizeForAspect(9 / 16)).toEqual({ width: 84, height: 150 });
+    expect(pipSizeForAspect(16 / 9)).toEqual({ width: 150, height: 84 });
+    expect(pipSizeForAspect(4 / 3, 180)).toEqual({ width: 180, height: 135 });
+  });
+
+  it('a rotation is a shape change (zoom resets); a tiny size change is not', () => {
+    expect(aspectShapeChanged(16 / 9, 9 / 16)).toBe(true);
+    expect(aspectShapeChanged(1280 / 720, 1276 / 720)).toBe(false);
+    expect(aspectShapeChanged(null, 9 / 16)).toBe(false);
+  });
+
+  it('a portrait share on a wide screen goes side by side with the camera; otherwise main', () => {
+    expect(shareLayoutFor({ stageWidth: 1440, stageHeight: 900, shareAspect: 9 / 19.5, peerVideoLive: true })).toBe('side-by-side');
+    expect(shareLayoutFor({ stageWidth: 1440, stageHeight: 900, shareAspect: 16 / 10, peerVideoLive: true })).toBe('main');
+    expect(shareLayoutFor({ stageWidth: 390, stageHeight: 844, shareAspect: 9 / 19.5, peerVideoLive: true })).toBe('main');
+    expect(shareLayoutFor({ stageWidth: 1440, stageHeight: 900, shareAspect: 9 / 19.5, peerVideoLive: false })).toBe('main');
+  });
+
+  it('side by side: same height, each its own shape, both fit', () => {
+    const [share, camera] = sideBySideSizes({ width: 1400, height: 860 }, [9 / 19.5, 16 / 9], 16);
+    expect(share.height).toBe(camera.height);
+    expect(share.width / share.height).toBeCloseTo(9 / 19.5);
+    expect(camera.width / camera.height).toBeCloseTo(16 / 9);
+    expect(share.width + camera.width + 16).toBeLessThanOrEqual(1400 + 1e-9);
+    expect(share.height).toBeLessThanOrEqual(860);
+  });
+});
+
+describe('zoom and pan', () => {
+  const size = { width: 400, height: 300 };
+
+  it('stays within 1x-4x', () => {
+    expect(clampZoom({ scale: 9, x: 0, y: 0 }, size).scale).toBe(ZOOM_MAX);
+    expect(clampZoom({ scale: 0.2, x: 0, y: 0 }, size).scale).toBe(1);
+    expect(zoomAround(ZOOM_FIT, 0.5, { x: 0, y: 0 }, size)).toEqual(ZOOM_FIT);
+    expect(isZoomed(ZOOM_FIT)).toBe(false);
+  });
+
+  it('never leaves empty space inside the window', () => {
+    // At 2x the picture is 800 x 600: it can move at most 200 / 150 px from centre.
+    expect(clampZoom({ scale: 2, x: 999, y: -999 }, size)).toEqual({ scale: 2, x: 200, y: -150 });
+    expect(panZoom({ scale: 2, x: 190, y: 0 }, 50, 0, size).x).toBe(200);
+    // At fit nothing can move.
+    expect(panZoom(ZOOM_FIT, 30, 30, size)).toEqual(ZOOM_FIT);
+  });
+
+  it('keeps the point under the fingers / pointer still while zooming', () => {
+    const focal = { x: 100, y: -50 };
+    const z = zoomAround(ZOOM_FIT, 2, focal, size);
+    // Content under the focal point before: (focal - t) / s = focal. After: same point.
+    expect((focal.x - z.x) / z.scale).toBeCloseTo(focal.x);
+    expect((focal.y - z.y) / z.scale).toBeCloseTo(focal.y);
+  });
+
+  it('reports zoomed | reset (call.video_zoom values)', () => {
+    expect(UI_ELEMENTS[UiElement.CALL_VIDEO_ZOOM].values).toEqual(['zoomed', 'reset']);
   });
 });
 
