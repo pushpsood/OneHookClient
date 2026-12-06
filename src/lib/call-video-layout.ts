@@ -13,8 +13,11 @@
  *  - which feed is shown big and which small (swap), including mirroring, the self-view and
  *    peer-video toggles, both camera windows during a screen share and the side-by-side layout for
  *    a portrait screen share on a wide screen;
- *  - the minimized call: two separate windows at fixed corners (my camera top-right, the other
- *    person's window bottom-left above the composer / tab bar);
+ *  - the visible call area (§1): the main picture is fitted above the controls bar and below the
+ *    top strip while they are shown, and grows into the freed space when they are hidden;
+ *  - two small windows on one screen never take each other's corner or overlap (§4, §5);
+ *  - the minimized call: two separate draggable boxes, the other person's at the bottom-trailing
+ *    corner above the composer / tab bar and mine stacked directly above it (§5);
  *  - when the controls may auto-hide, and a small timer-driven controller for show / hide / toggle.
  *
  * Swapping only changes which MediaStream each <video> element renders. It never touches the tracks,
@@ -245,32 +248,199 @@ export function widgetLayout(input: {
   };
 }
 
+// ── Two small windows on one screen: never in each other's corner, never overlapping ──────────
+
+/** A window's box: top-left position and size. */
+export interface Rect extends Point, Size {}
+
+/** True when the two boxes overlap (touching edges do not). */
+export function rectsOverlap(a: Rect, b: Rect): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+function boxAt(position: Point, layout: PipLayout): Rect {
+  return { x: position.x, y: position.y, width: layout.pipWidth, height: layout.pipHeight };
+}
+
 /**
- * The minimized call's two windows (§3) sit at FIXED screen corners (not mirrored for right-to-left;
- * the user cannot move them): my camera at the top-right, below the top bar / conversation header,
- * and the other person's window (with the call controls) at the bottom-left, one side margin above
- * the composer / tab bar. Returns the window's top-left position in viewport px.
+ * The spot closest to `position` where the window does not overlap `avoid`: just beside, above or
+ * below it, one margin away, kept inside the area. Null when no such spot fits.
  */
-export function minimizedWindowPosition(
-  which: 'self' | 'peer',
-  input: {
-    viewportWidth: number;
-    floorY: number;
-    size: Size;
-    safeArea?: { top: number; left: number; right: number };
-    topReserved?: number;
+function clearOf(position: Point, layout: PipLayout, avoid: Rect): Point | null {
+  const gap = layout.margin;
+  const candidates: Point[] = [
+    { x: avoid.x - gap - layout.pipWidth, y: position.y },
+    { x: avoid.x + avoid.width + gap, y: position.y },
+    { x: position.x, y: avoid.y - gap - layout.pipHeight },
+    { x: position.x, y: avoid.y + avoid.height + gap },
+  ];
+  let best: Point | null = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const c of candidates) {
+    const p = clampPipPosition(c, layout);
+    if (rectsOverlap(boxAt(p, layout), avoid)) continue;
+    const distance = (p.x - position.x) ** 2 + (p.y - position.y) ** 2;
+    if (distance < bestDistance) {
+      best = p;
+      bestDistance = distance;
+    }
   }
-): Point {
-  const layout = widgetLayout({
-    viewportWidth: input.viewportWidth,
-    floorY: input.floorY,
-    widgetWidth: input.size.width,
-    widgetHeight: input.size.height,
-    safeArea: input.safeArea,
-    topReserved: input.topReserved,
-    rtl: false,
-  });
-  return pipCornerPosition(which === 'self' ? 'top-trailing' : 'bottom-leading', layout);
+  return best;
+}
+
+/** The corner nearest to `position` whose spot does not overlap `avoid`, or null. */
+function nearestFreeCorner(position: Point, layout: PipLayout, avoid: Rect): PipCorner | null {
+  let best: PipCorner | null = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const corner of PIP_CORNERS) {
+    const p = pipCornerPosition(corner, layout);
+    if (rectsOverlap(boxAt(p, layout), avoid)) continue;
+    const distance = (p.x - position.x) ** 2 + (p.y - position.y) ** 2;
+    if (distance < bestDistance) {
+      best = corner;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+/**
+ * {@link settlePlacement} with a second window on screen (§4, §5): a window released over the other
+ * one moves to the nearest clear spot beside it, and it never snaps into a corner the other window
+ * occupies. Without `avoid` it is exactly {@link settlePlacement}.
+ */
+export function settlePlacementAvoiding(
+  position: Point,
+  layout: PipLayout,
+  avoid: Rect | null,
+  snap: number = PIP_SNAP_DISTANCE
+): PipPlacement {
+  if (!avoid) return settlePlacement(position, layout, snap);
+  let dropped = clampPipPosition(position, layout);
+  if (rectsOverlap(boxAt(dropped, layout), avoid)) {
+    const beside = clearOf(dropped, layout, avoid);
+    if (beside) {
+      dropped = beside;
+    } else {
+      const corner = nearestFreeCorner(dropped, layout, avoid);
+      if (corner) return { kind: 'corner', corner };
+    }
+  }
+  let best: { corner: PipCorner; distance: number } | null = null;
+  for (const corner of PIP_CORNERS) {
+    const p = pipCornerPosition(corner, layout);
+    if (rectsOverlap(boxAt(p, layout), avoid)) continue;
+    const dx = Math.abs(p.x - dropped.x);
+    const dy = Math.abs(p.y - dropped.y);
+    if (dx > snap || dy > snap) continue;
+    const distance = dx * dx + dy * dy;
+    if (!best || distance < best.distance) best = { corner, distance };
+  }
+  return best ? { kind: 'corner', corner: best.corner } : { kind: 'free', position: dropped };
+}
+
+/**
+ * Where a window with `placement` is drawn while another window sits at `avoid` (the screen got
+ * smaller, or the other window took that corner first): its own spot if that is clear, else the
+ * nearest clear corner, else the nearest clear spot beside the other window.
+ */
+export function placementPositionAvoiding(placement: PipPlacement, layout: PipLayout, avoid: Rect | null): Point {
+  const p = placementPosition(placement, layout);
+  if (!avoid || !rectsOverlap(boxAt(p, layout), avoid)) return p;
+  const corner = nearestFreeCorner(p, layout, avoid);
+  if (corner) return pipCornerPosition(corner, layout);
+  return clearOf(p, layout, avoid) ?? p;
+}
+
+/**
+ * Full screen (§4): where each small window starts. My own camera at the TOP-RIGHT; the other
+ * person's camera, whenever it is in a small window (a received screen share, or after a swap), at
+ * the BOTTOM-LEFT (above the controls while they are shown). Screen corners, the same in RTL.
+ */
+export function defaultFullScreenCorner(who: BigFeed, rtl = false): PipCorner {
+  if (who === 'self') return rtl ? 'top-leading' : 'top-trailing';
+  return rtl ? 'bottom-trailing' : 'bottom-leading';
+}
+
+// ── The minimized call: two separate boxes, draggable (§5) ─────────────────────────────────────────
+
+/**
+ * Minimized, the other person's box starts at the BOTTOM-TRAILING corner (one side margin above the
+ * composer / tab bar) and my own box directly ABOVE it, in the same column with the standard gap.
+ */
+export const MINIMIZED_PEER_DEFAULT: PipPlacement = { kind: 'corner', corner: 'bottom-trailing' };
+
+/**
+ * My own box stacked on the other person's box (`anchor`): directly above it, its trailing edge in
+ * line (or its leading edge when the box sits on the leading half of the screen), one margin apart.
+ * When there is no room above, below it; when there is none below either, beside it. Always inside
+ * the area of `layout` (sized for my box).
+ */
+export function stackedWindowPosition(anchor: Rect, layout: PipLayout): Point {
+  const gap = layout.margin;
+  const onRightHalf = anchor.x + anchor.width / 2 >= layout.stageWidth / 2;
+  const x = onRightHalf ? anchor.x + anchor.width - layout.pipWidth : anchor.x;
+  const top = clampPipPosition({ x, y: Number.NEGATIVE_INFINITY }, layout).y;
+  const bottom = clampPipPosition({ x, y: Number.POSITIVE_INFINITY }, layout).y;
+  const above = anchor.y - gap - layout.pipHeight;
+  if (above >= top) return clampPipPosition({ x, y: above }, layout);
+  const below = anchor.y + anchor.height + gap;
+  if (below <= bottom) return clampPipPosition({ x, y: below }, layout);
+  const besideX = onRightHalf ? anchor.x - gap - layout.pipWidth : anchor.x + anchor.width + gap;
+  return clampPipPosition({ x: besideX, y: anchor.y + anchor.height - layout.pipHeight }, layout);
+}
+
+// ── The visible call area: the main picture is never under the controls or the top strip (§1) ──
+
+/**
+ * Space the main picture keeps clear at the top and bottom of the call area (§1): the top strip
+ * (name / time, the Minimize button) while it is shown, else the top safe area; the controls bar
+ * while it is shown, else the bottom safe area.
+ */
+export function mainAreaInsets(input: {
+  stripVisible: boolean;
+  /** Bottom edge of the top strip (and the Minimize button), px from the top of the call area. */
+  stripBottom: number;
+  safeAreaTop: number;
+  controlsVisible: boolean;
+  controlsHeight: number;
+  safeAreaBottom: number;
+}): { top: number; bottom: number } {
+  return {
+    top: input.stripVisible ? Math.max(input.stripBottom, input.safeAreaTop) : input.safeAreaTop,
+    bottom: input.controlsVisible ? Math.max(input.controlsHeight, input.safeAreaBottom) : input.safeAreaBottom,
+  };
+}
+
+/**
+ * Where the main picture (or the side-by-side pair) goes: `content(area)` is its size in an area,
+ * centred in the visible area between `insets`. When something else stays on screen there (`avoid`:
+ * the "show controls" handle while the bar is hidden) and the centred picture would run under it,
+ * the bottom inset grows to clear it. Returns the insets used and the content size.
+ */
+export function fitVisibleArea(
+  stage: Size,
+  insets: { top: number; bottom: number },
+  content: (area: Size) => Size,
+  avoid?: Rect | null
+): { top: number; bottom: number; size: Size } {
+  const place = (bottom: number) => {
+    const area = { width: Math.max(0, stage.width), height: Math.max(0, stage.height - insets.top - bottom) };
+    const size = content(area);
+    const rect: Rect = {
+      x: (area.width - size.width) / 2,
+      y: insets.top + (area.height - size.height) / 2,
+      width: size.width,
+      height: size.height,
+    };
+    return { top: insets.top, bottom, size, rect };
+  };
+  const first = place(insets.bottom);
+  if (!avoid || avoid.width <= 0 || avoid.height <= 0 || !rectsOverlap(first.rect, avoid)) {
+    return { top: first.top, bottom: first.bottom, size: first.size };
+  }
+  const second = place(Math.max(insets.bottom, stage.height - avoid.y));
+  return { top: second.top, bottom: second.bottom, size: second.size };
 }
 
 // ── Video shape: whole (aspect-fit), in a window of its own shape ─────────────────────────────────

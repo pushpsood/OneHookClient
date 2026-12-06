@@ -18,7 +18,14 @@ import {
   clampZoom,
   fitRect,
   isZoomed,
-  minimizedWindowPosition,
+  MINIMIZED_PEER_DEFAULT,
+  defaultFullScreenCorner,
+  fitVisibleArea,
+  mainAreaInsets,
+  placementPositionAvoiding,
+  rectsOverlap,
+  settlePlacementAvoiding,
+  stackedWindowPosition,
   nearestScreenCorner,
   panZoom,
   pipSizeForAspect,
@@ -327,28 +334,80 @@ describe('free placement with corner snapping (own video and the call widget)', 
     expect(nearestScreenCorner({ x: 0, y: 0 }, layoutFor(375, 667, true, true))).toBe('top_left');
   });
 
-  describe('minimized (§3): two separate windows at fixed corners', () => {
-    const env = (floorY: number, size: { width: number; height: number }) => ({
-      viewportWidth: 390,
-      floorY,
-      size,
-      safeArea: { top: 47, left: 0, right: 0 },
-    });
+  describe('minimized (§5): two separate boxes, mine stacked directly above theirs', () => {
+    const area = (floorY: number, size: { width: number; height: number }) =>
+      widgetLayout({ viewportWidth: 390, floorY, widgetWidth: size.width, widgetHeight: size.height, safeArea: { top: 47, left: 0, right: 0 } });
 
-    it("the other person's window sits bottom-left, one side margin above the composer / tab bar", () => {
+    it("the other person's box starts at the bottom-trailing corner, one side margin above the composer / tab bar", () => {
+      expect(MINIMIZED_PEER_DEFAULT).toEqual({ kind: 'corner', corner: 'bottom-trailing' });
       for (const floorY of [610, 790, 430]) {
-        const p = minimizedWindowPosition('peer', env(floorY, { width: 256, height: 200 }));
-        expect(p.x).toBe(WIDGET_MARGIN);
+        const p = placementPosition(MINIMIZED_PEER_DEFAULT, area(floorY, { width: 256, height: 200 }));
+        expect(390 - (p.x + 256)).toBe(WIDGET_MARGIN);
         expect(floorY - (p.y + 200)).toBe(WIDGET_MARGIN);
       }
     });
 
-    it('my own camera sits top-right, below the top bar / header', () => {
-      const p = minimizedWindowPosition('self', env(790, { width: 68, height: 120 }));
-      expect(390 - (p.x + 68)).toBe(WIDGET_MARGIN);
-      expect(p.y).toBe(47 + 108 + WIDGET_MARGIN); // safe area + top bar / conversation header + margin
+    it('mine sits directly above it, same column (trailing edges in line), one gap apart', () => {
+      const peer = { ...placementPosition(MINIMIZED_PEER_DEFAULT, area(790, { width: 256, height: 200 })), width: 256, height: 200 };
+      const p = stackedWindowPosition(peer, area(790, { width: 68, height: 120 }));
+      expect(p.x + 68).toBe(peer.x + 256);
+      expect(peer.y - (p.y + 120)).toBe(WIDGET_MARGIN);
+      expect(rectsOverlap({ ...p, width: 68, height: 120 }, peer)).toBe(false);
     });
 
+    it('on the leading half it lines up with the leading edge; with no room above it goes below', () => {
+      const l = area(790, { width: 68, height: 120 });
+      const low = { x: 12, y: 578, width: 256, height: 200 };
+      expect(stackedWindowPosition(low, l)).toEqual({ x: 12, y: 578 - 12 - 120 });
+      // Right under the header (minY = 47 + 108 + 12 = 167): below instead, never under the header.
+      const high = { x: 12, y: 167, width: 256, height: 200 };
+      expect(stackedWindowPosition(high, l)).toEqual({ x: 12, y: 167 + 200 + 12 });
+    });
+
+    it('a short screen with no room above or below puts it beside, still on screen', () => {
+      const l = widgetLayout({ viewportWidth: 800, floorY: 400, widgetWidth: 68, widgetHeight: 120, safeArea: { top: 0, left: 0, right: 0 } });
+      const peer = { x: 800 - 12 - 256, y: 400 - 12 - 200, width: 256, height: 200 };
+      const p = stackedWindowPosition(peer, l);
+      expect(rectsOverlap({ ...p, width: 68, height: 120 }, peer)).toBe(false);
+      expect(p.x + 68).toBe(peer.x - 12);
+    });
+  });
+
+  describe('two windows on one screen (§4, §5): never in each other\'s corner, never overlapping', () => {
+    const layout = layoutFor(375, 667, false); // 100 x 150 windows
+    const at = (corner: PipCorner) => ({ ...pipCornerPosition(corner, layout), width: PIP_WIDTH, height: PIP_HEIGHT });
+
+    it('full screen defaults: mine top-right, theirs bottom-left (screen corners, also in RTL)', () => {
+      expect(defaultFullScreenCorner('self')).toBe('top-trailing');
+      expect(defaultFullScreenCorner('peer')).toBe('bottom-leading');
+      const rtl = layoutFor(375, 667, true, true);
+      expect(pipCornerPosition(defaultFullScreenCorner('self', true), rtl).x).toBe(375 - PIP_MARGIN - PIP_WIDTH);
+      expect(pipCornerPosition(defaultFullScreenCorner('peer', true), rtl).x).toBe(PIP_MARGIN);
+    });
+
+    it('a release near the occupied corner does not snap into it and settles clear of the other window', () => {
+      const other = at('bottom-leading');
+      const settled = settlePlacementAvoiding({ x: other.x + 10, y: other.y - 10 }, layout, other);
+      expect(settled).not.toEqual({ kind: 'corner', corner: 'bottom-leading' });
+      const p = placementPosition(settled, layout);
+      expect(rectsOverlap({ ...p, width: PIP_WIDTH, height: PIP_HEIGHT }, other)).toBe(false);
+    });
+
+    it('free corners still snap; without another window it is plain settlePlacement', () => {
+      const other = at('bottom-leading');
+      const spot = pipCornerPosition('top-leading', layout);
+      expect(settlePlacementAvoiding({ x: spot.x + 20, y: spot.y + 20 }, layout, other)).toEqual({ kind: 'corner', corner: 'top-leading' });
+      expect(settlePlacementAvoiding({ x: 140, y: 300 }, layout, null)).toEqual(settlePlacement({ x: 140, y: 300 }, layout));
+    });
+
+    it('a window whose spot the other already holds is drawn in the nearest clear corner', () => {
+      const other = at('bottom-leading');
+      const p = placementPositionAvoiding({ kind: 'corner', corner: 'bottom-leading' }, layout, other);
+      expect(p).toEqual(pipCornerPosition('bottom-trailing', layout));
+      expect(placementPositionAvoiding({ kind: 'corner', corner: 'top-leading' }, layout, other)).toEqual(
+        pipCornerPosition('top-leading', layout)
+      );
+    });
   });
 
   describe('the call widget: above the composer / tab bar, the bottom gap equal to the side margin', () => {
@@ -383,6 +442,45 @@ describe('free placement with corner snapping (own video and the call widget)', 
       // Something marked but near the top of the screen is not a floor.
       expect(widgetFloorY({ floorTops: [40, 790], viewportBottom: 844 })).toBe(790);
     });
+  });
+});
+
+describe('the visible call area (§1): the main picture is never under the controls bar or the top strip', () => {
+  const stage = { width: 1024, height: 768 };
+  const fit = (aspect: number) => (area: { width: number; height: number }) => fitRect(aspect, area.width, area.height);
+
+  it('keeps the strip and the bar clear while shown, the safe areas while hidden', () => {
+    const shown = mainAreaInsets({ stripVisible: true, stripBottom: 58, safeAreaTop: 0, controlsVisible: true, controlsHeight: 80, safeAreaBottom: 0 });
+    expect(shown).toEqual({ top: 58, bottom: 80 });
+    const hidden = mainAreaInsets({ stripVisible: false, stripBottom: 58, safeAreaTop: 47, controlsVisible: false, controlsHeight: 80, safeAreaBottom: 34 });
+    expect(hidden).toEqual({ top: 47, bottom: 34 });
+    // A phone's bar includes its bottom safe area: never less than the safe area.
+    expect(mainAreaInsets({ stripVisible: true, stripBottom: 20, safeAreaTop: 47, controlsVisible: true, controlsHeight: 20, safeAreaBottom: 34 })).toEqual({
+      top: 47,
+      bottom: 34,
+    });
+  });
+
+  it('a portrait phone screen is fitted whole into the visible area, keeping its shape', () => {
+    const aspect = 1170 / 2532;
+    const r = fitVisibleArea(stage, { top: 58, bottom: 80 }, fit(aspect));
+    expect(r.size.height).toBe(630);
+    expect(r.size.width / r.size.height).toBeCloseTo(aspect, 6);
+    expect(r).toMatchObject({ top: 58, bottom: 80 });
+    // The bar hidden: it grows into the freed space.
+    expect(fitVisibleArea(stage, { top: 58, bottom: 0 }, fit(aspect)).size.height).toBe(710);
+  });
+
+  it('keeps clear of the "show controls" handle only when the picture would run under it', () => {
+    const handle = { x: 1024 - 12 - 150, y: 768 - 12 - 40, width: 150, height: 40 };
+    // Portrait: the bottom-right corner is empty, the whole height is used.
+    expect(fitVisibleArea(stage, { top: 0, bottom: 0 }, fit(9 / 19.5), handle).bottom).toBe(0);
+    // 16:9 letterboxed (576 tall, bottom at 672): clear of the handle already.
+    expect(fitVisibleArea(stage, { top: 0, bottom: 0 }, fit(16 / 9), handle).bottom).toBe(0);
+    // 4:3 fills the screen: it stops above the handle.
+    const r = fitVisibleArea(stage, { top: 0, bottom: 0 }, fit(4 / 3), handle);
+    expect(r.bottom).toBe(52);
+    expect(r.size.height).toBe(716);
   });
 });
 

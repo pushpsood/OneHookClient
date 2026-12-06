@@ -13,9 +13,9 @@
  *     aria-hidden on it, typing / sending / picking a file all work);
  *   - a screen-share request while minimized is shown in the widget and can be answered there;
  *   - the widget goes away when the call ends and the next call starts full screen;
- *   - minimized = two SEPARATE windows at fixed corners: my camera top-right (below the header,
- *     hidden by default) and the other person's window bottom-left (with the controls), one side
- *     margin above the composer / tab bar; they cannot be dragged;
+ *   - minimized = two SEPARATE boxes: the other person's (with the controls) bottom-trailing, one
+ *     side margin above the composer / tab bar, and mine (hidden by default) directly above it;
+ *     both drag anywhere, snap to corners, never overlap, and a tap expands;
  *   - the call duration shows on the full screen too; the self-view toggles; the share banners;
  *   - every small window on the full screen moves freely and snaps to corners (only my own reports
  *     call.self_view_move); zoom uses the whole call area, pans clamped to it, and resets to fit;
@@ -492,7 +492,7 @@ describe('Minimize call — the floating widget', () => {
   });
 });
 
-// ── Minimized: two separate windows at fixed corners (§3) ─────────────────────────────────────────
+// ── Minimized: two separate draggable boxes (§5) ─────────────────────────────────────────────────
 
 /** A stand-in chat with a composer the windows must stay above (its top edge is stubbed). */
 function renderWithComposer(composerTop: { value: number }) {
@@ -525,62 +525,146 @@ const translate = (el: HTMLElement) => {
   return { x: Number(m![1]), y: Number(m![2]) };
 };
 
-describe('Minimized — two separate windows at fixed corners', () => {
-  // jsdom viewport: 1024 x 768. The other person's window 240 x 200, margin 12, composer top at 600.
-  it("the other person's window sits bottom-left, one side margin above the composer; mine is hidden by default", () => {
+describe('Minimized — two separate boxes, draggable (§5)', () => {
+  // jsdom viewport: 1024 x 768. The other person's box 240 x 200, margin 12, composer top at 600:
+  // bottom-trailing = (1024 - 12 - 240, 600 - 12 - 200) = (772, 388).
+  /** A drag on a box: down on it, moves and up on the window (the boxes use window listeners). */
+  function dragBox(el: HTMLElement, from: { x: number; y: number }, to: { x: number; y: number }) {
+    fireEvent.pointerDown(el, { pointerId: 9, clientX: from.x, clientY: from.y, button: 0, pointerType: 'mouse' });
+    fireEvent.pointerMove(window, { pointerId: 9, clientX: (from.x + to.x) / 2, clientY: (from.y + to.y) / 2 });
+    fireEvent.pointerMove(window, { pointerId: 9, clientX: to.x, clientY: to.y });
+    fireEvent.pointerUp(window, { pointerId: 9, clientX: to.x, clientY: to.y });
+  }
+  const body = () => within(widget()!).getByTestId('call-widget-body');
+  const selfBox = () => screen.getByTestId('call-widget-self');
+  const rectOf = (el: HTMLElement, width: number, height: number) => ({ ...translate(el), width, height });
+  const overlap = (a: ReturnType<typeof rectOf>, b: ReturnType<typeof rectOf>) =>
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+  it("the other person's box starts bottom-trailing, one side margin above the composer; mine is hidden by default", () => {
     const top = { value: 600 };
     const { controller } = renderWithComposer(top);
     connectVideoCall(controller);
     sizeWidget();
     minimize();
     const w = widget()!;
-    expect(w.style.transform).toBe('translate3d(12px, 388px, 0)');
+    expect(w.style.transform).toBe('translate3d(772px, 388px, 0)');
+    expect(w.getAttribute('data-placement')).toBe('bottom-trailing');
     const p = translate(w);
-    expect(p.x).toBe(12); // side gap
+    expect(1024 - (p.x + 240)).toBe(12); // side gap
     expect(top.value - (p.y + 200)).toBe(12); // bottom gap = side gap
-    // Own video hidden in minimized mode by default: only the other person's window is shown.
+    // Own video hidden in minimized mode by default: only the other person's box is shown.
     expect(screen.queryByTestId('call-widget-self')).toBeNull();
     expect(within(w).getByLabelText("Asha's video", { selector: 'video' })).toBeTruthy();
   });
 
-  it('my own camera, when shown, is a SEPARATE window at the top-right below the header', () => {
+  it('my own camera, when shown, is a SEPARATE box directly above theirs, in the same column', () => {
     const { controller } = renderWithComposer({ value: 600 });
     connectVideoCall(controller, { selfView: { full: true, widget: true } });
     sizeWidget();
     minimize();
-    const self = screen.getByTestId('call-widget-self');
+    const self = selfBox();
     const w = widget()!;
-    // Not inside (or stacked in) the other person's window.
+    // Not inside (or stacked in) the other person's box.
     expect(w.contains(self)).toBe(false);
     expect(self.contains(w)).toBe(false);
     expect(within(self).getByLabelText('Your video', { selector: 'video' })).toBeTruthy();
-    // Portrait 80 x 120 until its shape is known: 12 px from the right edge, below the header.
+    // Portrait 80 x 120 until its shape is known; trailing edges in line, one gap above theirs.
     expect(self.style.width).toBe('80px');
     expect(self.style.height).toBe('120px');
-    expect(self.style.transform).toBe('translate3d(932px, 120px, 0)');
-    expect(1024 - (translate(self).x + 80)).toBe(12);
-    // The other person's window is still bottom-left.
-    expect(w.style.transform).toBe('translate3d(12px, 388px, 0)');
+    expect(self.getAttribute('data-placement')).toBe('stacked');
+    expect(self.style.transform).toBe('translate3d(932px, 256px, 0)');
+    expect(translate(self).x + 80).toBe(translate(w).x + 240); // same column (trailing edges)
+    expect(translate(w).y - (translate(self).y + 120)).toBe(12); // the standard gap
+    expect(overlap(rectOf(self, 80, 120), rectOf(w, 240, 200))).toBe(false);
   });
 
-  it('the windows stay put: a drag on the other person\'s window does not move it; a tap expands', () => {
+  it("the other person's box drags anywhere, snaps near a corner, and my stacked box follows it", () => {
     vi.mocked(trackUi).mockClear();
     const { controller } = renderWithComposer({ value: 600 });
-    connectVideoCall(controller);
+    connectVideoCall(controller, { selfView: { full: true, widget: true } });
     sizeWidget();
     minimize();
-    const body = within(widget()!).getByTestId('call-widget-body');
-    fireEvent.pointerDown(body, { pointerId: 1, clientX: 100, clientY: 450, button: 0, pointerType: 'mouse' });
-    fireEvent.pointerMove(window, { pointerId: 1, clientX: 700, clientY: 100 });
-    fireEvent.pointerUp(window, { pointerId: 1, clientX: 700, clientY: 100 });
+    // Free drag: (772, 388) by (-400, -88) = (372, 300), no corner near: it stays there.
+    dragBox(body(), { x: 900, y: 450 }, { x: 500, y: 362 });
+    expect(widget()!.style.transform).toBe('translate3d(372px, 300px, 0)');
+    expect(widget()!.getAttribute('data-placement')).toBe('free');
+    // A drag is not a tap: the call stays minimized.
+    fireEvent.click(body(), { detail: 1 });
+    expect(widget()).toBeTruthy();
+    // Mine follows, still directly above (its centre is now on the leading half: leading edges in line).
+    expect(selfBox().style.transform).toBe(`translate3d(372px, ${300 - 12 - 120}px, 0)`);
+
+    // Released near the bottom-leading corner (12, 388): snaps there.
+    dragBox(body(), { x: 400, y: 350 }, { x: 400 - 372 + 40, y: 350 - 300 + 370 });
     expect(widget()!.style.transform).toBe('translate3d(12px, 388px, 0)');
-    expect(uiInteractionFromTarget(body)).toMatchObject({ elementId: 'call.expand', value: 'widget' });
-    fireEvent.click(body);
+    expect(widget()!.getAttribute('data-placement')).toBe('bottom-leading');
+    expect(selfBox().style.transform).toBe('translate3d(12px, 256px, 0)');
+
+    // Never below the composer, never under the top bar / header, never off screen.
+    dragBox(body(), { x: 100, y: 450 }, { x: 5000, y: 5000 });
+    expect(widget()!.style.transform).toBe('translate3d(772px, 388px, 0)');
+    dragBox(body(), { x: 900, y: 450 }, { x: -5000, y: -5000 });
+    expect(widget()!.style.transform).toBe('translate3d(12px, 120px, 0)'); // 108 header + 12
+    // At the top there is no room above it: mine goes below it instead, never under the header.
+    expect(selfBox().style.transform).toBe(`translate3d(12px, ${120 + 200 + 12}px, 0)`);
+    // Moving the box is not reported (a gesture), only a tap's expand is.
+    expect(uiInteractionFromTarget(body())).toMatchObject({ elementId: 'call.expand', value: 'widget' });
+    expect(trackUi).not.toHaveBeenCalledWith('call.self_view_move', expect.anything());
+  });
+
+  it('my box drags anywhere and snaps, but never onto the other box (nor into its corner)', () => {
+    const { controller } = renderWithComposer({ value: 600 });
+    connectVideoCall(controller, { selfView: { full: true, widget: true } });
+    sizeWidget();
+    minimize();
+    const selfBody = () => within(selfBox()).getByTestId('call-widget-self-body');
+    // Free: (932, 256) by (-500, -50) = (432, 206).
+    dragBox(selfBody(), { x: 960, y: 300 }, { x: 460, y: 250 });
+    expect(selfBox().style.transform).toBe('translate3d(432px, 206px, 0)');
+    expect(selfBox().getAttribute('data-placement')).toBe('free');
+    // Near the top-leading corner (12, 120): snaps.
+    dragBox(selfBody(), { x: 460, y: 250 }, { x: 460 - 432 + 30, y: 250 - 206 + 140 });
+    expect(selfBox().style.transform).toBe('translate3d(12px, 120px, 0)');
+    expect(selfBox().getAttribute('data-placement')).toBe('top-leading');
+    // The other box no longer drags mine along.
+    dragBox(body(), { x: 900, y: 450 }, { x: 600, y: 350 });
+    expect(selfBox().style.transform).toBe('translate3d(12px, 120px, 0)');
+    // Put it back in its corner, then drop mine right on top of it: mine settles clear of it.
+    dragBox(body(), { x: 600, y: 350 }, { x: 900, y: 450 });
+    expect(widget()!.style.transform).toBe('translate3d(772px, 388px, 0)');
+    dragBox(selfBody(), { x: 40, y: 150 }, { x: 40 + 840 - 12, y: 150 + 420 - 120 }); // to (840, 420)
+    const mine = rectOf(selfBox(), 80, 120);
+    expect(overlap(mine, rectOf(widget()!, 240, 200))).toBe(false);
+    expect(selfBox().getAttribute('data-placement')).not.toBe('bottom-trailing');
+    expect(mine.y + 120).toBeLessThanOrEqual(600 - 12); // above the composer
+    // Dropping theirs onto mine: theirs settles clear of mine.
+    dragBox(selfBody(), { x: mine.x + 5, y: mine.y + 5 }, { x: 40, y: 150 }); // mine to the top-left
+    dragBox(body(), { x: 900, y: 450 }, { x: 900 - 772 + 12, y: 450 - 388 + 120 }); // theirs onto it
+    expect(overlap(rectOf(selfBox(), 80, 120), rectOf(widget()!, 240, 200))).toBe(false);
+  });
+
+  it('a tap on either box expands; where the boxes were put is kept for the call', () => {
+    const { controller } = renderWithComposer({ value: 600 });
+    connectVideoCall(controller, { selfView: { full: true, widget: true } });
+    sizeWidget();
+    minimize();
+    dragBox(body(), { x: 900, y: 450 }, { x: 500, y: 300 }); // to (372, 238)
+    fireEvent.click(body(), { detail: 1 }); // the drag's trailing click: ignored
+    expect(widget()).toBeTruthy();
+    const selfBody = within(selfBox()).getByTestId('call-widget-self-body');
+    expect(uiInteractionFromTarget(selfBody)).toMatchObject({ elementId: 'call.expand', value: 'widget' });
+    fireEvent.click(selfBody, { detail: 1 });
     expect(widget()).toBeNull();
+    expect(fullScreen()).toBeTruthy();
+
+    minimize();
+    expect(widget()!.style.transform).toBe('translate3d(372px, 238px, 0)');
+    fireEvent.click(body(), { detail: 1 });
     expect(fullScreen()).toBeTruthy();
   });
 
-  it('the minimized controls live with the other person\'s window', () => {
+  it("the minimized controls live with the other person's box", () => {
     const { controller } = renderWithComposer({ value: 600 });
     connectVideoCall(controller, { selfView: { full: true, widget: true } });
     minimize();
@@ -588,7 +672,10 @@ describe('Minimized — two separate windows at fixed corners', () => {
     for (const name of ['Mute microphone', 'Hide my video', "Hide Asha's video", 'Expand call', 'Hang up']) {
       expect(within(controls).getByRole('button', { name })).toBeTruthy();
     }
-    expect(within(screen.getByTestId('call-widget-self')).queryAllByRole('button')).toHaveLength(0);
+    // My box has one action only: back to the call.
+    expect(within(selfBox()).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Your video. Return to the call with Asha',
+    ]);
   });
 
   it('keeps the bottom gap when the composer grows', async () => {
@@ -600,14 +687,14 @@ describe('Minimized — two separate windows at fixed corners', () => {
     const bottomGap = () => top.value - (translate(widget()!).y + 200);
     expect(bottomGap()).toBe(12);
 
-    // The composer grows (keyboard, several lines): the window moves up to keep the gap.
+    // The composer grows (keyboard, several lines): the box moves up to keep the gap.
     top.value = 480;
     await act(async () => {
       window.dispatchEvent(new Event('resize'));
       await new Promise((r) => setTimeout(r, 40));
     });
     expect(bottomGap()).toBe(12);
-    expect(translate(widget()!).x).toBe(12);
+    expect(translate(widget()!).x).toBe(772);
   });
 
   it('without a composer / tab bar it keeps the same gap above the bottom of the screen', () => {
@@ -615,7 +702,7 @@ describe('Minimized — two separate windows at fixed corners', () => {
     connectVideoCall(controller);
     sizeWidget();
     minimize();
-    expect(widget()!.style.transform).toBe('translate3d(12px, 556px, 0)'); // 768 - 12 - 200
+    expect(widget()!.style.transform).toBe('translate3d(772px, 556px, 0)'); // 768 - 12 - 200
   });
 });
 
@@ -741,30 +828,46 @@ describe('Screen share — banners and the receiver prompt', () => {
   });
 });
 
-describe('The small window and zoom on the full call screen', () => {
-  /** jsdom has no layout: give the call surface and stage a desktop size. */
-  function desktopLayout() {
-    const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')!;
-    const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')!;
-    const sized = (el: HTMLElement) => el.dataset.testid === 'call-surface' || el.dataset.testid === 'call-stage';
-    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+/**
+ * jsdom has no layout: give the call surface and stage a desktop size (1024 x 768) and, when asked,
+ * the controls bar / top strip their heights and the "show controls" handle its box (bottom-right).
+ */
+function desktopLayout(bars: { controls?: number; strip?: number; handle?: boolean } = {}) {
+  const saved = ['offsetWidth', 'offsetHeight', 'offsetLeft', 'offsetTop'].map(
+    (k) => [k, Object.getOwnPropertyDescriptor(HTMLElement.prototype, k)!] as const
+  );
+  const box = (el: HTMLElement): { x: number; y: number; w: number; h: number } => {
+    switch (el.dataset.testid) {
+      case 'call-surface':
+      case 'call-stage':
+        return { x: 0, y: 0, w: 1024, h: 768 };
+      case 'call-controls':
+        return { x: 0, y: 768 - (bars.controls ?? 0), w: bars.controls ? 1024 : 0, h: bars.controls ?? 0 };
+      case 'call-top-strip':
+        return { x: 0, y: 0, w: bars.strip ? 1024 : 0, h: bars.strip ?? 0 };
+      case 'call-show-controls':
+        return bars.handle ? { x: 1024 - 12 - 150, y: 768 - 12 - 40, w: 150, h: 40 } : { x: 0, y: 0, w: 0, h: 0 };
+      default:
+        return { x: 0, y: 0, w: 0, h: 0 };
+    }
+  };
+  const define = (key: string, pick: (b: ReturnType<typeof box>) => number) =>
+    Object.defineProperty(HTMLElement.prototype, key, {
       configurable: true,
       get(this: HTMLElement) {
-        return sized(this) ? 1024 : 0;
+        return pick(box(this));
       },
     });
-    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
-      configurable: true,
-      get(this: HTMLElement) {
-        return sized(this) ? 768 : 0;
-      },
-    });
-    return () => {
-      Object.defineProperty(HTMLElement.prototype, 'offsetWidth', width);
-      Object.defineProperty(HTMLElement.prototype, 'offsetHeight', height);
-    };
-  }
+  define('offsetWidth', (b) => b.w);
+  define('offsetHeight', (b) => b.h);
+  define('offsetLeft', (b) => b.x);
+  define('offsetTop', (b) => b.y);
+  return () => {
+    for (const [k, d] of saved) Object.defineProperty(HTMLElement.prototype, k, d);
+  };
+}
 
+describe('The small window and zoom on the full call screen', () => {
   function dragPip(from: { x: number; y: number }, to: { x: number; y: number }) {
     const pip = screen.getByTestId('call-pip');
     fireEvent.pointerDown(pip, { pointerId: 2, clientX: from.x, clientY: from.y, button: 0, pointerType: 'mouse' });
@@ -965,9 +1068,9 @@ describe('The small window and zoom on the full call screen', () => {
       connectVideoCall(controller, { screenShareState: 'receiving', screenStream: fakeStream({ video: true }) });
       const theirs = screen.getByTestId('call-peer-pip');
       expect(theirs.getAttribute('data-track-exempt')).toMatch(/^gesture: /);
-      // 120 x 180 (desktop, shape not yet known), starting top-left; mine starts top-right.
-      expect(theirs.getAttribute('data-pip-corner')).toBe('top-leading');
-      expect(theirs.style.transform).toBe('translate3d(12px, 12px, 0)');
+      // 120 x 180 (desktop, shape not yet known), starting bottom-left; mine starts top-right (§4).
+      expect(theirs.getAttribute('data-pip-corner')).toBe('bottom-leading');
+      expect(theirs.style.transform).toBe('translate3d(12px, 576px, 0)'); // 768 - 12 - 180
       expect(screen.getByTestId('call-pip').style.transform).toBe('translate3d(892px, 12px, 0)');
 
       const drag = (from: { x: number; y: number }, to: { x: number; y: number }) => {
@@ -975,17 +1078,23 @@ describe('The small window and zoom on the full call screen', () => {
         fireEvent.pointerMove(theirs, { pointerId: 3, clientX: to.x, clientY: to.y });
         fireEvent.pointerUp(theirs, { pointerId: 3, clientX: to.x, clientY: to.y });
       };
-      drag({ x: 50, y: 50 }, { x: 450, y: 350 }); // to (412, 312): no corner near
+      drag({ x: 50, y: 600 }, { x: 450, y: 336 }); // to (412, 312): no corner near
       expect(theirs.style.transform).toBe('translate3d(412px, 312px, 0)');
       expect(theirs.getAttribute('data-pip-corner')).toBe('free');
 
-      drag({ x: 450, y: 350 }, { x: 450 + 860 - 412, y: 350 + 560 - 312 }); // to (860, 560)
+      drag({ x: 450, y: 336 }, { x: 450 + 860 - 412, y: 336 + 560 - 312 }); // to (860, 560)
       expect(theirs.style.transform).toBe('translate3d(892px, 576px, 0)'); // 1024-12-120, 768-12-180
       expect(theirs.getAttribute('data-pip-corner')).toBe('bottom-trailing');
 
-      // Never outside the call area.
+      // Never outside the call area, and never into the corner my window occupies (top-right):
+      // released there it settles clear of mine.
       drag({ x: 900, y: 600 }, { x: 5000, y: -5000 });
-      expect(theirs.style.transform).toBe('translate3d(892px, 12px, 0)');
+      expect(theirs.getAttribute('data-pip-corner')).not.toBe('top-trailing');
+      const p = translate(theirs);
+      const mine = translate(screen.getByTestId('call-pip'));
+      expect(p.x >= mine.x + 120 || p.x + 120 <= mine.x || p.y >= mine.y + 180 || p.y + 180 <= mine.y).toBe(true);
+      expect(p.x).toBeGreaterThanOrEqual(12);
+      expect(p.y).toBeGreaterThanOrEqual(12);
       expect(trackUi).not.toHaveBeenCalledWith('call.self_view_move', expect.anything());
       // The zoom / pan underneath never saw these presses.
       expect(screen.getByTestId('call-main-window').getAttribute('data-zoom')).toBe('1.00');
@@ -994,6 +1103,216 @@ describe('The small window and zoom on the full call screen', () => {
     }
   });
 
+  it('my window never settles in the corner of the other person\'s window either', () => {
+    const restore = desktopLayout();
+    try {
+      const { controller } = renderApp();
+      connectVideoCall(controller, { screenShareState: 'receiving', screenStream: fakeStream({ video: true }) });
+      // Mine (top-right, 892,12) dropped onto theirs at the bottom-left (12, 576).
+      const pip = screen.getByTestId('call-pip');
+      fireEvent.pointerDown(pip, { pointerId: 4, clientX: 900, clientY: 20, button: 0, pointerType: 'mouse' });
+      fireEvent.pointerMove(pip, { pointerId: 4, clientX: 20, clientY: 584 });
+      fireEvent.pointerUp(pip, { pointerId: 4, clientX: 20, clientY: 584 });
+      expect(pip.getAttribute('data-pip-corner')).not.toBe('bottom-leading');
+      const p = translate(pip);
+      const theirs = translate(screen.getByTestId('call-peer-pip'));
+      expect(theirs).toEqual({ x: 12, y: 576 });
+      expect(p.x >= theirs.x + 120 || p.y + 180 <= theirs.y).toBe(true);
+    } finally {
+      restore();
+    }
+  });
+
+  it('full screen default corners (§4): mine top-right; theirs bottom-left above the controls, also after a swap', () => {
+    const restore = desktopLayout({ controls: 80, strip: 58 });
+    try {
+      const { controller } = renderApp();
+      connectVideoCall(controller);
+      const pip = screen.getByTestId('call-pip');
+      // Mine: top-right, below the top strip (58 + 12).
+      expect(pip.getAttribute('data-pip-feed')).toBe('self');
+      expect(pip.style.transform).toBe('translate3d(892px, 70px, 0)');
+      // Swap: the small window now shows them and starts bottom-left, above the controls bar.
+      fireEvent.click(pip, { detail: 1 });
+      expect(pip.getAttribute('data-pip-feed')).toBe('peer');
+      expect(pip.getAttribute('data-pip-corner')).toBe('bottom-leading');
+      expect(pip.style.transform).toBe(`translate3d(12px, ${768 - 80 - 12 - 180}px, 0)`);
+      // Swap back: mine, top-right again.
+      fireEvent.click(pip, { detail: 1 });
+      expect(pip.getAttribute('data-pip-feed')).toBe('self');
+      expect(pip.style.transform).toBe('translate3d(892px, 70px, 0)');
+
+      // During a viewed share both windows are on screen, each in its own corner.
+      act(() => controller.emit({ screenShareState: 'receiving', screenStream: fakeStream({ video: true }) }));
+      expect(screen.getByTestId('call-pip').style.transform).toBe('translate3d(892px, 70px, 0)');
+      expect(screen.getByTestId('call-peer-pip').style.transform).toBe(`translate3d(12px, ${768 - 80 - 12 - 180}px, 0)`);
+    } finally {
+      restore();
+    }
+  });
+});
+
+describe('The main picture is never under the controls bar or the top strip (§1)', () => {
+  function setVideoShape(video: HTMLElement, width: number, height: number) {
+    Object.defineProperty(video, 'videoWidth', { configurable: true, get: () => width });
+    Object.defineProperty(video, 'videoHeight', { configurable: true, get: () => height });
+    act(() => {
+      video.dispatchEvent(new Event('loadedmetadata'));
+    });
+  }
+  const sharedScreen = () => screen.getByLabelText("Asha's shared screen", { selector: 'video' });
+  const mainWindow = () => screen.getByTestId('call-main-window');
+  const stage = () => screen.getByTestId('call-stage');
+  const px = (v: string) => Number(v.replace('px', ''));
+
+  it("a shared phone screen is shown whole, between the top strip and the controls bar", () => {
+    const restore = desktopLayout({ controls: 80, strip: 58 });
+    try {
+      const { controller } = renderApp();
+      // Their camera not arriving: the share takes the main area (no side-by-side).
+      connectVideoCall(controller, {
+        remoteStream: fakeStream(),
+        screenShareState: 'receiving',
+        screenStream: fakeStream({ video: true }),
+      });
+      setVideoShape(sharedScreen(), 1170, 2532); // an iPhone screen, 19.5:9
+      // Visible area: 1024 x (768 - 58 - 80) = 630. The window keeps the screen's shape, whole.
+      expect(px(mainWindow().style.height)).toBe(630);
+      expect(px(mainWindow().style.width)).toBeCloseTo((630 * 1170) / 2532, 3);
+      expect(sharedScreen().className).toContain('object-contain');
+      // Centred in the visible area: the stage keeps the strip and the bar clear.
+      expect(stage().style.paddingTop).toBe('58px');
+      expect(stage().style.paddingBottom).toBe('80px');
+      expect(stage().getAttribute('data-visible-top')).toBe('58');
+      expect(stage().getAttribute('data-visible-bottom')).toBe('80');
+    } finally {
+      restore();
+    }
+  });
+
+  it('the side-by-side pair (portrait share + their camera) also fits the visible area', () => {
+    const restore = desktopLayout({ controls: 80, strip: 58 });
+    try {
+      const { controller } = renderApp();
+      connectVideoCall(controller, { screenShareState: 'receiving', screenStream: fakeStream({ video: true }) });
+      setVideoShape(sharedScreen(), 1080, 2340);
+      expect(stage().getAttribute('data-layout')).toBe('side-by-side');
+      // (630 - 2 x 16) tall at most.
+      expect(px(mainWindow().style.height)).toBeLessThanOrEqual(630 - 32);
+      expect(px(screen.getByTestId('call-side-window').style.height)).toBe(px(mainWindow().style.height));
+      expect(stage().style.paddingBottom).toBe('80px');
+    } finally {
+      restore();
+    }
+  });
+
+  it('Hide controls (call.controls_bar off) gives the picture the freed space; the handle (on) brings the bar back', () => {
+    const restore = desktopLayout({ controls: 80, strip: 58 });
+    try {
+      const { controller } = renderApp();
+      connectVideoCall(controller, {
+        remoteStream: fakeStream(),
+        screenShareState: 'receiving',
+        screenStream: fakeStream({ video: true }),
+      });
+      setVideoShape(sharedScreen(), 1170, 2532);
+      expect(screen.getByTestId('call-surface').getAttribute('data-controls-bar')).toBe('shown');
+      expect(screen.queryByTestId('call-show-controls')).toBeNull();
+
+      const hide = screen.getByRole('button', { name: 'Hide call controls' });
+      expect(within(screen.getByTestId('call-controls')).getByRole('button', { name: 'Hide call controls' })).toBe(hide);
+      expect(uiInteractionFromTarget(hide)).toMatchObject({ elementId: 'call.controls_bar', value: 'off' });
+      expect(hide.getAttribute('data-track-exempt')).toBeNull();
+      fireEvent.click(hide);
+
+      expect(screen.getByTestId('call-surface').getAttribute('data-controls-bar')).toBe('hidden');
+      expect(screen.queryByTestId('call-controls')).toBeNull();
+      const show = screen.getByTestId('call-show-controls');
+      expect(show.getAttribute('aria-label')).toBe('Show call controls');
+      expect(uiInteractionFromTarget(show)).toMatchObject({ elementId: 'call.controls_bar', value: 'on' });
+      // Keyboard focus moved onto the handle (the button that was pressed is gone).
+      expect(document.activeElement).toBe(show);
+      // The picture grows down to the bottom of the screen (the strip stays above it).
+      expect(stage().style.paddingBottom).toBe('0px');
+      expect(px(mainWindow().style.height)).toBe(768 - 58);
+
+      fireEvent.click(show);
+      expect(screen.getByTestId('call-surface').getAttribute('data-controls-bar')).toBe('shown');
+      expect(screen.queryByTestId('call-show-controls')).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Hide call controls' }));
+      expect(px(mainWindow().style.height)).toBe(630);
+    } finally {
+      restore();
+    }
+  });
+
+  it('while the bar is hidden the picture keeps clear of the handle only when it would run under it', () => {
+    const restore = desktopLayout({ controls: 80, strip: 58, handle: true });
+    try {
+      const { controller } = renderApp();
+      connectVideoCall(controller, {
+        remoteStream: fakeStream(),
+        screenShareState: 'receiving',
+        screenStream: fakeStream({ video: true }),
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Hide call controls' }));
+      // A phone screen leaves the bottom-right corner empty: the whole height below the strip.
+      setVideoShape(sharedScreen(), 1170, 2532);
+      expect(px(mainWindow().style.height)).toBe(768 - 58);
+      // A 4:3 screen would run under the handle (top at 716): it stops above it.
+      setVideoShape(sharedScreen(), 1440, 1080);
+      expect(stage().style.paddingBottom).toBe('52px');
+      expect(px(mainWindow().style.height)).toBe(716 - 58);
+      // The small windows stay above the handle too: theirs (bottom-left) ends a margin above it.
+      expect(translate(screen.getByTestId('call-peer-pip')).y + 180).toBe(716 - 12);
+    } finally {
+      restore();
+    }
+  });
+
+  it('the bar choice holds for the call (minimize / expand) and is not offered on a voice call', () => {
+    const { controller } = renderApp();
+    connectVideoCall(controller);
+    fireEvent.click(screen.getByRole('button', { name: 'Hide call controls' }));
+    minimize();
+    fireEvent.click(within(widget()!).getByRole('button', { name: 'Expand call' }));
+    expect(screen.getByTestId('call-show-controls')).toBeTruthy();
+    expect(screen.queryByTestId('call-controls')).toBeNull();
+
+    cleanup();
+    const app = renderApp();
+    act(() => app.controller.emit({ active: true, state: 'connected', media: 'AUDIO', peerName: 'Asha', remoteStream: fakeStream() }));
+    expect(screen.queryByRole('button', { name: 'Hide call controls' })).toBeNull();
+  });
+
+  it('hiding and showing the controls (auto-hide / tap) resizes the fitted picture; a zoomed picture keeps its size', async () => {
+    const restore = desktopLayout({ controls: 80, strip: 58 });
+    try {
+      const { controller } = renderApp();
+      connectVideoCall(controller);
+      setVideoShape(remoteVideo(), 720, 1280);
+      expect(px(mainWindow().style.height)).toBe(630);
+      // A tap on the video hides the controls and the strip: the picture takes the whole area.
+      fireEvent.click(stage(), { detail: 1 });
+      expect(screen.getByTestId('call-surface').getAttribute('data-controls-visible')).toBe('false');
+      expect(px(mainWindow().style.height)).toBe(768);
+      fireEvent.click(stage(), { detail: 1 });
+      expect(px(mainWindow().style.height)).toBe(630);
+
+      // Zoomed: the 1x picture is the one fitted when the zoom began; hiding the bar does not resize it.
+      act(() => {
+        fireEvent.keyDown(document.body, { key: '+' });
+      });
+      expect(mainWindow().getAttribute('data-zoom-viewport')).toBe('full');
+      const zoomedWidth = mainWindow().style.width;
+      expect(px(zoomedWidth)).toBeCloseTo(630 * (720 / 1280), 3);
+      expect(stage().style.paddingTop).toBe('');
+      fireEvent.click(screen.getByRole('button', { name: 'Hide call controls' }));
+      expect(mainWindow().style.width).toBe(zoomedWidth);
+    } finally {
+      restore();
+    }
+  });
 });
 
 describe('Minimize call — helpers', () => {
@@ -1093,8 +1412,11 @@ describe("The other person's video (call.peer_video): one setting for both modes
     fireEvent.click(hide);
     expect(controller.setPeerVideo).toHaveBeenCalledWith(false);
     act(() => controller.emit({ peerVideo: false }));
-    expect(within(widget()!).queryByLabelText("Asha's video", { selector: 'video' })).toBeNull();
-    expect(within(widget()!).getByTestId('call-widget-avatar')).toBeTruthy();
+    // Really hidden: no element anywhere renders their camera; their initial shows instead.
+    expect(screen.queryByLabelText("Asha's video", { selector: 'video' })).toBeNull();
+    expect(within(widget()!).getByTestId('call-widget-avatar').textContent).toBe('A');
+    expect(screen.getByTestId('call-surface').getAttribute('data-peer-video')).toBe('hidden');
+    expect(within(widget()!).getByRole('button', { name: "Show Asha's video" }).getAttribute('aria-pressed')).toBe('true');
 
     fireEvent.click(within(widget()!).getByRole('button', { name: 'Expand call' }));
     expect(screen.getByTestId('call-peer-placeholder')).toBeTruthy();

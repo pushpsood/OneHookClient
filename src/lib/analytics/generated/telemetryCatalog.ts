@@ -1,16 +1,16 @@
 // GENERATED FILE - DO NOT EDIT.
-// telemetry-integrity: sha256 01bdfff1f65d5bd8e7d2c76aac151d2aecd526ed768c644d4165cbf994febe37
+// telemetry-integrity: sha256 3a5ea032618d3da12b118b6facbd88ca835707bd0c9b0285a8f336a0964b8745
 // Source of truth: OneHookBackend/packages/telemetry/src/catalog.ts
 // Regenerate: (OneHookBackend) npm run telemetry:generate && npm run telemetry:sync.
 // iOS / Android copies: pulled from onehook-api-client (telemetry/) by OneHookPlatform scripts/sync-api-specs.mjs.
-// Catalog version 1.38.0, hash 72848357e1d99dc1.
+// Catalog version 1.39.0, hash 1c7ccac706f4b64c.
 //
 // HARD RULE: every user interaction MUST emit ui_interaction with an id from THIS file, and
 // ids are controlled by the backend. Read TELEMETRY_CONTRACT.txt (printed by every build).
 /* eslint-disable */
 
-export const TELEMETRY_CATALOG_VERSION = "1.38.0";
-export const TELEMETRY_CATALOG_HASH = "72848357e1d99dc1";
+export const TELEMETRY_CATALOG_VERSION = "1.39.0";
+export const TELEMETRY_CATALOG_HASH = "1c7ccac706f4b64c";
 
 /** Every signal type the ingest accepts. */
 export const SignalType = {
@@ -474,6 +474,7 @@ export const UiElement = {
   CALL_ACCEPT: "call.accept",
   CALL_DECLINE: "call.decline",
   CALL_VIDEO_SWAP: "call.video_swap",
+  CALL_CONTROLS_BAR: "call.controls_bar",
   CALL_CONTROLS_TOGGLE: "call.controls_toggle",
   CALL_END: "call.end",
   CALL_MINIMIZE: "call.minimize",
@@ -901,6 +902,7 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "call.accept": { screen: "CALL", kind: "button", actions: ["tap"], values: ["audio", "video"], platforms: ["web", "ios", "android"] },
   "call.decline": { screen: "CALL", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
   "call.video_swap": { screen: "CALL", kind: "gesture", actions: ["tap"], values: ["peer", "self"], platforms: ["web", "ios", "android"] },
+  "call.controls_bar": { screen: "CALL", kind: "toggle", actions: ["toggle"], values: ["on", "off"], platforms: ["web"] },
   "call.controls_toggle": { screen: "CALL", kind: "gesture", actions: ["tap"], values: ["shown", "hidden"], platforms: ["web", "ios", "android"] },
   "call.end": { screen: "CALL", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
   "call.minimize": { screen: "CALL", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios"] },

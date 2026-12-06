@@ -1,15 +1,40 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { Eye, EyeOff, Maximize2, Mic, MicOff, PhoneOff, UserRound, UserRoundX } from 'lucide-react';
 import type { ScreenShareState } from '../../lib/call-session';
 import { UiElement, trackProps, type UiElementId } from '../../lib/analytics/analytics';
-import { minimizedWindowPosition, widgetFloorY, type Point, type Size } from '../../lib/call-video-layout';
+import {
+  MINIMIZED_PEER_DEFAULT,
+  clampPipPosition,
+  isTapGesture,
+  placementPosition,
+  placementPositionAvoiding,
+  settlePlacementAvoiding,
+  stackedWindowPosition,
+  widgetFloorY,
+  widgetLayout,
+  type PipLayout,
+  type PipPlacement,
+  type Point,
+  type Rect,
+  type Size,
+} from '../../lib/call-video-layout';
 
 /**
- * Pieces of the MINIMIZED call: two separate windows at fixed corners (§3). The other person's
- * window (with the call controls) is not a separate surface: {@link InCallScreen} keeps its root,
- * its main video and its remote <audio> mounted and only changes layout, so minimizing never
- * re-binds media, renegotiates or stops audio. My own camera is a second, separate window at the
- * top-right. This module holds the minimized-only UI (status row, compact controls, the share prompt
+ * Pieces of the MINIMIZED call: two SEPARATE draggable boxes (§5). The other person's box (with the
+ * call controls) is not a separate surface: {@link InCallScreen} keeps its root, its main video and
+ * its remote <audio> mounted and only changes layout, so minimizing never re-binds media,
+ * renegotiates or stops audio. My own camera is a second, separate box, stacked above theirs by
+ * default. This module holds the minimized-only UI (status row, compact controls, the share prompt
  * and banners) and the placement + duration helpers it needs.
  */
 
@@ -83,23 +108,42 @@ function sameEnv(a: WidgetEnv, b: WidgetEnv): boolean {
   return a.viewportWidth === b.viewportWidth && a.floorY === b.floorY && a.width === b.width && a.height === b.height;
 }
 
+/** My own box while minimized: stacked on the other person's box until the user moves it. */
+type SelfBoxPlacement = { kind: 'stacked' } | PipPlacement;
+
+type Box = 'peer' | 'self';
+
 /**
- * Where the minimized call's windows sit (§3). FIXED corners, the user cannot move them:
- *  - the other person's window (the root, with the controls) at the BOTTOM-LEFT, {@link WIDGET_MARGIN}
- *    from the side and the SAME gap above the chat composer / tab bar (any element marked
- *    {@link CALL_WIDGET_FLOOR_ATTR}), else above the bottom of the visible screen;
- *  - my own camera at the TOP-RIGHT, below the top bar / conversation header.
- * When the composer grows (keyboard, several lines) or the page changes, the bottom window moves up
- * to keep the gap.
+ * Where the minimized call's two SEPARATE boxes sit (§5), and dragging them:
+ *  - the other person's box (the root, with the controls) starts at the BOTTOM-TRAILING corner,
+ *    {@link WIDGET_MARGIN} from the side and the SAME gap above the chat composer / tab bar (any
+ *    element marked {@link CALL_WIDGET_FLOOR_ATTR}), else above the bottom of the visible screen;
+ *  - my own box (when shown) starts directly ABOVE it, in the same column with the same gap, and
+ *    follows it until the user moves my box;
+ *  - either box can be dragged anywhere and snaps to a corner when released near one; it never
+ *    settles over the other box or in the corner the other box occupies, never below the floor
+ *    and never under the top bar / conversation header. Where the user put a box is kept for the
+ *    call (this hook lives as long as the call surface).
+ * When the composer grows (keyboard, several lines) or the page changes, the boxes move up to keep
+ * the gap.
+ *
+ * Window listeners (no pointer capture) so a press still lands as a click on the box when it was a
+ * tap (expand); a real drag swallows that trailing click.
  */
 export function useWidgetPlacement(
   rootRef: RefObject<HTMLElement | null>,
   enabled: boolean,
-  insets: WidgetInsets
+  insets: WidgetInsets,
+  self: { size: Size; shown: boolean }
 ) {
   const [env, setEnv] = useState<WidgetEnv>({ viewportWidth: 0, floorY: 0, width: 0, height: 0 });
+  const [peerPlacement, setPeerPlacement] = useState<PipPlacement>(MINIMIZED_PEER_DEFAULT);
+  const [selfPlacement, setSelfPlacement] = useState<SelfBoxPlacement>({ kind: 'stacked' });
+  const [drag, setDrag] = useState<{ box: Box; position: Point } | null>(null);
   const insetsRef = useRef(insets);
   insetsRef.current = insets;
+  const suppressClick = useRef<Box | null>(null);
+  const stopDrag = useRef<(() => void) | null>(null);
 
   const remeasure = useCallback(() => {
     if (typeof window === 'undefined') return;
@@ -111,8 +155,13 @@ export function useWidgetPlacement(
     if (enabled) remeasure();
   });
 
+  useEffect(() => () => stopDrag.current?.(), []);
+  useEffect(() => {
+    if (!enabled) stopDrag.current?.();
+  }, [enabled]);
+
   // Re-read the floor whenever it can move: resize, the on-screen keyboard (visual viewport), the
-  // composer growing, or the page under the windows changing (another tab, a conversation opening).
+  // composer growing, or the page under the boxes changing (another tab, a conversation opening).
   useEffect(() => {
     if (!enabled || typeof window === 'undefined') return;
     let frame: number | null = null;
@@ -155,19 +204,107 @@ export function useWidgetPlacement(
     };
   }, [enabled, remeasure, rootRef]);
 
-  const place = (which: 'self' | 'peer', size: Size): Point =>
-    minimizedWindowPosition(which, {
+  const layoutFor = (size: Size): PipLayout =>
+    widgetLayout({
       viewportWidth: env.viewportWidth,
       floorY: env.floorY,
-      size,
+      widgetWidth: size.width,
+      widgetHeight: size.height,
       safeArea: insets,
+      rtl: insets.rtl,
     });
+  const peerLayout = layoutFor({ width: env.width, height: env.height });
+  const selfLayout = layoutFor(self.size);
+
+  // The other person's box: where it was put (or is being dragged).
+  const peerPosition =
+    drag?.box === 'peer' ? drag.position : placementPosition(peerPlacement, peerLayout);
+  const peerRect: Rect = { ...peerPosition, width: env.width, height: env.height };
+  // My box: stacked on theirs (following it, even mid-drag) until the user moves it; a box the
+  // user placed gives way if theirs now covers it (it grew, the screen shrank).
+  const selfPosition =
+    drag?.box === 'self'
+      ? drag.position
+      : selfPlacement.kind === 'stacked'
+        ? stackedWindowPosition(peerRect, selfLayout)
+        : drag?.box === 'peer'
+          ? placementPosition(selfPlacement, selfLayout)
+          : placementPositionAvoiding(selfPlacement, selfLayout, peerRect);
+  const selfRect: Rect = { ...selfPosition, ...self.size };
+
+  const live = useRef({ peerPosition, selfPosition, peerLayout, selfLayout, peerRect, selfRect, self, selfPlacement });
+  live.current = { peerPosition, selfPosition, peerLayout, selfLayout, peerRect, selfRect, self, selfPlacement };
+
+  const startDrag = useCallback(
+    (box: Box, e: PointerEvent<HTMLElement>) => {
+      suppressClick.current = null;
+      if (!enabled || typeof window === 'undefined') return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      stopDrag.current?.();
+      const origin = box === 'peer' ? live.current.peerPosition : live.current.selfPosition;
+      const d = { id: e.pointerId, startX: e.clientX, startY: e.clientY, moved: false };
+      const layoutOf = () => (box === 'peer' ? live.current.peerLayout : live.current.selfLayout);
+      const at = (ev: globalThis.PointerEvent): Point =>
+        clampPipPosition({ x: origin.x + ev.clientX - d.startX, y: origin.y + ev.clientY - d.startY }, layoutOf());
+      const move = (ev: globalThis.PointerEvent) => {
+        if (ev.pointerId !== d.id) return;
+        if (!d.moved && isTapGesture(ev.clientX - d.startX, ev.clientY - d.startY)) return;
+        d.moved = true;
+        setDrag({ box, position: at(ev) });
+      };
+      const up = (ev: globalThis.PointerEvent) => {
+        if (ev.pointerId !== d.id) return;
+        if (d.moved) {
+          suppressClick.current = box;
+          const l = live.current;
+          if (box === 'peer') {
+            // My box stacked on theirs moves with it; one the user placed is kept clear of.
+            const avoid = l.self.shown && l.selfPlacement.kind !== 'stacked' ? l.selfRect : null;
+            setPeerPlacement(settlePlacementAvoiding(at(ev), l.peerLayout, avoid));
+          } else {
+            setSelfPlacement(settlePlacementAvoiding(at(ev), l.selfLayout, l.peerRect));
+          }
+        }
+        setDrag(null);
+        stop();
+      };
+      const cancel = () => {
+        setDrag(null);
+        stop();
+      };
+      const stop = () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', cancel);
+        stopDrag.current = null;
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', cancel);
+      stopDrag.current = stop;
+    },
+    [enabled]
+  );
+
+  /** True (and consumed) when this click only ended a drag of `box`. Keyboard activation (detail 0) never is. */
+  const consumeDragClick = useCallback((box: Box, e: MouseEvent<HTMLElement>) => {
+    const swallow = suppressClick.current === box && e.detail !== 0;
+    suppressClick.current = null;
+    return swallow;
+  }, []);
 
   return {
-    /** The other person's window (the root): bottom-left. */
-    position: place('peer', { width: env.width, height: env.height }),
-    /** My own camera window of `size`: top-right. */
-    selfPosition: (size: Size) => place('self', size),
+    /** The other person's box (the root). */
+    position: peerPosition,
+    /** My own box (sized `self.size`). */
+    selfPosition,
+    dragging: drag?.box ?? null,
+    peerPlacement,
+    selfPlacement,
+    onPeerPointerDown: (e: PointerEvent<HTMLElement>) => startDrag('peer', e),
+    onSelfPointerDown: (e: PointerEvent<HTMLElement>) => startDrag('self', e),
+    consumePeerDragClick: (e: MouseEvent<HTMLElement>) => consumeDragClick('peer', e),
+    consumeSelfDragClick: (e: MouseEvent<HTMLElement>) => consumeDragClick('self', e),
   };
 }
 
@@ -205,6 +342,8 @@ export function MinimizedCallPanel({
   onAcceptScreenShare,
   onDeclineScreenShare,
   onCancelScreenShare,
+  onBodyPointerDown,
+  consumeDragClick,
 }: {
   peerName: string;
   isVideo: boolean;
@@ -234,6 +373,10 @@ export function MinimizedCallPanel({
   onAcceptScreenShare: () => void;
   onDeclineScreenShare: () => void;
   onCancelScreenShare?: () => void;
+  /** Starts dragging the box (a press on its body). */
+  onBodyPointerDown?: (e: PointerEvent<HTMLElement>) => void;
+  /** True when the click only ended a drag (it must not expand). */
+  consumeDragClick?: (e: MouseEvent<HTMLElement>) => boolean;
 }) {
   const detail =
     screenShareState === 'receiving' ? 'Viewing shared screen' : shareBanner;
@@ -244,15 +387,19 @@ export function MinimizedCallPanel({
         {screenRequest ? `${peerName} wants to share their screen.` : ''}
       </p>
 
-      {/* Tap anywhere on the other person's window to return to the full-screen call. The window
-          stays at its corner (the minimized layout is fixed). */}
+      {/* Tap anywhere on the other person's box to return to the full-screen call; drag it to move
+          it (it snaps to a corner when released near one). */}
       <button
         type="button"
-        className="absolute inset-0 z-0 w-full h-full cursor-pointer select-none rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-white"
+        className="absolute inset-0 z-0 w-full h-full cursor-pointer touch-none select-none rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-white"
         aria-label={`Return to ${isVideo ? 'video' : 'voice'} call with ${peerName}`}
-        title="Return to call"
+        title="Return to call (drag to move)"
         data-testid="call-widget-body"
-        onClick={onExpand}
+        onPointerDown={onBodyPointerDown}
+        onClick={(e) => {
+          if (consumeDragClick?.(e)) return;
+          onExpand();
+        }}
         {...trackProps(UiElement.CALL_EXPAND, { value: 'widget' })}
       />
 
