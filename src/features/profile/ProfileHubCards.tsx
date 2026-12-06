@@ -2,11 +2,13 @@
  * Profile Hub cards & Mr.OneHook tab content (mirrors iOS `ProfileViewController`,
  * `ProfileMrOneHookTab`, `Wallet.swift`, and Invite flow).
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { subscriptionTierDisplayName } from 'onehook-api-client/membership';
 import {
   Archive,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Flower2,
   Gift,
@@ -43,7 +45,7 @@ import { ANNUAL_DISCOUNT_LABEL, MEMBERSHIP_TIERS, priceLabel, type BillingPeriod
 import { SubscriptionTier } from '../../types';
 import { WalletSheet } from '../discovery/WalletDialogs';
 import { BillingPeriodSwitch, MembershipCompareModal } from './MembershipCompareModal';
-import { UiElement, trackProps } from '../../lib/analytics/analytics';
+import { UiElement, trackProps, trackUi } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
 
 export function WalletTilesCard() {
@@ -130,7 +132,7 @@ type InviteSummary = {
   expiresAt: number;
   maxUses: number;
   usedCount: number;
-  status: 'ACTIVE' | 'EXPIRING_SOON' | 'USED' | string;
+  status: 'ACTIVE' | 'EXPIRING_SOON' | 'USED' | 'EXPIRED' | string;
 };
 type InviteAllowance = {
   canGenerate: boolean;
@@ -169,6 +171,43 @@ export function inviteBlockedText(allowance: InviteAllowance): string {
 
 const peopleText = (n: number) => (n === 1 ? '1 person' : `${n} people`);
 
+/** The stack shows the last five invites (Identity's MEMBER_INVITE_HISTORY_COUNT). */
+export const INVITE_STACK_MAX = 5;
+
+const placesLeft = (inv: Pick<InviteSummary, 'maxUses' | 'usedCount'>) => Math.max(0, inv.maxUses - inv.usedCount);
+const isOpen = (inv: Pick<InviteSummary, 'status'>) => inv.status === 'ACTIVE' || inv.status === 'EXPIRING_SOON';
+
+/** "1 joined · 2 left · Expires in 3 days", "All 3 joined", "1 joined · 2 missed · Expired 4 Jan" (as iOS). */
+export function inviteUsageLine(inv: InviteSummary, nowMs = Date.now(), locale?: string): string {
+  if (inv.status === 'USED') return inv.maxUses === 1 ? 'Joined' : `All ${inv.maxUses} joined`;
+  if (inv.status === 'EXPIRED') {
+    const day = new Date(inv.expiresAt * 1000).toLocaleDateString(locale, { day: 'numeric', month: 'short' });
+    return `${inv.usedCount} joined · ${placesLeft(inv)} missed · Expired ${day}`;
+  }
+  return `${inv.usedCount} joined · ${placesLeft(inv)} left · ${inviteExpiryText(inv.expiresAt, nowMs)}`;
+}
+
+/** "Last 5 invites: 7 joined · 3 missed · 2 places open" (as iOS). */
+export function inviteStackSummary(invites: InviteSummary[]): string {
+  const joined = invites.reduce((n, inv) => n + inv.usedCount, 0);
+  const missed = invites.filter((inv) => inv.status === 'EXPIRED').reduce((n, inv) => n + placesLeft(inv), 0);
+  const open = invites.filter(isOpen).reduce((n, inv) => n + placesLeft(inv), 0);
+  const parts = [`${joined} joined`, `${missed} missed`];
+  if (open > 0) parts.push(open === 1 ? '1 place open' : `${open} places open`);
+  return `${invites.length === 1 ? 'Your invite' : `Last ${invites.length} invites`}: ${parts.join(' · ')}`;
+}
+
+const INVITE_TONE: Record<string, { card: string; badge: string; text: string }> = {
+  USED: { card: 'border-green-500/40 bg-green-50 dark:bg-green-950', badge: 'bg-green-500/15 text-green-700 dark:text-green-400', text: 'Used' },
+  EXPIRING_SOON: { card: 'border-red-500/50 bg-red-50 dark:bg-red-950', badge: 'bg-red-500/15 text-red-700 dark:text-red-400', text: 'Expiring soon' },
+  EXPIRED: { card: 'border-border bg-surface text-text-secondary', badge: 'bg-gray-500/15 text-gray-600 dark:text-gray-400', text: 'Expired' },
+  ACTIVE: { card: 'border-border bg-surface', badge: 'bg-accent/10 text-accent', text: 'Active' },
+};
+const toneOf = (status: string) => INVITE_TONE[status] ?? INVITE_TONE.ACTIVE;
+
+/** Pixels a pointer must travel sideways to count as a swipe through the stack. */
+const SWIPE_PX = 40;
+
 export function InviteFriendCard({ userId, inviterName = '' }: { userId: string; initialCode?: string; inviterName?: string }) {
   const { showToast } = useOptionalToast();
   const firstName = inviterName.trim().split(/\s+/)[0] ?? '';
@@ -176,11 +215,16 @@ export function InviteFriendCard({ userId, inviterName = '' }: { userId: string;
   const [allowance, setAllowance] = useState<InviteAllowance | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [creating, setCreating] = useState(false);
+  /** Whether the sharer's first name goes on the card, the message and the link. Checked each visit. */
+  const [showName, setShowName] = useState(true);
+  const [current, setCurrent] = useState(0);
+  const swipeStart = useRef<{ x: number; y: number } | null>(null);
 
   const load = async () => {
     try {
       const res = (await IdentityApi.listMyInvites()) as { invites?: InviteSummary[]; allowance?: InviteAllowance };
-      setInvites(res.invites ?? []);
+      setInvites((res.invites ?? []).slice(0, INVITE_STACK_MAX));
+      setCurrent(0);
       setAllowance(res.allowance ?? null);
       setLoadFailed(false);
     } catch {
@@ -194,7 +238,7 @@ export function InviteFriendCard({ userId, inviterName = '' }: { userId: string;
 
   const contentFor = (inv: InviteSummary): InvitationContent => ({
     code: inv.inviteCode,
-    inviterName: firstName,
+    inviterName: showName ? firstName : '',
     expiresAt: inv.expiresAt,
     maxUses: inv.maxUses,
     usedCount: inv.usedCount,
@@ -266,6 +310,125 @@ export function InviteFriendCard({ userId, inviterName = '' }: { userId: string;
     }
   };
 
+  /** Moves through the stack: next = the older invite behind. Buttons report via trackProps, swipes here. */
+  const browse = (next: boolean, count: number, fromSwipe = false) => {
+    const to = current + (next ? 1 : -1);
+    if (to < 0 || to >= count) return;
+    if (fromSwipe) trackUi(UiElement.PROFILE_INVITE_STACK_BROWSE, { value: next ? 'next' : 'previous' });
+    setCurrent(to);
+  };
+
+  const renderStack = (list: InviteSummary[]) => {
+    const index = Math.min(current, list.length - 1);
+    const inv = list[index];
+    const tone = toneOf(inv.status);
+    const behind = list.slice(index + 1, index + 3);
+    const shareable = isOpen(inv);
+    return (
+      <div
+        role="group"
+        aria-roledescription="carousel"
+        aria-label="Your last invites"
+        className="space-y-2"
+      >
+        <div
+          className="relative touch-pan-y"
+          style={{ paddingBottom: behind.length * 10 }}
+          data-track-exempt="gesture: swiping the invite stack; reported as profile.invite_stack_browse in browse()"
+          onPointerDown={(e) => {
+            swipeStart.current = { x: e.clientX, y: e.clientY };
+          }}
+          onPointerUp={(e) => {
+            const start = swipeStart.current;
+            swipeStart.current = null;
+            if (!start) return;
+            const dx = e.clientX - start.x;
+            if (Math.abs(dx) >= SWIPE_PX && Math.abs(dx) > Math.abs(e.clientY - start.y)) browse(dx < 0, list.length, true);
+          }}
+          onPointerCancel={() => {
+            swipeStart.current = null;
+          }}
+        >
+          {behind
+            .map((b, i) => (
+              <div
+                key={b.inviteCode}
+                aria-hidden="true"
+                className={`absolute rounded-xl border ${toneOf(b.status).card}`}
+                style={{ top: (i + 1) * 10, bottom: -(i + 1) * 10 + behind.length * 10, left: (i + 1) * 8, right: (i + 1) * 8, zIndex: 2 - i }}
+              />
+            ))
+            .reverse()}
+          <div
+            key={inv.inviteCode}
+            role="group"
+            aria-roledescription="slide"
+            aria-label={`Invite ${index + 1} of ${list.length}`}
+            data-invite-status={inv.status}
+            className={`relative z-10 rounded-xl border p-3 space-y-2 shadow-sm ${tone.card}`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <code className={`text-xs font-mono truncate min-w-0 ${shareable ? '' : 'line-through decoration-1 opacity-70'}`} title={inv.inviteCode}>
+                {inv.inviteCode}
+              </code>
+              <span className={`text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full shrink-0 ${tone.badge}`}>
+                {tone.text}
+              </span>
+            </div>
+            <p className="text-xs text-text-secondary">{inviteUsageLine(inv)}</p>
+            {shareable ? (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void copy(inv.inviteCode)}
+                  {...trackProps(UiElement.PROFILE_INVITE_CODE_COPY)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-surface hover:bg-surface-hover text-xs font-semibold cursor-pointer"
+                >
+                  <Copy className={ICON_SECTION.section.actionIcon} aria-hidden="true" /> Copy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void share(inv)}
+                  {...trackProps(UiElement.PROFILE_INVITE_CODE_SHARE)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-accent text-bg text-xs font-semibold hover:opacity-90 cursor-pointer"
+                >
+                  <Share2 className={ICON_SECTION.section.actionIcon} aria-hidden="true" /> Share
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </div>
+        {list.length > 1 ? (
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              aria-label="Newer invite"
+              disabled={index === 0}
+              onClick={() => browse(false, list.length)}
+              {...trackProps(UiElement.PROFILE_INVITE_STACK_BROWSE, { value: 'previous' })}
+              className="p-1.5 rounded-lg border border-border hover:bg-surface-hover disabled:opacity-30 cursor-pointer disabled:cursor-default"
+            >
+              <ChevronLeft className={ICON_SECTION.section.actionIcon} aria-hidden="true" />
+            </button>
+            <p className="text-[11px] font-semibold text-text-secondary" aria-live="polite">
+              {index + 1} of {list.length} · swipe for {index + 1 < list.length ? 'older' : 'newer'}
+            </p>
+            <button
+              type="button"
+              aria-label="Older invite"
+              disabled={index + 1 >= list.length}
+              onClick={() => browse(true, list.length)}
+              {...trackProps(UiElement.PROFILE_INVITE_STACK_BROWSE, { value: 'next' })}
+              className="p-1.5 rounded-lg border border-border hover:bg-surface-hover disabled:opacity-30 cursor-pointer disabled:cursor-default"
+            >
+              <ChevronRight className={ICON_SECTION.section.actionIcon} aria-hidden="true" />
+            </button>
+          </div>
+        ) : null}
+      </div>
+    );
+  };
+
   return (
     <section
       aria-labelledby="invites-title"
@@ -301,8 +464,19 @@ export function InviteFriendCard({ userId, inviterName = '' }: { userId: string;
         </p>
       ) : null}
 
+      <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer select-none w-fit">
+        <input
+          type="checkbox"
+          checked={showName}
+          onChange={(e) => setShowName(e.target.checked)}
+          {...trackProps(UiElement.PROFILE_INVITE_SHOW_NAME, { value: showName ? 'off' : 'on' })}
+          className="w-4 h-4 accent-accent shrink-0 cursor-pointer"
+        />
+        Show my name on the invite
+      </label>
+
       {(() => {
-        const featured = invites?.find((inv) => inv.status !== 'USED');
+        const featured = invites?.find(isOpen);
         return featured ? (
           <figure className="space-y-2">
             <InvitationCard content={contentFor(featured)} width={320} className="w-full max-w-[320px] h-auto mx-auto rounded-2xl shadow-lg" />
@@ -314,59 +488,17 @@ export function InviteFriendCard({ userId, inviterName = '' }: { userId: string;
       })()}
 
       {invites && invites.length > 0 ? (
-        <ul className="space-y-2" aria-label="Your invites">
-          {invites.map((inv) => {
-            const used = inv.status === 'USED';
-            const soon = inv.status === 'EXPIRING_SOON';
-            const tone = used
-              ? 'border-green-500/40 bg-green-500/5'
-              : soon
-                ? 'border-red-500/50 bg-red-500/5'
-                : 'border-border bg-surface';
-            const badge = used
-              ? { text: 'Used', cls: 'bg-green-500/15 text-green-700 dark:text-green-400' }
-              : soon
-                ? { text: 'Expiring soon', cls: 'bg-red-500/15 text-red-700 dark:text-red-400' }
-                : { text: 'Active', cls: 'bg-accent/10 text-accent' };
-            return (
-              <li key={inv.inviteCode} className={`rounded-xl border p-3 space-y-2 ${tone}`} data-invite-status={inv.status}>
-                <div className="flex items-center justify-between gap-2">
-                  <code className="text-xs font-mono truncate min-w-0" title={inv.inviteCode}>
-                    {inv.inviteCode}
-                  </code>
-                  <span className={`text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full shrink-0 ${badge.cls}`}>
-                    {badge.text}
-                  </span>
-                </div>
-                <p className="text-xs text-text-secondary">
-                  {used
-                    ? `All ${inv.maxUses} used`
-                    : `${inv.usedCount} of ${inv.maxUses} used · ${inviteExpiryText(inv.expiresAt)}`}
-                </p>
-                {!used ? (
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void copy(inv.inviteCode)}
-                      {...trackProps(UiElement.PROFILE_INVITE_CODE_COPY)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-surface hover:bg-surface-hover text-xs font-semibold cursor-pointer"
-                    >
-                      <Copy className={ICON_SECTION.section.actionIcon} aria-hidden="true" /> Copy
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void share(inv)}
-                      {...trackProps(UiElement.PROFILE_INVITE_CODE_SHARE)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-accent text-bg text-xs font-semibold hover:opacity-90 cursor-pointer"
-                    >
-                      <Share2 className={ICON_SECTION.section.actionIcon} aria-hidden="true" /> Share
-                    </button>
-                  </div>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
+        <div className="space-y-2">
+          <h4 className="text-[10px] uppercase tracking-[0.25em] font-black text-text-secondary">Your last invites</h4>
+          <p className="text-xs text-text-secondary" data-testid="invites-summary">
+            {inviteStackSummary(invites)}
+          </p>
+          {renderStack(invites)}
+        </div>
+      ) : invites ? (
+        <p className="text-xs text-text-secondary">
+          You haven&rsquo;t created an invite yet. Your last five invites, and how many people joined with each, appear here.
+        </p>
       ) : null}
 
       {allowance?.canGenerate ? (

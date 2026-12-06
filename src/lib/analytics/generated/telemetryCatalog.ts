@@ -1,16 +1,16 @@
 // GENERATED FILE - DO NOT EDIT.
-// telemetry-integrity: sha256 6a8a24c15e3d7150d25c3a2643ef70f47840c9511b386ea9ed700b9d42654c69
+// telemetry-integrity: sha256 ab9be33125ea0851766864adb52591b30a7c5ce28523c676ae14067082109231
 // Source of truth: OneHookBackend/packages/telemetry/src/catalog.ts
 // Regenerate: (OneHookBackend) npm run telemetry:generate && npm run telemetry:sync.
 // iOS / Android copies: pulled from onehook-api-client (telemetry/) by OneHookPlatform scripts/sync-api-specs.mjs.
-// Catalog version 1.36.0, hash 88d8a32b4af12cc9.
+// Catalog version 1.36.0, hash 3a1623a1227785a9.
 //
 // HARD RULE: every user interaction MUST emit ui_interaction with an id from THIS file, and
 // ids are controlled by the backend. Read TELEMETRY_CONTRACT.txt (printed by every build).
 /* eslint-disable */
 
 export const TELEMETRY_CATALOG_VERSION = "1.36.0";
-export const TELEMETRY_CATALOG_HASH = "88d8a32b4af12cc9";
+export const TELEMETRY_CATALOG_HASH = "3a1623a1227785a9";
 
 /** Every signal type the ingest accepts. */
 export const SignalType = {
@@ -574,6 +574,8 @@ export const UiElement = {
   PROFILE_VERIFY_IDENTITY: "profile.verify_identity",
   PROFILE_SHARE_INVITE: "profile.share_invite",
   PROFILE_INVITE_CREATE: "profile.invite_create",
+  PROFILE_INVITE_SHOW_NAME: "profile.invite_show_name",
+  PROFILE_INVITE_STACK_BROWSE: "profile.invite_stack_browse",
   PROFILE_INVITE_CODE_COPY: "profile.invite_code_copy",
   PROFILE_WALLET_TILE: "profile.wallet_tile",
   PROFILE_INVITE_CODE_SHARE: "profile.invite_code_share",
@@ -989,6 +991,8 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "profile.verify_identity": { screen: "PROFILE", kind: "button", actions: ["tap"], values: null, platforms: ["ios", "android"] },
   "profile.share_invite": { screen: "PROFILE", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["ios", "android"] },
   "profile.invite_create": { screen: "PROFILE", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios"] },
+  "profile.invite_show_name": { screen: "PROFILE", kind: "toggle", actions: ["toggle"], values: ["on", "off"], platforms: ["web", "ios"] },
+  "profile.invite_stack_browse": { screen: "PROFILE", kind: "gesture", actions: ["tap"], values: ["next", "previous"], platforms: ["web", "ios"] },
   "profile.invite_code_copy": { screen: "PROFILE", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios"] },
   "profile.wallet_tile": { screen: "PROFILE", kind: "button", actions: ["tap"], values: ["archives", "boosts", "roses"], platforms: ["ios"] },
   "profile.invite_code_share": { screen: "PROFILE", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios"] },

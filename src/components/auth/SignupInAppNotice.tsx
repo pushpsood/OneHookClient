@@ -118,7 +118,7 @@ export function SignupInAppNotice() {
                 You&rsquo;re invited.
               </h1>
               <p className="font-serif italic" style={{ color: '#e8c77a' }}>
-                {from || 'A member'} saved you a place on OneHook.
+                {from || 'A OneHook member'} saved you a place on OneHook.
               </p>
               {invalid ? (
                 <p role="alert" className="text-xs opacity-80">

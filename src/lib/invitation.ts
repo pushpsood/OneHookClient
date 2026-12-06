@@ -16,7 +16,7 @@ export function isInviteCode(code: string | null | undefined): code is string {
 
 export interface InvitationContent {
   code: string;
-  /** The inviting member's first name; empty → "A member". */
+  /** The inviting member's first name; empty (or hidden by the sharer) → "A OneHook member". */
   inviterName: string;
   /** Epoch seconds. */
   expiresAt: number;
@@ -33,7 +33,7 @@ export const INVITATION_FEATURES: ReadonlyArray<{ title: string; detail: string 
 
 export function inviterOf(content: Pick<InvitationContent, 'inviterName'>): string {
   const name = content.inviterName.trim();
-  return name || 'A member';
+  return name || 'A OneHook member';
 }
 
 /** `https://onehook.club/redeem?code=…&from=…` (the web page offers to open the app). */

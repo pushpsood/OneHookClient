@@ -78,7 +78,7 @@ describe('the shared invitation', () => {
     );
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('expired or been used up'));
     expect(screen.queryByRole('link', { name: 'Claim my place in the app' })).toBeNull();
-    expect(screen.getByText('A member saved you a place on OneHook.')).toBeTruthy();
+    expect(screen.getByText('A OneHook member saved you a place on OneHook.')).toBeTruthy();
   });
 
   it('without a code the page is the plain notice', () => {
