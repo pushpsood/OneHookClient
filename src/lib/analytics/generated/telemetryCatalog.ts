@@ -1,16 +1,16 @@
 // GENERATED FILE - DO NOT EDIT.
-// telemetry-integrity: sha256 ca187770749f76eb8537b2b1258b8af7a8badcec92b7a017f443b62132ce01d9
+// telemetry-integrity: sha256 01bdfff1f65d5bd8e7d2c76aac151d2aecd526ed768c644d4165cbf994febe37
 // Source of truth: OneHookBackend/packages/telemetry/src/catalog.ts
 // Regenerate: (OneHookBackend) npm run telemetry:generate && npm run telemetry:sync.
 // iOS / Android copies: pulled from onehook-api-client (telemetry/) by OneHookPlatform scripts/sync-api-specs.mjs.
-// Catalog version 1.38.0, hash 4f99e45d58c2ce7a.
+// Catalog version 1.38.0, hash 72848357e1d99dc1.
 //
 // HARD RULE: every user interaction MUST emit ui_interaction with an id from THIS file, and
 // ids are controlled by the backend. Read TELEMETRY_CONTRACT.txt (printed by every build).
 /* eslint-disable */
 
 export const TELEMETRY_CATALOG_VERSION = "1.38.0";
-export const TELEMETRY_CATALOG_HASH = "4f99e45d58c2ce7a";
+export const TELEMETRY_CATALOG_HASH = "72848357e1d99dc1";
 
 /** Every signal type the ingest accepts. */
 export const SignalType = {
@@ -324,6 +324,8 @@ export const UiElement = {
   ADMISSIONS_UPLOAD_RETRY: "admissions.upload_retry",
   ADMISSIONS_CLOSE: "admissions.close",
   ADMISSIONS_OPEN_SETTINGS: "admissions.open_settings",
+  ADMISSIONS_PROMPT_NEXT: "admissions.prompt_next",
+  ADMISSIONS_CHANGE_NUMBER: "admissions.change_number",
   ADMISSIONS_STATUS_REFRESH: "admissions_status.refresh",
   ADMISSIONS_STATUS_CONTINUE_INVITE: "admissions_status.continue_invite",
   ADMISSIONS_STATUS_WITHDRAW: "admissions_status.withdraw",
@@ -749,6 +751,8 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "admissions.upload_retry": { screen: "ADMISSIONS", kind: "button", actions: ["tap"], values: null, platforms: ["ios", "android"] },
   "admissions.close": { screen: "ADMISSIONS", kind: "button", actions: ["tap"], values: null, platforms: ["ios", "android"] },
   "admissions.open_settings": { screen: "ADMISSIONS", kind: "button", actions: ["tap"], values: null, platforms: ["ios", "android"] },
+  "admissions.prompt_next": { screen: "ADMISSIONS", kind: "button", actions: ["tap"], values: null, platforms: ["ios", "android"] },
+  "admissions.change_number": { screen: "ADMISSIONS", kind: "button", actions: ["tap"], values: ["link", "back"], platforms: ["ios", "android"] },
   "admissions_status.refresh": { screen: "ADMISSIONS_STATUS", kind: "button", actions: ["tap"], values: null, platforms: ["ios", "android"] },
   "admissions_status.continue_invite": { screen: "ADMISSIONS_STATUS", kind: "button", actions: ["tap"], values: null, platforms: ["ios", "android"] },
   "admissions_status.withdraw": { screen: "ADMISSIONS_STATUS", kind: "button", actions: ["tap"], values: null, platforms: ["ios", "android"] },
