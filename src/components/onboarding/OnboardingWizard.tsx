@@ -40,6 +40,7 @@ import { linkGoogleAccount } from '../../lib/social-link';
 import { NEW_PASSWORD_AUTOFILL } from '../../lib/password-autofill';
 import { AutofillUsernameField } from '../common/AutofillUsernameField';
 import { offerToSavePassword } from '../../lib/saved-password';
+import { passkeysFollowUsername } from '../../lib/remember-signed-in-account';
 
 type Step = OnboardingStep;
 
@@ -329,6 +330,8 @@ export function OnboardingWizard() {
     try {
       const res = await IdentityApi.updateUsername(value);
       const saved = normalizeUsername(res.username ?? value);
+      // Passkeys saved earlier are renamed now, not after the token next refreshes.
+      void passkeysFollowUsername(saved);
       setCurrentUsername(saved);
       setUsername(saved);
       setLastCheckedUsername(saved);

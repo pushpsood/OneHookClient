@@ -8,7 +8,8 @@
 import type { SignedInAccount } from './cognito-auth';
 import { getCognitoAuth } from './cognito-auth';
 import { maskPhone, recordSignIn, updateRememberedAccount, loadRememberedAccounts, type RememberedAccount } from './remembered-accounts';
-import { passkeyLabelForAccount, signalPasskeyUserDetails } from './passkey-user-details';
+import { passkeyLabel, signalPasskeyUserDetails } from './passkey-user-details';
+import { currentPasskeyLabel, type IdentityLookup } from './current-passkey-label';
 
 /** The parts of the Cognito service this needs (tests pass a fake). */
 export interface RememberAuth {
@@ -46,7 +47,8 @@ export async function capturePasskeyUserHandle(sub: string, auth: RememberAuth |
  */
 export async function rememberSignedInAccount(
   auth: RememberAuth | null = defaultAuth(),
-  now: number = Date.now()
+  now: number = Date.now(),
+  lookup?: IdentityLookup
 ): Promise<RememberedAccount | null> {
   if (!auth) return null;
   let account: SignedInAccount | null;
@@ -79,8 +81,28 @@ export async function rememberSignedInAccount(
     capturePasskeyUserHandle(account.sub, auth),
   ]);
   const userHandle = loadRememberedAccounts().find((a) => a.sub === account.sub)?.passkeyUserHandle;
-  void signalPasskeyUserDetails(userHandle, passkeyLabelForAccount(account));
+  // Named by the current username (Identity), never a stale one from the token.
+  void currentPasskeyLabel(account, lookup).then((label) => signalPasskeyUserDetails(userHandle, label));
   return entry;
+}
+
+/**
+ * The member chose a new username: rename the account's passkeys in the password manager now (WebAuthn
+ * Signal API), instead of after the next sign-in with a refreshed token. Never throws.
+ */
+export async function passkeysFollowUsername(
+  username: string,
+  auth: RememberAuth | null = defaultAuth()
+): Promise<void> {
+  if (!auth || !username.trim()) return;
+  try {
+    const account = await auth.getSignedInAccount();
+    if (!account) return;
+    const userHandle = loadRememberedAccounts().find((a) => a.sub === account.sub)?.passkeyUserHandle;
+    signalPasskeyUserDetails(userHandle, passkeyLabel({ username, maskedPhone: maskPhone(account.phoneNumber) }));
+  } catch {
+    /* best effort */
+  }
 }
 
 /** Passkeys were added or removed in settings: keep `hasPasskey` right for the account. */

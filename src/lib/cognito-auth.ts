@@ -20,7 +20,8 @@ import { requestAppleIdToken } from './apple-identity';
 import { appleRedirectUri, appleServicesId, googleClientId } from '../utils/env.config';
 import { resetSharedEncryptionState, secureHistoryKeyForSignOut } from './chat-encryption';
 import { userHandleFromCreationOptions } from './remembered-accounts';
-import { passkeyLabelForAccount, signalPasskeyUserDetails, withPasskeyUserLabel } from './passkey-user-details';
+import { signalPasskeyUserDetails, withPasskeyUserLabel } from './passkey-user-details';
+import { currentPasskeyLabel } from './current-passkey-label';
 
 interface CognitoConfig {
   userPoolId: string;
@@ -224,7 +225,8 @@ class CognitoAuthService {
    * opaque username (passkey-user-details.ts), and passkeys saved earlier are renamed to match.
    */
   async registerWebAuthn(): Promise<void> {
-    const label = passkeyLabelForAccount(await this.getSignedInAccount().catch(() => null));
+    // The CURRENT username (Identity), not the token's, which still has the old one after a change.
+    const label = await currentPasskeyLabel(await this.getSignedInAccount().catch(() => null));
     let userHandle: string | null = null;
     await withPasskeyUserLabel(label, () => associateWebAuthnCredential(), {
       onUserHandle: (handle) => {
