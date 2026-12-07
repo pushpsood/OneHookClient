@@ -1,16 +1,16 @@
 // GENERATED FILE - DO NOT EDIT.
-// telemetry-integrity: sha256 650388d5cf02d016ffa8cefdf4710961ae3037ecdf1e647eaed36ef5363433cf
+// telemetry-integrity: sha256 2eaca1e53d5aaa2ec15b6d895b75c2a19cf79cb2576d83017fdac3b6e6a2116c
 // Source of truth: OneHookBackend/packages/telemetry/src/catalog.ts
 // Regenerate: (OneHookBackend) npm run telemetry:generate && npm run telemetry:sync.
 // iOS / Android copies: pulled from onehook-api-client (telemetry/) by OneHookPlatform scripts/sync-api-specs.mjs.
-// Catalog version 1.40.0, hash 6845ed3d901f8b02.
+// Catalog version 1.40.0, hash 6e8acdb0840b04a9.
 //
 // HARD RULE: every user interaction MUST emit ui_interaction with an id from THIS file, and
 // ids are controlled by the backend. Read TELEMETRY_CONTRACT.txt (printed by every build).
 /* eslint-disable */
 
 export const TELEMETRY_CATALOG_VERSION = "1.40.0";
-export const TELEMETRY_CATALOG_HASH = "6845ed3d901f8b02";
+export const TELEMETRY_CATALOG_HASH = "6e8acdb0840b04a9";
 
 /** Every signal type the ingest accepts. */
 export const SignalType = {
@@ -329,6 +329,7 @@ export const UiElement = {
   ADMISSIONS_STATUS_REFRESH: "admissions_status.refresh",
   ADMISSIONS_STATUS_CONTINUE_INVITE: "admissions_status.continue_invite",
   ADMISSIONS_STATUS_WITHDRAW: "admissions_status.withdraw",
+  ADMISSIONS_STATUS_CHANGE_NUMBER: "admissions_status.change_number",
   ADMISSIONS_STATUS_TRAINING_OPT_OUT: "admissions_status.training_opt_out",
   ONBOARDING_NEXT: "onboarding.next",
   ONBOARDING_STEP_SKIP: "onboarding.step_skip",
@@ -758,6 +759,7 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "admissions_status.refresh": { screen: "ADMISSIONS_STATUS", kind: "button", actions: ["tap"], values: null, platforms: ["ios", "android"] },
   "admissions_status.continue_invite": { screen: "ADMISSIONS_STATUS", kind: "button", actions: ["tap"], values: null, platforms: ["ios", "android"] },
   "admissions_status.withdraw": { screen: "ADMISSIONS_STATUS", kind: "button", actions: ["tap"], values: null, platforms: ["ios", "android"] },
+  "admissions_status.change_number": { screen: "ADMISSIONS_STATUS", kind: "button", actions: ["tap"], values: null, platforms: ["ios", "android"] },
   "admissions_status.training_opt_out": { screen: "ADMISSIONS_STATUS", kind: "button", actions: ["tap"], values: null, platforms: ["ios", "android"] },
   "onboarding.next": { screen: "ONBOARDING", kind: "button", actions: ["submit"], values: ["basics", "photos", "media", "prompts", "details", "username", "password", "social", "recovery"], platforms: ["web", "ios", "android"] },
   "onboarding.step_skip": { screen: "ONBOARDING", kind: "button", actions: ["tap"], values: ["password", "social", "recovery"], platforms: ["web", "ios", "android"] },
