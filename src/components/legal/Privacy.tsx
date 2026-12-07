@@ -43,7 +43,7 @@ export function Privacy() {
             Privacy Policy
           </h1>
           <p className="text-lg opacity-60">
-            Last updated: December 1, 2026
+            Last updated: December 7, 2026
             <br />
             Effective from: May 23, 2026
           </p>
@@ -239,6 +239,16 @@ export function Privacy() {
                     Three everyday words we show you, chosen at random for each application, that we
                     ask you to say somewhere in your video.
                   </li>
+                  <li>
+                    To spot duplicate applications: an irreversible code made from your app&rsquo;s
+                    device identifier and from the network you applied from (never the identifier or
+                    your IP address itself), a fingerprint of your video file, and a fingerprint of
+                    your transcript.
+                  </li>
+                  <li>
+                    The type of your phone number (for example mobile, landline or internet-based),
+                    looked up when you apply.
+                  </li>
                   <li>The results of the automated checks described below.</li>
                   <li>Our reviewers&rsquo; decision and scores for your application.</li>
                   <li>
@@ -279,6 +289,14 @@ export function Privacy() {
                   <li>
                     <strong>Speaking time and upload timing:</strong> we check there is enough speech
                     in the video and that it was recorded around the time you applied.
+                  </li>
+                  <li>
+                    <strong>Duplicate applications:</strong> we compare the codes and fingerprints
+                    above with other recent applications, to notice the same device being used with
+                    several numbers, many applications from one network in a short time, the same
+                    video uploaded again, or nearly the same words as another application. We also
+                    note when a number is a landline or internet-based number rather than a mobile.
+                    This compares files, text and codes, never faces or voices.
                   </li>
                 </ul>
                 <p className="opacity-70 mt-2">
@@ -345,7 +363,9 @@ export function Privacy() {
                 <h4 className="font-bold mb-2">Decisions and reapplying</h4>
                 <p className="opacity-70">
                   If you are approved, we text you an invite code, valid for 14 days. If you are not
-                  approved, you can apply again after 6 months, and the app shows you the date.
+                  approved, you can apply again after 6 months, and the app shows you the date. The
+                  same applies if the uploaded file is not a recording made in our app (for example,
+                  the wrong length or format).
                 </p>
               </div>
               <div>
@@ -357,6 +377,11 @@ export function Privacy() {
                   </li>
                   <li>
                     Approved: the video and transcript are deleted 30 days after you use your invite.
+                  </li>
+                  <li>
+                    The codes and fingerprints used to spot duplicate applications are compared for
+                    180 days and then deleted automatically; the copies kept with your application
+                    are deleted with it.
                   </li>
                   <li>
                     Deleting your OneHook account deletes your application, video, transcript and
@@ -875,7 +900,7 @@ export function Privacy() {
           {/* Footer */}
           <div className="pt-8 mt-12 border-t border-border">
             <p className="text-sm opacity-50 text-center">
-              © 2026 OneHook. Your privacy is our priority. Last updated December 1, 2026.
+              © 2026 OneHook. Your privacy is our priority. Last updated December 7, 2026.
             </p>
           </div>
         </motion.div>
