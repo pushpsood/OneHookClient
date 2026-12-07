@@ -35,6 +35,9 @@ interface PrfExtensionResults {
   prf?: { results?: { first?: ArrayBuffer | Uint8Array } };
 }
 
+/** The relying party every OneHook passkey belongs to (also on subdomains such as www). */
+const RP_ID = 'onehook.club';
+
 function saltBytes(): Uint8Array {
   return new TextEncoder().encode(PRF_SALT_LABEL);
 }
@@ -110,6 +113,7 @@ export async function derivePasskeySecret(credentialId: string): Promise<Uint8Ar
     const assertion = (await navigator.credentials.get({
       publicKey: {
         challenge: challenge as unknown as ArrayBuffer,
+        rpId: RP_ID,
         allowCredentials: [
           { id: fromBase64Url(credentialId) as unknown as ArrayBuffer, type: 'public-key' },
         ],
@@ -140,6 +144,7 @@ export async function derivePasskeySecretWithId(): Promise<{
     const assertion = (await navigator.credentials.get({
       publicKey: {
         challenge: challenge as unknown as ArrayBuffer,
+        rpId: RP_ID,
         userVerification: 'required',
         extensions: { prf: { eval: { first: saltBytes() as unknown as ArrayBuffer } } },
       } as PublicKeyCredentialRequestOptions,
@@ -152,5 +157,87 @@ export async function derivePasskeySecretWithId(): Promise<{
     return { credentialId: toBase64Url(new Uint8Array(assertion.rawId)), secret };
   } catch {
     return null;
+  }
+}
+
+/** What one passkey prompt returned: which passkey, its PRF value, and the data stored in it. */
+export interface PasskeyRead {
+  credentialId: string;
+  secret: Uint8Array | null;
+  blob: Uint8Array | null;
+}
+
+function readBlob(assertion: PublicKeyCredential): Uint8Array | null {
+  const results = assertion.getClientExtensionResults() as { largeBlob?: { blob?: ArrayBuffer | Uint8Array } };
+  const blob = results?.largeBlob?.blob;
+  return blob ? toBytes(blob) : null;
+}
+
+/**
+ * One prompt for restoring history: lets the member pick a passkey (limited to `allowCredentialIds` when
+ * given) and returns the history key stored in it (largeBlob) and its PRF value, whichever it has.
+ * Null when the member cancelled or nothing could answer.
+ */
+export async function readPasskey(allowCredentialIds?: readonly string[]): Promise<PasskeyRead | null> {
+  if (typeof navigator === 'undefined' || !navigator.credentials?.get) return null;
+  const challenge = globalThis.crypto.getRandomValues(new Uint8Array(32));
+  try {
+    const assertion = (await navigator.credentials.get({
+      publicKey: {
+        challenge: challenge as unknown as ArrayBuffer,
+        rpId: RP_ID,
+        ...(allowCredentialIds && allowCredentialIds.length > 0
+          ? { allowCredentials: allowCredentialIds.map((id) => ({ id: fromBase64Url(id) as unknown as ArrayBuffer, type: 'public-key' as const })) }
+          : {}),
+        userVerification: 'required',
+        extensions: { prf: { eval: { first: saltBytes() as unknown as ArrayBuffer } }, largeBlob: { read: true } },
+      } as PublicKeyCredentialRequestOptions,
+    })) as PublicKeyCredential | null;
+    if (!assertion) return null;
+    return { credentialId: toBase64Url(new Uint8Array(assertion.rawId)), secret: readPrfSecret(assertion), blob: readBlob(assertion) };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * One prompt on a passkey just created (or about to be updated): stores `blob` in it (largeBlob write)
+ * and, in the same prompt, asks for its PRF value. `written` is false when the passkey can't store data
+ * (Google Password Manager) or the member cancelled.
+ */
+export async function writePasskey(
+  credentialId: string,
+  blob: Uint8Array
+): Promise<{ written: boolean; secret: Uint8Array | null }> {
+  if (typeof navigator === 'undefined' || !navigator.credentials?.get) return { written: false, secret: null };
+  const challenge = globalThis.crypto.getRandomValues(new Uint8Array(32));
+  const request = (extensions: Record<string, unknown>) =>
+    navigator.credentials.get({
+      publicKey: {
+        challenge: challenge as unknown as ArrayBuffer,
+        rpId: RP_ID,
+        allowCredentials: [{ id: fromBase64Url(credentialId) as unknown as ArrayBuffer, type: 'public-key' }],
+        userVerification: 'required',
+        extensions,
+      } as PublicKeyCredentialRequestOptions,
+    }) as Promise<PublicKeyCredential | null>;
+  try {
+    const assertion = await request({
+      prf: { eval: { first: saltBytes() as unknown as ArrayBuffer } },
+      largeBlob: { write: blob as unknown as ArrayBuffer },
+    });
+    if (!assertion) return { written: false, secret: null };
+    const written = (assertion.getClientExtensionResults() as { largeBlob?: { written?: boolean } }).largeBlob?.written === true;
+    return { written, secret: readPrfSecret(assertion) };
+  } catch (error) {
+    if ((error as { name?: string })?.name === 'NotAllowedError') return { written: false, secret: null };
+    // A browser that refuses the two extensions together: store the key alone.
+    try {
+      const assertion = await request({ largeBlob: { write: blob as unknown as ArrayBuffer } });
+      const written = (assertion?.getClientExtensionResults() as { largeBlob?: { written?: boolean } } | undefined)?.largeBlob?.written === true;
+      return { written, secret: null };
+    } catch {
+      return { written: false, secret: null };
+    }
   }
 }

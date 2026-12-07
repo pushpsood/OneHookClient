@@ -105,6 +105,13 @@ export function HistoryRecoveryModal({
 
           {phase === 'choosing' && (
             <div className="space-y-4">
+              {recovery.passkeyNote && recovery.passkeyNote !== 'cancelled' && (
+                <p className="text-xs leading-relaxed opacity-70" role="status">
+                  {recovery.passkeyNote === 'other-account'
+                    ? 'That passkey belongs to a different OneHook account. Restore from one of your devices instead.'
+                    : 'That passkey can’t restore your messages on this device yet. Restore once from one of your devices below; after that your passkey restores them here.'}
+                </p>
+              )}
               <span className="text-[9px] uppercase tracking-[0.25em] font-black opacity-60 block">
                 Choose a device to restore from
               </span>

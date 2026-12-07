@@ -118,7 +118,7 @@ describe('resetHistoryKey', () => {
 
     await new ChatEncryptionManager(USER).resetHistoryKey();
     expect(api.putHistoryWrap).toHaveBeenCalledWith(
-      expect.objectContaining({ epoch: 4, method: 'PRF', wrapId: 'cred-new', wrappedKey: expect.any(String) })
+      expect.objectContaining({ epoch: 4, method: 'PRF', wrapId: expect.stringMatching(/^cred-new~[A-Za-z0-9_-]{8}$/), wrappedKey: expect.any(String) })
     );
   });
 

@@ -68,7 +68,7 @@ describe('history-key unlock ladder wiring', () => {
     // user from fetching a second device unnecessarily.
     const recovery = sources.find((f) => f.path.endsWith('/hooks/use-key-recovery.ts'))!;
     expect(recovery.text).toContain('unlockHistoryKey');
-    expect(recovery.text).toContain('derivePasskeySecret');
+    expect(recovery.text).toContain('readPasskey');
   });
 
   it('caches account-level history state instead of refetching it per chat view', () => {

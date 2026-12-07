@@ -12,9 +12,10 @@ import {
   wrapToDeviceKey,
   wrapToSecret,
 } from './ahk-wrap';
-import { derivePasskeySecret, derivePasskeySecretWithId, isPrfSupported } from './passkey-prf';
+import { derivePasskeySecret, derivePasskeySecretWithId, isPrfSupported, writePasskey, type PasskeyRead } from './passkey-prf';
 import { openHistoryKeyFromPrf, sealHistoryKeyToPrf } from './history-key-prf';
 import { takeSignInPrf } from './sign-in-prf';
+import { credentialIdOfCopy, decodeHistoryKeyBlob, encodeHistoryKeyBlob, newPrfCopyId } from './history-key-blob';
 import {
   decryptV2,
   deviceTargetId,
@@ -379,8 +380,15 @@ export async function secureHistoryKeyForSignOut(userId: string, timeoutMs = 400
  * compared with the id Cognito lists for the same passkey, whichever base64 variant either side used.
  */
 export function normalizeCredentialId(id: string): string {
-  return id.trim().replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  // A PRF copy id is `<credentialId>~<suffix>` (history-key-blob.ts): it belongs to that passkey.
+  return credentialIdOfCopy(id.trim()).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
+
+/**
+ * Why the last passkey attempt in `unlockHistoryKey` did not restore history, for the restore window to
+ * explain before it offers the QR transfer. Null when no passkey was tried or it worked.
+ */
+export type PasskeyRestoreNote = 'other-account' | 'no-copy-here' | 'cancelled' | null;
 
 function isUsableV2Device(device: DeviceRecord): boolean {
   return !device.revoked && device.maxEnvelopeVersion >= 2 && Boolean(device.publicKey);
@@ -873,9 +881,19 @@ export class ChatEncryptionManager {
    * @param derivePrfSecret optional: given a credential id, returns that passkey's PRF output
    * @returns how the key was obtained, or why it could not be
    */
+  /** See `PasskeyRestoreNote`. */
+  lastPasskeyNote: PasskeyRestoreNote = null;
+
+  /**
+   * Walks the unlock ladder for the active epoch: this device's own key, a device wrap, the passkey used
+   * to sign in (the history key stored in it, then its PRF copies), and finally a passkey prompt
+   * (`readPasskey`, only where the member asked to restore). A device that ends up holding the key gives
+   * the passkey it used a PRF copy for this device's value when none opens, at no extra prompt.
+   */
   async unlockHistoryKey(
-    derivePrfSecret?: (credentialId: string) => Promise<Uint8Array | null>
+    readPasskey?: () => Promise<PasskeyRead | null>
   ): Promise<'already-held' | 'device-wrap' | 'prf' | 'unavailable'> {
+    this.lastPasskeyNote = null;
     const identity = await this.loadIdentity();
     if (!identity.deviceId || !identity.devicePrivateKey) return 'unavailable';
 
@@ -883,29 +901,18 @@ export class ChatEncryptionManager {
     const activeEpoch = state.activeEpoch;
     if (!activeEpoch) return 'unavailable';
 
-    // The passkey used to sign in, if it returned its PRF value then (sign-in-prf.ts).
+    // The passkey used to sign in, with what it returned in that prompt (sign-in-prf.ts).
     const fromSignIn = takeSignInPrf();
-    const sealSignInPasskey = async () => {
-      // A device that holds the key gives the sign-in passkey its own copy when it has none, so that
-      // passkey restores history on the next new device too. No prompt: its PRF value is in hand.
-      if (!fromSignIn) return;
-      const fresh = await this.historyStateFresh().catch(() => null);
-      const has = (fresh?.wraps ?? []).some((w) => w.method === 'PRF' && w.wrapId === fromSignIn.credentialId && w.wrappedKey);
-      if (has) return;
-      try {
-        await this.addPasskeyUnlock({ credentialId: fromSignIn.credentialId, secret: fromSignIn.secret });
-      } catch {
-        /* best effort: history is already readable here */
-      }
+    const keepSignInPasskey = async () => {
+      if (fromSignIn?.secret) await this.addPrfCopyIfMissing(fromSignIn.credentialId, fromSignIn.secret);
     };
 
     if (identity.historyPrivateKey && identity.historyEpoch === activeEpoch) {
-      await sealSignInPasskey();
+      await keepSignInPasskey();
       return 'already-held';
     }
 
     const wraps = state.wraps ?? [];
-
     const deviceWrap = wraps.find(
       (w) => w.method === 'DEVICE' && w.wrapId === identity.deviceId && w.wrappedKey
     );
@@ -917,42 +924,128 @@ export class ChatEncryptionManager {
         wrapId: identity.deviceId,
       });
       await this.adoptHistoryKey(pkcs8, activeEpoch, state);
-      await sealSignInPasskey();
+      await keepSignInPasskey();
       return 'device-wrap';
     }
 
-    const keyId = state.epochs.find((e) => e.epoch === activeEpoch)?.keyId;
-    const prfWraps = keyId ? wraps.filter((w) => w.method === 'PRF' && w.wrappedKey) : [];
+    // No prompt: what the sign-in passkey already returned.
+    if (fromSignIn && (await this.restoreFromPasskey(fromSignIn, state, activeEpoch))) return 'prf';
 
-    // Restore with the sign-in passkey's PRF value: no prompt at all.
-    if (fromSignIn && keyId) {
-      const wrap = prfWraps.find((w) => w.wrapId === fromSignIn.credentialId);
-      if (wrap?.wrappedKey) {
-        try {
-          const pkcs8 = await openHistoryKeyFromPrf(wrap.wrappedKey, keyId, fromSignIn.secret);
-          await this.adoptHistoryKey(pkcs8, activeEpoch, state);
-          return 'prf';
-        } catch {
-          // Fall through to the prompted rungs.
-        }
+    if (readPasskey) {
+      const read = await readPasskey();
+      if (!read) {
+        this.lastPasskeyNote = 'cancelled';
+        return 'unavailable';
       }
+      if (await this.restoreFromPasskey(read, state, activeEpoch)) return 'prf';
+      if (!this.lastPasskeyNote) this.lastPasskeyNote = 'no-copy-here';
     }
-
-    if (derivePrfSecret && keyId) {
-      for (const wrap of prfWraps) {
-        const secret = await derivePrfSecret(wrap.wrapId);
-        if (!secret) continue;
-        try {
-          const pkcs8 = await openHistoryKeyFromPrf(wrap.wrappedKey!, keyId, secret);
-          await this.adoptHistoryKey(pkcs8, activeEpoch, state);
-          return 'prf';
-        } catch {
-          // This passkey is not the one this wrap was sealed to; try the next.
-        }
-      }
-    }
-
     return 'unavailable';
+  }
+
+  /**
+   * Restores the active epoch's key from what one passkey prompt returned: first the key stored in the
+   * passkey (largeBlob), then any PRF copy of that passkey its PRF value opens. On success this device
+   * also gets a PRF copy for its own value, so the next sign-in here needs nothing else.
+   */
+  private async restoreFromPasskey(
+    read: { credentialId: string; secret?: Uint8Array | null; blob?: Uint8Array | null },
+    state: HistoryState,
+    activeEpoch: number
+  ): Promise<boolean> {
+    const keyId = state.epochs.find((e) => e.epoch === activeEpoch)?.keyId;
+    if (!keyId) return false;
+
+    const stored = decodeHistoryKeyBlob(read.blob);
+    if (stored) {
+      if (stored.userId !== this.userId) {
+        this.lastPasskeyNote = 'other-account';
+      } else if (stored.epoch === activeEpoch && stored.keyId === keyId) {
+        try {
+          await this.adoptHistoryKey(stored.pkcs8, activeEpoch, state);
+          if (read.secret) await this.addPrfCopyIfMissing(read.credentialId, read.secret);
+          return true;
+        } catch {
+          // Not this account's current key: fall through to the PRF copies.
+        }
+      }
+    }
+
+    if (read.secret) {
+      const target = normalizeCredentialId(read.credentialId);
+      const copies = (state.wraps ?? []).filter(
+        (w) => w.method === 'PRF' && w.epoch === activeEpoch && w.wrappedKey && normalizeCredentialId(w.wrapId) === target
+      );
+      for (const copy of copies) {
+        try {
+          const pkcs8 = await openHistoryKeyFromPrf(copy.wrappedKey!, keyId, read.secret);
+          await this.adoptHistoryKey(pkcs8, activeEpoch, state);
+          return true;
+        } catch {
+          // A copy made on another device (a different PRF value): try the next.
+        }
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Gives a passkey a PRF copy for THIS device's value when none of its copies opens with it. iCloud
+   * Keychain passkeys made by the iPhone app give a different PRF value on each device, so one passkey
+   * can need several copies. Best effort; needs this device to hold the active key.
+   */
+  async addPrfCopyIfMissing(credentialId: string, secret: Uint8Array): Promise<void> {
+    try {
+      const identity = await this.loadIdentity();
+      if (!identity.historyPrivateKeyPkcs8 || !identity.historyEpoch || !identity.historyKeyId) return;
+      const state = await this.historyStateFresh();
+      // A newer key exists elsewhere: this one is superseded and must not gain copies.
+      if ((state.activeEpoch ?? 0) > identity.historyEpoch) return;
+      const target = normalizeCredentialId(credentialId);
+      for (const copy of (state.wraps ?? []).filter(
+        (w) => w.method === 'PRF' && w.epoch === identity.historyEpoch && w.wrappedKey && normalizeCredentialId(w.wrapId) === target
+      )) {
+        try {
+          await openHistoryKeyFromPrf(copy.wrappedKey!, identity.historyKeyId, secret);
+          return; // this device's value already opens a copy
+        } catch {
+          /* made on another device */
+        }
+      }
+      await ChatApi.putHistoryWrap({
+        epoch: identity.historyEpoch,
+        method: 'PRF',
+        wrapId: newPrfCopyId(credentialId),
+        wrappedKey: await sealHistoryKeyToPrf(identity.historyPrivateKeyPkcs8, identity.historyKeyId, secret),
+      });
+      this.invalidateHistoryState();
+    } catch {
+      /* best effort: history is already readable here */
+    }
+  }
+
+  /**
+   * Stores the history key IN a passkey (largeBlob), straight after it is created or when the key
+   * changed, and in the same prompt gives it a PRF copy for this device. One prompt. Returns whether
+   * the key is now stored in the passkey; false for a passkey that can't store data (Google Password
+   * Manager), which then keeps only the PRF copy when it has a PRF value.
+   */
+  async storeKeyInPasskey(credentialId: string): Promise<boolean> {
+    const identity = await this.loadIdentity();
+    if (!identity.historyPrivateKeyPkcs8 || !identity.historyEpoch || !identity.historyKeyId) {
+      throw new Error('This device does not hold your history key, so it cannot store it in a passkey.');
+    }
+    const { written, secret } = await writePasskey(
+      credentialId,
+      encodeHistoryKeyBlob({
+        userId: this.userId,
+        epoch: identity.historyEpoch,
+        keyId: identity.historyKeyId,
+        pkcs8: identity.historyPrivateKeyPkcs8,
+      })
+    );
+    if (secret) await this.addPrfCopyIfMissing(credentialId, secret);
+    return written;
   }
 
   /**
@@ -1067,14 +1160,7 @@ export class ChatEncryptionManager {
     }
     if (!derived) return null;
 
-    const epoch = identity.historyEpoch;
-    await ChatApi.putHistoryWrap({
-      epoch,
-      method: 'PRF',
-      wrapId: derived.credentialId,
-      wrappedKey: await sealHistoryKeyToPrf(identity.historyPrivateKeyPkcs8, identity.historyKeyId, derived.secret),
-    });
-    this.invalidateHistoryState();
+    await this.addPrfCopyIfMissing(derived.credentialId, derived.secret);
     return derived.credentialId;
   }
 
@@ -1100,7 +1186,8 @@ export class ChatEncryptionManager {
       prf: prfWraps.length,
       device: wraps.filter((w) => w.method === 'DEVICE').length,
       prfSupportedHere: await isPrfSupported(),
-      prfWrapIds: prfWraps.map((w) => w.wrapId),
+      // One entry per passkey, however many per-device copies it holds.
+      prfWrapIds: [...new Set(prfWraps.map((w) => credentialIdOfCopy(w.wrapId)))],
     };
   }
 
@@ -1119,14 +1206,19 @@ export class ChatEncryptionManager {
     const activeEpoch = state.activeEpoch;
     if (!activeEpoch) return false;
     const target = normalizeCredentialId(credentialId);
-    const wrap = (state.wraps ?? []).find(
-      (w) => w.method === 'PRF' && normalizeCredentialId(w.wrapId) === target
+    // Every copy the passkey holds (one per device whose PRF value differs).
+    const copies = (state.wraps ?? []).filter(
+      (w) => w.method === 'PRF' && w.epoch === activeEpoch && normalizeCredentialId(w.wrapId) === target
     );
-    if (!wrap) return false;
+    if (copies.length === 0) return false;
     try {
-      await ChatApi.revokeHistoryWrap(activeEpoch, 'PRF', wrap.wrapId);
-    } catch (error) {
-      if ((error as { status?: number })?.status !== 404) throw error;
+      for (const copy of copies) {
+        try {
+          await ChatApi.revokeHistoryWrap(activeEpoch, 'PRF', copy.wrapId);
+        } catch (error) {
+          if ((error as { status?: number })?.status !== 404) throw error;
+        }
+      }
     } finally {
       this.invalidateHistoryState();
     }
@@ -1218,7 +1310,10 @@ export class ChatEncryptionManager {
     // A second holder straight away where possible, so the fresh epoch is not a single point of
     // failure the way the one it replaced was. Best effort: the device wrap above already stands.
     try {
-      await this.addPasskeyUnlock();
+      // The passkey picked for the PRF copy also gets the NEW key stored in it (largeBlob), replacing
+      // the old epoch's, so signing in with it on another Apple device restores the new history.
+      const credentialId = await this.addPasskeyUnlock();
+      if (credentialId) await this.storeKeyInPasskey(credentialId);
     } catch {
       /* PRF unavailable or declined; the device wrap above still stands */
     }

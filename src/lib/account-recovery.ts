@@ -7,9 +7,8 @@
  * this device for encrypted chat so it holds the history key it is about to wrap. Recovery is optional:
  * nothing here blocks sign-in, chat or device registration.
  */
-import { ChatEncryptionManager } from './chat-encryption';
+import { ChatEncryptionManager, normalizeCredentialId } from './chat-encryption';
 import { getCognitoAuth } from './cognito-auth';
-import { peekSignInPrf } from './sign-in-prf';
 
 export type RecoveryStatus = 'on' | 'not-set-up';
 
@@ -51,8 +50,14 @@ export function recoveryDepsFor(userId: string): RecoverySetupDeps {
     initialize: () => manager.initialize(),
     unlockMethods: () => manager.historyUnlockMethods(),
     registerPasskey: () => getCognitoAuth().registerWebAuthn(),
-    addPasskeyUnlock: (credentialId) =>
-      manager.addPasskeyUnlock(credentialId ? { credentialId, secret: peekSignInPrf(credentialId) } : undefined),
+    // The just-created passkey: store the history key in it (largeBlob) and give it a PRF copy, in one
+    // prompt. A passkey that can do neither (rare) is reported as not protected.
+    addPasskeyUnlock: async (credentialId) => {
+      if (!credentialId) return manager.addPasskeyUnlock(undefined);
+      if (await manager.storeKeyInPasskey(credentialId)) return credentialId;
+      const methods = await manager.historyUnlockMethods();
+      return methods.prfWrapIds.some((id) => normalizeCredentialId(id) === normalizeCredentialId(credentialId)) ? credentialId : null;
+    },
   };
 }
 

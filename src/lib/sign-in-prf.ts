@@ -1,6 +1,7 @@
 /**
- * Asks a passkey for its PRF value in the SAME prompt as signing in (or creating it), so one Face ID /
- * Touch ID both signs in and restores message history (history-key-prf.ts).
+ * Asks a passkey for the history key stored in it (largeBlob, history-key-blob.ts) and for its PRF value
+ * in the SAME prompt as signing in, and asks for largeBlob support when creating one, so one Face ID /
+ * Touch ID both signs in and restores message history.
  *
  * Amplify builds the WebAuthn requests itself, so `navigator.credentials.get` / `.create` are wrapped
  * for the duration of the call: the `prf` extension is added to the request and the result, when the
@@ -11,9 +12,12 @@
 import { PRF_SALT } from './history-key-prf';
 
 export interface CapturedPrf {
-  /** base64url credential id: the PRF wrap's `wrapId`. */
+  /** base64url credential id (a PRF copy's `wrapId` starts with it). */
   credentialId: string;
-  secret: Uint8Array;
+  /** The PRF value, when the passkey returned one. */
+  secret: Uint8Array | null;
+  /** The largeBlob the passkey holds, when it returned one (sign-in only). */
+  blob?: Uint8Array | null;
   at: number;
 }
 
@@ -37,29 +41,73 @@ export function peekSignInPrf(credentialId: string, now = Date.now()): Uint8Arra
   return captured && captured.credentialId === credentialId && now - captured.at <= MAX_AGE_MS ? captured.secret : null;
 }
 
+/** Whether the passkey created in the last `withPrfCapture` call can store data (largeBlob). */
+let lastCreatedLargeBlob: boolean | null = null;
+export function takeCreatedLargeBlobSupport(): boolean | null {
+  const v = lastCreatedLargeBlob;
+  lastCreatedLargeBlob = null;
+  return v;
+}
+
 export function toBase64Url(bytes: Uint8Array): string {
   let s = '';
   for (const b of bytes) s += String.fromCharCode(b);
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-function withPrf<T extends { extensions?: AuthenticationExtensionsClientInputs }>(publicKey: T | undefined): T | undefined {
+/** Sign-in: read the stored key and the PRF value. Creation: ask for largeBlob support and PRF. */
+function withPrf<T extends { extensions?: AuthenticationExtensionsClientInputs }>(
+  publicKey: T | undefined,
+  kind: 'get' | 'create'
+): T | undefined {
   if (!publicKey) return publicKey;
   const ext = (publicKey.extensions ?? {}) as Record<string, unknown>;
-  return { ...publicKey, extensions: { ...ext, prf: { eval: { first: PRF_SALT } } } } as T;
+  const added =
+    kind === 'get'
+      ? { prf: { eval: { first: PRF_SALT } }, largeBlob: { read: true } }
+      : { prf: { eval: { first: PRF_SALT } }, largeBlob: { support: 'preferred' } };
+  return { ...publicKey, extensions: { ...ext, ...added } } as T;
 }
 
-/** The PRF value an assertion or a new credential carries, if any. */
+const asBytes = (v: ArrayBuffer | Uint8Array | undefined | null): Uint8Array | null =>
+  v ? (v instanceof Uint8Array ? v : new Uint8Array(v)) : null;
+
+/**
+ * Hides the PRF value and the stored blob from whoever reads the credential next. Amplify serializes
+ * `getClientExtensionResults()` into the response it sends to Cognito; the PRF value and the history key
+ * must never leave this device, so only the other extension results are passed on.
+ */
+export function hideSecretExtensionResults(credential: Credential | null): void {
+  const pk = credential as PublicKeyCredential | null;
+  if (!pk || typeof pk.getClientExtensionResults !== 'function') return;
+  const original = pk.getClientExtensionResults.bind(pk);
+  try {
+    Object.defineProperty(pk, 'getClientExtensionResults', {
+      configurable: true,
+      value: () => {
+        const { prf: _prf, largeBlob: _largeBlob, ...rest } = original() as Record<string, unknown>;
+        return rest as AuthenticationExtensionsClientOutputs;
+      },
+    });
+  } catch {
+    /* a frozen credential: nothing we added is readable through JSON anyway (ArrayBuffers serialize to {}) */
+  }
+}
+
+/** The PRF value and stored blob an assertion or a new credential carries; null when it has neither. */
 export function prfFromCredential(credential: Credential | null): CapturedPrf | null {
   const pk = credential as PublicKeyCredential | null;
   if (!pk || typeof pk.getClientExtensionResults !== 'function' || !pk.rawId) return null;
   try {
-    const results = pk.getClientExtensionResults() as { prf?: { results?: { first?: ArrayBuffer | Uint8Array } } };
-    const first = results?.prf?.results?.first;
-    if (!first) return null;
-    const secret = first instanceof Uint8Array ? first : new Uint8Array(first);
-    if (secret.length < 32) return null;
-    return { credentialId: toBase64Url(new Uint8Array(pk.rawId)), secret, at: Date.now() };
+    const results = pk.getClientExtensionResults() as {
+      prf?: { results?: { first?: ArrayBuffer | Uint8Array } };
+      largeBlob?: { blob?: ArrayBuffer | Uint8Array };
+    };
+    const first = asBytes(results?.prf?.results?.first);
+    const secret = first && first.length >= 32 ? first : null;
+    const blob = asBytes(results?.largeBlob?.blob);
+    if (!secret && !blob) return null;
+    return { credentialId: toBase64Url(new Uint8Array(pk.rawId)), secret, blob, at: Date.now() };
   } catch {
     return null;
   }
@@ -82,19 +130,27 @@ export async function withPrfCapture<T>(
   const originalCreate = credentials.create;
   if (typeof originalGet === 'function') {
     credentials.get = async (options?: CredentialRequestOptions) => {
-      const result = await originalGet.call(credentials, options?.publicKey ? { ...options, publicKey: withPrf(options.publicKey) } : options);
+      const result = await originalGet.call(credentials, options?.publicKey ? { ...options, publicKey: withPrf(options.publicKey, 'get') } : options);
       const prf = prfFromCredential(result);
       if (prf) rememberSignInPrf(prf);
+      hideSecretExtensionResults(result);
       return result;
     };
   }
   if (typeof originalCreate === 'function') {
     credentials.create = async (options?: CredentialCreationOptions) => {
-      const result = await originalCreate.call(credentials, options?.publicKey ? { ...options, publicKey: withPrf(options.publicKey) } : options);
-      // Some authenticators return PRF at creation; then no second prompt is needed to seal it.
+      const result = await originalCreate.call(credentials, options?.publicKey ? { ...options, publicKey: withPrf(options.publicKey, 'create') } : options);
+      // Some authenticators return PRF at creation; then no second prompt is needed for the PRF copy.
       const prf = prfFromCredential(result);
       lastCreatedId = (result as PublicKeyCredential | null)?.rawId ? toBase64Url(new Uint8Array((result as PublicKeyCredential).rawId)) : null;
+      try {
+        const ext = (result as PublicKeyCredential | null)?.getClientExtensionResults?.() as { largeBlob?: { supported?: boolean } } | undefined;
+        lastCreatedLargeBlob = typeof ext?.largeBlob?.supported === 'boolean' ? ext.largeBlob.supported : null;
+      } catch {
+        lastCreatedLargeBlob = null;
+      }
       if (prf) rememberSignInPrf(prf);
+      hideSecretExtensionResults(result);
       return result;
     };
   }

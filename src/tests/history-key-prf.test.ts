@@ -62,4 +62,37 @@ describe('PRF in the sign-in prompt', () => {
     rememberSignInPrf({ credentialId: 'x', secret: new Uint8Array(32), at: 0 });
     expect(takeSignInPrf(10 * 60_000)).toBeNull();
   });
+
+  it('also reads the key stored in the passkey at sign-in, asks for storage at creation, and never passes either on', async () => {
+    let seenGet: CredentialRequestOptions | undefined;
+    let seenCreate: CredentialCreationOptions | undefined;
+    const blob = new TextEncoder().encode('stored');
+    const withBlob = {
+      rawId: new Uint8Array([4, 5]).buffer,
+      getClientExtensionResults: () => ({ prf: { results: { first: new Uint8Array(32).fill(3).buffer } }, largeBlob: { blob: blob.buffer }, credProps: { rk: true } }),
+    } as unknown as PublicKeyCredential;
+    const creds = {
+      get: async (o?: CredentialRequestOptions) => {
+        seenGet = o;
+        return withBlob;
+      },
+      create: async (o?: CredentialCreationOptions) => {
+        seenCreate = o;
+        return { rawId: new Uint8Array([6]).buffer, getClientExtensionResults: () => ({ largeBlob: { supported: true } }) } as unknown as PublicKeyCredential;
+      },
+    } as unknown as CredentialsContainer;
+    let passedOn: Record<string, unknown> | undefined;
+    await withPrfCapture(async () => {
+      const got = (await creds.get({ publicKey: { challenge: new Uint8Array(1) } })) as PublicKeyCredential;
+      passedOn = got.getClientExtensionResults() as Record<string, unknown>;
+      await creds.create({ publicKey: {} as PublicKeyCredentialCreationOptions });
+    }, creds);
+    expect(seenGet?.publicKey?.extensions).toMatchObject({ largeBlob: { read: true }, prf: { eval: {} } });
+    expect(seenCreate?.publicKey?.extensions).toMatchObject({ largeBlob: { support: 'preferred' } });
+    // What Amplify serializes for Cognito keeps credProps but not the PRF value or the stored key.
+    expect(passedOn).toEqual({ credProps: { rk: true } });
+    const taken = takeSignInPrf();
+    expect(taken?.credentialId).toBe('BAU');
+    expect(taken?.blob).toEqual(blob);
+  });
 });

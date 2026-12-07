@@ -1,4 +1,3 @@
-import { peekSignInPrf } from '../../lib/sign-in-prf';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Fingerprint, KeyRound, Loader, Trash2 } from 'lucide-react';
 import { getCognitoAuth } from '../../lib/cognito-auth';
@@ -112,15 +111,24 @@ export function PasskeysSection({ userId }: { userId?: string }) {
       // if this browser does not know it yet. Background, best effort.
       if (userId) void capturePasskeyUserHandle(userId);
 
-      // Also make it a way to restore message history. Best effort: PRF is missing on some platforms,
-      // and a browser that does not hold the history key cannot seal it.
+      // Also make it a way to restore message history: one more prompt stores the history key IN this
+      // passkey (largeBlob) and gives it a PRF copy, so signing in with it restores history on any Apple
+      // device. Best effort: a Google Password Manager passkey can't store data, and a browser that does
+      // not hold the history key has nothing to store.
       let unlockId: string | null = null;
-      if (manager) {
+      if (manager && createdId) {
         try {
-          // Sealed to THIS passkey (no picker): using it to sign in later restores history too.
-          unlockId = await manager.addPasskeyUnlock(
-            createdId ? { credentialId: createdId, secret: peekSignInPrf(createdId) } : undefined
-          );
+          const stored = await manager.storeKeyInPasskey(createdId);
+          const methods = stored ? null : await manager.historyUnlockMethods();
+          if (stored || methods?.prfWrapIds.some((id) => normalizeCredentialId(id) === normalizeCredentialId(createdId))) {
+            unlockId = createdId;
+          }
+        } catch {
+          /* sign-in still works with the passkey */
+        }
+      } else if (manager) {
+        try {
+          unlockId = await manager.addPasskeyUnlock(undefined);
         } catch {
           /* sign-in still works with the passkey */
         }

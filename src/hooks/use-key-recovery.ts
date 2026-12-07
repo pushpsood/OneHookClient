@@ -11,7 +11,8 @@ import {
   sealRecoveryBundle,
   type RecoverySessionBinding,
 } from '../lib/key-recovery';
-import { derivePasskeySecret } from '../lib/passkey-prf';
+import { readPasskey } from '../lib/passkey-prf';
+import type { PasskeyRestoreNote } from '../lib/chat-encryption';
 import { requireUserPresence, type UserPresenceResult } from '../lib/user-presence';
 import {
   recoveryCandidates,
@@ -61,6 +62,8 @@ export interface HistoryRecoveryState {
   expiresAt?: number;
   /** True once the wait has run long enough to suspect the other device is offline. */
   showOfflineHint: boolean;
+  /** Why the passkey didn't restore history here, shown above the device list (null: not tried, or worked). */
+  passkeyNote: PasskeyRestoreNote;
   error?: string;
   busy: boolean;
 }
@@ -81,6 +84,7 @@ export function useHistoryRecovery(userId: string | undefined, matchRefetch?: ()
   const [verificationCode, setVerificationCode] = useState<string | undefined>();
   const [expiresAt, setExpiresAt] = useState<number | undefined>();
   const [showOfflineHint, setShowOfflineHint] = useState(false);
+  const [passkeyNote, setPasskeyNote] = useState<PasskeyRestoreNote>(null);
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
 
@@ -102,6 +106,7 @@ export function useHistoryRecovery(userId: string | undefined, matchRefetch?: ()
     setVerificationCode(undefined);
     setExpiresAt(undefined);
     setShowOfflineHint(false);
+    setPasskeyNote(null);
     setError(undefined);
     setBusy(false);
   }, []);
@@ -122,9 +127,9 @@ export function useHistoryRecovery(userId: string | undefined, matchRefetch?: ()
       // Try the cheaper rungs before asking the user to fetch a second device. A device wrap opens the
       // key silently; PRF costs one biometric prompt, which is warranted here because the user has just
       // asked to restore. Only if both come up empty is the QR transfer worth their time.
-      const unlocked = await manager.unlockHistoryKey((credentialId) =>
-        derivePasskeySecret(credentialId)
-      );
+      // One passkey prompt: the history key stored in the passkey (largeBlob), or its PRF copy.
+      const unlocked = await manager.unlockHistoryKey(() => readPasskey());
+      setPasskeyNote(manager.lastPasskeyNote);
       if (unlocked !== 'unavailable') {
         setPhase('not-needed');
         matchRefetch?.();
@@ -339,6 +344,7 @@ export function useHistoryRecovery(userId: string | undefined, matchRefetch?: ()
     verificationCode,
     expiresAt,
     showOfflineHint,
+    passkeyNote,
     error,
     busy,
   };

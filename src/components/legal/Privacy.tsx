@@ -585,6 +585,18 @@ export function Privacy() {
                 </p>
               </div>
               <div>
+                <h4 className="font-bold mb-2">Restoring your messages on a new device</h4>
+                <p className="opacity-70">
+                  To let you read your earlier messages on another device, the key that opens them can
+                  be kept in places only you can unlock: your iCloud Keychain (on iPhone and iPad), your
+                  OneHook passkey itself (the passkey stores a copy, opened with Face ID, Touch ID or your
+                  device passcode, and synced end-to-end encrypted by your passkey provider), and
+                  encrypted copies on our servers that only your passkey or one of your devices can open.
+                  We cannot open any of them. Removing a passkey from your account deletes its copies on
+                  our servers.
+                </p>
+              </div>
+              <div>
                 <h4 className="font-bold mb-2">Data at Rest</h4>
                 <p className="opacity-70">
                   All data stored in our databases is encrypted using AES-256 encryption. Profile

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChatEncryptionManager } from '../lib/chat-encryption';
-import { derivePasskeySecret, isPrfSupported } from '../lib/passkey-prf';
+import { isPrfSupported, readPasskey } from '../lib/passkey-prf';
 
 /**
  * Runs the history-key unlock ladder once per signed-in session.
@@ -44,7 +44,7 @@ export function useHistoryUnlock(userId: string | undefined, promptForPasskey = 
 
         const usePrf = promptForPasskey && (await isPrfSupported());
         const result = await manager.unlockHistoryKey(
-          usePrf ? (credentialId) => derivePasskeySecret(credentialId) : undefined
+          usePrf ? () => readPasskey() : undefined
         );
         if (active) setOutcome(result);
       } catch {
