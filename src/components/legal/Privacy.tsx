@@ -397,7 +397,8 @@ export function Privacy() {
               <div>
                 <h4 className="font-bold mb-2">Withdrawing</h4>
                 <p className="opacity-70">
-                  You can withdraw your application in the app at any time. To stop your video being
+                  You can withdraw your application in the app at any time before a decision. If
+                  your video had already been uploaded, you can apply again after 60 days. To stop your video being
                   used for Admissions Assist, tap &ldquo;Stop using my video for Admissions
                   Assist&rdquo; on your application screen: we exclude your data from all future
                   training and delete the training records made from your application straight
