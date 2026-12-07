@@ -84,7 +84,12 @@ export function DeviceManagementCard() {
     // usually unlock with one biometric prompt via a synced passkey, or with a tap of approval from a
     // device that already has the key. Telling the user it is impossible would cost them their history
     // for no reason.
-    if (overview?.historyStatus === 'holding') {
+    // Until the registry answers nothing is known: saying "new messages only" here flashed the wrong status
+    // on a browser that holds the key, and showed the status without its restore action.
+    if (overview == null) {
+      return { title: 'Checking this browser…', text: '', tone: 'text-text-secondary' };
+    }
+    if (overview.historyStatus === 'holding') {
       return {
         title: 'This browser can read all your messages',
         text: 'It can open your earlier messages too, and can give your other devices access to them.',
@@ -96,7 +101,7 @@ export function DeviceManagementCard() {
       text: 'Messages that arrive from now on open here as usual. Messages sent before this browser was added are locked with a key it doesn’t have yet. That’s normal on a browser you’ve just signed in on. To read them here, restore with your passkey, or approve this device from a phone or browser that can already read them.',
       tone: 'text-amber-600',
     };
-  }, [overview?.historyStatus]);
+  }, [overview]);
 
   // Anything other than "holding" benefits from the unlock ladder, so the action is offered whenever
   // this device cannot read history. The modal itself gates every sub-case (already holding, nothing to
@@ -127,7 +132,7 @@ export function DeviceManagementCard() {
           <p className={`text-xs font-semibold ${historyLabel.tone}`} data-testid="history-status-title">
             {historyLabel.title}
           </p>
-          <p className="text-xs leading-relaxed text-text-secondary">{historyLabel.text}</p>
+          {historyLabel.text && <p className="text-xs leading-relaxed text-text-secondary">{historyLabel.text}</p>}
           {canRestoreHistory && (
             // Second entry point into the same flow the chat prompt opens. Users who notice missing
             // history often come looking here first, and a transfer started from settings behaves

@@ -467,20 +467,31 @@ describe('this browser’s history status', () => {
     enc.getDeviceOverview.mockResolvedValue({ devices: [], historyStatus: 'not-yet', currentDeviceId: 'd1' });
     render(wrap(<DeviceManagementCard />));
 
-    expect((await screen.findByTestId('history-status-title')).textContent).toBe(
-      'This browser can read new messages only, for now'
-    );
+    await waitFor(() => expect(screen.getByTestId('history-status-title').textContent).toBe('This browser can read new messages only, for now'));
     expect(screen.getByText(/locked with a key it doesn’t have yet/)).toBeTruthy();
     expect(screen.getByRole('button', { name: /Restore earlier messages/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /^Start over$/ }));
     expect(screen.getByRole('dialog', { name: /Start over with new encryption keys/ })).toBeTruthy();
   });
 
+  it('says nothing about the status until the registry answers, then shows it with its actions', async () => {
+    // Slow on purpose: CI once found the "new messages only" title before the restore button existed.
+    enc.getDeviceOverview.mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve({ devices: [], historyStatus: 'not-yet', currentDeviceId: 'd1' }), 50))
+    );
+    render(wrap(<DeviceManagementCard />));
+    expect(screen.getByTestId('history-status-title').textContent).toBe('Checking this browser…');
+    expect(screen.queryByRole('button', { name: /Restore earlier messages/ })).toBeNull();
+
+    await waitFor(() =>
+      expect(screen.getByTestId('history-status-title').textContent).toBe('This browser can read new messages only, for now')
+    );
+    expect(screen.getByRole('button', { name: /Restore earlier messages/ })).toBeTruthy();
+  });
+
   it('offers neither restore nor start over once this browser holds the key', async () => {
     render(wrap(<DeviceManagementCard />));
-    expect((await screen.findByTestId('history-status-title')).textContent).toBe(
-      'This browser can read all your messages'
-    );
+    await waitFor(() => expect(screen.getByTestId('history-status-title').textContent).toBe('This browser can read all your messages'));
     expect(screen.queryByRole('button', { name: /Restore earlier messages/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Start over$/ })).toBeNull();
   });
