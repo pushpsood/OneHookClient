@@ -367,6 +367,11 @@ export function Privacy() {
                   same applies if the uploaded file is not a recording made in our app (for example,
                   the wrong length or format).
                 </p>
+                <p className="opacity-70 mt-2">
+                  If you join OneHook another way while your application is open (for example, with
+                  an invite from a member), we close your application and link it to your new
+                  account, so it is deleted with your account. We don&rsquo;t text you about it.
+                </p>
               </div>
               <div>
                 <h4 className="font-bold mb-2">How long we keep it</h4>
@@ -384,8 +389,10 @@ export function Privacy() {
                     are deleted with it.
                   </li>
                   <li>
-                    Deleting your OneHook account deletes your application, video, transcript and
-                    the training records made from your application.
+                    Deleting your OneHook account deletes your application, video, transcript, the
+                    training records made from your application and the codes and fingerprints used
+                    to spot duplicate applications. That number can apply again after 30 days, so we
+                    keep an irreversible code of it for those 30 days and then delete it.
                   </li>
                   <li>
                     The training records derived from your application (transcript text,
