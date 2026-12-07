@@ -93,3 +93,12 @@ export const CHATBOT_DOMAINS = {
     },
   },
 } as const;
+
+/**
+ * The site's `Permissions-Policy` header (CloudFront). Each feature is allowed for the site's own
+ * origin only: the camera and microphone (calls, voice notes, the QR scanner), screen sharing (calls)
+ * and the location (chat location sharing, Discover distance). Never `()` for these: that switches the
+ * feature off for the site itself, and the browser then refuses it with "Permission denied" without
+ * asking the user.
+ */
+export const PERMISSIONS_POLICY = 'camera=(self), microphone=(self), display-capture=(self), geolocation=(self)';

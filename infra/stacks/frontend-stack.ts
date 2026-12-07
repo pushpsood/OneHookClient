@@ -29,7 +29,7 @@ import {
   RecordTarget,
 } from 'aws-cdk-lib/aws-route53';
 import { CloudFrontTarget } from 'aws-cdk-lib/aws-route53-targets';
-import { APP_LINK_SUBDOMAIN, APP_STORE_LINKS } from './constants.ts';
+import { APP_LINK_SUBDOMAIN, APP_STORE_LINKS, PERMISSIONS_POLICY } from './constants.ts';
 import { Construct } from 'constructs';
 import { join } from 'path';
 import { fileURLToPath } from 'url';
@@ -131,8 +131,12 @@ export class FrontendStack extends Stack {
         customHeaders: [
           { header: 'Cache-Control', value: 'no-cache', override: false },
           {
+            // The site's own pages may use the camera and microphone (calls, voice notes, the QR
+            // scanner), share the screen (calls) and read the location (location sharing, Discover).
+            // Embedded third-party frames may not. "()" here (the original value) switched them off
+            // for the site itself, so every web call failed with "Permission denied".
             header: 'Permissions-Policy',
-            value: 'geolocation=(), microphone=(), camera=()',
+            value: PERMISSIONS_POLICY,
             override: true,
           },
         ],

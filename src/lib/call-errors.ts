@@ -68,8 +68,38 @@ export function friendlyCallError(error: unknown): string {
   if (error instanceof GraphQLOperationError && error.errorType && ERROR_COPY[error.errorType]) {
     return ERROR_COPY[error.errorType];
   }
+  const media = mediaDeviceError(error);
+  if (media) return media;
   if (error instanceof Error && error.message) return error.message;
   return 'Something went wrong with the call. Please try again.';
+}
+
+/**
+ * The camera / microphone failures `getUserMedia` reports (a DOMException name), in words that say what
+ * to do. Never the browser's own text ("Permission denied"), which says neither which device nor how.
+ */
+export const MEDIA_DEVICE_COPY = {
+  blocked:
+    'OneHook can\u2019t use your camera or microphone. Allow both for onehook.club in your browser\u2019s site settings, then call again.',
+  missing: 'No camera or microphone was found. Connect one, then call again.',
+  busy: 'Your camera or microphone is being used by another app. Close it, then call again.',
+} as const;
+
+export function mediaDeviceError(error: unknown): string | null {
+  const name = (error as { name?: unknown } | null)?.name;
+  switch (name) {
+    case 'NotAllowedError':
+    case 'SecurityError':
+      return MEDIA_DEVICE_COPY.blocked;
+    case 'NotFoundError':
+    case 'OverconstrainedError':
+      return MEDIA_DEVICE_COPY.missing;
+    case 'NotReadableError':
+    case 'AbortError':
+      return MEDIA_DEVICE_COPY.busy;
+    default:
+      return null;
+  }
 }
 
 /** Friendly copy for how a call ended, for a toast or a timeline note. Returns null for a normal hangup. */
