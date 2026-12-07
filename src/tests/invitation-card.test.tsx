@@ -5,7 +5,15 @@ import { MemoryRouter } from 'react-router-dom';
 import { IdentityApi } from '../api/identity';
 import { SignupInAppNotice } from '../components/auth/SignupInAppNotice';
 import { InvitationCard, invitationCardSvg } from '../features/profile/InvitationCard';
-import { appRedeemLink, invitationLink, invitationMessage, isInviteCode, placesLine } from '../lib/invitation';
+import {
+  appRedeemLink,
+  invitationLink,
+  invitationMessage,
+  inviteUnavailableCopy,
+  inviteUnavailableReason,
+  isInviteCode,
+  placesLine,
+} from '../lib/invitation';
 
 const CODE = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcde';
 const content = { code: CODE, inviterName: 'Jamir', expiresAt: Math.floor(Date.UTC(2027, 0, 4) / 1000), maxUses: 3, usedCount: 1 };
@@ -69,16 +77,58 @@ describe('the shared invitation', () => {
     expect(screen.getByRole('link', { name: 'Claim my place in the app' }).getAttribute('href')).toBe(`onehook://redeem?code=${CODE}`);
   });
 
-  it('an expired invite says so and offers no claim', async () => {
-    vi.spyOn(IdentityApi, 'validateInvite').mockRejectedValue(new Error('Invite is no longer valid'));
+  /** Identity's 400 for an unusable invite, as the SDK throws it. */
+  const unusable = (code: string) =>
+    Object.assign(new Error('UnknownError'), { code, error: 'unusable', $metadata: { httpStatusCode: 400 } });
+
+  const openLink = (from = 'Jamir') =>
     render(
-      <MemoryRouter initialEntries={[`/redeem?code=${CODE}`]}>
+      <MemoryRouter initialEntries={[`/redeem?code=${CODE}${from ? `&from=${from}` : ''}`]}>
         <SignupInAppNotice />
       </MemoryRouter>
     );
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('expired or been used up'));
+
+  it.each([
+    ['INVITE_USED_UP', 'This invite has already been redeemed', 'Already redeemed', 'Every place on it has been claimed. Ask Jamir for a new invite.'],
+    ['INVITE_EXPIRED', 'This invite has expired', 'Expired', 'Invites work for a limited time. Ask Jamir for a new one.'],
+    ['INVITE_REVOKED', 'This invite is no longer active', 'No longer active', 'It was withdrawn. Ask Jamir for a new one.'],
+    ['INVITE_NOT_FOUND', 'This invite is no longer valid', 'No longer valid', 'It has expired or was withdrawn. Ask Jamir for a new one.'],
+  ])('%s: the invitation says so, and the claim button gives way to the status', async (code, title, badge, detail) => {
+    vi.spyOn(IdentityApi, 'validateInvite').mockRejectedValue(unusable(code));
+    openLink();
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(title));
+    expect(screen.getByRole('status').textContent).toBe(badge);
+    expect(screen.getByText(detail)).toBeTruthy();
+    expect(screen.getByText('Jamir invited you to OneHook.')).toBeTruthy();
+    expect(screen.getByText('Invitation unavailable')).toBeTruthy();
+    // Nothing to claim: no claim button, no code to copy, no "saved you a place", no places left.
     expect(screen.queryByRole('link', { name: 'Claim my place in the app' })).toBeNull();
-    expect(screen.getByText('A OneHook member saved you a place on OneHook.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /copy code/i })).toBeNull();
+    expect(screen.queryByText(/saved you a place/)).toBeNull();
+    expect(screen.queryByText(/open this link again/)).toBeNull();
+  });
+
+  it('without the sender\'s name it says who in general', async () => {
+    vi.spyOn(IdentityApi, 'validateInvite').mockRejectedValue(unusable('INVITE_EXPIRED'));
+    openLink('');
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Expired'));
+    expect(screen.getByText('Invites work for a limited time. Ask the member who invited you for a new one.')).toBeTruthy();
+    expect(screen.queryByText(/invited you to OneHook\./)).toBeNull();
+  });
+
+  it('while the invite is checked no claim button shows', () => {
+    vi.spyOn(IdentityApi, 'validateInvite').mockReturnValue(new Promise(() => {}) as never);
+    openLink();
+    expect(screen.getByRole('status').textContent).toContain('Checking your invite');
+    expect(screen.queryByRole('link', { name: 'Claim my place in the app' })).toBeNull();
+  });
+
+  it('when the invite cannot be checked (offline, a server fault) the claim stays: the app checks again', async () => {
+    vi.spyOn(IdentityApi, 'validateInvite').mockRejectedValue(new TypeError('Failed to fetch'));
+    openLink();
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Claim my place in the app' })).toBeTruthy());
+    expect(screen.getByText('Jamir saved you a place on OneHook.')).toBeTruthy();
+    expect(screen.queryByText('Invitation unavailable')).toBeNull();
   });
 
   it('without a code the page is the plain notice', () => {
@@ -88,5 +138,25 @@ describe('the shared invitation', () => {
       </MemoryRouter>
     );
     expect(screen.getByText('New accounts are created in the OneHook app')).toBeTruthy();
+  });
+});
+
+describe('an unusable invite code typed or pasted', () => {
+  it('maps every Identity code and nothing else', () => {
+    expect(inviteUnavailableReason('INVITE_USED_UP')).toBe('used_up');
+    expect(inviteUnavailableReason('INVITE_EXPIRED')).toBe('expired');
+    expect(inviteUnavailableReason('INVITE_REVOKED')).toBe('revoked');
+    expect(inviteUnavailableReason('INVITE_NOT_FOUND')).toBe('not_found');
+    expect(inviteUnavailableReason('BAD_REQUEST')).toBeNull();
+    expect(inviteUnavailableReason(undefined)).toBeNull();
+  });
+
+  it('an unknown typed code may be mistyped', () => {
+    expect(inviteUnavailableCopy('not_found', 'code')).toEqual({
+      badge: 'Not found',
+      title: 'We couldn\u2019t find this invite code',
+      detail: 'Check that you copied all of it (capitals matter), or ask the member who invited you for a new one.',
+    });
+    expect(inviteUnavailableCopy('used_up', 'code').title).toBe('This invite has already been redeemed');
   });
 });

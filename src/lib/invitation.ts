@@ -96,3 +96,73 @@ export async function svgToPng(svg: string, width = 1080, height = 1350): Promis
     URL.revokeObjectURL(url);
   }
 }
+
+/**
+ * Why an invite cannot admit anyone: Identity's 400 `code` on ValidateInvite / RegisterPhone
+ * (docs/invites.md in OneHookBackend). The same words as the apps (iOS `InviteUnavailable`).
+ */
+export type InviteUnavailableReason = 'not_found' | 'expired' | 'used_up' | 'revoked';
+
+const UNAVAILABLE_CODES: Record<string, InviteUnavailableReason> = {
+  INVITE_NOT_FOUND: 'not_found',
+  INVITE_EXPIRED: 'expired',
+  INVITE_USED_UP: 'used_up',
+  INVITE_REVOKED: 'revoked',
+};
+
+/** The reason for an error `code`, or null when the error is not about the invite (network, server). */
+export function inviteUnavailableReason(code: string | undefined): InviteUnavailableReason | null {
+  return (code && UNAVAILABLE_CODES[code]) || null;
+}
+
+export interface InviteUnavailableCopy {
+  /** The short status that takes the claim button's place ("Already redeemed"). */
+  badge: string;
+  title: string;
+  detail: string;
+}
+
+/**
+ * What to tell the person. `source`: `link` (they opened a shared invitation: an unknown code there is
+ * one that expired and was removed) or `code` (they typed or pasted it: it may be mistyped).
+ * `inviter`: who sent it, when known.
+ */
+export function inviteUnavailableCopy(
+  reason: InviteUnavailableReason,
+  source: 'link' | 'code',
+  inviter?: string
+): InviteUnavailableCopy {
+  const who = inviter?.trim() || 'the member who invited you';
+  switch (reason) {
+    case 'used_up':
+      return {
+        badge: 'Already redeemed',
+        title: 'This invite has already been redeemed',
+        detail: `Every place on it has been claimed. Ask ${who} for a new invite.`,
+      };
+    case 'expired':
+      return {
+        badge: 'Expired',
+        title: 'This invite has expired',
+        detail: `Invites work for a limited time. Ask ${who} for a new one.`,
+      };
+    case 'revoked':
+      return {
+        badge: 'No longer active',
+        title: 'This invite is no longer active',
+        detail: `It was withdrawn. Ask ${who} for a new one.`,
+      };
+    case 'not_found':
+      return source === 'link'
+        ? {
+            badge: 'No longer valid',
+            title: 'This invite is no longer valid',
+            detail: `It has expired or was withdrawn. Ask ${who} for a new one.`,
+          }
+        : {
+            badge: 'Not found',
+            title: 'We couldn\u2019t find this invite code',
+            detail: 'Check that you copied all of it (capitals matter), or ask the member who invited you for a new one.',
+          };
+  }
+}

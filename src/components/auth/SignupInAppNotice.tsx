@@ -1,9 +1,18 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Copy, Gift, ShieldCheck, Sparkles } from 'lucide-react';
+import { AlertCircle, Copy, Gift, Loader, ShieldCheck, Sparkles } from 'lucide-react';
 import { IdentityApi } from '../../api/identity';
-import { INVITATION_FEATURES, appRedeemLink, isInviteCode, placesLine } from '../../lib/invitation';
+import {
+  INVITATION_FEATURES,
+  appRedeemLink,
+  inviteUnavailableCopy,
+  inviteUnavailableReason,
+  isInviteCode,
+  placesLine,
+  type InviteUnavailableReason,
+} from '../../lib/invitation';
+import { errorCode } from '../../lib/api-errors';
 import { APP_STORE_LINKS, guessPlatform } from '../../config/signup.config';
 import { AppleIcon, AndroidIcon } from '../common/BrandIcons';
 import { SiteHeader } from '../common/SiteHeader';
@@ -40,25 +49,34 @@ export function SignupInAppNotice() {
   const code = isInviteCode(rawCode) ? rawCode : null;
   const from = (params.get('from') ?? '').trim().slice(0, 40);
   const [places, setPlaces] = useState<string | null>(null);
-  const [invalid, setInvalid] = useState(false);
+  // `checking` until Identity answers, so a used or expired invite never flashes a claim button;
+  // `unverified` when it could not be asked (offline, a server fault): the app checks it again.
+  const [check, setCheck] = useState<'checking' | 'valid' | 'unverified' | InviteUnavailableReason>('checking');
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!code) return;
     let cancelled = false;
+    setCheck('checking');
     IdentityApi.validateInvite(code)
       .then((res) => {
+        if (cancelled) return;
         const r = res as { usedCount?: number; maxUses?: number };
-        if (!cancelled && typeof r.maxUses === 'number') {
+        if (typeof r.maxUses === 'number') {
           setPlaces(r.maxUses >= 2_147_483_647 ? 'Open to everyone, for a limited time' : placesLine({ maxUses: r.maxUses, usedCount: r.usedCount ?? 0 }));
         }
+        setCheck('valid');
       })
-      .catch(() => {
-        if (!cancelled) setInvalid(true);
+      .catch((err: unknown) => {
+        if (!cancelled) setCheck(inviteUnavailableReason(errorCode(err)) ?? 'unverified');
       });
     return () => {
       cancelled = true;
     };
   }, [code]);
+  const unavailable =
+    check === 'checking' || check === 'valid' || check === 'unverified'
+      ? null
+      : inviteUnavailableCopy(check, 'link', from);
 
   const primaryClass =
     'w-full py-4 bg-accent text-white text-xs font-black uppercase tracking-[0.3em] rounded hover:opacity-90 transition-opacity flex items-center justify-center gap-2';
@@ -105,7 +123,33 @@ export function SignupInAppNotice() {
           animate={{ opacity: 1, y: 0 }}
           className="w-full max-w-md"
         >
-          {code ? (
+          {code && unavailable ? (
+            <section
+              aria-labelledby="invitation-title"
+              className="mb-8 rounded-3xl p-8 text-center space-y-5 border"
+              style={{ background: '#0e0b10', borderColor: 'rgba(250,242,230,0.18)', color: '#faf2e6' }}
+            >
+              <p className="text-[10px] font-black uppercase tracking-[0.3em] opacity-60">
+                <AlertCircle className="inline w-3.5 h-3.5 mr-1 -mt-0.5" aria-hidden="true" /> Invitation unavailable
+              </p>
+              <h1 id="invitation-title" className="text-3xl font-serif font-bold">
+                {unavailable.title}
+              </h1>
+              {from ? (
+                <p className="font-serif italic" style={{ color: '#e8c77a' }}>
+                  {from} invited you to OneHook.
+                </p>
+              ) : null}
+              <p
+                role="status"
+                className="w-full py-4 rounded-xl text-xs font-black uppercase tracking-[0.3em]"
+                style={{ background: 'rgba(250,242,230,0.08)', border: '1px solid rgba(250,242,230,0.22)', color: 'rgba(250,242,230,0.75)' }}
+              >
+                {unavailable.badge}
+              </p>
+              <p className="text-sm opacity-80">{unavailable.detail}</p>
+            </section>
+          ) : code ? (
             <section
               aria-labelledby="invitation-title"
               className="mb-8 rounded-3xl p-8 text-center space-y-5 border"
@@ -120,11 +164,7 @@ export function SignupInAppNotice() {
               <p className="font-serif italic" style={{ color: '#e8c77a' }}>
                 {from || 'A OneHook member'} saved you a place on OneHook.
               </p>
-              {invalid ? (
-                <p role="alert" className="text-xs opacity-80">
-                  This invite has expired or been used up. Ask {from || 'your friend'} for a new one.
-                </p>
-              ) : places ? (
+              {places ? (
                 <p className="text-xs font-bold" style={{ color: '#e8c77a' }}>
                   <Sparkles className="inline w-3.5 h-3.5 mr-1 -mt-0.5" aria-hidden="true" />
                   {places}. Claim it before it&rsquo;s gone.
@@ -157,7 +197,15 @@ export function SignupInAppNotice() {
                   <Copy className="w-3.5 h-3.5" aria-hidden="true" /> {copied ? 'Copied' : 'Copy code'}
                 </button>
               </div>
-              {!invalid ? (
+              {check === 'checking' ? (
+                <p
+                  role="status"
+                  className="flex items-center justify-center gap-2 w-full py-4 rounded-xl text-xs font-black uppercase tracking-[0.3em] opacity-70"
+                  style={{ border: '1px solid rgba(232,199,122,0.45)', color: '#e8c77a' }}
+                >
+                  <Loader className="w-4 h-4 animate-spin" aria-hidden="true" /> Checking your invite
+                </p>
+              ) : (
                 <a
                   href={appRedeemLink(code)}
                   {...trackProps(UiElement.LANDING_OPEN_IN_APP)}
@@ -166,7 +214,7 @@ export function SignupInAppNotice() {
                 >
                   Claim my place in the app
                 </a>
-              ) : null}
+              )}
               <p className="text-[11px] opacity-60">
                 Don&rsquo;t have the app yet? Get it below, then open this link again or paste the code.
               </p>

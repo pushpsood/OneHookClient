@@ -11,6 +11,8 @@ import { ROUTE_SEO } from '../../config/seo-routes';
 import { SOCIALS } from '../common/socials';
 import { WEB_SIGNUP_ENABLED } from '../../config/signup.config';
 import { SignupInAppNotice } from './SignupInAppNotice';
+import { errorCode } from '../../lib/api-errors';
+import { inviteUnavailableCopy, inviteUnavailableReason } from '../../lib/invitation';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
 
 type Step = 'invite' | 'phone' | 'otp';
@@ -36,6 +38,14 @@ export function RedeemInvite() {
       {WEB_SIGNUP_ENABLED ? <RedeemInviteFlow /> : <SignupInAppNotice />}
     </>
   );
+}
+
+/** An unusable invite's message (`INVITE_*` codes), or null for any other error. */
+function inviteErrorMessage(err: unknown): string | null {
+  const reason = inviteUnavailableReason(errorCode(err));
+  if (!reason) return null;
+  const copy = inviteUnavailableCopy(reason, 'code');
+  return `${copy.title}. ${copy.detail}`;
 }
 
 function RedeemInviteFlow() {
@@ -72,7 +82,7 @@ function RedeemInviteFlow() {
       showToast('Invite valid! Verify your phone to continue.', 'success');
       setStep('phone');
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Invalid or expired invite code';
+      const message = inviteErrorMessage(err) ?? (err instanceof Error ? err.message : 'Invalid or expired invite code');
       setError(message);
       showToast(message, 'error');
     } finally {
@@ -140,7 +150,7 @@ function RedeemInviteFlow() {
       showToast('Account created! Please sign in to continue.', 'success');
       navigate('/login', { replace: true });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Registration failed. Please try again.';
+      const message = inviteErrorMessage(err) ?? (err instanceof Error ? err.message : 'Registration failed. Please try again.');
       setError(message);
       showToast(message, 'error');
     } finally {
