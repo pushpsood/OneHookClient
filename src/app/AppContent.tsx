@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { Lock } from 'lucide-react';
@@ -31,6 +31,8 @@ import { MATCHING_INTRO_COPY, MatchingIntroView } from '../features/matching/Mat
 import { KeyRecoveryResponder } from '../components/chat/KeyRecoveryResponder';
 import { MrOneHookProSheet } from '../components/chat/MrOneHookProSheet';
 import { useHistoryUnlock } from '../hooks/use-history-unlock';
+import { HistoryRecoveryModal } from '../components/chat/HistoryRecoveryModal';
+import { ChatEncryptionManager } from '../lib/chat-encryption';
 import { startAnalytics, stopAnalytics, trackScreenView, trackHookedStateView, APP_TAB_SCREEN, HookedStateAction, UiElement, trackProps } from '../lib/analytics/analytics';
 import { appTabsFor, canDiscover, defaultTabFor, isMatchingOn, resolveTab, type AppTab } from '../lib/app-mode';
 import { ownAvatar } from '../lib/profile-model';
@@ -85,7 +87,24 @@ export function AppContent() {
     setAppState((tab) => resolveTab(tab, userState));
   }, [userState?.matching.status, userState?.matchingTabHidden]);
 
-  useHistoryUnlock(currentUser?.id);
+  const historyUnlock = useHistoryUnlock(currentUser?.id);
+  // At sign-in: when nothing silent opened the history key (no device copy, and the sign-in passkey
+  // gave no usable value), offer to restore straight away, once per session. The modal tries the
+  // passkey first, then the existing QR transfer.
+  const [restoreOfferOpen, setRestoreOfferOpen] = useState(false);
+  const restoreOffered = useRef(false);
+  useEffect(() => {
+    if (!historyUnlock.needsUserAction || restoreOffered.current || !currentUser?.id) return;
+    restoreOffered.current = true;
+    // Only when something could restore it: a passkey copy, or another device holding the key. A new
+    // account (nothing to restore) never sees this.
+    void new ChatEncryptionManager(currentUser.id)
+      .historyUnlockMethods()
+      .then((m) => {
+        if (m.prf + m.escrow + m.device > 0) setRestoreOfferOpen(true);
+      })
+      .catch(() => undefined);
+  }, [historyUnlock.needsUserAction, currentUser?.id]);
   const {
     profile,
     loading: profileLoading,
@@ -645,6 +664,8 @@ export function AppContent() {
       </div>
 
       {/* Modern Instagram Sliding Search Drawer (searches the discovery deck, so matching only) */}
+      <HistoryRecoveryModal userId={currentUser?.id} open={restoreOfferOpen} onClose={() => setRestoreOfferOpen(false)} />
+
       {matchingOn && (
         <SearchDrawer
           isOpen={isSearchOpen}

@@ -1,3 +1,4 @@
+import { peekSignInPrf } from '../../lib/sign-in-prf';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Fingerprint, KeyRound, Loader, Trash2 } from 'lucide-react';
 import { getCognitoAuth } from '../../lib/cognito-auth';
@@ -90,8 +91,9 @@ export function PasskeysSection({ userId }: { userId?: string }) {
 
   const addPasskey = () =>
     run('add', async () => {
+      let createdId: string | null = null;
       try {
-        await getCognitoAuth().registerWebAuthn();
+        createdId = await getCognitoAuth().registerWebAuthn();
       } catch (err) {
         const failure = describePasskeyAddError(err);
         showToast(failure.message, failure.kind === 'cancelled' ? 'info' : 'error');
@@ -115,7 +117,10 @@ export function PasskeysSection({ userId }: { userId?: string }) {
       let unlockId: string | null = null;
       if (manager) {
         try {
-          unlockId = await manager.addPasskeyUnlock();
+          // Sealed to THIS passkey (no picker): using it to sign in later restores history too.
+          unlockId = await manager.addPasskeyUnlock(
+            createdId ? { credentialId: createdId, secret: peekSignInPrf(createdId) } : undefined
+          );
         } catch {
           /* sign-in still works with the passkey */
         }

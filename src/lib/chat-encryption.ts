@@ -12,7 +12,9 @@ import {
   wrapToDeviceKey,
   wrapToSecret,
 } from './ahk-wrap';
-import { derivePasskeySecretWithId, isPrfSupported } from './passkey-prf';
+import { derivePasskeySecret, derivePasskeySecretWithId, isPrfSupported } from './passkey-prf';
+import { openHistoryKeyFromPrf, sealHistoryKeyToPrf } from './history-key-prf';
+import { takeSignInPrf } from './sign-in-prf';
 import {
   decryptV2,
   deviceTargetId,
@@ -881,7 +883,24 @@ export class ChatEncryptionManager {
     const activeEpoch = state.activeEpoch;
     if (!activeEpoch) return 'unavailable';
 
+    // The passkey used to sign in, if it returned its PRF value then (sign-in-prf.ts).
+    const fromSignIn = takeSignInPrf();
+    const sealSignInPasskey = async () => {
+      // A device that holds the key gives the sign-in passkey its own copy when it has none, so that
+      // passkey restores history on the next new device too. No prompt: its PRF value is in hand.
+      if (!fromSignIn) return;
+      const fresh = await this.historyStateFresh().catch(() => null);
+      const has = (fresh?.wraps ?? []).some((w) => w.method === 'PRF' && w.wrapId === fromSignIn.credentialId && w.wrappedKey);
+      if (has) return;
+      try {
+        await this.addPasskeyUnlock({ credentialId: fromSignIn.credentialId, secret: fromSignIn.secret });
+      } catch {
+        /* best effort: history is already readable here */
+      }
+    };
+
     if (identity.historyPrivateKey && identity.historyEpoch === activeEpoch) {
+      await sealSignInPasskey();
       return 'already-held';
     }
 
@@ -898,20 +917,33 @@ export class ChatEncryptionManager {
         wrapId: identity.deviceId,
       });
       await this.adoptHistoryKey(pkcs8, activeEpoch, state);
+      await sealSignInPasskey();
       return 'device-wrap';
     }
 
-    if (derivePrfSecret) {
-      for (const wrap of wraps.filter((w) => w.method === 'PRF' && w.wrappedKey)) {
+    const keyId = state.epochs.find((e) => e.epoch === activeEpoch)?.keyId;
+    const prfWraps = keyId ? wraps.filter((w) => w.method === 'PRF' && w.wrappedKey) : [];
+
+    // Restore with the sign-in passkey's PRF value: no prompt at all.
+    if (fromSignIn && keyId) {
+      const wrap = prfWraps.find((w) => w.wrapId === fromSignIn.credentialId);
+      if (wrap?.wrappedKey) {
+        try {
+          const pkcs8 = await openHistoryKeyFromPrf(wrap.wrappedKey, keyId, fromSignIn.secret);
+          await this.adoptHistoryKey(pkcs8, activeEpoch, state);
+          return 'prf';
+        } catch {
+          // Fall through to the prompted rungs.
+        }
+      }
+    }
+
+    if (derivePrfSecret && keyId) {
+      for (const wrap of prfWraps) {
         const secret = await derivePrfSecret(wrap.wrapId);
         if (!secret) continue;
         try {
-          const pkcs8 = await unwrapWithSecret(wrap.wrappedKey!, secret, {
-            userId: this.userId,
-            epoch: activeEpoch,
-            method: 'PRF',
-            wrapId: wrap.wrapId,
-          });
+          const pkcs8 = await openHistoryKeyFromPrf(wrap.wrappedKey!, keyId, secret);
           await this.adoptHistoryKey(pkcs8, activeEpoch, state);
           return 'prf';
         } catch {
@@ -1015,14 +1047,24 @@ export class ChatEncryptionManager {
    * PRF is unavailable — an ordinary outcome on Windows 10, Firefox-on-Android and Chrome-profile
    * authenticators, where the caller keeps QR as the available path.
    */
-  async addPasskeyUnlock(): Promise<string | null> {
+  async addPasskeyUnlock(
+    known?: { credentialId: string; secret?: Uint8Array | null }
+  ): Promise<string | null> {
     const identity = await this.loadIdentity();
-    if (!identity.historyPrivateKeyPkcs8 || !identity.historyEpoch) {
+    if (!identity.historyPrivateKeyPkcs8 || !identity.historyEpoch || !identity.historyKeyId) {
       throw new Error('This device does not hold your history key, so it cannot add a passkey unlock.');
     }
     if (!(await isPrfSupported())) return null;
 
-    const derived = await derivePasskeySecretWithId();
+    // A known passkey (just created, or just used to sign in): seal to THAT one, prompting only if its
+    // PRF value isn't already in hand. Otherwise let the member pick one.
+    let derived: { credentialId: string; secret: Uint8Array } | null = null;
+    if (known?.credentialId) {
+      const secret = known.secret ?? (await derivePasskeySecret(known.credentialId));
+      derived = secret ? { credentialId: known.credentialId, secret } : null;
+    } else {
+      derived = await derivePasskeySecretWithId();
+    }
     if (!derived) return null;
 
     const epoch = identity.historyEpoch;
@@ -1030,12 +1072,7 @@ export class ChatEncryptionManager {
       epoch,
       method: 'PRF',
       wrapId: derived.credentialId,
-      wrappedKey: await wrapToSecret(identity.historyPrivateKeyPkcs8, derived.secret, {
-        userId: this.userId,
-        epoch,
-        method: 'PRF',
-        wrapId: derived.credentialId,
-      }),
+      wrappedKey: await sealHistoryKeyToPrf(identity.historyPrivateKeyPkcs8, identity.historyKeyId, derived.secret),
     });
     this.invalidateHistoryState();
     return derived.credentialId;

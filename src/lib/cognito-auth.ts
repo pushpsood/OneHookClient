@@ -1,3 +1,4 @@
+import { takeCreatedCredentialId, withPrfCapture } from './sign-in-prf';
 import { Amplify } from 'aws-amplify';
 import {
   signIn,
@@ -224,16 +225,20 @@ class CognitoAuthService {
    * password manager saves it under the member's username and masked phone instead of Cognito's
    * opaque username (passkey-user-details.ts), and passkeys saved earlier are renamed to match.
    */
-  async registerWebAuthn(): Promise<void> {
+  /** Registers a passkey; resolves with its credential id (base64url) when the browser reports it. */
+  async registerWebAuthn(): Promise<string | null> {
     // The CURRENT username (Identity), not the token's, which still has the old one after a change.
     const label = await currentPasskeyLabel(await this.getSignedInAccount().catch(() => null));
     let userHandle: string | null = null;
-    await withPasskeyUserLabel(label, () => associateWebAuthnCredential(), {
-      onUserHandle: (handle) => {
-        userHandle = handle;
-      },
-    });
+    await withPrfCapture(() =>
+      withPasskeyUserLabel(label, () => associateWebAuthnCredential(), {
+        onUserHandle: (handle) => {
+          userHandle = handle;
+        },
+      })
+    );
     void signalPasskeyUserDetails(userHandle, label);
+    return takeCreatedCredentialId();
   }
 
   /**
@@ -337,13 +342,16 @@ class CognitoAuthService {
    * Sign in using a Cognito-managed WebAuthn passkey via USER_AUTH (`WEB_AUTHN` challenge).
    */
   async loginWithPasskey(identifier: string): Promise<any> {
-    return signIn({
-      username: identifier,
-      options: {
-        authFlowType: 'USER_AUTH',
-        preferredChallenge: 'WEB_AUTHN',
-      },
-    });
+    // The same prompt also asks the passkey for its PRF value, so history unlocks right after sign-in.
+    return withPrfCapture(() =>
+      signIn({
+        username: identifier,
+        options: {
+          authFlowType: 'USER_AUTH',
+          preferredChallenge: 'WEB_AUTHN',
+        },
+      })
+    );
   }
 
   /**

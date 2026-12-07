@@ -9,6 +9,7 @@
  */
 import { ChatEncryptionManager } from './chat-encryption';
 import { getCognitoAuth } from './cognito-auth';
+import { peekSignInPrf } from './sign-in-prf';
 
 export type RecoveryStatus = 'on' | 'not-set-up';
 
@@ -36,9 +37,12 @@ export interface RecoverySetupDeps {
   initialize(): Promise<void>;
   unlockMethods(): Promise<{ prf: number; escrow: number; prfSupportedHere: boolean }>;
   /** Creates a passkey (Cognito WebAuthn registration). Throws when the member cancels. */
-  registerPasskey(): Promise<void>;
-  /** Seals the history key to a passkey's PRF output; null when the passkey can't do PRF or was cancelled. */
-  addPasskeyUnlock(): Promise<string | null>;
+  registerPasskey(): Promise<string | null>;
+  /**
+   * Seals the history key to a passkey's PRF output (the given, just-created passkey when known); null
+   * when the passkey can't do PRF or was cancelled.
+   */
+  addPasskeyUnlock(credentialId?: string | null): Promise<string | null>;
 }
 
 export function recoveryDepsFor(userId: string): RecoverySetupDeps {
@@ -47,7 +51,8 @@ export function recoveryDepsFor(userId: string): RecoverySetupDeps {
     initialize: () => manager.initialize(),
     unlockMethods: () => manager.historyUnlockMethods(),
     registerPasskey: () => getCognitoAuth().registerWebAuthn(),
-    addPasskeyUnlock: () => manager.addPasskeyUnlock(),
+    addPasskeyUnlock: (credentialId) =>
+      manager.addPasskeyUnlock(credentialId ? { credentialId, secret: peekSignInPrf(credentialId) } : undefined),
   };
 }
 
@@ -81,15 +86,16 @@ export async function setUpAccountRecovery(deps: RecoverySetupDeps): Promise<Rec
     return { kind: 'error', message: RECOVERY_COPY.failed };
   }
 
+  let createdId: string | null = null;
   try {
-    await deps.registerPasskey();
+    createdId = await deps.registerPasskey();
   } catch (err) {
     if (isCancelError(err)) return { kind: 'cancelled' };
     return { kind: 'error', message: err instanceof Error && err.message ? err.message : RECOVERY_COPY.failed };
   }
 
   try {
-    return (await deps.addPasskeyUnlock()) ? { kind: 'protected' } : { kind: 'cancelled' };
+    return (await deps.addPasskeyUnlock(createdId)) ? { kind: 'protected' } : { kind: 'cancelled' };
   } catch {
     return { kind: 'error', message: RECOVERY_COPY.failed };
   }

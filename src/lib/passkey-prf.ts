@@ -27,7 +27,8 @@
  */
 
 /** Fixed salt. Same passkey plus same salt yields the same bytes, which is what makes unlock work. */
-const PRF_SALT_LABEL = 'onehook-history-key-v1';
+// Shared with iOS and Android (history-key-prf.ts): the same passkey derives the same bytes everywhere.
+const PRF_SALT_LABEL = 'onehook-ahk-prf-v1';
 
 /** WebAuthn PRF results, absent when the authenticator did not evaluate the extension. */
 interface PrfExtensionResults {
