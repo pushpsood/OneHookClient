@@ -15,6 +15,8 @@ import {
 /** Two taps / clicks this close in time (ms) and space (px) are a double-tap: back to fit. */
 const DOUBLE_TAP_MS = 300;
 const DOUBLE_TAP_SLOP_PX = 30;
+/** The click that ends a pan / pinch arrives right after it; one later than this is a new tap. */
+const GESTURE_CLICK_MS = 600;
 /** A wheel / key / trackpad zoom counts as ended after this long without another step. */
 const ZOOM_SETTLE_MS = 250;
 
@@ -69,8 +71,14 @@ export function useVideoZoom({
   const gesture = useRef<Gesture | null>(null);
   const lastTap = useRef<{ at: number; x: number; y: number } | null>(null);
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** Set when a press was a pan / pinch, so the trailing click does not toggle the controls. */
-  const swallowClick = useRef(false);
+  /**
+   * When a press that was a pan / pinch ended, so ITS trailing click does not toggle the controls.
+   * A touch pinch often has no trailing click: a click long after the gesture is a new tap.
+   */
+  const swallowClickAt = useRef<number | null>(null);
+  const markGestureEnded = () => {
+    swallowClickAt.current = Date.now();
+  };
 
   const setZoom = useCallback((next: ZoomState) => {
     zoomRef.current = next;
@@ -197,7 +205,7 @@ export function useVideoZoom({
   const onPointerDown = (e: PointerEvent<HTMLElement>) => {
     if (!enabled) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    swallowClick.current = false;
+    swallowClickAt.current = null;
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const pts = [...pointers.current.values()];
     if (pts.length === 2) {
@@ -234,10 +242,11 @@ export function useVideoZoom({
       setZoom(panBy(zoomed, mid.x - g.startMid.x, mid.y - g.startMid.y));
       return;
     }
-    if (!g.downAt || !g.last || !isZoomed(zoomRef.current)) return;
+    if (!g.downAt || !g.last) return;
     if (!g.moved && isTapGesture(e.clientX - g.downAt.x, e.clientY - g.downAt.y)) return;
+    // A drag is never a tap, zoomed or not: its trailing click must not toggle the controls.
     g.moved = true;
-    setZoom(panBy(zoomRef.current, e.clientX - g.last.x, e.clientY - g.last.y));
+    if (isZoomed(zoomRef.current)) setZoom(panBy(zoomRef.current, e.clientX - g.last.x, e.clientY - g.last.y));
     g.last = { x: e.clientX, y: e.clientY };
   };
 
@@ -250,14 +259,14 @@ export function useVideoZoom({
       if (pointers.current.size < 2) {
         gesture.current = null;
         pointers.current.clear();
-        swallowClick.current = true;
+        markGestureEnded();
         endZoomGesture();
       }
       return;
     }
     gesture.current = null;
     if (g.moved) {
-      swallowClick.current = true;
+      markGestureEnded();
       return;
     }
     // A tap: two in a row put a zoomed picture back to fit.
@@ -281,9 +290,9 @@ export function useVideoZoom({
 
   /** True (and consumed) when the click only ended a pan / pinch. */
   const consumeGestureClick = () => {
-    const swallow = swallowClick.current;
-    swallowClick.current = false;
-    return swallow;
+    const at = swallowClickAt.current;
+    swallowClickAt.current = null;
+    return at !== null && Date.now() - at < GESTURE_CLICK_MS;
   };
 
   return {

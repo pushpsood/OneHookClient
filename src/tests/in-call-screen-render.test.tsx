@@ -161,9 +161,12 @@ describe('InCallScreen — controls', () => {
     expect(html).toMatch(/class="w-12 h-12[^"]*"[^>]*aria-label="Hang up"/);
   });
 
-  it('the stage tap is exempted with the controls-toggle telemetry reason', () => {
-    const stage = openingTag(render().html, 'call-stage');
-    expect(stage).toMatch(/data-track-exempt="duplicate: [^"]*call\.controls_toggle/);
+  it('the surface click (controls toggle) and the stage zoom gestures carry their telemetry exemptions', () => {
+    const { html } = render();
+    // A click anywhere on the surface toggles the controls (round 4, §4): exempt as a duplicate of
+    // the call.controls_toggle trackUi; the stage's pointer handlers are the zoom gesture.
+    expect(openingTag(html, 'call-surface')).toMatch(/data-track-exempt="duplicate: [^"]*call\.controls_toggle/);
+    expect(openingTag(html, 'call-stage')).toMatch(/data-track-exempt="gesture: [^"]*call\.video_zoom/);
   });
 
   it('voice calls are unchanged: no small window, in-flow controls', () => {

@@ -36,8 +36,16 @@ export interface CallEligibilityController {
  * on demand, stops once unlocked, and fails open on any error — the server still enforces the rule in
  * `startCall`. `enabled` is false for surfaces with no real peer (e.g. Mr.OneHook), where it stays
  * unlocked and makes no requests.
+ *
+ * `bothMessaged` is the conversation's own evidence (`bothHaveMessaged` from lib/call-eligibility over its messages): the
+ * moment it turns true the buttons unlock, in the same render, without waiting for the server, and
+ * they stay unlocked whatever an older check answers later.
  */
-export function useCallEligibility(matchId: string, enabled: boolean): CallEligibilityController {
+export function useCallEligibility(
+  matchId: string,
+  enabled: boolean,
+  bothMessaged = false
+): CallEligibilityController {
   const [state, setState] = useState<CallEligibilityState>(DEFAULT_ELIGIBILITY);
   const trackerRef = useRef<CallEligibilityTracker | null>(null);
 
@@ -61,10 +69,16 @@ export function useCallEligibility(matchId: string, enabled: boolean): CallEligi
     };
   }, [matchId, enabled]);
 
+  // The conversation shows a message from each side: unlock the tracker (no more checks, no relock).
+  useEffect(() => {
+    if (enabled && bothMessaged) trackerRef.current?.noteBothMessaged();
+  }, [enabled, bothMessaged, matchId]);
+
   const recheck = useCallback(() => trackerRef.current?.recheck(), []);
 
   return {
-    locked: !state.allowed,
+    // Instant: the evidence unlocks in this very render, before the tracker's state change lands.
+    locked: !state.allowed && !(enabled && bothMessaged),
     lockMessage: callLockMessage(state),
     reason: state.reason,
     recheck,

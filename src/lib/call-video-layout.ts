@@ -262,39 +262,54 @@ function boxAt(position: Point, layout: PipLayout): Rect {
   return { x: position.x, y: position.y, width: layout.pipWidth, height: layout.pipHeight };
 }
 
+/** Other windows on screen: none, one, or several (the minimized call has up to three boxes). */
+export type AvoidRects = Rect | readonly Rect[] | null | undefined;
+
+function avoidList(avoid: AvoidRects): readonly Rect[] {
+  if (!avoid) return [];
+  return (Array.isArray(avoid) ? (avoid as readonly Rect[]) : [avoid as Rect]).filter((r) => r.width > 0 && r.height > 0);
+}
+
+/** True when `rect` overlaps any of `avoid`. */
+export function overlapsAny(rect: Rect, avoid: AvoidRects): boolean {
+  return avoidList(avoid).some((a) => rectsOverlap(rect, a));
+}
+
 /**
- * The spot closest to `position` where the window does not overlap `avoid`: just beside, above or
- * below it, one margin away, kept inside the area. Null when no such spot fits.
+ * The spot closest to `position` where the window overlaps none of `avoid`: just beside, above or
+ * below one of them, one margin away, kept inside the area. Null when no such spot fits.
  */
-function clearOf(position: Point, layout: PipLayout, avoid: Rect): Point | null {
+function clearOf(position: Point, layout: PipLayout, avoid: readonly Rect[]): Point | null {
   const gap = layout.margin;
-  const candidates: Point[] = [
-    { x: avoid.x - gap - layout.pipWidth, y: position.y },
-    { x: avoid.x + avoid.width + gap, y: position.y },
-    { x: position.x, y: avoid.y - gap - layout.pipHeight },
-    { x: position.x, y: avoid.y + avoid.height + gap },
-  ];
   let best: Point | null = null;
   let bestDistance = Number.POSITIVE_INFINITY;
-  for (const c of candidates) {
-    const p = clampPipPosition(c, layout);
-    if (rectsOverlap(boxAt(p, layout), avoid)) continue;
-    const distance = (p.x - position.x) ** 2 + (p.y - position.y) ** 2;
-    if (distance < bestDistance) {
-      best = p;
-      bestDistance = distance;
+  for (const a of avoid) {
+    const candidates: Point[] = [
+      { x: a.x - gap - layout.pipWidth, y: position.y },
+      { x: a.x + a.width + gap, y: position.y },
+      { x: position.x, y: a.y - gap - layout.pipHeight },
+      { x: position.x, y: a.y + a.height + gap },
+    ];
+    for (const c of candidates) {
+      const p = clampPipPosition(c, layout);
+      if (overlapsAny(boxAt(p, layout), avoid)) continue;
+      const distance = (p.x - position.x) ** 2 + (p.y - position.y) ** 2;
+      if (distance < bestDistance) {
+        best = p;
+        bestDistance = distance;
+      }
     }
   }
   return best;
 }
 
-/** The corner nearest to `position` whose spot does not overlap `avoid`, or null. */
-function nearestFreeCorner(position: Point, layout: PipLayout, avoid: Rect): PipCorner | null {
+/** The corner nearest to `position` whose spot overlaps none of `avoid`, or null. */
+function nearestFreeCorner(position: Point, layout: PipLayout, avoid: readonly Rect[]): PipCorner | null {
   let best: PipCorner | null = null;
   let bestDistance = Number.POSITIVE_INFINITY;
   for (const corner of PIP_CORNERS) {
     const p = pipCornerPosition(corner, layout);
-    if (rectsOverlap(boxAt(p, layout), avoid)) continue;
+    if (overlapsAny(boxAt(p, layout), avoid)) continue;
     const distance = (p.x - position.x) ** 2 + (p.y - position.y) ** 2;
     if (distance < bestDistance) {
       best = corner;
@@ -305,19 +320,20 @@ function nearestFreeCorner(position: Point, layout: PipLayout, avoid: Rect): Pip
 }
 
 /**
- * {@link settlePlacement} with a second window on screen (§4, §5): a window released over the other
- * one moves to the nearest clear spot beside it, and it never snaps into a corner the other window
+ * {@link settlePlacement} with other windows on screen (§4, §5): a window released over another one
+ * moves to the nearest clear spot beside it, and it never snaps into a corner another window
  * occupies. Without `avoid` it is exactly {@link settlePlacement}.
  */
 export function settlePlacementAvoiding(
   position: Point,
   layout: PipLayout,
-  avoid: Rect | null,
+  avoidRects: AvoidRects,
   snap: number = PIP_SNAP_DISTANCE
 ): PipPlacement {
-  if (!avoid) return settlePlacement(position, layout, snap);
+  const avoid = avoidList(avoidRects);
+  if (avoid.length === 0) return settlePlacement(position, layout, snap);
   let dropped = clampPipPosition(position, layout);
-  if (rectsOverlap(boxAt(dropped, layout), avoid)) {
+  if (overlapsAny(boxAt(dropped, layout), avoid)) {
     const beside = clearOf(dropped, layout, avoid);
     if (beside) {
       dropped = beside;
@@ -329,7 +345,7 @@ export function settlePlacementAvoiding(
   let best: { corner: PipCorner; distance: number } | null = null;
   for (const corner of PIP_CORNERS) {
     const p = pipCornerPosition(corner, layout);
-    if (rectsOverlap(boxAt(p, layout), avoid)) continue;
+    if (overlapsAny(boxAt(p, layout), avoid)) continue;
     const dx = Math.abs(p.x - dropped.x);
     const dy = Math.abs(p.y - dropped.y);
     if (dx > snap || dy > snap) continue;
@@ -340,16 +356,24 @@ export function settlePlacementAvoiding(
 }
 
 /**
- * Where a window with `placement` is drawn while another window sits at `avoid` (the screen got
- * smaller, or the other window took that corner first): its own spot if that is clear, else the
- * nearest clear corner, else the nearest clear spot beside the other window.
+ * Where a window at `position` is drawn while other windows sit at `avoid`: there if that is clear,
+ * else the nearest clear corner, else the nearest clear spot beside another window.
  */
-export function placementPositionAvoiding(placement: PipPlacement, layout: PipLayout, avoid: Rect | null): Point {
-  const p = placementPosition(placement, layout);
-  if (!avoid || !rectsOverlap(boxAt(p, layout), avoid)) return p;
-  const corner = nearestFreeCorner(p, layout, avoid);
+export function positionAvoiding(position: Point, layout: PipLayout, avoidRects: AvoidRects): Point {
+  const avoid = avoidList(avoidRects);
+  if (avoid.length === 0 || !overlapsAny(boxAt(position, layout), avoid)) return position;
+  const corner = nearestFreeCorner(position, layout, avoid);
   if (corner) return pipCornerPosition(corner, layout);
-  return clearOf(p, layout, avoid) ?? p;
+  return clearOf(position, layout, avoid) ?? position;
+}
+
+/**
+ * Where a window with `placement` is drawn while other windows sit at `avoid` (the screen got
+ * smaller, or another window took that corner first): its own spot if that is clear, else the
+ * nearest clear corner, else the nearest clear spot beside another window.
+ */
+export function placementPositionAvoiding(placement: PipPlacement, layout: PipLayout, avoid: AvoidRects): Point {
+  return positionAvoiding(placementPosition(placement, layout), layout, avoid);
 }
 
 /**
@@ -388,6 +412,37 @@ export function stackedWindowPosition(anchor: Rect, layout: PipLayout): Point {
   if (below <= bottom) return clampPipPosition({ x, y: below }, layout);
   const besideX = onRightHalf ? anchor.x - gap - layout.pipWidth : anchor.x + anchor.width + gap;
   return clampPipPosition({ x: besideX, y: anchor.y + anchor.height - layout.pipHeight }, layout);
+}
+
+/**
+ * Minimized while the other person shares their screen (round 4, §1): the shared screen is the
+ * primary box (with the controls) and the two camera boxes, theirs and mine, start TOGETHER as one
+ * row stacked on it ({@link stackedWindowPosition} for the whole row): side by side, one margin
+ * apart, theirs on the leading side and mine on the trailing side (screen order flips in RTL),
+ * resting on the edge nearest the primary box. `sizes` are the boxes still stacked, in that order
+ * (one when the other was moved or is hidden). Returns their top-left positions, inside the area.
+ */
+export function stackedRowPositions(
+  anchor: Rect,
+  sizes: readonly Size[],
+  area: Omit<PipLayout, 'pipWidth' | 'pipHeight'>
+): Point[] {
+  if (sizes.length === 0) return [];
+  const gap = area.margin;
+  const rowWidth = sizes.reduce((sum, sz) => sum + sz.width, 0) + gap * (sizes.length - 1);
+  const rowHeight = Math.max(...sizes.map((sz) => sz.height));
+  const rowLayout: PipLayout = { ...area, pipWidth: rowWidth, pipHeight: rowHeight };
+  const row = stackedWindowPosition(anchor, rowLayout);
+  const above = row.y + rowHeight <= anchor.y;
+  const ordered = area.rtl ? [...sizes.keys()].reverse() : [...sizes.keys()];
+  const out: Point[] = new Array(sizes.length);
+  let x = row.x;
+  for (const i of ordered) {
+    const sz = sizes[i];
+    out[i] = { x, y: above ? row.y + rowHeight - sz.height : row.y };
+    x += sz.width + gap;
+  }
+  return out;
 }
 
 // ── The visible call area: the main picture is never under the controls or the top strip (§1) ──
@@ -674,6 +729,123 @@ export function assignFeeds<S>(input: {
   return big === 'peer' ? { main: peer, pip: mine } : { main: self, pip: peer };
 }
 
+// ── Resizable floating windows (round 4, §2) ─────────────────────────────────────────────────────
+
+/** A floating window starts at its default size (the smallest) and grows up to this many times it. */
+export const WINDOW_SCALE_MIN = 1;
+export const WINDOW_SCALE_MAX = 2.5;
+
+/** Which floating window was resized: the `call.window_resize` values. */
+export type ResizedWindow = 'self' | 'peer' | 'screen';
+
+/**
+ * A window's size at `scale`: its video part (`base`, the default size) grows, keeping the video's
+ * shape; `chrome` (the minimized controls under the video) keeps its size. `minWidth` is the
+ * window's floor width (the minimized box is never narrower than its controls).
+ */
+export function scaledWindowSize(base: Size, scale: number, chrome: Size = { width: 0, height: 0 }, minWidth = 0): Size {
+  return {
+    width: Math.max(minWidth, Math.round(base.width * scale) + chrome.width),
+    height: Math.round(base.height * scale) + chrome.height,
+  };
+}
+
+/** The room a window may fill: the placement area inside its insets, minus a margin on every side. */
+export function windowRoom(area: Omit<PipLayout, 'pipWidth' | 'pipHeight'>): Size {
+  return {
+    width: Math.max(0, area.stageWidth - (area.leftInset ?? 0) - (area.rightInset ?? 0) - 2 * area.margin),
+    height: Math.max(0, area.stageHeight - area.topInset - area.bottomInset - 2 * area.margin),
+  };
+}
+
+/**
+ * The largest scale for a window: {@link WINDOW_SCALE_MAX}, but never bigger than the room (the
+ * visible area minus margins). Never below {@link WINDOW_SCALE_MIN}: the default size always shows.
+ */
+export function maxWindowScale(base: Size, room: Size, chrome: Size = { width: 0, height: 0 }): number {
+  if (!(base.width > 0) || !(base.height > 0)) return WINDOW_SCALE_MIN;
+  const fit = Math.min((room.width - chrome.width) / base.width, (room.height - chrome.height) / base.height);
+  return clamp(Number.isFinite(fit) ? fit : WINDOW_SCALE_MIN, WINDOW_SCALE_MIN, WINDOW_SCALE_MAX);
+}
+
+/** `scale` kept between the default size and {@link maxWindowScale}. */
+export function clampWindowScale(scale: number, base: Size, room: Size, chrome?: Size): number {
+  const s = Number.isFinite(scale) ? scale : WINDOW_SCALE_MIN;
+  return clamp(s, WINDOW_SCALE_MIN, maxWindowScale(base, room, chrome));
+}
+
+/** A window corner in screen terms (not leading / trailing). */
+export type ScreenSide = { right: boolean; bottom: boolean };
+
+/**
+ * The window corner that stays put while it is resized: the one facing the screen corner the
+ * window sits nearest to, so a window in a corner grows out of it and a dropped one grows away from
+ * the nearest edges. The resize handle sits on the opposite corner.
+ */
+export function resizeAnchor(rect: Rect, area: Omit<PipLayout, 'pipWidth' | 'pipHeight'>): ScreenSide {
+  const left = area.leftInset ?? 0;
+  const right = area.stageWidth - (area.rightInset ?? 0);
+  const centreX = rect.x + rect.width / 2;
+  const centreY = rect.y + rect.height / 2;
+  return {
+    right: centreX - left > right - centreX,
+    bottom: centreY - area.topInset > area.stageHeight - area.bottomInset - centreY,
+  };
+}
+
+/** Top-left of a window of `size` that keeps `from`'s `anchor` corner where it is. */
+export function resizeAround(from: Rect, size: Size, anchor: ScreenSide): Point {
+  return {
+    x: anchor.right ? from.x + from.width - size.width : from.x,
+    y: anchor.bottom ? from.y + from.height - size.height : from.y,
+  };
+}
+
+/**
+ * Where a resized window settles once the gesture ends: at `scale` (clamped to the room) where
+ * `positionAt(size)` puts it (its corner, or its anchored spot), unless that overlaps another window;
+ * then the nearest clear spot ({@link settlePlacementAvoiding}, returned as `settled`). When no
+ * clear spot exists at that size it shrinks step by step, down to the default size. `scale` and
+ * `position` are always returned; `settled` only when the window had to move.
+ */
+export function settleResizedWindow(input: {
+  scale: number;
+  base: Size;
+  chrome?: Size;
+  minWidth?: number;
+  area: Omit<PipLayout, 'pipWidth' | 'pipHeight'>;
+  positionAt: (size: Size, layout: PipLayout) => Point;
+  avoid: AvoidRects;
+}): { scale: number; position: Point; size: Size; settled: PipPlacement | null } {
+  const room = windowRoom(input.area);
+  let scale = clampWindowScale(input.scale, input.base, room, input.chrome);
+  for (;;) {
+    const size = scaledWindowSize(input.base, scale, input.chrome, input.minWidth);
+    const layout: PipLayout = { ...input.area, pipWidth: size.width, pipHeight: size.height };
+    const position = clampPipPosition(input.positionAt(size, layout), layout);
+    if (!overlapsAny({ ...position, ...size }, input.avoid)) return { scale, position, size, settled: null };
+    const settled = settlePlacementAvoiding(position, layout, input.avoid);
+    const moved = placementPosition(settled, layout);
+    if (!overlapsAny({ ...moved, ...size }, input.avoid) || scale <= WINDOW_SCALE_MIN) {
+      return { scale, position: moved, size, settled };
+    }
+    scale = Math.max(WINDOW_SCALE_MIN, Math.round((scale - 0.1) * 100) / 100);
+  }
+}
+
+/**
+ * Scale from dragging the resize handle by (dx, dy): the handle sits on the corner opposite
+ * `anchor`, so moving it away from the anchor grows the window. The drag is projected on the
+ * window's diagonal, so the window keeps its shape.
+ */
+export function handleDragScale(startScale: number, base: Size, anchor: ScreenSide, dx: number, dy: number): number {
+  const sx = anchor.right ? -1 : 1;
+  const sy = anchor.bottom ? -1 : 1;
+  const d2 = base.width * base.width + base.height * base.height;
+  if (!(d2 > 0)) return startScale;
+  return startScale + (dx * sx * base.width + dy * sy * base.height) / d2;
+}
+
 // ── Controls auto-hide ────────────────────────────────────────────────────────────────────────────
 
 /** Controls hide after this long without interaction. */
@@ -711,6 +883,18 @@ export function controlsMayAutoHide(ctx: ControlsAutoHideContext): boolean {
   );
 }
 
+/**
+ * A tap / click on the call surface may hide and show the controls (round 4, §4) on EVERY connected
+ * video call: with or without the other person's video, while I share, while I view a share (zoomed
+ * or not, side by side or not), after a swap and with captions on. Only an open share request (its
+ * answer buttons sit with the controls), a running screen reader or a call that is not connected
+ * pin them. Auto-hide ({@link controlsMayAutoHide}) stays stricter: it only hides them by itself
+ * when nothing needs them.
+ */
+export function controlsMayToggle(ctx: Pick<ControlsAutoHideContext, 'isVideo' | 'state' | 'screenRequestOpen' | 'screenReaderActive'>): boolean {
+  return ctx.isVideo && ctx.state === 'connected' && !ctx.screenRequestOpen && !ctx.screenReaderActive;
+}
+
 /** Injectable timer (tests pass a fake). */
 export interface ControlsTimer {
   set(callback: () => void, ms: number): unknown;
@@ -730,6 +914,8 @@ export const browserControlsTimer: ControlsTimer = {
 export class ControlsVisibilityController {
   private visible = true;
   private allowed = false;
+  /** A user tap may toggle the controls ({@link controlsMayToggle}); auto-hide may still be off. */
+  private toggleAllowed = false;
   private handle: unknown = null;
   private readonly timer: ControlsTimer;
   private readonly delayMs: number;
@@ -745,12 +931,22 @@ export class ControlsVisibilityController {
     return this.visible;
   }
 
-  /** Feed the latest {@link controlsMayAutoHide} result. */
-  setAllowed(allowed: boolean): void {
+  /**
+   * Feed the latest {@link controlsMayAutoHide} result and, separately, {@link controlsMayToggle}
+   * (defaults to the auto-hide result). Auto-hide off but tapping allowed: no timer, and the
+   * controls stay as the user left them (a tap shows / hides them). Tapping not allowed either: the
+   * controls are shown and pinned.
+   */
+  setAllowed(allowed: boolean, toggleAllowed: boolean = allowed): void {
     this.allowed = allowed;
-    if (!allowed) {
+    this.toggleAllowed = allowed || toggleAllowed;
+    if (!this.toggleAllowed) {
       this.disarm();
       this.setVisible(true);
+      return;
+    }
+    if (!allowed) {
+      this.disarm();
       return;
     }
     if (this.visible) this.arm();
@@ -772,14 +968,14 @@ export class ControlsVisibilityController {
    * pinned (nothing toggled, nothing to track).
    */
   toggle(): 'shown' | 'hidden' | null {
-    if (!this.allowed) return null;
+    if (!this.toggleAllowed) return null;
     if (this.visible) {
       this.disarm();
       this.setVisible(false);
       return 'hidden';
     }
     this.setVisible(true);
-    this.arm();
+    if (this.allowed) this.arm();
     return 'shown';
   }
 

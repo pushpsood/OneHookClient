@@ -1449,3 +1449,441 @@ describe("The other person's video (call.peer_video): one setting for both modes
     expect(within(widget()!).queryByRole('button', { name: /Asha's video/ })).toBeNull();
   });
 });
+
+// ── Round 4 ────────────────────────────────────────────────────────────────────────────────────────
+
+describe('Round 4 §1: minimized while the other person shares their screen', () => {
+  function dragBox(el: HTMLElement, from: { x: number; y: number }, to: { x: number; y: number }) {
+    fireEvent.pointerDown(el, { pointerId: 21, clientX: from.x, clientY: from.y, button: 0, pointerType: 'mouse' });
+    fireEvent.pointerMove(window, { pointerId: 21, clientX: (from.x + to.x) / 2, clientY: (from.y + to.y) / 2 });
+    fireEvent.pointerMove(window, { pointerId: 21, clientX: to.x, clientY: to.y });
+    fireEvent.pointerUp(window, { pointerId: 21, clientX: to.x, clientY: to.y });
+  }
+  const camBox = () => screen.queryByTestId('call-widget-peer-cam');
+  const selfBox = () => screen.queryByTestId('call-widget-self');
+  const box = (el: HTMLElement | null, width = 80, height = 120) => ({ ...translate(el!), width, height });
+  const overlap = (a: ReturnType<typeof box>, b: ReturnType<typeof box>) =>
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  const sharing = () => ({ screenShareState: 'receiving' as const, screenStream: fakeStream({ video: true }) });
+
+  function minimizeDuringShare(extra: Partial<GlobalCallSnapshot> = {}) {
+    const { controller } = renderWithComposer({ value: 600 });
+    connectVideoCall(controller, { ...sharing(), ...extra });
+    sizeWidget();
+    minimize();
+    return controller;
+  }
+
+  it('the shared screen is the primary box (with the controls); their camera box sits directly above it', () => {
+    minimizeDuringShare();
+    const w = widget()!;
+    expect(w.style.transform).toBe('translate3d(772px, 388px, 0)');
+    expect(within(w).getByLabelText("Asha's shared screen", { selector: 'video' })).toBeTruthy();
+    expect(within(w).getByTestId('call-widget-controls')).toBeTruthy();
+    // Their camera: a separate box (My video is off by default), one gap above the primary box.
+    const cam = camBox()!;
+    expect(w.contains(cam)).toBe(false);
+    expect(within(cam).getByLabelText("Asha's video", { selector: 'video' })).toBeTruthy();
+    expect(cam.style.transform).toBe('translate3d(932px, 256px, 0)');
+    expect(cam.getAttribute('data-placement')).toBe('stacked');
+    expect(selfBox()).toBeNull();
+  });
+
+  it('with My video on, both camera boxes start TOGETHER side by side above the primary box', () => {
+    minimizeDuringShare({ selfView: { full: true, widget: true } });
+    // Row: theirs (leading) then mine (trailing), 80 + 12 + 80, trailing edges in line.
+    expect(camBox()!.style.transform).toBe('translate3d(840px, 256px, 0)');
+    expect(selfBox()!.style.transform).toBe('translate3d(932px, 256px, 0)');
+    expect(overlap(box(camBox()), box(selfBox()))).toBe(false);
+    expect(overlap(box(camBox()), box(widget(), 240, 200))).toBe(false);
+  });
+
+  it('"Their video" (call.peer_video) and "My video" (call.widget_self_view) toggle the two camera boxes', () => {
+    const controller = minimizeDuringShare({ selfView: { full: true, widget: true } });
+    const w = widget()!;
+    const theirToggle = within(w).getByRole('button', { name: "Hide Asha's video" });
+    expect(theirToggle.getAttribute('data-track-id')).toBe('call.peer_video');
+    fireEvent.click(theirToggle);
+    expect(controller.setPeerVideo).toHaveBeenCalledWith(false);
+    act(() => controller.emit({ peerVideo: false }));
+    expect(camBox()).toBeNull();
+    // Mine closes up: alone above the primary box again.
+    expect(selfBox()!.style.transform).toBe('translate3d(932px, 256px, 0)');
+    // The shared screen stays the primary box.
+    expect(within(widget()!).getByLabelText("Asha's shared screen", { selector: 'video' })).toBeTruthy();
+
+    const myToggle = within(widget()!).getByRole('button', { name: 'Hide my video' });
+    expect(myToggle.getAttribute('data-track-id')).toBe('call.widget_self_view');
+    act(() => controller.emit({ selfView: { full: true, widget: false }, peerVideo: true }));
+    expect(selfBox()).toBeNull();
+    expect(camBox()!.style.transform).toBe('translate3d(932px, 256px, 0)');
+  });
+
+  it('each camera box drags individually anywhere; the rest of the row closes up; nothing overlaps', () => {
+    minimizeDuringShare({ selfView: { full: true, widget: true } });
+    const camBody = () => within(camBox()!).getByTestId('call-widget-peer-cam-body');
+    // Theirs: (840, 256) by (-400, -50) = (440, 206): no corner near, it stays there.
+    dragBox(camBody(), { x: 860, y: 300 }, { x: 460, y: 250 });
+    expect(camBox()!.style.transform).toBe('translate3d(440px, 206px, 0)');
+    expect(camBox()!.getAttribute('data-placement')).toBe('free');
+    expect(selfBox()!.style.transform).toBe('translate3d(932px, 256px, 0)'); // mine alone in the row
+    // A drag is not a tap: still minimized.
+    fireEvent.click(camBody(), { detail: 1 });
+    expect(widget()).toBeTruthy();
+    // Mine dropped right on theirs: it settles clear of theirs and of the primary box.
+    const selfBody = within(selfBox()!).getByTestId('call-widget-self-body');
+    dragBox(selfBody, { x: 950, y: 300 }, { x: 950 - 932 + 450, y: 300 - 256 + 210 });
+    const boxes = [box(camBox()), box(selfBox()), box(widget(), 240, 200)];
+    for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) expect(overlap(boxes[i], boxes[j])).toBe(false);
+    // Their camera box was moved by the user: dragging the primary box leaves it where it is.
+    dragBox(within(widget()!).getByTestId('call-widget-body'), { x: 900, y: 450 }, { x: 600, y: 420 });
+    expect(camBox()!.style.transform).toBe('translate3d(440px, 206px, 0)');
+    // A tap on their camera box returns to the call (call.expand widget).
+    expect(uiInteractionFromTarget(camBody())).toMatchObject({ elementId: 'call.expand', value: 'widget' });
+    fireEvent.click(camBody(), { detail: 1 });
+    expect(fullScreen()).toBeTruthy();
+  });
+
+  it('when the share stops, the primary box shows their video again and mine stays where it belongs', () => {
+    const controller = minimizeDuringShare({ selfView: { full: true, widget: true } });
+    act(() => controller.emit({ screenShareState: 'none', screenStream: null }));
+    const w = widget()!;
+    expect(within(w).getByLabelText("Asha's video", { selector: 'video' })).toBeTruthy();
+    expect(within(w).queryByLabelText("Asha's shared screen", { selector: 'video' })).toBeNull();
+    expect(camBox()).toBeNull();
+    // The normal minimized layout: mine directly above theirs.
+    expect(selfBox()!.style.transform).toBe('translate3d(932px, 256px, 0)');
+  });
+
+  it('a box the user moved keeps its place after the share stops', () => {
+    const controller = minimizeDuringShare({ selfView: { full: true, widget: true } });
+    const selfBody = within(selfBox()!).getByTestId('call-widget-self-body');
+    dragBox(selfBody, { x: 950, y: 300 }, { x: 450, y: 250 }); // (932, 256) → (432, 206)
+    expect(selfBox()!.style.transform).toBe('translate3d(432px, 206px, 0)');
+    act(() => controller.emit({ screenShareState: 'none', screenStream: null }));
+    expect(selfBox()!.style.transform).toBe('translate3d(432px, 206px, 0)');
+    expect(camBox()).toBeNull();
+  });
+
+  it('when I am the sharer, minimized stays as before: their video primary, no camera box of theirs', () => {
+    const { controller } = renderWithComposer({ value: 600 });
+    connectVideoCall(controller, { screenShareState: 'sending', selfView: { full: true, widget: true } });
+    sizeWidget();
+    minimize();
+    expect(within(widget()!).getByLabelText("Asha's video", { selector: 'video' })).toBeTruthy();
+    expect(camBox()).toBeNull();
+    expect(selfBox()!.style.transform).toBe('translate3d(932px, 256px, 0)');
+  });
+});
+
+describe('Round 4 §2: every floating window can be resized', () => {
+  const wheelResize = async (el: HTMLElement, factor: number) => {
+    let notPrevented = true;
+    await act(async () => {
+      notPrevented = fireEvent.wheel(el, { ctrlKey: true, deltaY: -100 * Math.log(factor), clientX: 10, clientY: 10 });
+      await new Promise((r) => setTimeout(r, 300)); // the gesture settles
+    });
+    return notPrevented;
+  };
+  const resizeCalls = () => vi.mocked(trackUi).mock.calls.filter(([id]) => id === 'call.window_resize');
+
+  it('full screen: ctrl+scroll over my window resizes it from its corner, reports once, never zooms the main video', async () => {
+    const restore = desktopLayout();
+    try {
+      vi.mocked(trackUi).mockClear();
+      const { controller } = renderApp();
+      connectVideoCall(controller);
+      const pip = screen.getByTestId('call-pip');
+      expect(pip.style.width).toBe('120px'); // the default: the smallest size
+      expect(await wheelResize(pip, 2)).toBe(false); // the page does not zoom
+      expect(pip.style.width).toBe('240px');
+      expect(pip.style.height).toBe('360px');
+      expect(pip.style.transform).toBe('translate3d(772px, 12px, 0)'); // still in its top-right corner
+      expect(resizeCalls()).toEqual([['call.window_resize', { value: 'self' }]]);
+      expect(screen.getByTestId('call-main-window').getAttribute('data-zoom')).toBe('1.00');
+
+      // Never past 2.5x.
+      await wheelResize(pip, 100);
+      expect(pip.style.width).toBe('300px');
+      expect(pip.style.height).toBe('450px');
+      expect(pip.style.transform).toBe('translate3d(712px, 12px, 0)');
+      expect(resizeCalls()).toHaveLength(2);
+
+      // Remembered for the call: minimize and expand, same size.
+      minimize();
+      fireEvent.click(within(widget()!).getByRole('button', { name: 'Expand call' }));
+      expect(screen.getByTestId('call-pip').style.width).toBe('300px');
+    } finally {
+      restore();
+    }
+  });
+
+  it('full screen: the corner handle resizes (diagonal), and its trailing click does not swap', () => {
+    const restore = desktopLayout();
+    try {
+      vi.mocked(trackUi).mockClear();
+      const { controller } = renderApp();
+      connectVideoCall(controller);
+      const pip = screen.getByTestId('call-pip');
+      const handle = within(pip).getByTestId('call-resize-handle');
+      // My window is top-right: it grows from there, the handle is on its bottom-left corner.
+      expect(handle.getAttribute('data-handle-corner')).toBe('bottom-left');
+      expect(handle.getAttribute('data-track-exempt')).toMatch(/^gesture: .*call\.window_resize/);
+      fireEvent.pointerDown(handle, { pointerId: 6, clientX: 900, clientY: 190, button: 0, pointerType: 'mouse' });
+      fireEvent.pointerMove(handle, { pointerId: 6, clientX: 840, clientY: 280 });
+      fireEvent.pointerUp(handle, { pointerId: 6, clientX: 840, clientY: 280 });
+      fireEvent.click(handle, { detail: 1 });
+      expect(pip.style.width).toBe('180px');
+      expect(pip.style.height).toBe('270px');
+      expect(pip.style.transform).toBe('translate3d(832px, 12px, 0)');
+      expect(pip.getAttribute('data-pip-feed')).toBe('self'); // not swapped
+      expect(trackUi).not.toHaveBeenCalledWith('call.video_swap', expect.anything());
+      expect(resizeCalls()).toEqual([['call.window_resize', { value: 'self' }]]);
+    } finally {
+      restore();
+    }
+  });
+
+  it('full screen: a two-finger pinch on a window resizes it (no drag, no main-video zoom)', () => {
+    const restore = desktopLayout();
+    try {
+      vi.mocked(trackUi).mockClear();
+      const { controller } = renderApp();
+      connectVideoCall(controller);
+      const pip = screen.getByTestId('call-pip');
+      fireEvent.pointerDown(pip, { pointerId: 11, clientX: 900, clientY: 100, pointerType: 'touch' });
+      fireEvent.pointerDown(pip, { pointerId: 12, clientX: 940, clientY: 100, pointerType: 'touch' });
+      fireEvent.pointerMove(window, { pointerId: 12, clientX: 980, clientY: 100, pointerType: 'touch' });
+      fireEvent.pointerUp(window, { pointerId: 12, clientX: 980, clientY: 100, pointerType: 'touch' });
+      fireEvent.pointerUp(window, { pointerId: 11, clientX: 900, clientY: 100, pointerType: 'touch' });
+      expect(pip.style.width).toBe('240px');
+      expect(pip.style.transform).toBe('translate3d(772px, 12px, 0)');
+      expect(pip.getAttribute('data-pip-corner')).toBe('top-trailing');
+      expect(resizeCalls()).toEqual([['call.window_resize', { value: 'self' }]]);
+      expect(screen.getByTestId('call-main-window').getAttribute('data-zoom')).toBe('1.00');
+    } finally {
+      restore();
+    }
+  });
+
+  it('full screen: their camera window reports peer; a resize never ends overlapping the other window', async () => {
+    const restore = desktopLayout();
+    try {
+      vi.mocked(trackUi).mockClear();
+      const { controller } = renderApp();
+      connectVideoCall(controller, { screenShareState: 'receiving', screenStream: fakeStream({ video: true }) });
+      const theirs = screen.getByTestId('call-peer-pip');
+      // Theirs from the bottom-left (12, 576) to a free spot (700, 300).
+      fireEvent.pointerDown(theirs, { pointerId: 3, clientX: 50, clientY: 600, button: 0, pointerType: 'mouse' });
+      fireEvent.pointerMove(theirs, { pointerId: 3, clientX: 738, clientY: 324 });
+      fireEvent.pointerUp(theirs, { pointerId: 3, clientX: 738, clientY: 324 });
+      expect(theirs.style.transform).toBe('translate3d(700px, 300px, 0)');
+      // Mine (top-right) grown to 2.5x would cover theirs: it settles clear of it.
+      const pip = screen.getByTestId('call-pip');
+      await wheelResize(pip, 100);
+      expect(pip.style.width).toBe('300px');
+      const mine = { ...translate(pip), width: 300, height: 450 };
+      const other = { x: 700, y: 300, width: 120, height: 180 };
+      expect(mine.x < other.x + other.width && other.x < mine.x + mine.width && mine.y < other.y + other.height && other.y < mine.y + mine.height).toBe(false);
+      expect(theirs.style.transform).toBe('translate3d(700px, 300px, 0)'); // the other window did not move
+      expect(resizeCalls()).toEqual([['call.window_resize', { value: 'self' }]]);
+      await wheelResize(theirs, 1.5);
+      expect(theirs.style.width).toBe('180px');
+      expect(resizeCalls().at(-1)).toEqual(['call.window_resize', { value: 'peer' }]);
+      expect(screen.getByTestId('call-main-window').getAttribute('data-zoom')).toBe('1.00');
+    } finally {
+      restore();
+    }
+  });
+
+  it('minimized: my box, their camera box and the shared screen box resize (self / peer / screen)', async () => {
+    vi.mocked(trackUi).mockClear();
+    const { controller } = renderWithComposer({ value: 600 });
+    connectVideoCall(controller, {
+      screenShareState: 'receiving',
+      screenStream: fakeStream({ video: true }),
+      selfView: { full: true, widget: true },
+    });
+    sizeWidget();
+    minimize();
+    const self = screen.getByTestId('call-widget-self');
+    // Mine, in the row: grows within it (trailing edge in line, resting on the primary box).
+    expect(await wheelResize(self, 2)).toBe(false);
+    expect(self.style.width).toBe('160px');
+    expect(self.style.height).toBe('240px');
+    expect(self.style.transform).toBe('translate3d(852px, 136px, 0)');
+    expect(self.getAttribute('data-placement')).toBe('stacked');
+    expect(resizeCalls().at(-1)).toEqual(['call.window_resize', { value: 'self' }]);
+    // Theirs moves along so the row never overlaps.
+    const cam = screen.getByTestId('call-widget-peer-cam');
+    expect(cam.style.transform).toBe(`translate3d(${852 - 12 - 80}px, ${376 - 120}px, 0)`);
+
+    await wheelResize(cam, 1.5);
+    expect(cam.style.width).toBe('120px');
+    expect(resizeCalls().at(-1)).toEqual(['call.window_resize', { value: 'peer' }]);
+
+    // The primary box (the shared screen): its video part grows 1.5x, 288 x 162 → 432 x 243.
+    const w = widget()!;
+    await wheelResize(w, 1.5);
+    const stage = within(w).getByTestId('call-stage');
+    expect(stage.style.width).toBe('432px');
+    expect(stage.style.height).toBe('243px');
+    expect(w.style.width).toBe('432px');
+    expect(resizeCalls().at(-1)).toEqual(['call.window_resize', { value: 'screen' }]);
+    // Each box reported once per gesture.
+    expect(resizeCalls()).toHaveLength(3);
+  });
+
+  it('minimized: the boxes have a corner handle; with no share the primary box reports peer', async () => {
+    vi.mocked(trackUi).mockClear();
+    const { controller } = renderWithComposer({ value: 600 });
+    connectVideoCall(controller);
+    sizeWidget();
+    minimize();
+    const w = widget()!;
+    expect(within(w).getByTestId('call-resize-handle')).toBeTruthy();
+    await wheelResize(w, 1.25);
+    expect(resizeCalls()).toEqual([['call.window_resize', { value: 'peer' }]]);
+    // A resize is not a tap: still minimized.
+    expect(widget()).toBeTruthy();
+  });
+});
+
+describe('Round 4 §4: a click on the call surface toggles the controls in every combination', () => {
+  const visible = () => screen.getByTestId('call-surface').getAttribute('data-controls-visible');
+  /** Two clicks on `target`: the controls hide, then come back; each reported as call.controls_toggle. */
+  function expectToggles(target: () => HTMLElement) {
+    vi.mocked(trackUi).mockClear();
+    expect(visible()).toBe('true');
+    fireEvent.click(target(), { detail: 1 });
+    expect(visible()).toBe('false');
+    expect(screen.getByTestId('call-controls').className).toContain('opacity-0');
+    fireEvent.click(target(), { detail: 1 });
+    expect(visible()).toBe('true');
+    expect(vi.mocked(trackUi).mock.calls.filter(([id]) => id === 'call.controls_toggle')).toEqual([
+      ['call.controls_toggle', { value: 'hidden' }],
+      ['call.controls_toggle', { value: 'shown' }],
+    ]);
+  }
+  function expectNoToggle(target: () => HTMLElement) {
+    const before = visible();
+    fireEvent.click(target(), { detail: 1 });
+    expect(visible()).toBe(before);
+  }
+  const stage = () => screen.getByTestId('call-stage');
+  function setVideoShape(video: HTMLElement, width: number, height: number) {
+    Object.defineProperty(video, 'videoWidth', { configurable: true, get: () => width });
+    Object.defineProperty(video, 'videoHeight', { configurable: true, get: () => height });
+    act(() => {
+      video.dispatchEvent(new Event('loadedmetadata'));
+    });
+  }
+
+  it('a video call with no share (the video, and the letterbox around it)', () => {
+    const { controller } = renderApp();
+    connectVideoCall(controller);
+    expectToggles(remoteVideo);
+    expectToggles(stage);
+  });
+
+  it("the other person's video is not arriving (their initial is shown)", () => {
+    const { controller } = renderApp();
+    connectVideoCall(controller, { remoteStream: fakeStream() });
+    expectToggles(() => screen.getByTestId('call-peer-placeholder'));
+  });
+
+  it('while I am sharing my screen', () => {
+    const { controller } = renderApp();
+    connectVideoCall(controller, { screenShareState: 'sending' });
+    expect(screen.getByTestId('call-share-banner')).toBeTruthy();
+    expectToggles(remoteVideo);
+    // The banner itself is not the video.
+    expectNoToggle(() => screen.getByRole('status'));
+  });
+
+  it('while receiving a share: the shared screen fills the main area', () => {
+    const { controller } = renderApp();
+    connectVideoCall(controller, { screenShareState: 'receiving', screenStream: fakeStream({ video: true }) });
+    expectToggles(() => screen.getByLabelText("Asha's shared screen", { selector: 'video' }));
+  });
+
+  it('while receiving a portrait share side by side with their camera, zoomed or not', () => {
+    const restore = desktopLayout();
+    try {
+      const { controller } = renderApp();
+      connectVideoCall(controller, { screenShareState: 'receiving', screenStream: fakeStream({ video: true }) });
+      setVideoShape(screen.getByLabelText("Asha's shared screen", { selector: 'video' }), 1080, 2340);
+      expect(stage().getAttribute('data-layout')).toBe('side-by-side');
+      expectToggles(() => screen.getByTestId('call-side-window'));
+      expectToggles(() => screen.getByLabelText("Asha's shared screen", { selector: 'video' }));
+      // Zoomed in: the picture covers the whole area.
+      act(() => {
+        for (let i = 0; i < 3; i++) fireEvent.keyDown(window, { key: '+' });
+      });
+      expect(screen.getByTestId('call-main-window').getAttribute('data-zoom-viewport')).toBe('full');
+      expectToggles(() => screen.getByTestId('call-main-picture'));
+    } finally {
+      restore();
+    }
+  });
+
+  it('after a feed swap (my video big)', () => {
+    const { controller } = renderApp();
+    connectVideoCall(controller);
+    const pip = screen.getByTestId('call-pip');
+    expectNoToggle(() => pip); // a tap on the small window swaps, it does not toggle
+    expect(pip.getAttribute('data-pip-feed')).toBe('peer');
+    expect(stage().getAttribute('data-big-feed')).toBe('self');
+    expectToggles(stage);
+  });
+
+  it('with captions on (a click on the captions too)', () => {
+    const { controller } = renderApp();
+    connectVideoCall(controller, {
+      captionsSupported: true,
+      captions: {
+        localEnabled: true,
+        localAvailable: true,
+        localNeedsInstall: false,
+        peerCaptioning: false,
+        targetLang: 'en',
+        lines: [{ source: 'peer', seq: 1, text: 'hello there', final: true, translationState: 'none' }],
+      } as unknown as GlobalCallSnapshot['captions'],
+    });
+    expect(screen.getByLabelText('Live captions')).toBeTruthy();
+    expectToggles(remoteVideo);
+    expectToggles(() => screen.getByLabelText('Live captions'));
+  });
+
+  it('never for a control, a small window, the "Show controls" pill, or the click that ends a drag', () => {
+    const { controller } = renderApp();
+    connectVideoCall(controller, { screenShareState: 'receiving', screenStream: fakeStream({ video: true }) });
+    expectNoToggle(() => screen.getByTestId('call-controls'));
+    expectNoToggle(() => screen.getByRole('button', { name: 'Mute microphone' }));
+    expectNoToggle(() => screen.getByTestId('call-peer-pip'));
+    expectNoToggle(() => screen.getByTestId('call-pip'));
+    // A drag across the shared screen at 1x: its trailing click is not a tap.
+    fireEvent.pointerDown(stage(), { pointerId: 31, clientX: 300, clientY: 300, button: 0, pointerType: 'mouse' });
+    fireEvent.pointerMove(stage(), { pointerId: 31, clientX: 360, clientY: 340 });
+    fireEvent.pointerUp(stage(), { pointerId: 31, clientX: 360, clientY: 340 });
+    expectNoToggle(stage);
+    // A later click is a tap again.
+    fireEvent.pointerDown(stage(), { pointerId: 32, clientX: 300, clientY: 300, button: 0, pointerType: 'mouse' });
+    fireEvent.pointerUp(stage(), { pointerId: 32, clientX: 300, clientY: 300 });
+    fireEvent.click(stage(), { detail: 1 });
+    expect(visible()).toBe('false');
+    fireEvent.click(stage(), { detail: 1 });
+    // The bar hidden by the viewer: its "Show controls" pill brings the bar back, it is not a toggle.
+    fireEvent.click(screen.getByRole('button', { name: 'Hide call controls' }));
+    const before = visible();
+    fireEvent.click(screen.getByRole('button', { name: 'Show call controls' }));
+    expect(visible()).toBe(before);
+  });
+
+  it('a share request pins the controls (its answer is needed)', () => {
+    const { controller } = renderApp();
+    connectVideoCall(controller, { screenRequest: 'req-1' });
+    expectNoToggle(stage);
+    expect(visible()).toBe('true');
+  });
+});

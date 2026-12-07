@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import {
   CALL_LOCK_FALLBACK_MESSAGE,
   CallEligibilityTracker,
+  bothHaveMessaged,
   callButtonLabel,
   callLockMessage,
   handleCallTap,
@@ -155,6 +156,90 @@ describe('call eligibility engine', () => {
   });
 });
 
+describe('instant unlock once both have messaged (round 4, §6)', () => {
+  it('counts my message only once the server has it, and any message from the peer', () => {
+    const theirs = { senderId: 'peer-1', status: 'SENT' };
+    expect(bothHaveMessaged([])).toBe(false);
+    expect(bothHaveMessaged([theirs])).toBe(false);
+    expect(bothHaveMessaged([{ senderId: 'me', status: 'SENT' }])).toBe(false);
+    // A local echo still sending, or a failed send, does not count.
+    expect(bothHaveMessaged([theirs, { senderId: 'me', status: 'SENDING' }])).toBe(false);
+    expect(bothHaveMessaged([theirs, { senderId: 'me', status: 'FAILED' }])).toBe(false);
+    expect(bothHaveMessaged([{ senderId: 'me', status: null }, theirs])).toBe(false);
+    for (const status of ['SENT', 'DELIVERED', 'READ']) {
+      expect(bothHaveMessaged([{ senderId: 'me', status }, theirs])).toBe(true);
+    }
+    // Order does not matter; the peer's status (as the server reports it) is irrelevant.
+    expect(bothHaveMessaged([{ senderId: 'peer-1', status: 'READ' }, { senderId: 'me', status: 'FAILED' }, { senderId: 'me', status: 'DELIVERED' }])).toBe(true);
+  });
+
+  it('unlocks at once on noteBothMessaged, without waiting for the throttle or a request', async () => {
+    let nowValue = 0;
+    const getEligibility = vi.fn(async () => MESSAGE_FIRST);
+    const { tracker, states } = trackerWith(getEligibility, () => nowValue);
+    tracker.start();
+    await flush();
+    expect(states.at(-1)!.allowed).toBe(false);
+
+    // Inside the throttle window a re-check would wait; the evidence does not.
+    nowValue = 100;
+    tracker.noteBothMessaged();
+    expect(states.at(-1)!.allowed).toBe(true);
+    expect(tracker.isUnlocked()).toBe(true);
+    expect(getEligibility).toHaveBeenCalledTimes(1);
+    // Once unlocked nothing more is requested.
+    tracker.recheck();
+    await flush();
+    expect(getEligibility).toHaveBeenCalledTimes(1);
+    tracker.dispose();
+  });
+
+  it('a late "locked" answer from an older check never relocks it', async () => {
+    let resolveLate: (v: CallEligibility) => void = () => undefined;
+    const getEligibility = vi.fn(() => new Promise<CallEligibility>((r) => (resolveLate = r)));
+    const { tracker, states } = trackerWith(getEligibility);
+    tracker.start(); // in flight
+    tracker.noteBothMessaged();
+    expect(states.at(-1)!.allowed).toBe(true);
+    resolveLate(MESSAGE_FIRST);
+    await flush();
+    expect(states.every((st) => st.allowed)).toBe(true);
+    expect(states).toHaveLength(1);
+    tracker.dispose();
+  });
+
+  it('applies only the newest answer when checks finish out of order', async () => {
+    vi.useFakeTimers();
+    try {
+      let nowValue = 0;
+      const resolvers: Array<(v: CallEligibility) => void> = [];
+      const getEligibility = vi.fn(() => new Promise<CallEligibility>((r) => resolvers.push(r)));
+      const { tracker, states } = trackerWith(getEligibility, () => nowValue);
+      tracker.start(); // #1
+      nowValue = 5000;
+      tracker.recheck(); // #2, past the window
+      expect(getEligibility).toHaveBeenCalledTimes(2);
+      resolvers[1](ALLOWED); // the newer check answers first: unlocked
+      await vi.advanceTimersByTimeAsync(0);
+      expect(states.at(-1)!.allowed).toBe(true);
+      resolvers[0](MESSAGE_FIRST); // the older check answers late: ignored
+      await vi.advanceTimersByTimeAsync(0);
+      expect(states.at(-1)!.allowed).toBe(true);
+      expect(states).toHaveLength(1);
+      tracker.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('noteBothMessaged after dispose does nothing', () => {
+    const { tracker, states } = trackerWith(vi.fn(async () => MESSAGE_FIRST));
+    tracker.dispose();
+    tracker.noteBothMessaged();
+    expect(states).toHaveLength(0);
+  });
+});
+
 describe('call button tap routing', () => {
   it('a tap on a LOCKED button shows the explanation and does NOT start a call', () => {
     const start = vi.fn();
@@ -223,5 +308,10 @@ describe('call button + ChatView wiring contract', () => {
     // Re-check after the local send and when a peer message arrives.
     expect(chatView).toContain('eligibility.recheck()');
     expect((chatView.match(/eligibility\.recheck\(\)/g) ?? []).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('feeds the conversation itself into the gate so the lock lifts instantly (round 4, §6)', () => {
+    expect(chatView).toContain('bothHaveMessaged(messages)');
+    expect(chatView).toContain('useCallEligibility(matchId, Boolean(peerId), bothMessaged)');
   });
 });

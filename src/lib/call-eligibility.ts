@@ -7,11 +7,48 @@
  * eligibility when a conversation opens, re-checks it (throttled) as the conversation progresses, and
  * derives the labels the locked call buttons show.
  *
+ * Instant unlock: the conversation itself is evidence. As soon as it shows a message from each side
+ * that reached the server ({@link bothHaveMessaged}: mine SENT / DELIVERED / READ, not a local echo
+ * still sending nor a failed send; any message from the peer), {@link CallEligibilityTracker.noteBothMessaged}
+ * unlocks at once without waiting for a throttled server check, and from then on no answer (an older
+ * in-flight check that still says `MESSAGE_FIRST`) can lock it again. Out-of-order answers are also
+ * ignored in general: only the newest request's answer is applied.
+ *
  * It is deliberately framework-free and fully injectable — no React, no AppSync — so the throttle,
  * fail-open and stop-once-unlocked behaviour is unit-testable under Node (same approach as
  * `call-session.ts`). The React wiring lives in `hooks/use-calls.ts`.
  */
 import type { CallEligibility } from '../api/calls';
+
+/** The minimum a conversation message needs for {@link bothHaveMessaged}. */
+export interface EligibilityMessage {
+  /** `'me'` for the local user's own messages (the chat hooks' convention), else the sender's id. */
+  senderId: string;
+  /** Delivery state of the message (`SENDING`, `SENT`, `DELIVERED`, `READ`, `FAILED`). */
+  status?: string | null;
+}
+
+/** My own message counts once the server has it: not while it is still sending, nor when it failed. */
+const SERVER_CONFIRMED = new Set(['SENT', 'DELIVERED', 'READ']);
+
+/**
+ * True when the conversation shows at least one message from each side that reached the server:
+ * one of mine that is SENT / DELIVERED / READ (a local echo still SENDING or a FAILED send does not
+ * count) and any message from the other person (it arrived from the server, so it is there).
+ */
+export function bothHaveMessaged(messages: readonly EligibilityMessage[]): boolean {
+  let mine = false;
+  let theirs = false;
+  for (const m of messages) {
+    if (m.senderId === 'me') {
+      if (!mine && SERVER_CONFIRMED.has(String(m.status ?? '').toUpperCase())) mine = true;
+    } else if (m.senderId) {
+      theirs = true;
+    }
+    if (mine && theirs) return true;
+  }
+  return false;
+}
 
 /** The server copy for the `MESSAGE_FIRST` gate. Used only when the server did not send its own. */
 export const CALL_LOCK_FALLBACK_MESSAGE = 'Calling unlocks once you have both sent a message.';
@@ -100,9 +137,14 @@ export class CallEligibilityTracker {
 
   private lastRequestAt = Number.NEGATIVE_INFINITY;
   private trailingTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Set once `allowed: true` is observed — no further checks are needed or made. */
+  /**
+   * Set once `allowed: true` is observed (from the server or {@link noteBothMessaged}). Sticky: no
+   * further checks are made and no later answer can lock calling again.
+   */
   private unlocked = false;
   private disposed = false;
+  /** Sequence of the latest request sent; an answer to an older one is stale and ignored. */
+  private requestSeq = 0;
 
   constructor(deps: CallEligibilityTrackerDeps) {
     this.matchId = deps.matchId;
@@ -139,6 +181,21 @@ export class CallEligibilityTracker {
     }
   }
 
+  /**
+   * The conversation shows a message from each side that reached the server ({@link bothHaveMessaged}):
+   * unlock NOW, without waiting for a (throttled) server check. Any pending re-check is dropped and
+   * an in-flight one can no longer lock it again. The server still enforces the rule in `startCall`.
+   */
+  noteBothMessaged(): void {
+    if (this.disposed || this.unlocked) return;
+    this.emit(DEFAULT_ELIGIBILITY);
+  }
+
+  /** True once calling is unlocked for this conversation (it never locks again). */
+  isUnlocked(): boolean {
+    return this.unlocked;
+  }
+
   /** Stop all activity (conversation closed / unmounted). */
   dispose(): void {
     this.disposed = true;
@@ -150,9 +207,13 @@ export class CallEligibilityTracker {
 
   private async request(): Promise<void> {
     this.lastRequestAt = this.now();
+    const seq = ++this.requestSeq;
+    // An answer is applied only while it is the newest one and calling is still locked: a late
+    // `allowed: false` from an older check never relocks a conversation that has unlocked.
+    const stale = () => this.disposed || this.unlocked || seq !== this.requestSeq;
     try {
       const result = await this.getEligibility(this.matchId);
-      if (this.disposed) return;
+      if (stale()) return;
       if (result == null) {
         // No row yet → nothing to enforce client-side; stay/open up (server still guards startCall).
         this.emit(DEFAULT_ELIGIBILITY);
@@ -165,7 +226,7 @@ export class CallEligibilityTracker {
       });
     } catch {
       // FAIL OPEN: never block calling on a network/server error — startCall is the real guard.
-      if (this.disposed) return;
+      if (stale()) return;
       this.emit(DEFAULT_ELIGIBILITY);
     }
   }

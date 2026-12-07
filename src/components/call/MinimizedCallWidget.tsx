@@ -16,9 +16,15 @@ import {
   MINIMIZED_PEER_DEFAULT,
   clampPipPosition,
   isTapGesture,
+  pipCornerPosition,
   placementPosition,
   placementPositionAvoiding,
+  positionAvoiding,
+  resizeAnchor,
+  resizeAround,
   settlePlacementAvoiding,
+  settleResizedWindow,
+  stackedRowPositions,
   stackedWindowPosition,
   widgetFloorY,
   widgetLayout,
@@ -26,6 +32,7 @@ import {
   type PipPlacement,
   type Point,
   type Rect,
+  type ScreenSide,
   type Size,
 } from '../../lib/call-video-layout';
 
@@ -108,22 +115,41 @@ function sameEnv(a: WidgetEnv, b: WidgetEnv): boolean {
   return a.viewportWidth === b.viewportWidth && a.floorY === b.floorY && a.width === b.width && a.height === b.height;
 }
 
-/** My own box while minimized: stacked on the other person's box until the user moves it. */
-type SelfBoxPlacement = { kind: 'stacked' } | PipPlacement;
-
-type Box = 'peer' | 'self';
+/** A camera box while minimized: stacked on the primary box until the user moves it. */
+type StackedPlacement = { kind: 'stacked' } | PipPlacement;
 
 /**
- * Where the minimized call's two SEPARATE boxes sit (§5), and dragging them:
- *  - the other person's box (the root, with the controls) starts at the BOTTOM-TRAILING corner,
+ * The minimized call's boxes: `peer` is the primary box (the root, with the controls: the other
+ * person's video, or the screen they share); `self` my camera; `peerCam` the other person's camera
+ * while their screen is the primary box (round 4, §1).
+ */
+export type WidgetBox = 'peer' | 'self' | 'peerCam';
+
+/** The camera boxes in row order (leading to trailing): theirs, then mine. */
+const CAMERA_BOXES = ['peerCam', 'self'] as const;
+type CameraBox = (typeof CAMERA_BOXES)[number];
+
+/** A resize in progress on one box: its live size and where the gesture began. */
+export interface WidgetResizing {
+  box: WidgetBox;
+  size: Size;
+  start: { rect: Rect; anchor: ScreenSide };
+}
+
+/**
+ * Where the minimized call's SEPARATE boxes sit (§5, round 4 §1), and dragging them:
+ *  - the primary box (the root, with the controls) starts at the BOTTOM-TRAILING corner,
  *    {@link WIDGET_MARGIN} from the side and the SAME gap above the chat composer / tab bar (any
  *    element marked {@link CALL_WIDGET_FLOOR_ATTR}), else above the bottom of the visible screen;
- *  - my own box (when shown) starts directly ABOVE it, in the same column with the same gap, and
- *    follows it until the user moves my box;
- *  - either box can be dragged anywhere and snaps to a corner when released near one; it never
- *    settles over the other box or in the corner the other box occupies, never below the floor
- *    and never under the top bar / conversation header. Where the user put a box is kept for the
- *    call (this hook lives as long as the call surface).
+ *  - the camera boxes (mine when shown; theirs while their screen is the primary box) start
+ *    TOGETHER directly ABOVE it, side by side in one row with the same gap ({@link stackedRowPositions}),
+ *    and follow it until the user moves them; a box pulled out of the row is placed on its own and
+ *    the rest of the row closes up;
+ *  - every box can be dragged anywhere and snaps to a corner when released near one; it never
+ *    settles over another box or in a corner another box occupies, never below the floor and never
+ *    under the top bar / conversation header. Where the user put a box is kept for the call (this
+ *    hook lives as long as the call surface).
+ *  - a resize (round 4, §2) settles the same way: {@link WidgetPlacement.resize}.
  * When the composer grows (keyboard, several lines) or the page changes, the boxes move up to keep
  * the gap.
  *
@@ -134,15 +160,18 @@ export function useWidgetPlacement(
   rootRef: RefObject<HTMLElement | null>,
   enabled: boolean,
   insets: WidgetInsets,
-  self: { size: Size; shown: boolean }
+  self: { size: Size; shown: boolean },
+  peerCam: { size: Size; shown: boolean } = { size: { width: 0, height: 0 }, shown: false },
+  resizing: WidgetResizing | null = null
 ) {
   const [env, setEnv] = useState<WidgetEnv>({ viewportWidth: 0, floorY: 0, width: 0, height: 0 });
   const [peerPlacement, setPeerPlacement] = useState<PipPlacement>(MINIMIZED_PEER_DEFAULT);
-  const [selfPlacement, setSelfPlacement] = useState<SelfBoxPlacement>({ kind: 'stacked' });
-  const [drag, setDrag] = useState<{ box: Box; position: Point } | null>(null);
+  const [selfPlacement, setSelfPlacement] = useState<StackedPlacement>({ kind: 'stacked' });
+  const [camPlacement, setCamPlacement] = useState<StackedPlacement>({ kind: 'stacked' });
+  const [drag, setDrag] = useState<{ box: WidgetBox; position: Point } | null>(null);
   const insetsRef = useRef(insets);
   insetsRef.current = insets;
-  const suppressClick = useRef<Box | null>(null);
+  const suppressClick = useRef<WidgetBox | null>(null);
   const stopDrag = useRef<(() => void) | null>(null);
 
   const remeasure = useCallback(() => {
@@ -204,48 +233,148 @@ export function useWidgetPlacement(
     };
   }, [enabled, remeasure, rootRef]);
 
-  const layoutFor = (size: Size): PipLayout =>
-    widgetLayout({
+  // The placement area (every box uses it, sized for that box).
+  const area: Omit<PipLayout, 'pipWidth' | 'pipHeight'> = (() => {
+    const { pipWidth: _w, pipHeight: _h, ...rest } = widgetLayout({
       viewportWidth: env.viewportWidth,
       floorY: env.floorY,
-      widgetWidth: size.width,
-      widgetHeight: size.height,
+      widgetWidth: 0,
+      widgetHeight: 0,
       safeArea: insets,
       rtl: insets.rtl,
     });
-  const peerLayout = layoutFor({ width: env.width, height: env.height });
-  const selfLayout = layoutFor(self.size);
+    void _w;
+    void _h;
+    return rest;
+  })();
+  const layoutFor = (size: Size): PipLayout => ({ ...area, pipWidth: size.width, pipHeight: size.height });
 
-  // The other person's box: where it was put (or is being dragged).
+  const liveSize = (box: WidgetBox, size: Size) => (resizing?.box === box ? resizing.size : size);
+  const peerSize = liveSize('peer', { width: env.width, height: env.height });
+  const sizes: Record<CameraBox, Size> = { self: liveSize('self', self.size), peerCam: liveSize('peerCam', peerCam.size) };
+  const shown: Record<CameraBox, boolean> = { self: self.shown, peerCam: peerCam.shown };
+  const placements: Record<CameraBox, StackedPlacement> = { self: selfPlacement, peerCam: camPlacement };
+
+  /**
+   * A resize in progress: the box at its live size, its anchor corner kept still. A box still in the
+   * stacked row grows within the row instead (the row is laid out with its live size).
+   */
+  const resizingPosition = (box: WidgetBox): Point | null => {
+    if (!resizing || resizing.box !== box) return null;
+    if (box !== 'peer' && placements[box].kind === 'stacked') return null;
+    return clampPipPosition(resizeAround(resizing.start.rect, resizing.size, resizing.start.anchor), layoutFor(resizing.size));
+  };
+
+  // The primary box: where it was put (or is being dragged / resized).
   const peerPosition =
-    drag?.box === 'peer' ? drag.position : placementPosition(peerPlacement, peerLayout);
-  const peerRect: Rect = { ...peerPosition, width: env.width, height: env.height };
-  // My box: stacked on theirs (following it, even mid-drag) until the user moves it; a box the
-  // user placed gives way if theirs now covers it (it grew, the screen shrank).
-  const selfPosition =
-    drag?.box === 'self'
+    drag?.box === 'peer'
       ? drag.position
-      : selfPlacement.kind === 'stacked'
-        ? stackedWindowPosition(peerRect, selfLayout)
-        : drag?.box === 'peer'
-          ? placementPosition(selfPlacement, selfLayout)
-          : placementPositionAvoiding(selfPlacement, selfLayout, peerRect);
-  const selfRect: Rect = { ...selfPosition, ...self.size };
+      : resizingPosition('peer') ?? placementPosition(peerPlacement, layoutFor(peerSize));
+  const peerRect: Rect = { ...peerPosition, ...peerSize };
 
-  const live = useRef({ peerPosition, selfPosition, peerLayout, selfLayout, peerRect, selfRect, self, selfPlacement });
-  live.current = { peerPosition, selfPosition, peerLayout, selfLayout, peerRect, selfRect, self, selfPlacement };
+  /** The stacked row on `anchor` with these boxes (one size overridden, for a resize). */
+  const rowPositions = (anchor: Rect, override?: { box: CameraBox; size: Size }) => {
+    const row = CAMERA_BOXES.filter((b) => shown[b] && placements[b].kind === 'stacked');
+    const at = stackedRowPositions(
+      anchor,
+      row.map((b) => (override?.box === b ? override.size : sizes[b])),
+      area
+    );
+    const out: Partial<Record<CameraBox, Point>> = {};
+    row.forEach((b, i) => (out[b] = at[i]));
+    return out;
+  };
+
+  // The camera boxes: placed ones first (each clear of the primary box and of the placed boxes
+  // before it), then the stacked row (clear of the placed ones). While a box is dragged the others
+  // stay where they are; only the dragged one may pass over them.
+  const positions: Partial<Record<CameraBox, Point>> = {};
+  const rects: Rect[] = [];
+  const draggingCamera = drag && drag.box !== 'peer' ? drag.box : null;
+  for (const b of CAMERA_BOXES) {
+    if (!shown[b]) continue;
+    const placement = placements[b];
+    if (placement.kind === 'stacked') continue;
+    const live = drag?.box === b ? drag.position : resizingPosition(b);
+    const p =
+      live ??
+      (drag
+        ? placementPosition(placement, layoutFor(sizes[b]))
+        : placementPositionAvoiding(placement, layoutFor(sizes[b]), [peerRect, ...rects]));
+    positions[b] = p;
+    rects.push({ ...p, ...sizes[b] });
+  }
+  const row = rowPositions(peerRect);
+  for (const b of CAMERA_BOXES) {
+    const p = row[b];
+    if (!p) continue;
+    const live = drag?.box === b ? drag.position : resizingPosition(b);
+    positions[b] = live ?? (draggingCamera || drag?.box === 'peer' ? p : positionAvoiding(p, layoutFor(sizes[b]), rects));
+  }
+  const zero: Point = { x: 0, y: 0 };
+  const selfPosition = positions.self ?? stackedWindowPosition(peerRect, layoutFor(sizes.self));
+  const camPosition = positions.peerCam ?? zero;
+  const rectOf = (box: WidgetBox): Rect | null => {
+    if (box === 'peer') return peerRect;
+    if (!shown[box]) return null;
+    return { ...(box === 'self' ? selfPosition : camPosition), ...sizes[box] };
+  };
+
+  /**
+   * The corner of `box` that stays put while it is resized: for a box in the stacked row, the one
+   * facing the primary box (the row rests on it, trailing edges in line); otherwise the one facing
+   * the nearest screen corner ({@link resizeAnchor}).
+   */
+  const anchorOf = (box: WidgetBox): ScreenSide => {
+    const rect = rectOf(box) ?? { x: 0, y: 0, width: 0, height: 0 };
+    if (box !== 'peer' && placements[box].kind === 'stacked') {
+      return {
+        right: peerRect.x + peerRect.width / 2 >= area.stageWidth / 2,
+        bottom: rect.y + rect.height <= peerRect.y,
+      };
+    }
+    return resizeAnchor(rect, area);
+  };
+
+  const live = useRef({ peerRect, rectOf, layoutFor, placements, shown, area, rowPositions, positions: { peer: peerPosition, self: selfPosition, peerCam: camPosition } });
+  live.current = { peerRect, rectOf, layoutFor, placements, shown, area, rowPositions, positions: { peer: peerPosition, self: selfPosition, peerCam: camPosition } };
+
+  const setPlacementOf = (box: WidgetBox, placement: PipPlacement) => {
+    if (box === 'peer') setPeerPlacement(placement);
+    else if (box === 'self') setSelfPlacement(placement);
+    else setCamPlacement(placement);
+  };
+
+  /** The other shown boxes a released / resized `box` must keep clear of. */
+  const othersOf = (box: WidgetBox): Rect[] => {
+    const l = live.current;
+    const out: Rect[] = [];
+    for (const other of ['peer', ...CAMERA_BOXES] as const) {
+      if (other === box) continue;
+      // The stacked row follows the primary box and re-flows around a box that leaves or grows in
+      // it: its boxes are not in the way of the primary box, nor of another box of the row.
+      const rowBox = box !== 'peer' && l.placements[box].kind === 'stacked';
+      if ((box === 'peer' || rowBox) && other !== 'peer' && l.placements[other].kind === 'stacked') continue;
+      const r = l.rectOf(other);
+      if (r) out.push(r);
+    }
+    return out;
+  };
 
   const startDrag = useCallback(
-    (box: Box, e: PointerEvent<HTMLElement>) => {
+    (box: WidgetBox, e: PointerEvent<HTMLElement>) => {
       suppressClick.current = null;
       if (!enabled || typeof window === 'undefined') return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       stopDrag.current?.();
-      const origin = box === 'peer' ? live.current.peerPosition : live.current.selfPosition;
+      const origin = live.current.positions[box];
       const d = { id: e.pointerId, startX: e.clientX, startY: e.clientY, moved: false };
-      const layoutOf = () => (box === 'peer' ? live.current.peerLayout : live.current.selfLayout);
+      const sizeOf = () => {
+        const r = live.current.rectOf(box);
+        return r ? { width: r.width, height: r.height } : { width: 0, height: 0 };
+      };
       const at = (ev: globalThis.PointerEvent): Point =>
-        clampPipPosition({ x: origin.x + ev.clientX - d.startX, y: origin.y + ev.clientY - d.startY }, layoutOf());
+        clampPipPosition({ x: origin.x + ev.clientX - d.startX, y: origin.y + ev.clientY - d.startY }, live.current.layoutFor(sizeOf()));
       const move = (ev: globalThis.PointerEvent) => {
         if (ev.pointerId !== d.id) return;
         if (!d.moved && isTapGesture(ev.clientX - d.startX, ev.clientY - d.startY)) return;
@@ -256,14 +385,7 @@ export function useWidgetPlacement(
         if (ev.pointerId !== d.id) return;
         if (d.moved) {
           suppressClick.current = box;
-          const l = live.current;
-          if (box === 'peer') {
-            // My box stacked on theirs moves with it; one the user placed is kept clear of.
-            const avoid = l.self.shown && l.selfPlacement.kind !== 'stacked' ? l.selfRect : null;
-            setPeerPlacement(settlePlacementAvoiding(at(ev), l.peerLayout, avoid));
-          } else {
-            setSelfPlacement(settlePlacementAvoiding(at(ev), l.selfLayout, l.peerRect));
-          }
+          setPlacementOf(box, settlePlacementAvoiding(at(ev), live.current.layoutFor(sizeOf()), othersOf(box)));
         }
         setDrag(null);
         stop();
@@ -283,29 +405,85 @@ export function useWidgetPlacement(
       window.addEventListener('pointercancel', cancel);
       stopDrag.current = stop;
     },
+    // othersOf / setPlacementOf read live refs and state setters only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [enabled]
   );
 
+  /** Stop a drag in progress without moving the box (a pinch took over). */
+  const cancelDrag = useCallback(() => {
+    stopDrag.current?.();
+    setDrag(null);
+  }, []);
+
+  /**
+   * A resize of `box` ended at `scale` (round 4, §2): settle it ({@link settleResizedWindow}: kept
+   * inside the area and clear of the other boxes, smaller if it cannot be) and return the scale to
+   * remember. A box in a corner stays in it; a placed box keeps its anchor corner; a stacked box
+   * stays in the row.
+   */
+  const resize = (
+    box: WidgetBox,
+    input: { scale: number; base: Size; chrome?: Size; minWidth?: number; start: { rect: Rect; anchor: ScreenSide } }
+  ): number => {
+    const l = live.current;
+    const placement: StackedPlacement = box === 'peer' ? peerPlacement : l.placements[box];
+    const result = settleResizedWindow({
+      scale: input.scale,
+      base: input.base,
+      chrome: input.chrome,
+      minWidth: input.minWidth,
+      area: l.area,
+      avoid: othersOf(box),
+      positionAt: (size, layout) => {
+        if (placement.kind === 'stacked' && box !== 'peer') {
+          return l.rowPositions(l.peerRect, { box, size })[box] ?? input.start.rect;
+        }
+        if (placement.kind === 'corner') return pipCornerPosition(placement.corner, layout);
+        return resizeAround(input.start.rect, size, input.start.anchor);
+      },
+    });
+    if (result.settled) setPlacementOf(box, result.settled);
+    else if (placement.kind === 'free') setPlacementOf(box, { kind: 'free', position: result.position });
+    return result.scale;
+  };
+
   /** True (and consumed) when this click only ended a drag of `box`. Keyboard activation (detail 0) never is. */
-  const consumeDragClick = useCallback((box: Box, e: MouseEvent<HTMLElement>) => {
+  const consumeDragClick = useCallback((box: WidgetBox, e: MouseEvent<HTMLElement>) => {
     const swallow = suppressClick.current === box && e.detail !== 0;
     suppressClick.current = null;
     return swallow;
   }, []);
 
   return {
-    /** The other person's box (the root). */
+    /** The primary box (the root). */
     position: peerPosition,
     /** My own box (sized `self.size`). */
     selfPosition,
+    /** The other person's camera box while their screen is the primary box. */
+    peerCamPosition: camPosition,
     dragging: drag?.box ?? null,
     peerPlacement,
     selfPlacement,
+    peerCamPlacement: camPlacement,
+    /** The placement area (for clamping a box's size to the room it has). */
+    area,
+    rectOf,
+    anchorOf,
+    resize,
+    cancelDrag,
     onPeerPointerDown: (e: PointerEvent<HTMLElement>) => startDrag('peer', e),
     onSelfPointerDown: (e: PointerEvent<HTMLElement>) => startDrag('self', e),
+    onPeerCamPointerDown: (e: PointerEvent<HTMLElement>) => startDrag('peerCam', e),
     consumePeerDragClick: (e: MouseEvent<HTMLElement>) => consumeDragClick('peer', e),
     consumeSelfDragClick: (e: MouseEvent<HTMLElement>) => consumeDragClick('self', e),
+    consumePeerCamDragClick: (e: MouseEvent<HTMLElement>) => consumeDragClick('peerCam', e),
   };
+}
+
+/** Where a minimized box sits, for `data-placement`: in the row, a corner, or where it was dropped. */
+export function placementLabel(placement: StackedPlacement): string {
+  return placement.kind === 'stacked' ? 'stacked' : placement.kind === 'corner' ? placement.corner : 'free';
 }
 
 /** The ticking call duration (m:ss, h:mm:ss past an hour), or `fallback` before the call connects. */

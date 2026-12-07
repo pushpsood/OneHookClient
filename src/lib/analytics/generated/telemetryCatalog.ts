@@ -1,16 +1,16 @@
 // GENERATED FILE - DO NOT EDIT.
-// telemetry-integrity: sha256 3a5ea032618d3da12b118b6facbd88ca835707bd0c9b0285a8f336a0964b8745
+// telemetry-integrity: sha256 650388d5cf02d016ffa8cefdf4710961ae3037ecdf1e647eaed36ef5363433cf
 // Source of truth: OneHookBackend/packages/telemetry/src/catalog.ts
 // Regenerate: (OneHookBackend) npm run telemetry:generate && npm run telemetry:sync.
 // iOS / Android copies: pulled from onehook-api-client (telemetry/) by OneHookPlatform scripts/sync-api-specs.mjs.
-// Catalog version 1.39.0, hash 1c7ccac706f4b64c.
+// Catalog version 1.40.0, hash 6845ed3d901f8b02.
 //
 // HARD RULE: every user interaction MUST emit ui_interaction with an id from THIS file, and
 // ids are controlled by the backend. Read TELEMETRY_CONTRACT.txt (printed by every build).
 /* eslint-disable */
 
-export const TELEMETRY_CATALOG_VERSION = "1.39.0";
-export const TELEMETRY_CATALOG_HASH = "1c7ccac706f4b64c";
+export const TELEMETRY_CATALOG_VERSION = "1.40.0";
+export const TELEMETRY_CATALOG_HASH = "6845ed3d901f8b02";
 
 /** Every signal type the ingest accepts. */
 export const SignalType = {
@@ -489,6 +489,7 @@ export const UiElement = {
   CALL_CAMERA_SELECT: "call.camera_select",
   CALL_ORIENTATION_LOCK: "call.orientation_lock",
   CALL_PEER_VIDEO: "call.peer_video",
+  CALL_WINDOW_RESIZE: "call.window_resize",
   CALL_SELF_VIEW: "call.self_view",
   CALL_WIDGET_SELF_VIEW: "call.widget_self_view",
   CALL_SELF_VIEW_MOVE: "call.self_view_move",
@@ -917,6 +918,7 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "call.camera_select": { screen: "CALL", kind: "menu_item", actions: ["tap"], values: null, platforms: ["web", "ios"] },
   "call.orientation_lock": { screen: "CALL", kind: "toggle", actions: ["toggle"], values: ["on", "off"], platforms: ["ios"] },
   "call.peer_video": { screen: "CALL", kind: "toggle", actions: ["toggle"], values: ["on", "off"], platforms: ["web", "ios"] },
+  "call.window_resize": { screen: "CALL", kind: "gesture", actions: ["tap"], values: ["self", "peer", "screen"], platforms: ["web", "ios"] },
   "call.self_view": { screen: "CALL", kind: "toggle", actions: ["toggle"], values: ["on", "off"], platforms: ["web", "ios"] },
   "call.widget_self_view": { screen: "CALL", kind: "toggle", actions: ["toggle"], values: ["on", "off"], platforms: ["web", "ios"] },
   "call.self_view_move": { screen: "CALL", kind: "gesture", actions: ["tap"], values: ["top_left", "top_right", "bottom_left", "bottom_right"], platforms: ["web", "ios"] },

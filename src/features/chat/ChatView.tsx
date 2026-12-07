@@ -57,6 +57,7 @@ import type { PartnerProfile } from '../../lib/profile-model';
 import { HookRequestsSheet } from './HookRequestsSheet';
 import { HOOK_COPY, originLabel, readOnlyCopy, sendRequestErrorCopy } from './hook-copy';
 import { useCallEligibility } from '../../hooks/use-calls';
+import { bothHaveMessaged } from '../../lib/call-eligibility';
 import { useCall } from '../../app/CallProvider';
 import { CallButtons } from '../../components/call/CallButtons';
 import { CallHistoryItem } from '../../components/call/CallHistoryItem';
@@ -1950,7 +1951,10 @@ export function MatchConversation({
 
   // Whether calling is unlocked yet ("you've both messaged"). Fetched on open, re-checked (throttled)
   // after a send and when a peer message arrives, and fails open on error — startCall is the backstop.
-  const eligibility = useCallEligibility(matchId, Boolean(peerId));
+  // The lock lifts INSTANTLY once this conversation shows a message from each side that reached the
+  // server (mine sent, not still sending / failed; any of theirs), and an older check never relocks it.
+  const bothMessaged = useMemo(() => bothHaveMessaged(messages), [messages]);
+  const eligibility = useCallEligibility(matchId, Boolean(peerId), bothMessaged);
 
   // Server call rows for this conversation's timeline (§8 D5). Refetched whenever a call ends
   // anywhere (the controller bumps historyNonce), so a finished call appears without reopening.
@@ -2080,13 +2084,15 @@ export function MatchConversation({
       decisionWindow.gateSend(async () => {
         try {
           await sendAttachment(attachment);
+          // An attachment is a message too: it may satisfy the "both messaged" gate.
+          eligibility.recheck();
         } catch (err) {
           if (refusedAsSuspended(err)) return;
           showToast(err instanceof Error ? err.message : 'That attachment could not be sent.', 'error');
         }
       });
     },
-    [sendAttachment, showToast, refusedAsSuspended, decisionWindow]
+    [sendAttachment, showToast, refusedAsSuspended, decisionWindow, eligibility.recheck]
   );
 
   const handlePickFile = useCallback(
