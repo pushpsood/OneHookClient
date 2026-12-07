@@ -52,6 +52,7 @@ export const NOTIFICATION_FALLBACK_COPY = {
   UNARCHIVE_DECLINED: 'Your request to continue an archived chat was declined.',
   ARCHIVE_REMOVED: 'An archived conversation was removed.',
   DECISION_WINDOW_OPENED: 'You have an unarchive request waiting in your archived chats.',
+  HOOK_ENDED: 'A conversation has ended.',
 } as const;
 
 function copy(n: AppNotification, kind: keyof typeof NOTIFICATION_FALLBACK_COPY): string {
@@ -183,6 +184,17 @@ export function notificationEffect(n: AppNotification): NotificationEffect {
         noteChatActivity: true,
         ...destField,
         toast: { message: copy(n, 'DECISION_WINDOW_OPENED'), type: 'info' },
+      };
+    case 'HOOK_ENDED':
+      // The other member ended the hook or is deleting their account (account deletion stage 1). Re-read
+      // everything that could still show them: hooks, archives, requests and likes.
+      return {
+        ...NONE,
+        refreshState: true,
+        refreshRequests: true,
+        refreshArchives: true,
+        refreshLikes: true,
+        toast: { message: n.title?.trim() || NOTIFICATION_FALLBACK_COPY.HOOK_ENDED, type: 'info' },
       };
     default:
       return NONE;

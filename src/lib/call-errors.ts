@@ -13,8 +13,11 @@ export function isConversationSuspended(err: unknown): boolean {
   );
 }
 
-/** Why a conversation is read-only: archived (docs/archives.md) or paused (downgrade selection). */
-export type SuspensionReason = 'ARCHIVED' | 'PAUSED';
+/**
+ * Why a conversation is read-only: archived (docs/archives.md), ended (the other member is deleting their
+ * account: account deletion stage 1, kept read-only until it is erased) or paused (downgrade selection).
+ */
+export type SuspensionReason = 'ARCHIVED' | 'ENDED' | 'PAUSED';
 
 /**
  * The reason of a CONVERSATION_SUSPENDED refusal (Chat's `errorInfo.reason`), or undefined when the
@@ -28,7 +31,7 @@ export function conversationSuspensionReason(err: unknown): SuspensionReason | u
       : ((err as { errorInfo?: unknown }).errorInfo as Record<string, unknown> | undefined);
   const reason = (info && typeof info === 'object' ? (info as { reason?: unknown }).reason : undefined) ??
     (err as { reason?: unknown }).reason;
-  return reason === 'ARCHIVED' ? 'ARCHIVED' : 'PAUSED';
+  return reason === 'ARCHIVED' ? 'ARCHIVED' : reason === 'ENDED' ? 'ENDED' : 'PAUSED';
 }
 
 /**
@@ -53,11 +56,15 @@ export const SUSPENDED_CALL_COPY = ERROR_COPY.CONVERSATION_SUSPENDED;
 
 /** Shown on the call buttons of an archived chat, and when a call is refused because it is archived. */
 export const ARCHIVED_CALL_COPY = 'This conversation is archived, so calls are off.';
+export const ENDED_CALL_COPY = 'This conversation has ended, so calls are off.';
 
 /** The friendly message for a failed call operation. */
 export function friendlyCallError(error: unknown): string {
   const suspension = conversationSuspensionReason(error);
-  if (suspension) return suspension === 'ARCHIVED' ? ARCHIVED_CALL_COPY : SUSPENDED_CALL_COPY;
+  if (suspension) {
+    if (suspension === 'ENDED') return ENDED_CALL_COPY;
+    return suspension === 'ARCHIVED' ? ARCHIVED_CALL_COPY : SUSPENDED_CALL_COPY;
+  }
   if (error instanceof GraphQLOperationError && error.errorType && ERROR_COPY[error.errorType]) {
     return ERROR_COPY[error.errorType];
   }

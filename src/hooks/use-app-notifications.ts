@@ -63,4 +63,30 @@ export function useAppNotifications(
     }
     return () => unsubscribe?.();
   }, [userId, bumpRequests, showToast]);
+
+  // Back in front after a while: re-read what could have changed while no notification reached this tab
+  // (a hook ended, a member left OneHook, a request was withdrawn). The subscription only covers an open,
+  // connected tab.
+  useEffect(() => {
+    if (!userId || typeof document === 'undefined') return;
+    let hiddenAt = 0;
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAt = Date.now();
+        return;
+      }
+      if (hiddenAt && Date.now() - hiddenAt >= REFRESH_AFTER_HIDDEN_MS) {
+        void refreshUserStateInStore();
+        bumpRequests();
+        void refreshArchives();
+        window.dispatchEvent(new CustomEvent('onehook:likes-updated'));
+      }
+      hiddenAt = 0;
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [userId, bumpRequests]);
 }
+
+/** How long the tab must have been hidden before coming back re-reads state (a quick switch does not). */
+export const REFRESH_AFTER_HIDDEN_MS = 30_000;

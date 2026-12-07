@@ -20,6 +20,11 @@ export const HOOK_COPY = {
   archivedTitle: 'This conversation is archived',
   archivedBody: 'You can still read it. New messages are paused.',
   archivedComposer: 'This conversation is archived',
+  // The other member ended the hook or is deleting their account (account deletion stage 1): read-only
+  // until it is erased. Deliberately neutral, like the HOOK_ENDED notification.
+  endedTitle: 'This conversation has ended',
+  endedBody: "It's no longer available.",
+  endedComposer: 'This conversation has ended',
   noRequests: 'No requests right now.',
   noSentRequests: 'You have not sent any requests.',
 } as const;
@@ -78,7 +83,10 @@ export function acceptRequestErrorCopy(err: unknown): string {
 }
 
 /** Banner, toast and composer copy for a read-only conversation, by why it is read-only. */
-export function readOnlyCopy(reason: 'ARCHIVED' | 'PAUSED'): { title: string; body: string; composer: string } {
+export function readOnlyCopy(reason: 'ARCHIVED' | 'ENDED' | 'PAUSED'): { title: string; body: string; composer: string } {
+  if (reason === 'ENDED') {
+    return { title: HOOK_COPY.endedTitle, body: HOOK_COPY.endedBody, composer: HOOK_COPY.endedComposer };
+  }
   return reason === 'ARCHIVED'
     ? { title: HOOK_COPY.archivedTitle, body: HOOK_COPY.archivedBody, composer: HOOK_COPY.archivedComposer }
     : { title: HOOK_COPY.suspendedTitle, body: HOOK_COPY.suspendedBody, composer: HOOK_COPY.suspendedComposer };

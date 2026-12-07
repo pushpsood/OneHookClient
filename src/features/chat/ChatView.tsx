@@ -1537,14 +1537,18 @@ export function MatchConversation({
   // A write refused as ARCHIVED (docs/archives.md) makes the chat read-only at once, before the state
   // refresh removes it: the archived match is no longer one of State's hooks.
   const [archived, setArchived] = useState(false);
-  const suspended = Boolean(suspendedByState) || archived;
-  const readOnly = readOnlyCopy(archived ? 'ARCHIVED' : 'PAUSED');
+  // A write refused as ENDED: the other member is deleting their account (account deletion stage 1). The
+  // HOOK_ENDED notification or the next state refresh removes the chat; until then it is read-only.
+  const [ended, setEnded] = useState(false);
+  const suspended = Boolean(suspendedByState) || archived || ended;
+  const readOnly = readOnlyCopy(archived ? 'ARCHIVED' : ended ? 'ENDED' : 'PAUSED');
   /** True (and reported) when `err` is a CONVERSATION_SUSPENDED refusal. */
   const refusedAsSuspended = useCallback(
     (err: unknown): boolean => {
       const reason = conversationSuspensionReason(err);
       if (!reason) return false;
       if (reason === 'ARCHIVED') setArchived(true);
+      if (reason === 'ENDED') setEnded(true);
       onSuspended?.(reason);
       return true;
     },

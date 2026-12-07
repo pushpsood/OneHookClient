@@ -20,7 +20,9 @@ export type NotificationKind =
   | 'UNARCHIVE_ACCEPTED'
   | 'UNARCHIVE_DECLINED'
   | 'ARCHIVE_REMOVED'
-  | 'DECISION_WINDOW_OPENED';
+  | 'DECISION_WINDOW_OPENED'
+  /** The other member ended the hook or is deleting their account (never says which). */
+  | 'HOOK_ENDED';
 
 export interface AppNotification {
   id: string;

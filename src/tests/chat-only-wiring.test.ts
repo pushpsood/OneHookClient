@@ -76,7 +76,9 @@ describe('downgrade, suspension and blocks', () => {
     expect(chat).toContain('if (refusedAsSuspended(err)) return;');
     // An ARCHIVED refusal makes the chat read-only at once, with the archived copy.
     expect(chat).toContain("if (reason === 'ARCHIVED') setArchived(true);");
-    expect(chat).toContain('const suspended = Boolean(suspendedByState) || archived;');
+    // An ENDED refusal (account deletion stage 1: the other member is leaving) does the same.
+    expect(chat).toContain("if (reason === 'ENDED') setEnded(true);");
+    expect(chat).toContain('const suspended = Boolean(suspendedByState) || archived || ended;');
     expect(read('lib/call-errors.ts')).toContain("err.errorType === 'CONVERSATION_SUSPENDED'");
   });
 
