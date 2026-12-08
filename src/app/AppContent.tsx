@@ -31,6 +31,7 @@ import { MATCHING_INTRO_COPY, MatchingIntroView } from '../features/matching/Mat
 import { KeyRecoveryResponder } from '../components/chat/KeyRecoveryResponder';
 import { MrOneHookProSheet } from '../components/chat/MrOneHookProSheet';
 import { useHistoryUnlock } from '../hooks/use-history-unlock';
+import { PasskeyUpdatePrompt } from '../components/chat/PasskeyUpdatePrompt';
 import { startAnalytics, stopAnalytics, trackScreenView, trackHookedStateView, APP_TAB_SCREEN, HookedStateAction, UiElement, trackProps } from '../lib/analytics/analytics';
 import { appTabsFor, canDiscover, defaultTabFor, isMatchingOn, resolveTab, type AppTab } from '../lib/app-mode';
 import { ownAvatar } from '../lib/profile-model';
@@ -85,7 +86,7 @@ export function AppContent() {
     setAppState((tab) => resolveTab(tab, userState));
   }, [userState?.matching.status, userState?.matchingTabHidden]);
 
-  useHistoryUnlock(currentUser?.id);
+  const { passkeyToUpdate } = useHistoryUnlock(currentUser?.id);
   const {
     profile,
     loading: profileLoading,
@@ -643,6 +644,8 @@ export function AppContent() {
       <div className="hidden md:block shrink-0 relative z-40" data-call-widget-floor="">
         <SiteFooter compact inApp />
       </div>
+
+      <PasskeyUpdatePrompt userId={currentUser?.id} passkey={passkeyToUpdate} />
 
       {/* Modern Instagram Sliding Search Drawer (searches the discovery deck, so matching only) */}
       {matchingOn && (

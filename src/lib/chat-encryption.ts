@@ -885,6 +885,13 @@ export class ChatEncryptionManager {
   lastPasskeyNote: PasskeyRestoreNote = null;
 
   /**
+   * The sign-in passkey, when it still holds an OLDER history key (the account was reset since it was
+   * stored) and this device now holds the current one: the app offers to update it (one prompt,
+   * `storeKeyInPasskey`). Null otherwise. Set by `unlockHistoryKey`.
+   */
+  passkeyToUpdate: { credentialId: string; epoch: number } | null = null;
+
+  /**
    * Walks the unlock ladder for the active epoch: this device's own key, a device wrap, the passkey used
    * to sign in (the history key stored in it, then its PRF copies), and finally a passkey prompt
    * (`readPasskey`, only where the member asked to restore). A device that ends up holding the key gives
@@ -894,6 +901,7 @@ export class ChatEncryptionManager {
     readPasskey?: () => Promise<PasskeyRead | null>
   ): Promise<'already-held' | 'device-wrap' | 'prf' | 'unavailable'> {
     this.lastPasskeyNote = null;
+    this.passkeyToUpdate = null;
     const identity = await this.loadIdentity();
     if (!identity.deviceId || !identity.devicePrivateKey) return 'unavailable';
 
@@ -903,8 +911,15 @@ export class ChatEncryptionManager {
 
     // The passkey used to sign in, with what it returned in that prompt (sign-in-prf.ts).
     const fromSignIn = takeSignInPrf();
+    const activeKeyId = state.epochs.find((e) => e.epoch === activeEpoch)?.keyId;
+    const storedInSignIn = decodeHistoryKeyBlob(fromSignIn?.blob);
+    // It holds this account's key from before a reset: worth updating once this device holds the new one.
+    const signInPasskeyOutdated =
+      Boolean(fromSignIn && storedInSignIn && storedInSignIn.userId === this.userId) &&
+      (storedInSignIn!.epoch !== activeEpoch || storedInSignIn!.keyId !== activeKeyId);
     const keepSignInPasskey = async () => {
       if (fromSignIn?.secret) await this.addPrfCopyIfMissing(fromSignIn.credentialId, fromSignIn.secret);
+      if (fromSignIn && signInPasskeyOutdated) this.passkeyToUpdate = { credentialId: fromSignIn.credentialId, epoch: activeEpoch };
     };
 
     if (identity.historyPrivateKey && identity.historyEpoch === activeEpoch) {
@@ -929,7 +944,10 @@ export class ChatEncryptionManager {
     }
 
     // No prompt: what the sign-in passkey already returned.
-    if (fromSignIn && (await this.restoreFromPasskey(fromSignIn, state, activeEpoch))) return 'prf';
+    if (fromSignIn && (await this.restoreFromPasskey(fromSignIn, state, activeEpoch))) {
+      if (signInPasskeyOutdated) this.passkeyToUpdate = { credentialId: fromSignIn.credentialId, epoch: activeEpoch };
+      return 'prf';
+    }
 
     if (readPasskey) {
       const read = await readPasskey();

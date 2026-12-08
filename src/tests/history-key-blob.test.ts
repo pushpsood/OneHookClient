@@ -30,6 +30,7 @@ import {
   newPrfCopyId,
 } from '../lib/history-key-blob';
 import { sealHistoryKeyToPrf } from '../lib/history-key-prf';
+import { rememberSignInPrf } from '../lib/sign-in-prf';
 
 function readRecord(userId: string): Promise<Record<string, unknown> | undefined> {
   return new Promise((resolve, reject) => {
@@ -163,6 +164,25 @@ describe('restoring from a passkey', () => {
     expect(manager.lastPasskeyNote).toBe('no-copy-here');
     expect(await manager.unlockHistoryKey(async () => null)).toBe('unavailable');
     expect(manager.lastPasskeyNote).toBe('cancelled');
+  });
+
+  it('offers to update a sign-in passkey that still holds the key from before a reset', async () => {
+    const src = await sourceKey('user-stale');
+    api.getHistoryState.mockResolvedValue(src.state());
+    const manager = new ChatEncryptionManager('user-stale');
+    const old = encodeHistoryKeyBlob({ userId: 'user-stale', epoch: 1, keyId: 'hk-before-reset', pkcs8: src.pkcs8 });
+    rememberSignInPrf({ credentialId: 'cred-1', secret: null, blob: old, at: Date.now() });
+    expect(await manager.unlockHistoryKey()).toBe('already-held');
+    expect(manager.passkeyToUpdate).toEqual({ credentialId: 'cred-1', epoch: 1 });
+
+    // Current key, or another account's passkey: nothing to offer.
+    const current = encodeHistoryKeyBlob({ userId: 'user-stale', epoch: 1, keyId: src.keyId, pkcs8: src.pkcs8 });
+    rememberSignInPrf({ credentialId: 'cred-1', secret: null, blob: current, at: Date.now() });
+    await manager.unlockHistoryKey();
+    expect(manager.passkeyToUpdate).toBeNull();
+    rememberSignInPrf({ credentialId: 'cred-1', secret: null, blob: encodeHistoryKeyBlob({ userId: 'x', epoch: 1, keyId: 'k', pkcs8: src.pkcs8 }), at: Date.now() });
+    await manager.unlockHistoryKey();
+    expect(manager.passkeyToUpdate).toBeNull();
   });
 
   it('removing a passkey removes every copy it holds', async () => {

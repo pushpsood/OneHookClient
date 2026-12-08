@@ -24,6 +24,8 @@ export type UnlockOutcome = 'idle' | 'unlocking' | 'already-held' | 'device-wrap
 
 export function useHistoryUnlock(userId: string | undefined, promptForPasskey = false) {
   const [outcome, setOutcome] = useState<UnlockOutcome>('idle');
+  /** The sign-in passkey holds a key from before a reset; offer to update it (PasskeyUpdatePrompt). */
+  const [passkeyToUpdate, setPasskeyToUpdate] = useState<{ credentialId: string; epoch: number } | null>(null);
   /** Guards against a second attempt when a parent re-renders; unlocking twice is wasted work. */
   const attempted = useRef<string | null>(null);
 
@@ -46,7 +48,10 @@ export function useHistoryUnlock(userId: string | undefined, promptForPasskey = 
         const result = await manager.unlockHistoryKey(
           usePrf ? () => readPasskey() : undefined
         );
-        if (active) setOutcome(result);
+        if (active) {
+          setOutcome(result);
+          setPasskeyToUpdate(manager.passkeyToUpdate);
+        }
       } catch {
         // Never surface this as an error: failing to unlock is an ordinary state for a device that has
         // not been granted access yet, and the recovery UI already explains the options.
@@ -61,6 +66,7 @@ export function useHistoryUnlock(userId: string | undefined, promptForPasskey = 
 
   return {
     outcome,
+    passkeyToUpdate,
     /** True once history is readable on this device, however it was obtained. */
     unlocked: outcome === 'already-held' || outcome === 'device-wrap' || outcome === 'prf',
     /** True when the silent rungs found nothing, so the UI should offer PRF or QR. */
