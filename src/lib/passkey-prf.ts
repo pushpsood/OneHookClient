@@ -22,8 +22,9 @@
  *  - A deleted passkey takes its wrap with it, permanently. That is why redundant passkeys matter and
  *    why reset exists as the floor.
  *
- * iCloud Keychain and Google Password Manager expose PRF unconditionally, so EXISTING passkeys work —
- * no re-registration needed.
+ * Measured 2026-12: iCloud Keychain passkeys made by the iPhone app give a different PRF value on each
+ * device, and Google Password Manager passkeys in Chrome on macOS give none. So the history key is also
+ * stored IN the passkey (largeBlob, history-key-blob.ts), and passkeys are created with largeBlob support.
  */
 
 /** Fixed salt. Same passkey plus same salt yields the same bytes, which is what makes unlock work. */

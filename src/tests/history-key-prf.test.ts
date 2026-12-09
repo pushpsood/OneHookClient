@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { openHistoryKeyFromPrf, sealHistoryKeyToPrf } from '../lib/history-key-prf';
-import { peekSignInPrf, prfFromCredential, rememberSignInPrf, takeSignInPrf, withPrfCapture } from '../lib/sign-in-prf';
+import { prfFromCredential, rememberSignInPrf, takeSignInPrf, withPrfCapture } from '../lib/sign-in-prf';
 
 // The SAME vector is checked by iOS (HistoryKeyPRFTests) and Android (HistoryKeyPrfTest): a passkey
 // copy made on any platform opens on every other.
@@ -47,7 +47,6 @@ describe('PRF in the sign-in prompt', () => {
     } as unknown as CredentialsContainer;
     await withPrfCapture(() => creds.get({ publicKey: { challenge: new Uint8Array(1) } as PublicKeyCredentialRequestOptions }), creds);
     expect((seen?.publicKey?.extensions as { prf?: unknown })?.prf).toBeTruthy();
-    expect(peekSignInPrf('AQID')).toEqual(new Uint8Array(32).fill(7));
     const taken = takeSignInPrf();
     expect(taken?.credentialId).toBe('AQID');
     expect(takeSignInPrf()).toBeNull(); // taken once

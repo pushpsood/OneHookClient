@@ -858,9 +858,11 @@ export class ChatEncryptionManager {
     this.identity = Promise.resolve(identity);
 
     // Add a second, device-independent holder straight away where the platform allows it, so a
-    // brand-new account is not one lost device away from losing its history.
+    // brand-new account is not one lost device away from losing its history: the picked passkey gets a
+    // PRF copy and the key stored in it (largeBlob), so it restores history on any Apple device.
     try {
-      await this.addPasskeyUnlock();
+      const credentialId = await this.addPasskeyUnlock();
+      if (credentialId) await this.storeKeyInPasskey(credentialId);
     } catch {
       /* PRF unavailable here; the device wrap above still stands */
     }

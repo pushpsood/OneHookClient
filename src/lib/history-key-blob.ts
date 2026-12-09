@@ -14,7 +14,7 @@
  *   Before use the key is checked against the account's public history key (adoptHistoryKey).
  *
  * PRF copy id (`wrapId`): `<credentialId>~<8 random base64url chars>`, so one passkey can hold a copy
- * per device whose PRF value differs. The bare `<credentialId>` (one copy) is still read.
+ * per device whose PRF value differs.
  */
 
 export const HISTORY_BLOB_VERSION = 1;

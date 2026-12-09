@@ -36,18 +36,6 @@ export function takeSignInPrf(now = Date.now()): CapturedPrf | null {
   return value && now - value.at <= MAX_AGE_MS ? value : null;
 }
 
-/** Reads (without forgetting) the latest captured value: for sealing a just-created passkey. */
-export function peekSignInPrf(credentialId: string, now = Date.now()): Uint8Array | null {
-  return captured && captured.credentialId === credentialId && now - captured.at <= MAX_AGE_MS ? captured.secret : null;
-}
-
-/** Whether the passkey created in the last `withPrfCapture` call can store data (largeBlob). */
-let lastCreatedLargeBlob: boolean | null = null;
-export function takeCreatedLargeBlobSupport(): boolean | null {
-  const v = lastCreatedLargeBlob;
-  lastCreatedLargeBlob = null;
-  return v;
-}
 
 export function toBase64Url(bytes: Uint8Array): string {
   let s = '';
@@ -143,12 +131,6 @@ export async function withPrfCapture<T>(
       // Some authenticators return PRF at creation; then no second prompt is needed for the PRF copy.
       const prf = prfFromCredential(result);
       lastCreatedId = (result as PublicKeyCredential | null)?.rawId ? toBase64Url(new Uint8Array((result as PublicKeyCredential).rawId)) : null;
-      try {
-        const ext = (result as PublicKeyCredential | null)?.getClientExtensionResults?.() as { largeBlob?: { supported?: boolean } } | undefined;
-        lastCreatedLargeBlob = typeof ext?.largeBlob?.supported === 'boolean' ? ext.largeBlob.supported : null;
-      } catch {
-        lastCreatedLargeBlob = null;
-      }
       if (prf) rememberSignInPrf(prf);
       hideSecretExtensionResults(result);
       return result;
