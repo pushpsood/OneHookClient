@@ -411,6 +411,20 @@ class CognitoAuthService {
     }
   }
 
+  /**
+   * Signs in with a RegisterPhone sign-in ticket: the number already had an account, and its code was
+   * just verified. CUSTOM_AUTH for `username`, then the FIRST challenge is answered with
+   * `{"ticket":…}`; the trigger consumes the ticket (single use, 5 minutes, this account only), so no
+   * second code is sent.
+   */
+  async signInWithTicket(username: string, ticket: string): Promise<void> {
+    await signIn({ username, options: { authFlowType: 'CUSTOM_WITHOUT_SRP' } });
+    const result = await confirmSignIn({ challengeResponse: JSON.stringify({ ticket }) });
+    if (!result?.isSignedIn && result?.nextStep?.signInStep !== 'DONE') {
+      throw new Error('Sign-in with your verified number was not accepted.');
+    }
+  }
+
   async getStoredTokens(): Promise<CognitoTokens | null> {
     try {
       const session = await fetchAuthSession();

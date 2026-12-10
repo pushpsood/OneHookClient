@@ -14,8 +14,16 @@ import { SignupInAppNotice } from './SignupInAppNotice';
 import { errorCode } from '../../lib/api-errors';
 import { inviteUnavailableCopy, inviteUnavailableReason } from '../../lib/invitation';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
+import { getCognitoAuth } from '../../lib/cognito-auth';
+import { StateApi } from '../../api/state';
+import { useAppStore } from '../../store/app-store';
+import {
+  EXISTING_ACCOUNT_COPY,
+  registrationOutcome,
+  signInRefusalMessage,
+} from '../../lib/existing-account';
 
-type Step = 'invite' | 'phone' | 'otp';
+type Step = 'invite' | 'phone' | 'otp' | 'welcome';
 
 /**
  * Invite-gated registration.
@@ -61,6 +69,11 @@ function RedeemInviteFlow() {
   const [resendCooldown, setResendCooldown] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [agreed, setAgreed] = useState(true);
+  const setAuthenticated = useAppStore((state) => state.setAuthenticated);
+  /** The number already had an account and the member is now signed in to it: unfinished or set up. */
+  const [welcome, setWelcome] = useState<{ unfinished: boolean } | null>(null);
+  /** Signing in to the existing account failed: offer the sign-in screen. */
+  const [offerSignIn, setOfferSignIn] = useState(false);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -140,13 +153,34 @@ function RedeemInviteFlow() {
       if (!agreed) {
         throw new Error('Please agree to the Privacy Policy and Terms to continue.');
       }
-      await IdentityApi.registerPhone(
+      const response = await IdentityApi.registerPhone(
         phone.trim(),
         otp.trim(),
         inviteCode.trim(),
         // Name is collected during onboarding, so registration does not ask for it twice.
         undefined
       );
+      const outcome = registrationOutcome(response);
+      if (outcome.kind === 'unavailable') {
+        setError(EXISTING_ACCOUNT_COPY.unavailable);
+        return;
+      }
+      if (outcome.kind === 'existing') {
+        // The number already has an account: sign in to it (no second code), then say welcome back.
+        try {
+          await getCognitoAuth().signInWithTicket(outcome.username, outcome.ticket);
+        } catch (signInErr) {
+          setError(signInRefusalMessage(signInErr) ?? EXISTING_ACCOUNT_COPY.signInFailed);
+          setOfferSignIn(true);
+          return;
+        }
+        const unfinished = await StateApi.getUserState(response.userId)
+          .then((state) => String(state?.state) === 'ONBOARDING')
+          .catch(() => false);
+        setWelcome({ unfinished });
+        setStep('welcome');
+        return;
+      }
       showToast('Account created! Please sign in to continue.', 'success');
       navigate('/login', { replace: true });
     } catch (err) {
@@ -158,18 +192,33 @@ function RedeemInviteFlow() {
     }
   };
 
+  // Welcome back: the session already exists; entering the app is what's left.
+  const handleContinueSignedIn = (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthenticated(true);
+    navigate('/auth/setup', { replace: true });
+  };
+
   const onSubmit =
-    step === 'invite' ? handleValidateInvite : step === 'phone' ? handleRequestOtp : handleRegister;
+    step === 'invite'
+      ? handleValidateInvite
+      : step === 'phone'
+        ? handleRequestOtp
+        : step === 'welcome'
+          ? handleContinueSignedIn
+          : handleRegister;
 
   const titles: Record<Step, string> = {
     invite: 'Redeem Invite',
     phone: 'Verify Phone',
     otp: 'Confirm Code',
+    welcome: EXISTING_ACCOUNT_COPY.title,
   };
   const subtitles: Record<Step, string> = {
     invite: 'Your invite is your way into OneHook',
     phone: 'We\u2019ll text you a one-time code to verify your number',
     otp: 'Enter the code we sent to complete registration',
+    welcome: welcome?.unfinished ? EXISTING_ACCOUNT_COPY.unfinished : EXISTING_ACCOUNT_COPY.setUp,
   };
 
   return (
@@ -204,6 +253,23 @@ function RedeemInviteFlow() {
                 <AlertCircle className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" />
                 <p className="text-sm text-red-700 text-center">{error}</p>
               </motion.div>
+            )}
+
+            {offerSignIn && step === 'otp' && (
+              <button
+                type="button"
+                onClick={() => navigate('/login', { state: { identifier: phone.trim() } })}
+                {...trackProps(UiElement.REDEEM_INVITE_LOGIN)}
+                className="w-full py-3 border border-border text-xs font-bold uppercase tracking-[0.3em] rounded hover:bg-bg transition-colors"
+              >
+                Sign in with your number
+              </button>
+            )}
+
+            {step === 'welcome' && (
+              <p className="text-center text-sm opacity-70" data-testid="invite-kept">
+                {EXISTING_ACCOUNT_COPY.inviteKept}
+              </p>
             )}
 
             {step === 'invite' && (
@@ -317,7 +383,14 @@ function RedeemInviteFlow() {
                 (step === 'otp' && (!otp.trim() || !agreed))
               }
               {...trackProps(UiElement.REDEEM_INVITE_SUBMIT, {
-                value: step === 'invite' ? 'validate_invite' : step === 'phone' ? 'send_otp' : 'create_account',
+                value:
+                  step === 'invite'
+                    ? 'validate_invite'
+                    : step === 'phone'
+                      ? 'send_otp'
+                      : step === 'welcome'
+                        ? 'verify_sign_in_otp'
+                        : 'create_account',
               })}
               className="w-full py-4 bg-accent text-white text-xs font-black uppercase tracking-[0.3em] rounded hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
             >
@@ -329,7 +402,9 @@ function RedeemInviteFlow() {
                       ? 'Verifying...'
                       : step === 'phone'
                         ? 'Sending...'
-                        : 'Creating Account...'}
+                        : step === 'welcome'
+                          ? 'Opening...'
+                          : 'Creating Account...'}
                   </span>
                 </>
               ) : (
@@ -338,7 +413,9 @@ function RedeemInviteFlow() {
                     ? 'Redeem Invite'
                     : step === 'phone'
                       ? 'Send Code'
-                      : 'Create Account'}
+                      : step === 'welcome'
+                        ? 'Continue'
+                        : 'Create Account'}
                 </span>
               )}
             </button>
@@ -364,7 +441,7 @@ function RedeemInviteFlow() {
               </button>
             )}
 
-            {step !== 'invite' && (
+            {(step === 'phone' || step === 'otp') && (
               <button
                 type="button"
                 onClick={() => {
@@ -383,14 +460,16 @@ function RedeemInviteFlow() {
           </form>
 
           <div className="mt-8 space-y-6">
-            <button
-              type="button"
-              onClick={() => navigate('/login')}
-              {...trackProps(UiElement.REDEEM_INVITE_LOGIN)}
-              className="w-full py-3 border border-border bg-white text-xs font-bold uppercase tracking-[0.3em] rounded hover:bg-bg transition-colors"
-            >
-              Already a member? Sign in
-            </button>
+            {step !== 'welcome' && (
+              <button
+                type="button"
+                onClick={() => navigate('/login')}
+                {...trackProps(UiElement.REDEEM_INVITE_LOGIN)}
+                className="w-full py-3 border border-border bg-white text-xs font-bold uppercase tracking-[0.3em] rounded hover:bg-bg transition-colors"
+              >
+                Already a member? Sign in
+              </button>
+            )}
             <p className="text-center text-xs opacity-40 italic">
               OneHook is invite-only. Need an invite? Reach out on any of our channels and
               we&rsquo;ll help.
