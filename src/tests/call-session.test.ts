@@ -1,3 +1,4 @@
+import { GraphQLOperationError } from '../api/graphql-error';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CAPABILITIES_PROBE_TIMEOUT_MS,
@@ -738,6 +739,25 @@ describe('CallSession — ending early', () => {
     await starting;
 
     expect(api.endCall).toHaveBeenCalledWith('call1', 'CANCELLED');
+    expect(session.getState()).toBe('ended');
+  });
+
+  it('losing the accept race to another device stops quietly and never ends the call', async () => {
+    const api = makeApi({
+      acceptCall: vi.fn(async () => {
+        throw new GraphQLOperationError('Call is no longer ringing', 'Conflict');
+      }),
+    });
+    const ended = vi.fn();
+    const errors = vi.fn();
+    const { session } = calleeWithOffer(rawOffer({}), api, 'AUDIO', { onEnded: ended, onError: errors });
+
+    await session.accept();
+
+    expect(ended).toHaveBeenCalledWith('ANSWERED_ELSEWHERE');
+    expect(errors).not.toHaveBeenCalled();
+    // A FAILED end from here would hang up the call the other device just answered.
+    expect(api.endCall).not.toHaveBeenCalled();
     expect(session.getState()).toBe('ended');
   });
 

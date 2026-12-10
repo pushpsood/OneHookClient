@@ -31,6 +31,7 @@ import {
   type CallIceCandidate,
 } from './call-signal';
 import { isCaptionWireType, type TranslatePair } from './call-captions';
+import { GraphQLOperationError } from '../api/graphql-error';
 import type { Call, CallEndReason, CallEvent, CallMedia, IceServerConfig } from '../api/calls';
 
 export const RING_TIMEOUT_MS = 45_000;
@@ -433,7 +434,18 @@ export class CallSession {
       );
 
       if (this.hasEnded()) return; // hung up while the answer was being built
-      await this.deps.api.acceptCall(this.callId, this.selfDeviceId, answerCiphertext);
+      try {
+        await this.deps.api.acceptCall(this.callId, this.selfDeviceId, answerCiphertext);
+      } catch (error) {
+        // Conflict: another of this member's devices answered first (only the first accept wins). That
+        // device has the call now, so this one stops quietly and never ends the call (a FAILED end
+        // from here would hang up the call the other device just answered). Same as iOS and Android.
+        if (isAcceptLost(error)) {
+          this.finish('ANSWERED_ELSEWHERE');
+          return;
+        }
+        throw error;
+      }
       if (this.hasEnded()) return;
       this.setState('connecting');
       // Only now is the caller known to be listening for our candidates (it gets ACCEPTED first).
@@ -1429,6 +1441,11 @@ function screenPickerError(error: unknown): Error | null {
   }
   if (name === 'NotAllowedError' || name === 'AbortError') return null;
   return new Error('Your screen could not be shared. Please try again.');
+}
+
+/** acceptCall refused because the call is no longer ringing: another device answered it first. */
+function isAcceptLost(error: unknown): boolean {
+  return error instanceof GraphQLOperationError && error.errorType === 'Conflict';
 }
 
 function decodeUtf8(data: ArrayBuffer | ArrayBufferView): string | null {
