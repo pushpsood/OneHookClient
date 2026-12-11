@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { Lock } from 'lucide-react';
@@ -104,6 +104,7 @@ export function AppContent() {
   );
   const [openRequestsTrigger, setOpenRequestsTrigger] = useState(0);
   const [openArchivesTrigger, setOpenArchivesTrigger] = useState(0);
+  const [openMrOneHookTrigger, setOpenMrOneHookTrigger] = useState(0);
   const [pendingLikesCount, setPendingLikesCount] = useState(0);
   const [notifBanner, setNotifBanner] = useState<{
     message: string;
@@ -243,6 +244,7 @@ export function AppContent() {
     }
   };
   const [activeMatchId, setActiveMatchId] = useState<string | null>(null);
+  const autoSelectedHookRef = useRef(false);
 
   useEffect(() => {
     if (profile) {
@@ -280,7 +282,12 @@ export function AppContent() {
   }, [currentUser, profileError, userState?.state, navigate]);
 
   useEffect(() => {
-    if (!activeMatchId && userState?.hooks?.length) {
+    if (activeMatchId) {
+      autoSelectedHookRef.current = true;
+      return;
+    }
+    if (!autoSelectedHookRef.current && userState?.hooks?.length) {
+      autoSelectedHookRef.current = true;
       setActiveMatchId(userState.hooks[0].matchId);
     }
   }, [activeMatchId, userState?.hooks]);
@@ -588,7 +595,10 @@ export function AppContent() {
                   currentUser={currentUser}
                   userState={userState}
                   activeMatchId={activeMatchId}
-                  onSelectMatch={(matchId) => setActiveMatchId(matchId)}
+                  onSelectMatch={(matchId) => {
+                    autoSelectedHookRef.current = true;
+                    setActiveMatchId(matchId);
+                  }}
                   onRefetchState={async () => {
                     await refetchUserState();
                   }}
@@ -596,6 +606,7 @@ export function AppContent() {
                   onOpenMatchingSettings={() => setAppState('SETTINGS')}
                   openRequestsTrigger={openRequestsTrigger}
                   openArchivesTrigger={openArchivesTrigger}
+                  openMrOneHookTrigger={openMrOneHookTrigger}
                 />
               </motion.div>
             )}
@@ -643,7 +654,9 @@ export function AppContent() {
                     }}
                     onOpenMatchingProfile={showMatchingBuilder}
                     onOpenMrOneHookChat={() => {
+                      autoSelectedHookRef.current = true;
                       setActiveMatchId(null);
+                      setOpenMrOneHookTrigger((n) => n + 1);
                       setAppState('MATCHES');
                     }}
                     onNavigateToDiscovery={() => setAppState(defaultTabFor(userState))}

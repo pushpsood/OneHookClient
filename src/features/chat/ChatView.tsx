@@ -288,6 +288,7 @@ export function ChatView({
   onOpenMatchingSettings,
   openRequestsTrigger = 0,
   openArchivesTrigger = 0,
+  openMrOneHookTrigger = 0,
 }: {
   key?: string;
   currentUser: UserProfile;
@@ -300,6 +301,7 @@ export function ChatView({
   onOpenMatchingSettings?: () => void;
   openRequestsTrigger?: number;
   openArchivesTrigger?: number;
+  openMrOneHookTrigger?: number;
 }) {
   const { showToast } = useToast();
   const [wallpaper, setWallpaper] = useChatWallpaper();
@@ -351,6 +353,10 @@ export function ChatView({
   useEffect(() => {
     if (openArchivesTrigger > 0) setArchivedDialogOpen(true);
   }, [openArchivesTrigger]);
+
+  useEffect(() => {
+    if (openMrOneHookTrigger > 0) setSelection(MR_ONEHOOK);
+  }, [openMrOneHookTrigger]);
   // Who the block confirmation is for: the open conversation's partner, or a request's sender.
   const [blockTarget, setBlockTarget] = useState<{ userId: string; name: string; fromRequest: boolean } | null>(null);
   const [reporting, setReporting] = useState(false);
