@@ -65,6 +65,12 @@ export function friendlyCallError(error: unknown): string {
     if (suspension === 'ENDED') return ENDED_CALL_COPY;
     return suspension === 'ARCHIVED' ? ARCHIVED_CALL_COPY : SUSPENDED_CALL_COPY;
   }
+  if (error instanceof GraphQLOperationError && error.errorType === 'Throttled') {
+    const seconds = error.errorInfo?.retryAfterSeconds;
+    if (typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0) {
+      return throttledCallCopy(seconds);
+    }
+  }
   if (error instanceof GraphQLOperationError && error.errorType && ERROR_COPY[error.errorType]) {
     return ERROR_COPY[error.errorType];
   }
@@ -72,6 +78,26 @@ export function friendlyCallError(error: unknown): string {
   if (media) return media;
   if (error instanceof Error && error.message) return error.message;
   return 'Something went wrong with the call. Please try again.';
+}
+
+/**
+ * The Throttled copy with the exact wait (`errorInfo.retryAfterSeconds`: when the oldest of the
+ * unanswered calls leaves the hour). Minutes are rounded up and the clock time to the next minute, so
+ * a call placed at the time shown always goes through.
+ */
+export function throttledCallCopy(retryAfterSeconds: number, now: Date = new Date()): string {
+  const seconds = Math.ceil(retryAfterSeconds);
+  if (seconds < 60) {
+    return `Too many unanswered calls. You can call again in ${seconds} second${seconds === 1 ? '' : 's'}. You can still send a message.`;
+  }
+  const minutes = Math.ceil(seconds / 60);
+  const wait =
+    minutes < 60
+      ? `${minutes} minute${minutes === 1 ? '' : 's'}`
+      : `${Math.floor(minutes / 60)} hour${minutes >= 120 ? 's' : ''}${minutes % 60 ? ` ${minutes % 60} min` : ''}`;
+  const at = new Date(Math.ceil((now.getTime() + seconds * 1000) / 60_000) * 60_000);
+  const time = at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return `Too many unanswered calls. You can call again in ${wait}, at ${time}. You can still send a message.`;
 }
 
 /**
