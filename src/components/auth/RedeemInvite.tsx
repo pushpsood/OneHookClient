@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { AlertCircle, Loader } from 'lucide-react';
@@ -13,6 +13,7 @@ import { WEB_SIGNUP_ENABLED } from '../../config/signup.config';
 import { SignupInAppNotice } from './SignupInAppNotice';
 import { errorCode } from '../../lib/api-errors';
 import { inviteUnavailableCopy, inviteUnavailableReason } from '../../lib/invitation';
+import { codeRefusal, codeRefusalReason } from '../../lib/registration-code';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
 import { getCognitoAuth } from '../../lib/cognito-auth';
 import { StateApi } from '../../api/state';
@@ -74,6 +75,21 @@ function RedeemInviteFlow() {
   const [welcome, setWelcome] = useState<{ unfinished: boolean } | null>(null);
   /** Signing in to the existing account failed: offer the sign-in screen. */
   const [offerSignIn, setOfferSignIn] = useState(false);
+  /** The code was refused: `retype` selects it for another try, `resend` points at a new code. */
+  const [codeRefused, setCodeRefused] = useState<'retype' | 'resend' | null>(null);
+  const otpRef = useRef<HTMLInputElement>(null);
+  const resendRef = useRef<HTMLButtonElement>(null);
+
+  // After a refused code (once the form is enabled again), put the person where the next step is.
+  useEffect(() => {
+    if (loading || resendLoading || step !== 'otp') return;
+    if (codeRefused === 'retype') {
+      otpRef.current?.focus();
+      otpRef.current?.select();
+    } else if (codeRefused === 'resend') {
+      resendRef.current?.focus();
+    }
+  }, [codeRefused, loading, resendLoading, step]);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -131,6 +147,7 @@ function RedeemInviteFlow() {
     try {
       await IdentityApi.requestPhoneOtp(phone.trim());
       setOtp('');
+      setCodeRefused(null);
       setResendCooldown(60);
       showToast('New verification code sent!', 'info');
     } catch (err) {
@@ -145,6 +162,7 @@ function RedeemInviteFlow() {
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setCodeRefused(null);
     setLoading(true);
     try {
       if (!otp.trim()) {
@@ -184,6 +202,21 @@ function RedeemInviteFlow() {
       showToast('Account created! Please sign in to continue.', 'success');
       navigate('/login', { replace: true });
     } catch (err) {
+      const refusal = codeRefusalReason(errorCode(err));
+      if (refusal) {
+        // Stay on the code step: retype a mistyped code, or ask for a new one (no wait for the timer).
+        const { message, retype } = codeRefusal(refusal);
+        setError(message);
+        showToast(message, 'error');
+        if (retype) {
+          setCodeRefused('retype');
+        } else {
+          setOtp('');
+          setResendCooldown(0);
+          setCodeRefused('resend');
+        }
+        return;
+      }
       const message = inviteErrorMessage(err) ?? (err instanceof Error ? err.message : 'Registration failed. Please try again.');
       setError(message);
       showToast(message, 'error');
@@ -327,6 +360,7 @@ function RedeemInviteFlow() {
                 </label>
                 <input
                   id="otp"
+                  ref={otpRef}
                   type="text"
                   placeholder="000000"
                   value={otp}
@@ -423,10 +457,15 @@ function RedeemInviteFlow() {
             {step === 'otp' && (
               <button
                 type="button"
+                ref={resendRef}
                 onClick={handleResendOtp}
                 disabled={loading || resendLoading || resendCooldown > 0}
                 {...trackProps(UiElement.REDEEM_INVITE_RESEND_CODE)}
-                className="w-full text-center text-[11px] font-bold uppercase tracking-[0.25em] opacity-50 hover:opacity-100 transition-opacity disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                className={
+                  codeRefused === 'resend'
+                    ? 'w-full py-3 border border-accent text-accent text-xs font-bold uppercase tracking-[0.3em] rounded hover:bg-bg transition-colors disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center gap-2'
+                    : 'w-full text-center text-[11px] font-bold uppercase tracking-[0.25em] opacity-50 hover:opacity-100 transition-opacity disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center gap-2'
+                }
               >
                 {resendLoading ? (
                   <>
@@ -446,6 +485,7 @@ function RedeemInviteFlow() {
                 type="button"
                 onClick={() => {
                   setError(null);
+                  setCodeRefused(null);
                   setOtp('');
                   setResendCooldown(0);
                   setStep(step === 'otp' ? 'phone' : 'invite');
