@@ -48,17 +48,17 @@ describe('registrationOutcome', () => {
     expect(registrationOutcome({ userId: 'u1', status: 'ACCOUNT_UNAVAILABLE' })).toEqual({ kind: 'unavailable' });
   });
 
-  it('reads retryAfter (epoch seconds) when the server sends one, and ignores anything unusable', () => {
-    expect(registrationOutcome({ userId: 'u1', status: 'ACCOUNT_UNAVAILABLE', retryAfter: 1_784_000_000 })).toEqual({
+  it('reads retryAt (epoch seconds) when the server sends one, and ignores anything unusable', () => {
+    expect(registrationOutcome({ userId: 'u1', status: 'ACCOUNT_UNAVAILABLE', retryAt: 1_784_000_000 })).toEqual({
       kind: 'unavailable',
-      retryAfter: 1_784_000_000,
+      retryAt: 1_784_000_000,
     });
-    expect(registrationOutcome({ userId: 'u1', status: 'ACCOUNT_UNAVAILABLE', retryAfter: '1784000000' })).toEqual({
+    expect(registrationOutcome({ userId: 'u1', status: 'ACCOUNT_UNAVAILABLE', retryAt: '1784000000' })).toEqual({
       kind: 'unavailable',
-      retryAfter: 1_784_000_000,
+      retryAt: 1_784_000_000,
     });
-    for (const retryAfter of [null, '', 'soon', 0, -5, Number.NaN]) {
-      expect(registrationOutcome({ userId: 'u1', status: 'ACCOUNT_UNAVAILABLE', retryAfter })).toEqual({ kind: 'unavailable' });
+    for (const retryAt of [null, '', 'soon', 0, -5, Number.NaN]) {
+      expect(registrationOutcome({ userId: 'u1', status: 'ACCOUNT_UNAVAILABLE', retryAt })).toEqual({ kind: 'unavailable' });
     }
   });
 
@@ -212,7 +212,7 @@ describe('RedeemInvite with a number that already has an account', () => {
     expect(auth.signInWithTicket).not.toHaveBeenCalled();
   });
 
-  it('says when the number can be used again if the server sends retryAfter', async () => {
+  it('says when the number can be used again if the server sends retryAt', async () => {
     const now = new Date(2026, 6, 14, 18, 0, 0);
     const at = new Date(2026, 6, 14, 21, 45);
     try {
@@ -220,7 +220,7 @@ describe('RedeemInvite with a number that already has an account', () => {
         // Fix the clock from the answer on (earlier toasts keep real, distinct timestamps).
         vi.useFakeTimers({ toFake: ['Date'] });
         vi.setSystemTime(now);
-        return { userId: 'u1', status: 'ACCOUNT_UNAVAILABLE', retryAfter: at.getTime() / 1000 } as never;
+        return { userId: 'u1', status: 'ACCOUNT_UNAVAILABLE', retryAt: at.getTime() / 1000 } as never;
       });
       await submitCode();
       const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(at);
@@ -231,11 +231,11 @@ describe('RedeemInvite with a number that already has an account', () => {
     }
   });
 
-  it('keeps the existing message when retryAfter is already past', async () => {
+  it('keeps the existing message when retryAt is already past', async () => {
     vi.spyOn(IdentityApi, 'registerPhone').mockResolvedValue({
       userId: 'u1',
       status: 'ACCOUNT_UNAVAILABLE',
-      retryAfter: Math.floor(Date.now() / 1000) - 60,
+      retryAt: Math.floor(Date.now() / 1000) - 60,
     } as never);
     await submitCode();
     expect(await screen.findByText(EXISTING_ACCOUNT_COPY.unavailable)).toBeTruthy();

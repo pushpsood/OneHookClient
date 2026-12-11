@@ -6,7 +6,7 @@
  *
  * - `EXISTING_ACCOUNT` with `signInUsername` and a single-use `signInTicket`: nothing was created and the
  *   invite was not used. The app signs in with the ticket (no second code) and says "welcome back";
- * - `ACCOUNT_UNAVAILABLE`: the account is being deleted, so the number can't be used yet. `retryAfter`
+ * - `ACCOUNT_UNAVAILABLE`: the account is being deleted, so the number can't be used yet. `retryAt`
  *   (epoch seconds, already rounded and padded by the server) says when it frees up, when known.
  *
  * Any other status (`ONBOARDING`) is a new account.
@@ -15,21 +15,21 @@
 export type RegistrationOutcome =
   | { kind: 'created' }
   | { kind: 'existing'; username: string; ticket: string }
-  | { kind: 'unavailable'; retryAfter?: number };
+  | { kind: 'unavailable'; retryAt?: number };
 
-/** Read defensively: an older SDK does not type the sign-in fields or `retryAfter`. */
+/** Read defensively: an older SDK does not type the sign-in fields or `retryAt`. */
 export function registrationOutcome(response: unknown): RegistrationOutcome {
   const r = (response ?? {}) as {
     status?: unknown;
     signInUsername?: unknown;
     signInTicket?: unknown;
-    retryAfter?: unknown;
+    retryAt?: unknown;
   };
   if (r.status === 'ACCOUNT_UNAVAILABLE') {
     // A number, or a numeric string from a looser serializer; anything else means "not known".
-    const retryAfter =
-      typeof r.retryAfter === 'number' ? r.retryAfter : typeof r.retryAfter === 'string' ? Number(r.retryAfter) : NaN;
-    return Number.isFinite(retryAfter) && retryAfter > 0 ? { kind: 'unavailable', retryAfter } : { kind: 'unavailable' };
+    const retryAt =
+      typeof r.retryAt === 'number' ? r.retryAt : typeof r.retryAt === 'string' ? Number(r.retryAt) : NaN;
+    return Number.isFinite(retryAt) && retryAt > 0 ? { kind: 'unavailable', retryAt } : { kind: 'unavailable' };
   }
   if (
     r.status === 'EXISTING_ACCOUNT' &&
@@ -75,14 +75,14 @@ export function formatRetryTime(at: Date, now: Date = new Date(), locale?: strin
  * account with it, or the generic message when the time is unknown or already past.
  */
 export function accountUnavailableMessage(
-  retryAfterSeconds: number | undefined,
+  retryAtSeconds: number | undefined,
   now: Date = new Date(),
   locale?: string | string[]
 ): string {
-  if (typeof retryAfterSeconds !== 'number' || !Number.isFinite(retryAfterSeconds)) {
+  if (typeof retryAtSeconds !== 'number' || !Number.isFinite(retryAtSeconds)) {
     return EXISTING_ACCOUNT_COPY.unavailable;
   }
-  const at = new Date(retryAfterSeconds * 1000);
+  const at = new Date(retryAtSeconds * 1000);
   if (Number.isNaN(at.getTime()) || at.getTime() <= now.getTime()) return EXISTING_ACCOUNT_COPY.unavailable;
   return EXISTING_ACCOUNT_COPY.unavailableUntil(formatRetryTime(at, now, locale));
 }

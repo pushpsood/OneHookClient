@@ -181,7 +181,7 @@ function RedeemInviteFlow() {
       );
       const outcome = registrationOutcome(response);
       if (outcome.kind === 'unavailable') {
-        setError(accountUnavailableMessage(outcome.retryAfter));
+        setError(accountUnavailableMessage(outcome.retryAt));
         return;
       }
       if (outcome.kind === 'existing') {
