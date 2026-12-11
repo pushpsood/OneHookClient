@@ -22,7 +22,9 @@ export type NotificationKind =
   | 'ARCHIVE_REMOVED'
   | 'DECISION_WINDOW_OPENED'
   /** The other member ended the hook or is deleting their account (never says which). */
-  | 'HOOK_ENDED';
+  | 'HOOK_ENDED'
+  /** The member's own account is being deleted (from any device): every session signs out. */
+  | 'ACCOUNT_CLOSED';
 
 export interface AppNotification {
   id: string;

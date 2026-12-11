@@ -28,6 +28,8 @@ export interface NotificationEffect {
   /** Where clicking/tapping the banner navigates (omitted when `'none'`). */
   destination?: AppNotificationDestination;
   toast?: { message: string; type: 'success' | 'error' | 'info' };
+  /** End this session: sign out fully and say why on the sign-in screen (lib/session-ended.ts). */
+  endSession?: 'account-closed';
 }
 
 const NONE: NotificationEffect = {
@@ -196,6 +198,10 @@ export function notificationEffect(n: AppNotification): NotificationEffect {
         refreshLikes: true,
         toast: { message: n.title?.trim() || NOTIFICATION_FALLBACK_COPY.HOOK_ENDED, type: 'info' },
       };
+    case 'ACCOUNT_CLOSED':
+      // The member's own account is being deleted, from this or another device. No toast: the sign-in
+      // screen says why. The device that asked for the deletion signs itself out as before.
+      return { ...NONE, endSession: 'account-closed' };
     default:
       return NONE;
   }

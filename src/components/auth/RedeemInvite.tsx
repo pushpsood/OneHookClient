@@ -20,6 +20,7 @@ import { StateApi } from '../../api/state';
 import { useAppStore } from '../../store/app-store';
 import {
   EXISTING_ACCOUNT_COPY,
+  accountUnavailableMessage,
   registrationOutcome,
   signInRefusalMessage,
 } from '../../lib/existing-account';
@@ -180,7 +181,7 @@ function RedeemInviteFlow() {
       );
       const outcome = registrationOutcome(response);
       if (outcome.kind === 'unavailable') {
-        setError(EXISTING_ACCOUNT_COPY.unavailable);
+        setError(accountUnavailableMessage(outcome.retryAfter));
         return;
       }
       if (outcome.kind === 'existing') {

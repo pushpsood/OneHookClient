@@ -9,6 +9,8 @@ import { clearChatActivity, useChatActivityStore } from '../store/archive-store'
 import { setMatchingTabHiddenInStore, useCandidates, useProfile, useSwipe, useUserState } from '../hooks/use-api';
 import { useUserLocation } from '../hooks/use-user-location';
 import { useAppNotifications } from '../hooks/use-app-notifications';
+import { useSessionEnded } from '../hooks/use-session-ended';
+import { claimSessionEnd, releaseSessionEnd } from '../lib/session-ended';
 import { useDeliveryReceipts } from '../hooks/use-delivery-receipts';
 import type { AppNotificationDestination } from '../lib/notification-effects';
 import { useViewPassRefreshers } from '../hooks/use-view-pass-refreshers';
@@ -114,6 +116,8 @@ export function AppContent() {
   useAppNotifications(currentUser?.id, refetchProfile, (evt) => {
     setNotifBanner(evt);
   });
+  // The account was deleted or Cognito revoked this session elsewhere: sign out and say why.
+  useSessionEnded(currentUser?.id);
 
   useEffect(() => {
     if (appState === 'MATCHES') clearChatActivity();
@@ -325,6 +329,8 @@ export function AppContent() {
   useEffect(
     () =>
       onDeviceRevoked(() => {
+        // One forced sign-out at a time (the revoked session may be noticed by use-session-ended too).
+        if (!claimSessionEnd()) return;
         void (async () => {
           try {
             await getCognitoAuth().logout({ keysAlreadyGone: true });
@@ -334,6 +340,7 @@ export function AppContent() {
           logout();
           showToast(new DeviceRevokedError().message, 'info');
           navigate('/login', { replace: true });
+          releaseSessionEnd();
         })();
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps

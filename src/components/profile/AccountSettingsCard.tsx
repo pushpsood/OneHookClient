@@ -32,6 +32,7 @@ import { notifyAccountChanged } from '../../lib/account-events';
 import { PasskeysSection } from './PasskeysSection';
 import { forgetRememberedAccount } from '../../lib/remembered-accounts';
 import { accountPasskeyUserHandle, forgetDeletedAccountCredentials } from '../../lib/deleted-account-cleanup';
+import { clearAccountDeletionRequestedHere, markAccountDeletionRequestedHere } from '../../lib/session-ended';
 import { StartOverDialog } from './StartOverDialog';
 
 export function AccountSettingsCard() {
@@ -324,6 +325,9 @@ export function AccountSettingsCard() {
     } catch {
       /* no handle: the password manager just isn't told */
     }
+    // This browser signs itself out below; an ACCOUNT_CLOSED notification or the revoked session must
+    // not sign it out a second time (lib/session-ended.ts).
+    markAccountDeletionRequestedHere();
     try {
       await ProfileApi.delete(currentUser.id);
       // The account is gone: don't offer it on this browser's sign-in screen any more, and ask the
@@ -344,6 +348,7 @@ export function AccountSettingsCard() {
         }
       }, 2000);
     } catch (err: any) {
+      clearAccountDeletionRequestedHere();
       showToast(err?.message || 'Could not delete profile.', 'error');
     }
     });

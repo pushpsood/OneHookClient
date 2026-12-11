@@ -23,7 +23,16 @@ import * as cognitoMod from '../lib/cognito-auth';
 import { IdentityApi } from '../api/identity';
 import { StateApi } from '../api/state';
 import { useAppStore } from '../store/app-store';
-import { EXISTING_ACCOUNT_COPY, registrationOutcome, signInRefusalMessage } from '../lib/existing-account';
+import {
+  EXISTING_ACCOUNT_COPY,
+  accountUnavailableMessage,
+  formatRetryTime,
+  registrationOutcome,
+  signInRefusalMessage,
+} from '../lib/existing-account';
+
+/** Intl puts a narrow no-break space before AM/PM; compare with plain spaces. */
+const plain = (s: string) => s.replace(/\s/g, ' ');
 
 const PHONE = '+918130928886';
 const auth = { signInWithTicket: vi.fn() };
@@ -39,10 +48,60 @@ describe('registrationOutcome', () => {
     expect(registrationOutcome({ userId: 'u1', status: 'ACCOUNT_UNAVAILABLE' })).toEqual({ kind: 'unavailable' });
   });
 
+  it('reads retryAfter (epoch seconds) when the server sends one, and ignores anything unusable', () => {
+    expect(registrationOutcome({ userId: 'u1', status: 'ACCOUNT_UNAVAILABLE', retryAfter: 1_784_000_000 })).toEqual({
+      kind: 'unavailable',
+      retryAfter: 1_784_000_000,
+    });
+    expect(registrationOutcome({ userId: 'u1', status: 'ACCOUNT_UNAVAILABLE', retryAfter: '1784000000' })).toEqual({
+      kind: 'unavailable',
+      retryAfter: 1_784_000_000,
+    });
+    for (const retryAfter of [null, '', 'soon', 0, -5, Number.NaN]) {
+      expect(registrationOutcome({ userId: 'u1', status: 'ACCOUNT_UNAVAILABLE', retryAfter })).toEqual({ kind: 'unavailable' });
+    }
+  });
+
   it('treats ONBOARDING, or EXISTING_ACCOUNT missing the sign-in fields, as a created account', () => {
     expect(registrationOutcome({ userId: 'u1', status: 'ONBOARDING' })).toEqual({ kind: 'created' });
     expect(registrationOutcome({ userId: 'u1', status: 'EXISTING_ACCOUNT', signInUsername: 'oh_abc' })).toEqual({ kind: 'created' });
     expect(registrationOutcome(undefined)).toEqual({ kind: 'created' });
+  });
+});
+
+describe('when a number on an account being deleted frees up', () => {
+  // A fixed local clock: 14 July 2026, 6:00 PM in whatever time zone the tests run in.
+  const now = new Date(2026, 6, 14, 18, 0, 0);
+  const secs = (d: Date) => d.getTime() / 1000;
+
+  it('says the short time if it is today', () => {
+    expect(plain(formatRetryTime(new Date(2026, 6, 14, 21, 45), now, 'en-US'))).toBe('9:45 PM');
+  });
+
+  it('says "tomorrow at" if it is tomorrow', () => {
+    expect(plain(formatRetryTime(new Date(2026, 6, 15, 1, 5), now, 'en-US'))).toBe('tomorrow at 1:05 AM');
+  });
+
+  it('says the short date and time if it is later', () => {
+    expect(plain(formatRetryTime(new Date(2026, 6, 17, 9, 30), now, 'en-US'))).toBe('7/17/26, 9:30 AM');
+  });
+
+  it('crosses month and year ends for "tomorrow"', () => {
+    const newYearsEve = new Date(2026, 11, 31, 23, 0);
+    expect(plain(formatRetryTime(new Date(2027, 0, 1, 0, 30), newYearsEve, 'en-US'))).toBe('tomorrow at 12:30 AM');
+  });
+
+  it('follows the locale', () => {
+    expect(plain(formatRetryTime(new Date(2026, 6, 14, 21, 45), now, 'en-GB'))).toBe('21:45');
+  });
+
+  it('builds the full message, or keeps the existing one without a time or once it has passed', () => {
+    expect(plain(accountUnavailableMessage(secs(new Date(2026, 6, 15, 1, 5)), now, 'en-US'))).toBe(
+      'This number belongs to an account that\u2019s being deleted. You can create a new account with it after tomorrow at 1:05 AM.'
+    );
+    expect(accountUnavailableMessage(undefined, now)).toBe(EXISTING_ACCOUNT_COPY.unavailable);
+    expect(accountUnavailableMessage(secs(new Date(2026, 6, 14, 17, 59)), now)).toBe(EXISTING_ACCOUNT_COPY.unavailable);
+    expect(accountUnavailableMessage(secs(now), now)).toBe(EXISTING_ACCOUNT_COPY.unavailable);
   });
 });
 
@@ -151,6 +210,35 @@ describe('RedeemInvite with a number that already has an account', () => {
     await submitCode();
     expect(await screen.findByText(EXISTING_ACCOUNT_COPY.unavailable)).toBeTruthy();
     expect(auth.signInWithTicket).not.toHaveBeenCalled();
+  });
+
+  it('says when the number can be used again if the server sends retryAfter', async () => {
+    const now = new Date(2026, 6, 14, 18, 0, 0);
+    const at = new Date(2026, 6, 14, 21, 45);
+    try {
+      vi.spyOn(IdentityApi, 'registerPhone').mockImplementation(async () => {
+        // Fix the clock from the answer on (earlier toasts keep real, distinct timestamps).
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(now);
+        return { userId: 'u1', status: 'ACCOUNT_UNAVAILABLE', retryAfter: at.getTime() / 1000 } as never;
+      });
+      await submitCode();
+      const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(at);
+      expect(await screen.findByText(EXISTING_ACCOUNT_COPY.unavailableUntil(time))).toBeTruthy();
+      expect(auth.signInWithTicket).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the existing message when retryAfter is already past', async () => {
+    vi.spyOn(IdentityApi, 'registerPhone').mockResolvedValue({
+      userId: 'u1',
+      status: 'ACCOUNT_UNAVAILABLE',
+      retryAfter: Math.floor(Date.now() / 1000) - 60,
+    } as never);
+    await submitCode();
+    expect(await screen.findByText(EXISTING_ACCOUNT_COPY.unavailable)).toBeTruthy();
   });
 
   it('shows a refused sign-in (suspended) and offers the sign-in screen', async () => {

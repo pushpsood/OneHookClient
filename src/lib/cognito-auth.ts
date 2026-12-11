@@ -24,6 +24,7 @@ import { removeThisDeviceKeys, resetSharedEncryptionState, secureHistoryKeyForSi
 import { userHandleFromCreationOptions } from './remembered-accounts';
 import { signalPasskeyUserDetails, withPasskeyUserLabel } from './passkey-user-details';
 import { currentPasskeyLabel } from './current-passkey-label';
+import { isSessionRevokedError } from './session-ended';
 
 interface CognitoConfig {
   userPoolId: string;
@@ -485,12 +486,14 @@ class CognitoAuthService {
    *    account and deletes this account's keys here (removeThisDeviceKeys).
    *  - `keysAlreadyGone`: this device was removed and its keys are deleted; just sign out.
    *  - `global`: Cognito global sign-out, which signs every device out of the account.
+   *  - `userId`: the account to clean up when the session can no longer say (Cognito revoked it and
+   *    Amplify already dropped the tokens): the same key handling still runs for that account.
    */
   async logout(
-    options: { removeDeviceKeys?: boolean; keysAlreadyGone?: boolean; global?: boolean } = {}
+    options: { removeDeviceKeys?: boolean; keysAlreadyGone?: boolean; global?: boolean; userId?: string } = {}
   ): Promise<void> {
     if (!options.keysAlreadyGone) {
-      const userId = await this.currentUserSub();
+      const userId = (await this.currentUserSub()) ?? options.userId ?? null;
       if (userId) {
         if (options.removeDeviceKeys) await removeThisDeviceKeys(userId).catch(() => undefined);
         else await secureHistoryKeyForSignOut(userId);
@@ -498,6 +501,22 @@ class CognitoAuthService {
     }
     resetSharedEncryptionState();
     await signOut(options.global ? { global: true } : undefined);
+  }
+
+  /**
+   * Asks Cognito whether this session still exists (GetUser through `fetchUserAttributes`, which
+   * refreshes the tokens first if they expired). GetUser rejects a revoked access token, and the
+   * refresh rejects a revoked refresh token, both with `NotAuthorizedException`, as for a disabled
+   * user. Resolves `'revoked'` only then; `'unknown'` for anything else (offline, timeout, 5xx, not
+   * signed in), which must never sign anyone out.
+   */
+  async checkSession(): Promise<'valid' | 'revoked' | 'unknown'> {
+    try {
+      await fetchUserAttributes();
+      return 'valid';
+    } catch (err) {
+      return isSessionRevokedError(err) ? 'revoked' : 'unknown';
+    }
   }
 
   /** The signed-in user's `sub` from the cached session, or null. No network call when tokens are valid. */

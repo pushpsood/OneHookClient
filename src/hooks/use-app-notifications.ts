@@ -9,11 +9,13 @@ import { useAppStore } from '../store/app-store';
 import { noteChatActivity, refreshArchives } from '../store/archive-store';
 import { useOptionalToast } from '../components/common/Toast';
 import { refreshUserStateInStore } from './use-api';
+import { requestSessionEnd } from '../lib/session-ended';
 
 /**
  * Listens to the member's in-app notifications while the app shell is mounted and applies each one
  * (lib/notification-effects.ts): deduplicates repeat deliveries, refreshes state / requests /
  * archives / likes / chat activity badges, refreshes profile when requested, and surfaces a toast.
+ * `ACCOUNT_CLOSED` ends the session instead (lib/session-ended.ts, hooks/use-session-ended.ts).
  */
 export function useAppNotifications(
   userId: string | undefined,
@@ -41,6 +43,11 @@ export function useAppNotifications(
           dedupRef.current.markSeen(n.id);
         }
         const effect = notificationEffect(n);
+        if (effect.endSession) {
+          // Only for the signed-in member's own account (the subscription is already scoped to it).
+          if (!n.userId || n.userId === userId) requestSessionEnd(effect.endSession);
+          return;
+        }
         if (effect.refreshState) void refreshUserStateInStore();
         if (effect.refreshRequests) bumpRequests();
         if (effect.refreshArchives) void refreshArchives();

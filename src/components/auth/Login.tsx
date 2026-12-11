@@ -47,6 +47,7 @@ import { signalUnknownPasskeyCredential } from '../../lib/passkey-user-details';
 import { classifySignInSecret, showsSignInSecretAsCode } from '../../lib/sign-in-secret';
 import { dialCodeDisplay, groupDigits, splitE164 } from '../../lib/phone-numbers';
 import { NEW_PASSWORD_AUTOFILL } from '../../lib/password-autofill';
+import { clearSignedOutNotice, peekSignedOutNotice } from '../../lib/session-ended';
 import { AutofillUsernameField } from '../common/AutofillUsernameField';
 import {
   canGetSavedPassword,
@@ -190,6 +191,11 @@ export function Login() {
   const [resendLoading, setResendLoading] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  /** Why this browser was signed out (account being deleted, session revoked; lib/session-ended.ts). */
+  const [signedOutNotice] = useState<string | null>(() => peekSignedOutNotice());
+  useEffect(() => {
+    if (signedOutNotice) clearSignedOutNotice();
+  }, [signedOutNotice]);
 
   /**
    * Accounts remembered on this browser (lib/remembered-accounts.ts). The most recently used one with a
@@ -1157,6 +1163,16 @@ export function Login() {
             }
             className="space-y-6 bg-white border border-border p-10 shadow-sm"
           >
+            {signedOutNotice && step === 'IDENTIFIER' && (
+              <p
+                role="status"
+                data-testid="signed-out-notice"
+                className="p-4 bg-surface-hover border border-border rounded text-sm text-text text-center"
+              >
+                {signedOutNotice}
+              </p>
+            )}
+
             {error && (
               <motion.div
                 initial={{ opacity: 0, height: 0 }}
