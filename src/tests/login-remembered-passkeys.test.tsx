@@ -30,7 +30,7 @@ import { IdentityApi } from '../api/identity';
 import { useAppStore } from '../store/app-store';
 import { LOCAL_UNAVAILABLE_COPY } from '../lib/local-dev';
 import { PASSKEY_SIGN_IN_COPY } from '../lib/passkey-account-picker';
-import { toBase64Url } from '../lib/passkey-prf';
+import { toBase64Url } from '../lib/passkey-blob';
 import { REMEMBERED_ACCOUNTS_KEY, loadRememberedAccounts, recordSignIn } from '../lib/remembered-accounts';
 import { useRememberedAccountSync } from '../hooks/use-remembered-account-sync';
 import type { UserProfile } from '../types';

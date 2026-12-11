@@ -45,7 +45,7 @@ import {
 } from '../lib/remembered-accounts';
 import { rememberPasskeyCount, rememberSignedInAccount, type RememberAuth } from '../lib/remember-signed-in-account';
 import { choosePasskeyAccount, PASSKEY_RP_ID } from '../lib/passkey-account-picker';
-import { toBase64Url } from '../lib/passkey-prf';
+import { toBase64Url } from '../lib/passkey-blob';
 
 const ENDPOINT = 'https://cognito-idp.ap-south-1.amazonaws.com';
 const ID_TOKEN = 'eyJ.id-token-secret.sig';

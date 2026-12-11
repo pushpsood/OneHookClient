@@ -14,6 +14,11 @@ import * as cognitoMod from '../lib/cognito-auth';
 import { useAppStore } from '../store/app-store';
 import type { UserProfile } from '../types';
 
+vi.mock('../lib/passkey-blob', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/passkey-blob')>()),
+  canCreatePasskeyHere: async () => true,
+}));
+
 vi.mock('../lib/local-dev', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/local-dev')>()),
   isLocalDevHost: () => false,
@@ -22,9 +27,10 @@ vi.mock('../lib/social-link', () => ({ linkGoogleAccount: vi.fn() }));
 
 const enc = vi.hoisted(() => ({
   initialize: vi.fn(),
-  historyUnlockMethods: vi.fn(),
-  addPasskeyUnlock: vi.fn(),
-  revokePasskeyUnlock: vi.fn(),
+  passkeyRecords: vi.fn(),
+  revokePasskeyRecords: vi.fn(),
+  storeKeyInPasskey: vi.fn(),
+  recordPasskeySignInOnly: vi.fn(),
   resetHistoryKey: vi.fn(),
   getDeviceOverview: vi.fn(),
   holdsHistoryKey: vi.fn(),
@@ -33,9 +39,10 @@ vi.mock('../lib/chat-encryption', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/chat-encryption')>();
   class FakeManager {
     initialize = enc.initialize;
-    historyUnlockMethods = enc.historyUnlockMethods;
-    addPasskeyUnlock = enc.addPasskeyUnlock;
-    revokePasskeyUnlock = enc.revokePasskeyUnlock;
+    passkeyRecords = enc.passkeyRecords;
+    revokePasskeyRecords = enc.revokePasskeyRecords;
+    storeKeyInPasskey = enc.storeKeyInPasskey;
+    recordPasskeySignInOnly = enc.recordPasskeySignInOnly;
     resetHistoryKey = enc.resetHistoryKey;
     getDeviceOverview = enc.getDeviceOverview;
     holdsHistoryKey = enc.holdsHistoryKey;
@@ -77,6 +84,7 @@ const auth = {
   getCurrentUser: vi.fn(),
   listPasskeys: vi.fn(),
   registerWebAuthn: vi.fn(),
+  registerPasskey: vi.fn(),
   deletePasskey: vi.fn(),
   getPasskeyUserHandle: vi.fn(),
   logout: vi.fn(),
@@ -95,9 +103,10 @@ beforeEach(() => {
   auth.getCurrentUser.mockResolvedValue({ username: 'u1', email: '', sub: 'u1' });
   auth.listPasskeys.mockResolvedValue([]);
   auth.getPasskeyUserHandle.mockResolvedValue({ userHandle: 'aGFuZGxl', userName: 'u1' });
-  enc.historyUnlockMethods.mockResolvedValue({ activeEpoch: 1, escrow: 0, prf: 0, device: 1, prfSupportedHere: true, prfWrapIds: [] });
-  enc.addPasskeyUnlock.mockResolvedValue(null);
-  enc.revokePasskeyUnlock.mockResolvedValue(true);
+  enc.passkeyRecords.mockResolvedValue({ activeEpoch: 1, records: [], holdsActiveKey: false });
+  enc.revokePasskeyRecords.mockResolvedValue(undefined);
+  enc.storeKeyInPasskey.mockResolvedValue({ result: 'written', credentialId: null });
+  enc.recordPasskeySignInOnly.mockResolvedValue(undefined);
   enc.initialize.mockResolvedValue(undefined);
   enc.holdsHistoryKey.mockResolvedValue(false);
   enc.getDeviceOverview.mockResolvedValue({ devices: [], historyStatus: 'holding', currentDeviceId: 'd1' });
@@ -117,7 +126,7 @@ describe('Passkeys section keeps the remembered account in step', () => {
     await screen.findByText(/No passkeys on your account yet/);
     expect(entry()?.hasPasskey).toBe(false);
 
-    auth.registerWebAuthn.mockResolvedValue(undefined);
+    auth.registerPasskey.mockResolvedValue({ credentialId: 'cred-A', largeBlobSupported: true });
     auth.listPasskeys.mockResolvedValue([PASSKEY_A]);
     await act(async () => fireEvent.click(screen.getByRole('button', { name: /Add a passkey/ })));
     await waitFor(() => expect(entry()).toMatchObject({ hasPasskey: true, passkeyUserHandle: 'aGFuZGxl' }));

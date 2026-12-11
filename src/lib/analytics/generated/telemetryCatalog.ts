@@ -1,16 +1,16 @@
 // GENERATED FILE - DO NOT EDIT.
-// telemetry-integrity: sha256 2eaca1e53d5aaa2ec15b6d895b75c2a19cf79cb2576d83017fdac3b6e6a2116c
+// telemetry-integrity: sha256 1acc7a5e257b62f820c3e92fecd35ef04e6de6703f279b46e445b20d6038c29c
 // Source of truth: OneHookBackend/packages/telemetry/src/catalog.ts
 // Regenerate: (OneHookBackend) npm run telemetry:generate && npm run telemetry:sync.
 // iOS / Android copies: pulled from onehook-api-client (telemetry/) by OneHookPlatform scripts/sync-api-specs.mjs.
-// Catalog version 1.40.0, hash 6e8acdb0840b04a9.
+// Catalog version 1.40.0, hash 0e6104d5fd120c87.
 //
 // HARD RULE: every user interaction MUST emit ui_interaction with an id from THIS file, and
 // ids are controlled by the backend. Read TELEMETRY_CONTRACT.txt (printed by every build).
 /* eslint-disable */
 
 export const TELEMETRY_CATALOG_VERSION = "1.40.0";
-export const TELEMETRY_CATALOG_HASH = "6e8acdb0840b04a9";
+export const TELEMETRY_CATALOG_HASH = "0e6104d5fd120c87";
 
 /** Every signal type the ingest accepts. */
 export const SignalType = {
@@ -1055,11 +1055,11 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "settings.phone_update": { screen: "SETTINGS", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["ios", "android"] },
   "settings.google_link": { screen: "SETTINGS", kind: "toggle", actions: ["toggle"], values: ["link", "unlink"], platforms: ["web", "ios", "android"] },
   "settings.apple_link": { screen: "SETTINGS", kind: "toggle", actions: ["toggle"], values: ["link", "unlink"], platforms: ["web", "ios"] },
-  "settings.passkey_add": { screen: "SETTINGS", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["web", "ios"] },
+  "settings.passkey_add": { screen: "SETTINGS", kind: "button", actions: ["tap", "dismiss"], values: ["add", "fix", "update", "save_restoring", "post_qr"], platforms: ["web", "ios"] },
   "settings.password_set": { screen: "SETTINGS", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["web", "ios"] },
   "settings.recovery_setup": { screen: "SETTINGS", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["web", "ios", "android"] },
   "settings.device_revoke": { screen: "SETTINGS", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
-  "settings.device_revoke_confirm": { screen: "SETTINGS", kind: "dialog_button", actions: ["submit", "dismiss"], values: null, platforms: ["ios", "android"] },
+  "settings.device_revoke_confirm": { screen: "SETTINGS", kind: "dialog_button", actions: ["submit", "dismiss"], values: ["remove", "remove_sign_out_all", "remove_start_over"], platforms: ["web", "ios", "android"] },
   "settings.safety_open": { screen: "SETTINGS", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["ios"] },
   "settings.theme_select": { screen: "SETTINGS", kind: "segmented", actions: ["select", "tap"], values: ["light", "dark", "system"], platforms: ["web", "ios", "android"] },
   "settings.theme_open": { screen: "SETTINGS", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["web", "ios", "android"] },

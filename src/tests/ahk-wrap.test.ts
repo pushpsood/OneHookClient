@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { webcrypto } from 'node:crypto';
-import {
-  unwrapWithDeviceKey,
-  unwrapWithSecret,
-  wrapToDeviceKey,
-  wrapToSecret,
-  type WrapContext,
-} from '../lib/ahk-wrap';
+import { unwrapWithDeviceKey, wrapToDeviceKey, type WrapContext } from '../lib/ahk-wrap';
 
 /**
  * Wrapping the account-history private key.
@@ -80,85 +74,21 @@ describe('device-key wraps', () => {
     ).rejects.toThrow();
   });
 
-  it('rejects a symmetric envelope presented as a device wrap', async () => {
-    const secret = crypto.getRandomValues(new Uint8Array(32));
-    const envelope = await wrapToSecret(HISTORY_KEY, secret, context({ method: 'PRF' }));
+  it('rejects an envelope with no ephemeral key (the removed symmetric format)', async () => {
+    const raw = new Uint8Array(1 + 2 + 12 + 32);
+    raw[0] = 0x01;
+    let binary = '';
+    for (const byte of raw) binary += String.fromCharCode(byte);
     const { pair } = await deviceKeyPair();
-
-    await expect(
-      unwrapWithDeviceKey(envelope, pair.privateKey, context({ method: 'PRF' }))
-    ).rejects.toThrow(/not sealed to a device key/i);
-  });
-
-  it('refuses to build a device wrap from a PRF context', async () => {
-    const { spki } = await deviceKeyPair();
-    await expect(wrapToDeviceKey(HISTORY_KEY, spki, context({ method: 'PRF' }))).rejects.toThrow(
-      /DEVICE wrap context/i
-    );
-  });
-});
-
-describe('secret (PRF) wraps', () => {
-  const prfContext = () => context({ method: 'PRF', wrapId: 'credential-1' });
-
-  it('round-trips the history key through reproducible secret material', async () => {
-    const secret = crypto.getRandomValues(new Uint8Array(32));
-
-    const envelope = await wrapToSecret(HISTORY_KEY, secret, prfContext());
-    const opened = await unwrapWithSecret(envelope, secret, prfContext());
-
-    expect(Array.from(opened)).toEqual(Array.from(HISTORY_KEY));
-  });
-
-  it('opens with the same secret derived again, which is what makes a new device work alone', async () => {
-    // A passkey returns the same PRF output for the same salt, so a fresh device reproduces the key
-    // with no other device online. Simulated here by re-using the identical bytes.
-    const secret = new Uint8Array(32).fill(9);
-    const envelope = await wrapToSecret(HISTORY_KEY, secret, prfContext());
-    const opened = await unwrapWithSecret(envelope, new Uint8Array(32).fill(9), prfContext());
-
-    expect(Array.from(opened)).toEqual(Array.from(HISTORY_KEY));
-  });
-
-  it('cannot be opened with different secret material', async () => {
-    const envelope = await wrapToSecret(HISTORY_KEY, new Uint8Array(32).fill(1), prfContext());
-
-    await expect(
-      unwrapWithSecret(envelope, new Uint8Array(32).fill(2), prfContext())
-    ).rejects.toThrow();
-  });
-
-  it('refuses secret material too short to be plausible', async () => {
-    // A short secret would make an offline attack on a leaked wrap cheap.
-    await expect(
-      wrapToSecret(HISTORY_KEY, new Uint8Array(8), prfContext())
-    ).rejects.toThrow(/too short/i);
-  });
-
-  it('refuses a wrap replayed into a different slot', async () => {
-    const secret = crypto.getRandomValues(new Uint8Array(32));
-    const envelope = await wrapToSecret(HISTORY_KEY, secret, prfContext());
-
-    await expect(
-      unwrapWithSecret(envelope, secret, context({ method: 'PRF', wrapId: 'credential-2' }))
-    ).rejects.toThrow();
-  });
-
-  it('rejects a device envelope presented as a secret wrap', async () => {
-    const { spki } = await deviceKeyPair();
-    const envelope = await wrapToDeviceKey(HISTORY_KEY, spki, context());
-
-    await expect(
-      unwrapWithSecret(envelope, new Uint8Array(32).fill(3), context())
-    ).rejects.toThrow(/expects a device key/i);
+    await expect(unwrapWithDeviceKey(btoa(binary), pair.privateKey, context())).rejects.toThrow(/not sealed to a device key/i);
   });
 });
 
 describe('envelope validation', () => {
   it('rejects malformed and truncated envelopes rather than guessing', async () => {
-    const secret = new Uint8Array(32).fill(4);
+    const { pair } = await deviceKeyPair();
     for (const bad of ['', 'AAAA', btoa('short')]) {
-      await expect(unwrapWithSecret(bad, secret, context({ method: 'PRF' }))).rejects.toThrow();
+      await expect(unwrapWithDeviceKey(bad, pair.privateKey, context())).rejects.toThrow();
     }
   });
 
@@ -168,15 +98,14 @@ describe('envelope validation', () => {
     let binary = '';
     for (const byte of raw) binary += String.fromCharCode(byte);
 
-    await expect(
-      unwrapWithSecret(btoa(binary), new Uint8Array(32).fill(5), context({ method: 'PRF' }))
-    ).rejects.toThrow(/version/i);
+    const { pair } = await deviceKeyPair();
+    await expect(unwrapWithDeviceKey(btoa(binary), pair.privateKey, context())).rejects.toThrow(/version/i);
   });
 
   it('requires a usable slot identity', async () => {
-    const secret = new Uint8Array(32).fill(6);
-    await expect(wrapToSecret(HISTORY_KEY, secret, context({ userId: '' }))).rejects.toThrow(/userId/i);
-    await expect(wrapToSecret(HISTORY_KEY, secret, context({ epoch: 0 }))).rejects.toThrow(/epoch/i);
-    await expect(wrapToSecret(HISTORY_KEY, secret, context({ wrapId: '' }))).rejects.toThrow(/wrapId/i);
+    const { spki } = await deviceKeyPair();
+    await expect(wrapToDeviceKey(HISTORY_KEY, spki, context({ userId: '' }))).rejects.toThrow(/userId/i);
+    await expect(wrapToDeviceKey(HISTORY_KEY, spki, context({ epoch: 0 }))).rejects.toThrow(/epoch/i);
+    await expect(wrapToDeviceKey(HISTORY_KEY, spki, context({ wrapId: '' }))).rejects.toThrow(/wrapId/i);
   });
 });

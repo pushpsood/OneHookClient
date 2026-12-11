@@ -1,25 +1,24 @@
 /**
- * The account-history key as stored IN a passkey (WebAuthn `largeBlob`), and the ids of the per-device
- * passkey (PRF) copies kept on the server. ONE format on web, iOS and Android (OneHookBackend
- * docs/account-key-recovery.md §2.2).
+ * The account-history key as stored IN a passkey (WebAuthn `largeBlob`). ONE format on web, iOS and
+ * Android (OneHookBackend docs/history-restore-plan.md §3).
  *
- * Why the key is stored in the passkey: tested on iOS 27 / macOS 26 (2026-12), an iCloud Keychain
- * passkey made by the iPhone app gives a DIFFERENT PRF value on each Apple device, so a PRF copy made on
- * the iPhone never opens on the Mac. The largeBlob, by contrast, is stored data that iCloud Keychain
- * syncs unchanged: written by the app on the iPhone, it read back identically in Safari and Chrome on the
- * Mac. It is NOT carried over a QR (hybrid) sign-in, where the PRF value is (computed on the phone).
+ * Why the key is stored in the passkey: tested on iOS 27 / macOS 26 (2026-12), the largeBlob is stored
+ * data that iCloud Keychain syncs unchanged: written by the app on the iPhone, it read back identically
+ * in Safari and Chrome on the Mac. It is NOT carried over a QR (hybrid) sign-in.
  *
  * Blob (UTF-8 JSON): {"v":1,"u":userId,"e":epoch,"k":keyId,"p":base64(PKCS#8 private key)}
- *   Protected by the passkey itself: iCloud Keychain end-to-end encryption plus user verification.
+ *   Protected by the passkey itself: the provider's end-to-end encryption plus user verification.
  *   Before use the key is checked against the account's public history key (adoptHistoryKey).
  *
- * PRF copy id (`wrapId`): `<credentialId>~<8 random base64url chars>`, so one passkey can hold a copy
- * per device whose PRF value differs.
+ * Limit: the encoded blob must stay below 1 KB, so a format change can never push it past what
+ * providers accept. The encoder refuses anything larger.
  */
 
 export const HISTORY_BLOB_VERSION = 1;
-/** Separates a passkey's credential id from the per-copy suffix in a PRF `wrapId`. */
-export const PRF_COPY_SEPARATOR = '~';
+/** The encoded blob must be smaller than this many bytes. */
+export const HISTORY_BLOB_MAX_BYTES = 1024;
+/** The decoder reads blobs up to this size (same on iOS and Android); only the encoder enforces 1 KB. */
+export const HISTORY_BLOB_MAX_DECODE_BYTES = 4096;
 
 export interface HistoryKeyBlob {
   userId: string;
@@ -45,15 +44,25 @@ function fromB64(text: string): Uint8Array | null {
   }
 }
 
+/** Encodes the blob. Throws when the result would be 1 KB or more. */
 export function encodeHistoryKeyBlob(blob: HistoryKeyBlob): Uint8Array {
-  return new TextEncoder().encode(
+  const bytes = new TextEncoder().encode(
     JSON.stringify({ v: HISTORY_BLOB_VERSION, u: blob.userId, e: blob.epoch, k: blob.keyId, p: toB64(blob.pkcs8) })
   );
+  assertBlobSize(bytes);
+  return bytes;
+}
+
+/** Throws when an encoded blob is 1 KB or more. */
+export function assertBlobSize(bytes: Uint8Array): void {
+  if (bytes.length >= HISTORY_BLOB_MAX_BYTES) {
+    throw new Error(`The stored key is too large (${bytes.length} bytes, the limit is under ${HISTORY_BLOB_MAX_BYTES}).`);
+  }
 }
 
 /** The blob a passkey returned, or null when it is absent, foreign or malformed. Never throws. */
 export function decodeHistoryKeyBlob(bytes: Uint8Array | null | undefined): HistoryKeyBlob | null {
-  if (!bytes || bytes.length === 0 || bytes.length > 4096) return null;
+  if (!bytes || bytes.length === 0 || bytes.length > HISTORY_BLOB_MAX_DECODE_BYTES) return null;
   try {
     const o = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
     if (o.v !== HISTORY_BLOB_VERSION) return null;
@@ -66,17 +75,4 @@ export function decodeHistoryKeyBlob(bytes: Uint8Array | null | undefined): Hist
   } catch {
     return null;
   }
-}
-
-/** A new PRF copy id for a passkey: `<credentialId>~<random>`. */
-export function newPrfCopyId(credentialId: string): string {
-  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(6));
-  const suffix = toB64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  return `${credentialId}${PRF_COPY_SEPARATOR}${suffix}`;
-}
-
-/** The passkey credential id a PRF `wrapId` belongs to (the part before `~`). */
-export function credentialIdOfCopy(wrapId: string): string {
-  const at = wrapId.indexOf(PRF_COPY_SEPARATOR);
-  return at === -1 ? wrapId : wrapId.slice(0, at);
 }

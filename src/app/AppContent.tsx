@@ -31,6 +31,7 @@ import { MATCHING_INTRO_COPY, MatchingIntroView } from '../features/matching/Mat
 import { KeyRecoveryResponder } from '../components/chat/KeyRecoveryResponder';
 import { MrOneHookProSheet } from '../components/chat/MrOneHookProSheet';
 import { useHistoryUnlock } from '../hooks/use-history-unlock';
+import { DeviceRevokedError, onDeviceRevoked } from '../lib/chat-encryption';
 import { PasskeyUpdatePrompt } from '../components/chat/PasskeyUpdatePrompt';
 import { startAnalytics, stopAnalytics, trackScreenView, trackHookedStateView, APP_TAB_SCREEN, HookedStateAction, UiElement, trackProps } from '../lib/analytics/analytics';
 import { appTabsFor, canDiscover, defaultTabFor, isMatchingOn, resolveTab, type AppTab } from '../lib/app-mode';
@@ -319,14 +320,34 @@ export function AppContent() {
     return true;
   };
 
+  // This device was removed from the account (registration answered DEVICE_REVOKED): its keys for the
+  // account are already deleted, so sign out and say why. The next sign-in makes a new device.
+  useEffect(
+    () =>
+      onDeviceRevoked(() => {
+        void (async () => {
+          try {
+            await getCognitoAuth().logout({ keysAlreadyGone: true });
+          } catch (e) {
+            console.error('Logout error', e);
+          }
+          logout();
+          showToast(new DeviceRevokedError().message, 'info');
+          navigate('/login', { replace: true });
+        })();
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+
   // Opens the confirmation dialog instead of signing out immediately. The dialog encourages staying
   // signed in and only runs performLogout when the member explicitly confirms.
   const requestLogout = () => setShowLogoutConfirm(true);
 
-  const performLogout = async () => {
+  const performLogout = async (options: { removeDeviceKeys?: boolean } = {}) => {
     setShowLogoutConfirm(false);
     try {
-      await getCognitoAuth().logout();
+      await getCognitoAuth().logout({ removeDeviceKeys: options.removeDeviceKeys });
     } catch (e) {
       console.error('Logout error', e);
     }

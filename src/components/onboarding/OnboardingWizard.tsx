@@ -35,7 +35,8 @@ import {
   type OnboardingStep,
   type UsernameCheck,
 } from '../../lib/account-setup';
-import { RECOVERY_COPY, recoveryDepsFor, setUpAccountRecovery } from '../../lib/account-recovery';
+import { RECOVERY_COPY, recoveryDepsFor, setUpRestorePasskey } from '../../lib/account-recovery';
+import { usePasskeyStorePrompt } from '../profile/PasskeyStorePrompt';
 import { linkGoogleAccount } from '../../lib/social-link';
 import { NEW_PASSWORD_AUTOFILL } from '../../lib/password-autofill';
 import { AutofillUsernameField } from '../common/AutofillUsernameField';
@@ -60,7 +61,7 @@ export const ONBOARDING_COPY = {
     'Add a password (optional). Then you can also sign in with your phone, email or username and a password.',
   social: 'Link Apple or Google (optional) so you can sign in with one tap.',
   recovery:
-    'A device you’re signed in on can pass your messages to a new one. Add a passkey so you can also restore them with no other device at hand. You can do this later from Profile > Account recovery.',
+    'Add a passkey so you don’t lose your messages if this browser’s data is cleared. Signing in with it on another device restores them too. You can do this later from Profile > Account recovery.',
 } as const;
 
 /**
@@ -111,6 +112,7 @@ export function OnboardingWizard() {
 
   const [googleLinked, setGoogleLinked] = useState(false);
   const [recoveryMessage, setRecoveryMessage] = useState<string | null>(null);
+  const passkeyStorePrompt = usePasskeyStorePrompt();
 
   const steps = onboardingSteps(hasPassword);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -415,8 +417,9 @@ export function OnboardingWizard() {
     try {
       const uid = await getResolvedUserId();
       const result = uid
-        ? await setUpAccountRecovery(recoveryDepsFor(uid))
+        ? await setUpRestorePasskey(recoveryDepsFor(uid, passkeyStorePrompt.confirm), 'recovery')
         : ({ kind: 'error', message: RECOVERY_COPY.failed } as const);
+      // Finished only once a passkey restores messages; anything else keeps the step open.
       if (result.kind === 'protected') {
         trackUi(UiElement.ONBOARDING_NEXT, { value: onboardingNextValue('recovery') });
         await finishOnboarding();
@@ -425,6 +428,10 @@ export function OnboardingWizard() {
         setRecoveryMessage(RECOVERY_COPY.cancelled);
       } else if (result.kind === 'unsupported') {
         setRecoveryMessage(RECOVERY_COPY.unsupported);
+      } else if (result.kind === 'signs-in-only') {
+        setRecoveryMessage(RECOVERY_COPY.signsInOnly);
+      } else if (result.kind === 'not-stored') {
+        setRecoveryMessage(RECOVERY_COPY.notStored);
       } else {
         setRecoveryMessage(result.message);
       }
@@ -848,6 +855,7 @@ export function OnboardingWizard() {
         {step === 'recovery' && (
           <div className="space-y-6">
             <p className="text-sm text-muted-foreground leading-relaxed">{ONBOARDING_COPY.recovery}</p>
+            {passkeyStorePrompt.element}
             {recoveryMessage && (
               <p className="text-xs text-muted-foreground leading-relaxed" role="alert">
                 {recoveryMessage}

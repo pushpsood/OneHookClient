@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   History,
+  KeyRound,
   Loader,
   MonitorSmartphone,
   ShieldCheck,
@@ -12,6 +13,28 @@ import { useHistoryRecovery } from '../../hooks/use-key-recovery';
 import { QrCameraScanner } from './QrCameraScanner';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
+import type { PasskeyRestoreNote } from '../../lib/chat-encryption';
+import { ChatEncryptionManager } from '../../lib/chat-encryption';
+import { getCognitoAuth } from '../../lib/cognito-auth';
+import { canCreatePasskeyHere } from '../../lib/passkey-blob';
+import { knownPasskeys, normalizeCredentialId } from '../../lib/known-passkeys';
+import { passkeyStatus } from '../../lib/passkey-status';
+import {
+  RECOVERY_COPY,
+  readPasskeyOverview,
+  recoveryDepsFor,
+  setUpRestorePasskey,
+  storeInKnownPasskey,
+} from '../../lib/account-recovery';
+import { notifyAccountChanged } from '../../lib/account-events';
+import { usePasskeyStorePrompt } from '../profile/PasskeyStorePrompt';
+
+/** Why the passkey didn't restore history (5.7), shown before the QR transfer. */
+export const PASSKEY_NOTE_COPY: Record<Exclude<PasskeyRestoreNote, null>, string> = {
+  'other-account': 'That passkey belongs to another OneHook account.',
+  'older-key': 'That passkey has an older key.',
+  'not-here': 'That passkey isn’t on this device.',
+};
 
 /**
  * NEW-device side of history recovery, as a modal.
@@ -105,11 +128,9 @@ export function HistoryRecoveryModal({
 
           {phase === 'choosing' && (
             <div className="space-y-4">
-              {recovery.passkeyNote && recovery.passkeyNote !== 'cancelled' && (
+              {recovery.passkeyNote && (
                 <p className="text-xs leading-relaxed opacity-70" role="status">
-                  {recovery.passkeyNote === 'other-account'
-                    ? 'That passkey belongs to a different OneHook account. Restore from one of your devices instead.'
-                    : 'That passkey can’t restore your messages on this device yet. Restore once from one of your devices below; after that your passkey restores them here.'}
+                  {PASSKEY_NOTE_COPY[recovery.passkeyNote]} Restore from one of your devices instead.
                 </p>
               )}
               <span className="text-[9px] uppercase tracking-[0.25em] font-black opacity-60 block">
@@ -209,6 +230,7 @@ export function HistoryRecoveryModal({
                 <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
                 Done. Your earlier messages are readable on this device now.
               </p>
+              <NextTimeOffer userId={userId} />
               <button
                 onClick={onClose}
                 {...trackProps(UiElement.CHAT_HISTORY_RECOVER_STEP, { value: 'done' })}
@@ -258,6 +280,131 @@ function VerificationCode({ code }: { code: string }) {
       <p className="text-[10px] opacity-40 leading-relaxed">
         If the numbers differ, cancel — something is intercepting the request.
       </p>
+    </div>
+  );
+}
+
+type OfferPlan = { kind: 'fix' | 'update'; credentialId: string } | { kind: 'create' } | null;
+
+const OFFER_SHOWN_KEY = 'onehook.postQrOffer.shown';
+
+export const NEXT_TIME_COPY = {
+  title: 'Next time, restore without your phone',
+  fix: 'Save your messages to the passkey you use here, so signing in with it restores them.',
+  create: 'Add a passkey here, so signing in with it restores your messages.',
+  done: 'Done. Signing in with your passkey restores your messages here.',
+} as const;
+
+/**
+ * After a QR transfer (5.8): shown once per device, and only if it helps. A passkey this browser knows
+ * that doesn't restore yet gets Fix / Update (one prompt); with no restore passkey usable here and a
+ * device that can create one, the add-a-passkey flow (two prompts). Otherwise nothing.
+ */
+function NextTimeOffer({ userId }: { userId?: string }) {
+  const [plan, setPlan] = useState<OfferPlan>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const storePrompt = usePasskeyStorePrompt();
+
+  useEffect(() => {
+    if (!userId) return;
+    const key = `${OFFER_SHOWN_KEY}.${userId}`;
+    try {
+      if (localStorage.getItem(key) === '1') return;
+    } catch {
+      return;
+    }
+    let active = true;
+    void (async () => {
+      try {
+        const ids = (await getCognitoAuth().listPasskeys())
+          .map((c) => c.credentialId)
+          .filter((id): id is string => Boolean(id));
+        const overview = await readPasskeyOverview(new ChatEncryptionManager(userId), ids);
+        if (!overview.holdsActiveKey) return;
+        const known = new Set(knownPasskeys(userId));
+        const here = ids.filter((id) => known.has(normalizeCredentialId(id)));
+        const statusOf = (id: string) => passkeyStatus(id, overview.records, overview.activeEpoch);
+        let next: OfferPlan = null;
+        const stale = here.find((id) => statusOf(id) === 'needs-update');
+        const notYet = here.find((id) => statusOf(id) === 'not-yet');
+        if (stale) next = { kind: 'update', credentialId: stale };
+        else if (notYet) next = { kind: 'fix', credentialId: notYet };
+        else if (!here.some((id) => statusOf(id) === 'restores') && (await canCreatePasskeyHere())) next = { kind: 'create' };
+        if (!active || !next) return;
+        localStorage.setItem(key, '1');
+        setPlan(next);
+      } catch {
+        /* the offer is optional */
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [userId]);
+
+  if (!userId || (!plan && !message)) return null;
+
+  const accept = async () => {
+    if (!plan) return;
+    setBusy(true);
+    try {
+      const result =
+        plan.kind === 'create'
+          ? await setUpRestorePasskey(recoveryDepsFor(userId, storePrompt.confirm), 'recovery')
+          : await storeInKnownPasskey(userId, plan.credentialId);
+      if (result.kind === 'protected') {
+        setMessage(NEXT_TIME_COPY.done);
+        setPlan(null);
+        notifyAccountChanged('recovery');
+      } else if (result.kind === 'signs-in-only') {
+        setMessage(RECOVERY_COPY.signsInOnly);
+        setPlan(null);
+      } else if (result.kind === 'unsupported') {
+        setMessage(RECOVERY_COPY.unsupported);
+        setPlan(null);
+      } else if (result.kind === 'error') {
+        setMessage(result.message);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="border border-border p-4 space-y-3" data-testid="next-time-offer">
+      <p className="text-xs font-semibold flex items-center gap-2">
+        <KeyRound className="w-4 h-4 text-accent shrink-0" aria-hidden="true" />
+        {NEXT_TIME_COPY.title}
+      </p>
+      {plan && (
+        <>
+          <p className="text-xs opacity-70 leading-relaxed">{plan.kind === 'create' ? NEXT_TIME_COPY.create : NEXT_TIME_COPY.fix}</p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => void accept()}
+              disabled={busy}
+              {...trackProps(UiElement.SETTINGS_PASSKEY_ADD, { value: plan.kind === 'create' ? 'post_qr' : plan.kind })}
+              className="py-2 px-4 bg-accent text-bg text-[10px] uppercase tracking-[0.2em] font-black hover:opacity-90 disabled:opacity-50 inline-flex items-center gap-2"
+            >
+              {busy && <Loader className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+              {plan.kind === 'create' ? 'Add a passkey' : plan.kind === 'update' ? 'Update passkey' : 'Fix passkey'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setPlan(null)}
+              disabled={busy}
+              {...trackProps(UiElement.SETTINGS_PASSKEY_ADD, { action: 'dismiss', value: 'post_qr' })}
+              className="py-2 px-4 border border-border text-[10px] uppercase tracking-[0.2em] font-bold hover:border-accent"
+            >
+              Not now
+            </button>
+          </div>
+        </>
+      )}
+      {message && <p className="text-xs opacity-70 leading-relaxed" role="status">{message}</p>}
+      {storePrompt.element}
     </div>
   );
 }

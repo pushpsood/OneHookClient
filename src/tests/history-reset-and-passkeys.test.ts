@@ -4,9 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 /**
  * The building blocks behind account settings:
  *  - `resetHistoryKey` ("Start over with new encryption keys"): epoch N+1, a fresh key, horizonAt = now,
- *    a DEVICE wrap in the same call, then a passkey wrap where possible; a lost race changes nothing.
- *  - `revokePasskeyUnlock`: removing a passkey also removes its PRF wrap
- *    (DELETE /chat/history/wraps/{epoch}/PRF/{wrapId}).
+ *    a DEVICE wrap in the same call, and no passkey prompt; a lost race changes nothing.
+ *  - passkey status: from the Cognito list plus the PASSKEY_BLOB / PASSKEY_SIGNIN_ONLY records.
  *  - `listPasskeys`: follows Cognito's nextToken to the last page.
  *  - The pure helpers that keep settings honest across a background refetch.
  */
@@ -21,12 +20,6 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('../api/chat', () => ({ ChatApi: api }));
 
-const prf = vi.hoisted(() => ({ isPrfSupported: vi.fn(), derivePasskeySecretWithId: vi.fn() }));
-vi.mock('../lib/passkey-prf', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../lib/passkey-prf')>()),
-  isPrfSupported: prf.isPrfSupported,
-  derivePasskeySecretWithId: prf.derivePasskeySecretWithId,
-}));
 
 const amplifyAuth = vi.hoisted(() => ({ listWebAuthnCredentials: vi.fn(), deleteWebAuthnCredential: vi.fn() }));
 vi.mock('aws-amplify', () => ({ Amplify: { configure: vi.fn() } }));
@@ -49,14 +42,14 @@ vi.mock('aws-amplify/auth', () => ({
 import { ChatEncryptionManager, normalizeCredentialId, resetSharedEncryptionState } from '../lib/chat-encryption';
 import { initializeCognitoAuth } from '../lib/cognito-auth';
 import { reconcileSocial } from '../lib/account-connections';
-import { backsRecovery, describePasskeyAddError, reconcilePasskeys, PASSKEY_COPY } from '../lib/passkey-management';
+import { describePasskeyAddError, reconcilePasskeys, PASSKEY_COPY } from '../lib/passkey-management';
+import { orphanRecords, passkeyRowAction, passkeyStatus, recoveryChecklist } from '../lib/passkey-status';
 
 const USER = 'user-reset';
 
 function readRecord(userId: string): Promise<Record<string, unknown> | undefined> {
   return new Promise((resolve, reject) => {
-    const open = indexedDB.open('onehook-e2ee', 3);
-    open.onupgradeneeded = () => open.result.createObjectStore('identity-keys', { keyPath: 'userId' });
+    const open = indexedDB.open('onehook-e2ee', 4);
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
       const get = open.result.transaction('identity-keys', 'readonly').objectStore('identity-keys').get(userId);
@@ -72,7 +65,7 @@ const EPOCH_3 = {
     { epoch: 3, keyId: 'hk-3', publicKey: 'p3', createdAt: 3 },
   ],
   activeEpoch: 3,
-  wraps: [{ epoch: 3, method: 'PRF', wrapId: 'cred_A-1', wrappedKey: 'sealed', createdAt: 3 }],
+  wraps: [{ epoch: 3, method: 'PASSKEY_BLOB', wrapId: 'cred_A-1', createdAt: 3 }],
 };
 
 beforeEach(() => {
@@ -82,7 +75,6 @@ beforeEach(() => {
   api.getSelfDevices.mockResolvedValue({ devices: [] });
   api.putHistoryWrap.mockResolvedValue({});
   api.revokeHistoryWrap.mockResolvedValue(undefined);
-  prf.isPrfSupported.mockResolvedValue(false);
 });
 
 describe('resetHistoryKey', () => {
@@ -106,20 +98,20 @@ describe('resetHistoryKey', () => {
     ]);
     expect(stored.historyEpoch).toBe(4);
     expect(stored.historyKeyId).toBe(request.keyId);
-    expect(stored.historyPrivateKeyPkcs8).toBeInstanceOf(Uint8Array);
+    expect(stored.historyKeySealed).toBeTruthy();
+    expect(stored.historyPrivateKeyPkcs8).toBeUndefined();
     expect(await manager.holdsHistoryKey()).toBe(true);
   });
 
-  it('adds a passkey wrap on the new epoch where PRF is available', async () => {
+  it('asks for no passkey itself (the dialog offers that from a tap)', async () => {
     api.getHistoryState.mockResolvedValue(EPOCH_3);
     api.establishHistoryEpoch.mockResolvedValue({ established: true, epochs: [] });
-    prf.isPrfSupported.mockResolvedValue(true);
-    prf.derivePasskeySecretWithId.mockResolvedValue({ credentialId: 'cred-new', secret: new Uint8Array(32).fill(7) });
-
+    const get = vi.fn();
+    vi.stubGlobal('navigator', { credentials: { get } });
     await new ChatEncryptionManager(USER).resetHistoryKey();
-    expect(api.putHistoryWrap).toHaveBeenCalledWith(
-      expect.objectContaining({ epoch: 4, method: 'PRF', wrapId: expect.stringMatching(/^cred-new~[A-Za-z0-9_-]{8}$/), wrappedKey: expect.any(String) })
-    );
+    expect(get).not.toHaveBeenCalled();
+    expect(api.putHistoryWrap).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 
   it('sends no horizon when the account has no epoch yet', async () => {
@@ -147,32 +139,43 @@ describe('resetHistoryKey', () => {
   });
 });
 
-describe('revokePasskeyUnlock', () => {
-  it('deletes the PRF wrap whose wrapId is the passkey, on the active epoch', async () => {
-    api.getHistoryState.mockResolvedValue(EPOCH_3);
-    // Cognito may spell the id in standard base64; the wrap uses base64url.
-    expect(await new ChatEncryptionManager(USER).revokePasskeyUnlock('cred/A+1==')).toBe(true);
-    expect(api.revokeHistoryWrap).toHaveBeenCalledWith(3, 'PRF', 'cred_A-1');
-  });
+describe('passkey status', () => {
+  const blob = (epoch: number, wrapId: string) => ({ epoch, method: 'PASSKEY_BLOB' as const, wrapId });
+  const signInOnly = (epoch: number, wrapId: string) => ({ epoch, method: 'PASSKEY_SIGNIN_ONLY' as const, wrapId });
 
-  it('treats an already-deleted wrap (404) as done', async () => {
-    api.getHistoryState.mockResolvedValue(EPOCH_3);
-    api.revokeHistoryWrap.mockRejectedValue(Object.assign(new Error('No such wrap'), { status: 404 }));
-    expect(await new ChatEncryptionManager(USER).revokePasskeyUnlock('cred_A-1')).toBe(true);
-  });
-
-  it('does nothing for a passkey that backs no wrap', async () => {
-    api.getHistoryState.mockResolvedValue(EPOCH_3);
-    expect(await new ChatEncryptionManager(USER).revokePasskeyUnlock('other')).toBe(false);
-    expect(api.revokeHistoryWrap).not.toHaveBeenCalled();
-  });
-
-  it('reports the PRF wrap ids so settings can mark the recovery passkey', async () => {
-    api.getHistoryState.mockResolvedValue(EPOCH_3);
-    const methods = await new ChatEncryptionManager(USER).historyUnlockMethods();
-    expect(methods.prfWrapIds).toEqual(['cred_A-1']);
-    expect(backsRecovery('cred/A+1', methods.prfWrapIds)).toBe(true);
+  it('derives each status from the records, whatever base64 spelling Cognito uses', () => {
+    expect(passkeyStatus('cred/A+1==', [blob(3, 'cred_A-1')], 3)).toBe('restores');
+    expect(passkeyStatus('cred_A-1', [blob(2, 'cred_A-1')], 3)).toBe('needs-update');
+    expect(passkeyStatus('cred_A-1', [], 3)).toBe('not-yet');
+    expect(passkeyStatus('cred_A-1', [signInOnly(3, 'cred_A-1')], 3)).toBe('signs-in-only');
     expect(normalizeCredentialId('ab+/c==')).toBe('ab-_c');
+  });
+
+  it('offers Fix / Update only for a passkey this browser knows, on a browser holding the key', () => {
+    expect(passkeyRowAction('not-yet', true, true)).toBe('fix');
+    expect(passkeyRowAction('needs-update', true, true)).toBe('update');
+    expect(passkeyRowAction('not-yet', false, true)).toBe('not-here');
+    expect(passkeyRowAction('needs-update', true, false)).toBe('not-here');
+    expect(passkeyRowAction('signs-in-only', true, true)).toBe('save-restoring');
+    expect(passkeyRowAction('restores', true, true)).toBeNull();
+  });
+
+  it('ignores records of passkeys no longer in the Cognito list', () => {
+    expect(orphanRecords([blob(3, 'gone'), blob(3, 'cred_A-1')], ['cred/A+1'])).toEqual([blob(3, 'gone')]);
+  });
+
+  it('finishes recovery only with a restore passkey for the active epoch; "Signs in only" never counts', () => {
+    expect(recoveryChecklist(['a', 'b'], [signInOnly(3, 'a'), signInOnly(3, 'b')], 3)).toEqual({
+      passkeyDone: false,
+      onlySignInPasskeys: true,
+      finished: false,
+      passkeyAction: 'create',
+    });
+    expect(recoveryChecklist(['a'], [blob(2, 'a')], 3, ['a']).passkeyAction).toBe('update');
+    expect(recoveryChecklist(['a'], [], 3, ['a']).passkeyAction).toBe('fix');
+    expect(recoveryChecklist(['a'], [blob(3, 'a')], 3)).toMatchObject({ finished: true, passkeyAction: null });
+    // A record for a passkey not in the list doesn't count.
+    expect(recoveryChecklist([], [blob(3, 'a')], 3).finished).toBe(false);
   });
 });
 

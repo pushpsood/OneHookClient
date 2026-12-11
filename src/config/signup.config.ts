@@ -8,8 +8,8 @@ import { APP_STORE_LINKS } from './app-store-links';
  * This is a security decision, not a growth one. The first device creates the account-history key, so
  * requiring that device to be an app guarantees the key is in **platform escrow** (iCloud Keychain /
  * Android Block Store) from the moment the account exists. That is what makes it safe to ship without
- * asking users to store a recovery code: every account starts with two independent holders — escrow and
- * a passkey PRF wrap — before it has any history to lose.
+ * asking users to store a recovery code: every account starts with independent holders — escrow and
+ * this device, and a passkey that stores the key where one is set up — before it has any history to lose.
  *
  * A web-created account would start with exactly ONE holder on a platform that has no escrow, which is
  * precisely the single-point-of-failure this whole design removes.

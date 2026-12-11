@@ -6,8 +6,8 @@ import type { HistoryState, WrapMethod } from '../api/chat';
  * Sign-up was moved into the native apps for one reason (see `config/signup.config.ts` and
  * OneHookBackend `docs/account-key-recovery.md` §3): the first device creates the account history key
  * (AHK), and only an app can put a copy into **platform escrow** — iCloud Keychain or Android Block
- * Store. Native sign-up therefore writes a wrap set of *platform escrow + PRF (passkey) + this
- * device*, which is what makes every account start with two independent holders before it has any
+ * Store. Native sign-up therefore writes a wrap set of *platform escrow + this device*, plus a
+ * passkey that stores the key (`PASSKEY_BLOB`) where the member sets one up, which is what makes every account start with two independent holders before it has any
  * history to lose. That is the property that lets OneHook ship without asking users to keep a
  * recovery code.
  *
@@ -21,14 +21,14 @@ import type { HistoryState, WrapMethod } from '../api/chat';
  */
 
 /** A prerequisite that only the native sign-up flow can satisfy. */
-export type MissingPrerequisite = 'EPOCH' | 'ESCROW' | 'PRF';
+export type MissingPrerequisite = 'EPOCH' | 'ESCROW' | 'PASSKEY_BLOB';
 
 export interface PrerequisiteResult {
   satisfied: boolean;
   /** Which required guarantees are absent, for an explanation the user can act on. */
   missing: MissingPrerequisite[];
   /**
-   * Absent guarantees that do NOT block onboarding (currently PRF). Surfaced so the account can be
+   * Absent guarantees that do NOT block onboarding (currently a restore passkey). Surfaced so the account can be
    * strengthened later without pretending it is broken now.
    */
   recommended: MissingPrerequisite[];
@@ -42,10 +42,8 @@ export interface PrerequisiteResult {
  * * `ESCROW` is the one holder the web genuinely cannot create — it means a copy of the key sits in
  *   iCloud Keychain or Android Block Store. Requiring it is therefore a real test of "this account was
  *   created in an app", which is the whole reason sign-up is native.
- * * `PRF` (a passkey-bound wrap) is **not** required, because no client writes one yet: Apple's PRF API
- *   needs iOS 18 while the app still targets 17, and existing passkeys were created without the
- *   extension. Requiring it would block every real user for a rung that cannot yet exist. It is treated
- *   as a recommendation instead, and should be promoted to required once native writes it.
+ * * `PASSKEY_BLOB` (a passkey that stores the key) is **not** required: setting up a passkey is
+ *   optional, and some providers can't store the key. It is a recommendation.
  * * `DEVICE` is never accepted as evidence: every platform writes one at sign-in, so it says nothing
  *   about how the account was created.
  *
@@ -55,7 +53,7 @@ export interface PrerequisiteResult {
 const REQUIRED_WRAPS: Extract<MissingPrerequisite, WrapMethod>[] = ['ESCROW'];
 
 /** Holders that strengthen an account but are not yet enforced. See `REQUIRED_WRAPS`. */
-const RECOMMENDED_WRAPS: Extract<MissingPrerequisite, WrapMethod>[] = ['PRF'];
+const RECOMMENDED_WRAPS: Extract<MissingPrerequisite, WrapMethod>[] = ['PASSKEY_BLOB'];
 
 /**
  * Evaluates a `GET /chat/history` response against the app-only guarantees.
@@ -97,8 +95,8 @@ export function describeMissingPrerequisites(missing: MissingPrerequisite[]): st
       'A backup of that key hasn’t been saved to your iCloud Keychain or Android Block Store — only the app can do this.'
     );
   }
-  if (missing.includes('PRF')) {
-    reasons.push('No passkey is protecting your key yet.');
+  if (missing.includes('PASSKEY_BLOB')) {
+    reasons.push('No passkey restores your messages yet.');
   }
   return reasons;
 }

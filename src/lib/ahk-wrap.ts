@@ -7,15 +7,11 @@ import { fromBase64, toBase64 } from './chat-wire-v2';
  * removes the single point of failure the original design had: the key existed on one device, so
  * losing that device destroyed older history permanently (see OneHookBackend/docs/account-key-recovery.md).
  *
- * Two shapes, because the two kinds of unlock material are different:
+ * One shape (`DEVICE`): the wrap is sealed to a device's PUBLIC key, so the wrap can be created by a
+ * device that does not hold the target's private key. A fresh ephemeral key pair per wrap means the
+ * sender needs no long-term secret either. (Passkeys hold the key itself, see history-key-blob.ts.)
  *
- *  - **Asymmetric** (`DEVICE`) — the wrap is sealed to a device's PUBLIC key, so the wrap can be
- *    created by a device that does not hold the target's private key. A fresh ephemeral key pair per
- *    wrap means the sender needs no long-term secret either.
- *  - **Symmetric** (`PRF`) — the wrap is sealed to key material the user can reproduce, namely the
- *    32 bytes a passkey returns from the WebAuthn PRF extension.
- *
- * Both bind the wrap's IDENTITY into the AEAD's additional data: userId, epoch, method and wrapId. A
+ * It binds the wrap's IDENTITY into the AEAD's additional data: userId, epoch, method and wrapId. A
  * wrap therefore cannot be replayed into a different slot — moved to another epoch, relabelled as a
  * different method, or presented as another device's wrap — because the tag fails. This is the same
  * discipline wire v2 applies to message wraps, and it is what stops a server that can reorder rows
@@ -43,7 +39,7 @@ function subtle(): SubtleCrypto {
 export interface WrapContext {
   userId: string;
   epoch: number;
-  method: 'DEVICE' | 'PRF';
+  method: 'DEVICE';
   wrapId: string;
 }
 
@@ -92,35 +88,13 @@ async function deriveFromAgreement(
   );
 }
 
-async function deriveFromSecret(secret: Uint8Array, context: WrapContext): Promise<CryptoKey> {
-  if (!secret || secret.length < 16) {
-    // Anything shorter is not plausible unlock material and would make an offline attack cheap.
-    throw new Error('Unlock material is too short to wrap the history key.');
-  }
-  const hkdf = await subtle().importKey('raw', secret as unknown as ArrayBuffer, 'HKDF', false, [
-    'deriveKey',
-  ]);
-  return subtle().deriveKey(
-    {
-      name: 'HKDF',
-      hash: 'SHA-256',
-      salt: new TextEncoder().encode(context.userId),
-      info: additionalData(context),
-    },
-    hkdf,
-    { name: 'AES-GCM', length: 256 },
-    false,
-    ['encrypt', 'decrypt']
-  );
-}
-
 /**
  * Envelope layout, parsed literally by every platform — bump {@link WRAP_VERSION} to change it:
  *
  *   base64( version(1) || ephemeralLen(2, big endian) || ephemeralSpki(ephemeralLen)
  *           || nonce(12) || ciphertext(rest, GCM tag included) )
  *
- * `ephemeralLen` is 0 for symmetric wraps, which carry no ephemeral key.
+ * `ephemeralLen` was 0 for the removed symmetric (passkey PRF) wraps; such an envelope is refused.
  */
 function encodeEnvelope(ephemeralSpki: Uint8Array | null, iv: Uint8Array, ciphertext: Uint8Array): string {
   const ephemeral = ephemeralSpki ?? new Uint8Array(0);
@@ -218,49 +192,6 @@ export async function unwrapWithDeviceKey(
     []
   );
   const key = await deriveFromAgreement(devicePrivateKey, ephemeralPublic, context);
-  const plaintext = await subtle().decrypt(
-    { name: 'AES-GCM', iv, additionalData: additionalData(context) },
-    key,
-    ciphertext as unknown as ArrayBuffer
-  );
-  return new Uint8Array(plaintext);
-}
-
-/**
- * Seals the history private key to reproducible secret material — the 32 bytes a passkey returns from
- * the WebAuthn PRF extension.
- *
- * The secret never leaves the device and is never stored: it is re-derived from the passkey on each
- * unlock, which is what lets this work on a brand-new device with no other device online.
- */
-export async function wrapToSecret(
-  historyPrivateKeyPkcs8: Uint8Array,
-  secret: Uint8Array,
-  context: WrapContext
-): Promise<string> {
-  requireContext(context);
-  const key = await deriveFromSecret(secret, context);
-  const iv = globalThis.crypto.getRandomValues(new Uint8Array(IV_BYTES));
-  const ciphertext = await subtle().encrypt(
-    { name: 'AES-GCM', iv, additionalData: additionalData(context) },
-    key,
-    historyPrivateKeyPkcs8 as unknown as ArrayBuffer
-  );
-  return encodeEnvelope(null, iv, new Uint8Array(ciphertext));
-}
-
-/** Opens a wrap sealed to reproducible secret material. */
-export async function unwrapWithSecret(
-  envelope: string,
-  secret: Uint8Array,
-  context: WrapContext
-): Promise<Uint8Array> {
-  requireContext(context);
-  const { ephemeralSpki, iv, ciphertext } = decodeEnvelope(envelope);
-  if (ephemeralSpki) {
-    throw new Error('This recovery key copy expects a device key, not a derived secret.');
-  }
-  const key = await deriveFromSecret(secret, context);
   const plaintext = await subtle().decrypt(
     { name: 'AES-GCM', iv, additionalData: additionalData(context) },
     key,

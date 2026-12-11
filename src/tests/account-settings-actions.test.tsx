@@ -15,6 +15,11 @@ import * as cognitoMod from '../lib/cognito-auth';
 import { useAppStore } from '../store/app-store';
 import type { UserProfile } from '../types';
 
+vi.mock('../lib/passkey-blob', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/passkey-blob')>()),
+  canCreatePasskeyHere: async () => true,
+}));
+
 vi.mock('../lib/local-dev', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/local-dev')>()),
   isLocalDevHost: () => false,
@@ -26,9 +31,10 @@ vi.mock('../lib/social-link', () => social);
 /** The encryption manager every component builds, faked at the class boundary. */
 const enc = vi.hoisted(() => ({
   initialize: vi.fn(),
-  historyUnlockMethods: vi.fn(),
-  addPasskeyUnlock: vi.fn(),
-  revokePasskeyUnlock: vi.fn(),
+  passkeyRecords: vi.fn(),
+  revokePasskeyRecords: vi.fn(),
+  storeKeyInPasskey: vi.fn(),
+  recordPasskeySignInOnly: vi.fn(),
   resetHistoryKey: vi.fn(),
   getDeviceOverview: vi.fn(),
   holdsHistoryKey: vi.fn(),
@@ -37,9 +43,10 @@ vi.mock('../lib/chat-encryption', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/chat-encryption')>();
   class FakeManager {
     initialize = enc.initialize;
-    historyUnlockMethods = enc.historyUnlockMethods;
-    addPasskeyUnlock = enc.addPasskeyUnlock;
-    revokePasskeyUnlock = enc.revokePasskeyUnlock;
+    passkeyRecords = enc.passkeyRecords;
+    revokePasskeyRecords = enc.revokePasskeyRecords;
+    storeKeyInPasskey = enc.storeKeyInPasskey;
+    recordPasskeySignInOnly = enc.recordPasskeySignInOnly;
     resetHistoryKey = enc.resetHistoryKey;
     getDeviceOverview = enc.getDeviceOverview;
     holdsHistoryKey = enc.holdsHistoryKey;
@@ -47,17 +54,24 @@ vi.mock('../lib/chat-encryption', async (importOriginal) => {
   return { ...actual, ChatEncryptionManager: FakeManager };
 });
 
-const recovery = vi.hoisted(() => ({ setUpAccountRecovery: vi.fn() }));
-vi.mock('../lib/account-recovery', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../lib/account-recovery')>()),
-  setUpAccountRecovery: recovery.setUpAccountRecovery,
-  recoveryDepsFor: () => ({}),
-}));
+const recovery = vi.hoisted(() => ({ setUpRestorePasskey: vi.fn(), readRecoveryChecklist: vi.fn() }));
+vi.mock('../lib/account-recovery', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/account-recovery')>();
+  return {
+    ...actual,
+    // Profile > Passkeys runs the real flow; Account recovery's button is checked against a fake.
+    setUpRestorePasskey: (...args: Parameters<typeof actual.setUpRestorePasskey>) =>
+      recovery.setUpRestorePasskey.getMockImplementation() ? recovery.setUpRestorePasskey(...args) : actual.setUpRestorePasskey(...args),
+    readRecoveryChecklist: recovery.readRecoveryChecklist,
+  };
+});
 
 import { AccountSettingsCard } from '../components/profile/AccountSettingsCard';
 import { AccountRecoveryDialog } from '../components/profile/AccountRecoveryDialog';
 import { DeviceManagementCard } from '../components/profile/DeviceManagementCard';
 import { PASSKEY_COPY } from '../lib/passkey-management';
+import { PASSKEY_ACTION_COPY, PASSKEY_STATUS_COPY, RECOVERY_CHECKLIST_COPY } from '../lib/passkey-status';
+import { RECOVERY_COPY } from '../lib/account-recovery';
 
 beforeAll(() => {
   if (typeof window.localStorage?.getItem !== 'function') {
@@ -103,6 +117,7 @@ const auth = {
   getCurrentUser: vi.fn(),
   listPasskeys: vi.fn(),
   registerWebAuthn: vi.fn(),
+  registerPasskey: vi.fn(),
   deletePasskey: vi.fn(),
 };
 
@@ -129,9 +144,10 @@ beforeEach(() => {
   vi.spyOn(cognitoMod, 'getCognitoAuth').mockReturnValue(auth as never);
   auth.getCurrentUser.mockResolvedValue({ username: 'u1', email: '', sub: 'u1' });
   auth.listPasskeys.mockResolvedValue([]);
-  enc.historyUnlockMethods.mockResolvedValue({ activeEpoch: 1, escrow: 0, prf: 0, device: 1, prfSupportedHere: true, prfWrapIds: [] });
-  enc.addPasskeyUnlock.mockResolvedValue(null);
-  enc.revokePasskeyUnlock.mockResolvedValue(true);
+  enc.passkeyRecords.mockResolvedValue({ activeEpoch: 1, records: [], holdsActiveKey: false });
+  enc.revokePasskeyRecords.mockResolvedValue(undefined);
+  enc.storeKeyInPasskey.mockResolvedValue({ result: 'written', credentialId: null });
+  enc.recordPasskeySignInOnly.mockResolvedValue(undefined);
   enc.initialize.mockResolvedValue(undefined);
   enc.holdsHistoryKey.mockResolvedValue(false);
   enc.getDeviceOverview.mockResolvedValue({ devices: [], historyStatus: 'holding', currentDeviceId: 'd1' });
@@ -295,80 +311,103 @@ describe('passkeys', () => {
     vi.spyOn(IdentityApi, 'getUser').mockResolvedValue({ userId: 'u1' } as never);
   });
 
-  it('lists name, kind and date, and marks the passkey that backs message recovery', async () => {
+  it('lists name, kind and date, and whether each passkey restores messages', async () => {
     auth.listPasskeys.mockResolvedValue([PASSKEY_A, PASSKEY_B]);
-    // The PRF wrapId is base64url of rawId; a padded / standard-base64 spelling must still match.
-    enc.historyUnlockMethods.mockResolvedValue({ activeEpoch: 2, escrow: 0, prf: 1, device: 1, prfSupportedHere: true, prfWrapIds: ['cred-A'] });
+    // The record's wrapId is base64url; Cognito's spelling must still match.
+    enc.passkeyRecords.mockResolvedValue({
+      activeEpoch: 2,
+      records: [{ epoch: 2, method: 'PASSKEY_BLOB', wrapId: 'cred-A' }, { epoch: 2, method: 'PASSKEY_SIGNIN_ONLY', wrapId: 'cred-B' }],
+      holdsActiveKey: true,
+    });
     render(wrap(<AccountSettingsCard />));
 
     const list = await screen.findByRole('list', { name: 'Your passkeys' });
+    await waitFor(() => expect(within(list).getAllByTestId('passkey-status')).toHaveLength(2));
     const items = within(list).getAllByRole('listitem');
     expect(items).toHaveLength(2);
     expect(items[0].textContent).toContain('iCloud Keychain');
     expect(items[0].textContent).toContain('Built into a device');
     expect(items[0].textContent).toMatch(/Added .*2026/);
-    expect(items[0].textContent).toContain(PASSKEY_COPY.usedForRecovery);
+    expect(items[0].textContent).toContain(PASSKEY_STATUS_COPY.restores);
     expect(items[1].textContent).toContain('YubiKey');
-    expect(items[1].textContent).toContain('Security key or phone');
-    expect(items[1].textContent).not.toContain(PASSKEY_COPY.usedForRecovery);
+    expect(items[1].textContent).toContain(PASSKEY_STATUS_COPY['signs-in-only']);
+    expect(items[1].textContent).toContain(PASSKEY_ACTION_COPY.saveRestoring);
   });
 
-  it('adds a passkey once per click burst and shows it before the list refetch returns', async () => {
+  it('offers Fix only for a passkey this browser knows; otherwise says where to open OneHook', async () => {
+    localStorage.setItem('onehook.knownPasskeys.u1', JSON.stringify(['cred-A']));
+    auth.listPasskeys.mockResolvedValue([PASSKEY_A, PASSKEY_B]);
+    enc.passkeyRecords.mockResolvedValue({ activeEpoch: 1, records: [], holdsActiveKey: true });
+    render(wrap(<AccountSettingsCard />));
+    const fix = await screen.findByRole('button', { name: 'Fix iCloud Keychain' });
+    expect(screen.queryByRole('button', { name: 'Fix YubiKey' })).toBeNull();
+    expect(screen.getByText(PASSKEY_ACTION_COPY.notHere)).toBeTruthy();
+
+    enc.storeKeyInPasskey.mockResolvedValue({ result: 'written', credentialId: 'cred-A' });
+    await act(async () => fireEvent.click(fix));
+    expect(enc.storeKeyInPasskey).toHaveBeenCalledWith('cred-A');
+    expect(await screen.findByText(PASSKEY_COPY.fixed)).toBeTruthy();
+    localStorage.removeItem('onehook.knownPasskeys.u1');
+  });
+
+  it('adds a passkey once per click burst, shows it at once, explains the second prompt and stores the key', async () => {
     auth.listPasskeys.mockResolvedValueOnce([PASSKEY_A]);
+    enc.passkeyRecords.mockResolvedValue({ activeEpoch: 1, records: [], holdsActiveKey: true });
     render(wrap(<AccountSettingsCard />));
     await screen.findByText('iCloud Keychain');
 
-    const register = deferred();
-    auth.registerWebAuthn.mockReturnValue(register.promise);
-    const refetch = deferred<unknown[]>();
-    auth.listPasskeys.mockReturnValue(refetch.promise);
-    enc.addPasskeyUnlock.mockResolvedValue('cred-C');
-    enc.historyUnlockMethods.mockResolvedValue({ activeEpoch: 1, escrow: 0, prf: 1, device: 1, prfSupportedHere: true, prfWrapIds: ['cred-C'] });
+    const register = deferred<{ credentialId: string; largeBlobSupported: boolean }>();
+    auth.registerPasskey.mockReturnValue(register.promise);
+    auth.listPasskeys.mockResolvedValue([PASSKEY_A]);
+    enc.storeKeyInPasskey.mockResolvedValue({ result: 'written', credentialId: 'cred-C' });
 
     const add = screen.getByRole('button', { name: /Add a passkey/ });
     fireEvent.click(add);
     fireEvent.click(add);
-    expect(auth.registerWebAuthn).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(auth.registerPasskey).toHaveBeenCalledTimes(1));
     expect((screen.getByRole('button', { name: /Adding passkey/ }) as HTMLButtonElement).disabled).toBe(true);
 
-    await act(async () => register.resolve());
+    await act(async () => register.resolve({ credentialId: 'cred-C', largeBlobSupported: true }));
     const list = screen.getByRole('list', { name: 'Your passkeys' });
-    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
     expect(list.textContent).toContain(PASSKEY_COPY.newPasskey);
+    // The explanation comes before the second prompt.
+    expect((await screen.findByTestId('passkey-store-message')).textContent).toBe(RECOVERY_COPY.secondPrompt);
+    expect(enc.storeKeyInPasskey).not.toHaveBeenCalled();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Continue' })));
+    expect(enc.storeKeyInPasskey).toHaveBeenCalledWith('cred-C');
     expect(await screen.findByText(PASSKEY_COPY.addedWithRecovery)).toBeTruthy();
-
-    // Reconcile: the server list now has the real passkey, which replaces the placeholder.
-    await act(async () => refetch.resolve([PASSKEY_A, { ...PASSKEY_B, credentialId: 'cred-C', friendlyCredentialName: 'Chrome on Mac' }]));
-    await waitFor(() => expect(list.textContent).toContain('Chrome on Mac'));
-    expect(list.textContent).not.toContain(PASSKEY_COPY.newPasskey);
-    expect(within(list).getAllByRole('listitem')[1].textContent).toContain(PASSKEY_COPY.usedForRecovery);
   });
 
-  it('says this passkey manager already has a OneHook passkey on InvalidStateError / PasskeyAlreadyExists', async () => {
+  it('on a refused duplicate, says the device already has a passkey and uses it', async () => {
+    auth.listPasskeys.mockResolvedValue([PASSKEY_A]);
+    enc.passkeyRecords.mockResolvedValue({ activeEpoch: 1, records: [], holdsActiveKey: true });
     render(wrap(<AccountSettingsCard />));
-    await screen.findByText(/No passkeys on your account yet/);
-    auth.registerWebAuthn.mockRejectedValue(Object.assign(new Error('raw'), { name: 'PasskeyAlreadyExists' }));
+    await screen.findByText('iCloud Keychain');
+    auth.registerPasskey.mockRejectedValue(Object.assign(new Error('raw'), { name: 'PasskeyAlreadyExists' }));
+    enc.storeKeyInPasskey.mockResolvedValue({ result: 'written', credentialId: 'cred-A' });
 
     await act(async () => fireEvent.click(screen.getByRole('button', { name: /Add a passkey/ })));
-    expect(await screen.findByText('This passkey manager already has a OneHook passkey.')).toBeTruthy();
+    expect((await screen.findByTestId('passkey-store-message')).textContent).toMatch(/already has a passkey for this account, so we’ll use it/);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Continue' })));
+    expect(enc.storeKeyInPasskey).toHaveBeenCalledWith(['cred-A']);
     expect(screen.queryByText(PASSKEY_COPY.newPasskey)).toBeNull();
   });
 
-  it('removes the recovery passkey after a warning, then revokes its history wrap', async () => {
+  it('removes a restoring passkey after a warning, then deletes its records', async () => {
     auth.listPasskeys.mockResolvedValue([PASSKEY_A, PASSKEY_B]);
-    enc.historyUnlockMethods.mockResolvedValue({ activeEpoch: 2, escrow: 0, prf: 1, device: 1, prfSupportedHere: true, prfWrapIds: ['cred-A'] });
+    enc.passkeyRecords.mockResolvedValue({ activeEpoch: 2, records: [{ epoch: 2, method: 'PASSKEY_BLOB', wrapId: 'cred-A' }], holdsActiveKey: true });
     render(wrap(<AccountSettingsCard />));
-    await screen.findByText('iCloud Keychain');
+    await screen.findByText(PASSKEY_STATUS_COPY.restores);
 
     const remove = deferred();
     auth.deletePasskey.mockReturnValue(remove.promise);
     fireEvent.click(screen.getByRole('button', { name: 'Remove iCloud Keychain' }));
-    expect(screen.getByText(/Removing it turns that recovery off/)).toBeTruthy();
-    expect(screen.getByText(/It is your only recovery method/)).toBeTruthy();
+    expect(screen.getByText(/This passkey restores your messages\. Removing it/)).toBeTruthy();
+    expect(screen.getByText(/It is the only one/)).toBeTruthy();
 
     // Later reads no longer include it.
     auth.listPasskeys.mockResolvedValue([PASSKEY_B]);
-    enc.historyUnlockMethods.mockResolvedValue({ activeEpoch: 2, escrow: 0, prf: 0, device: 1, prfSupportedHere: true, prfWrapIds: [] });
+    enc.passkeyRecords.mockResolvedValue({ activeEpoch: 2, records: [], holdsActiveKey: true });
     fireEvent.click(screen.getByRole('button', { name: 'Remove passkey' }));
     const rowButton = screen.getByRole('button', { name: 'Remove iCloud Keychain' }) as HTMLButtonElement;
     expect(rowButton.disabled).toBe(true);
@@ -379,7 +418,7 @@ describe('passkeys', () => {
 
     await act(async () => remove.resolve());
     expect(screen.queryByText('iCloud Keychain')).toBeNull();
-    expect(enc.revokePasskeyUnlock).toHaveBeenCalledWith('cred-A');
+    expect(enc.revokePasskeyRecords).toHaveBeenCalledWith('cred-A');
     expect(await screen.findByText(PASSKEY_COPY.removed)).toBeTruthy();
   });
 
@@ -394,7 +433,7 @@ describe('passkeys', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Remove passkey' })));
     expect(await screen.findByText('Network request failed')).toBeTruthy();
     expect(screen.getByText('YubiKey')).toBeTruthy();
-    expect(enc.revokePasskeyUnlock).not.toHaveBeenCalled();
+    expect(enc.revokePasskeyRecords).not.toHaveBeenCalled();
     expect((screen.getByRole('button', { name: 'Remove YubiKey' }) as HTMLButtonElement).disabled).toBe(false);
   });
 });
@@ -441,24 +480,43 @@ describe('Start over with new encryption keys', () => {
   });
 });
 
-describe('recovery setup', () => {
-  it('starts one setup per click burst and shows Recovery is on as soon as it succeeds', async () => {
-    const setup = deferred<{ kind: 'protected' }>();
-    recovery.setUpAccountRecovery.mockReturnValue(setup.promise);
-    const onStatusChange = vi.fn();
-    render(
-      wrap(<AccountRecoveryDialog userId="u1" open status="not-set-up" onClose={() => {}} onStatusChange={onStatusChange} />)
-    );
+describe('recovery checklist', () => {
+  const open = { passkeyDone: false, onlySignInPasskeys: false, finished: false, passkeyAction: 'create' as const };
 
-    const button = screen.getByRole('button', { name: /Set up recovery/ }) as HTMLButtonElement;
+  it('starts one setup per click burst and shows Recovery finished as soon as it succeeds', async () => {
+    const setup = deferred<{ kind: 'protected' }>();
+    recovery.setUpRestorePasskey.mockImplementation(() => setup.promise);
+    const onChecklistChange = vi.fn();
+    render(wrap(<AccountRecoveryDialog userId="u1" open checklist={open} onClose={() => {}} onChecklistChange={onChecklistChange} />));
+
+    expect(screen.getByTestId('recovery-status').textContent).toContain(RECOVERY_CHECKLIST_COPY.notFinished);
+    expect(screen.getByTestId('checkpoint-icloud').textContent).toContain(RECOVERY_CHECKLIST_COPY.icloudInfo);
+    const button = screen.getByRole('button', { name: RECOVERY_CHECKLIST_COPY.passkeyMissing }) as HTMLButtonElement;
     fireEvent.click(button);
     fireEvent.click(button);
-    expect(recovery.setUpAccountRecovery).toHaveBeenCalledTimes(1);
+    expect(recovery.setUpRestorePasskey).toHaveBeenCalledTimes(1);
     expect(button.disabled).toBe(true);
     expect(button.querySelector('.animate-spin')).toBeTruthy();
 
     await act(async () => setup.resolve({ kind: 'protected' }));
-    expect(onStatusChange).toHaveBeenCalledWith('on');
+    expect(onChecklistChange).toHaveBeenCalledWith(expect.objectContaining({ finished: true }));
+    recovery.setUpRestorePasskey.mockReset();
+  });
+
+  it('says a sign-in-only passkey can’t restore and keeps the checkpoint open', () => {
+    render(
+      wrap(
+        <AccountRecoveryDialog
+          userId="u1"
+          open
+          checklist={{ ...open, onlySignInPasskeys: true }}
+          onClose={() => {}}
+          onChecklistChange={() => {}}
+        />
+      )
+    );
+    expect(screen.getByText(RECOVERY_CHECKLIST_COPY.onlySignIn)).toBeTruthy();
+    expect(screen.getByTestId('recovery-status').textContent).toContain(RECOVERY_CHECKLIST_COPY.notFinished);
   });
 });
 

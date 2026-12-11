@@ -8,6 +8,8 @@ import { useAppStore } from '../../store/app-store';
 import { UiElement, trackProps, trackUi } from '../../lib/analytics/analytics';
 import { isLocalDevHost } from '../../lib/local-dev';
 import { LocalUnavailableButton } from '../common/LocalUnavailableButton';
+import { RECOVERY_COPY, recoveryDepsFor, setUpRestorePasskey } from '../../lib/account-recovery';
+import { usePasskeyStorePrompt } from '../profile/PasskeyStorePrompt';
 
 type SetupStep = 'EMAIL_PROMPT' | 'EMAIL_VERIFY' | 'WEBAUTHN_SETUP';
 
@@ -23,6 +25,7 @@ export function AuthSetupWizard() {
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const passkeyStorePrompt = usePasskeyStorePrompt();
 
   const handleSkipToWebAuthn = () => {
     setStep('WEBAUTHN_SETUP');
@@ -83,10 +86,26 @@ export function AuthSetupWizard() {
     setError(null);
 
     try {
-      const auth = getCognitoAuth();
-      await auth.registerWebAuthn();
-      showToast('Passkey registered successfully!', 'success');
-      handleSkipToApp();
+      // The same flow as Profile > Passkeys: create (or reuse) a passkey, then store the history key in it
+      // so it restores messages on the member's other devices.
+      const userId = (await getCognitoAuth().getCurrentUser())?.sub;
+      const result = userId
+        ? await setUpRestorePasskey(recoveryDepsFor(userId, passkeyStorePrompt.confirm), 'add')
+        : ({ kind: 'error', message: RECOVERY_COPY.failed } as const);
+      if (result.kind === 'protected') {
+        showToast('Passkey saved. It restores your messages on your other devices.', 'success');
+        handleSkipToApp();
+      } else if (result.kind === 'cancelled') {
+        setError(RECOVERY_COPY.cancelled);
+      } else if (result.kind === 'unsupported') {
+        setError(RECOVERY_COPY.unsupported);
+      } else if (result.kind === 'signs-in-only' || result.kind === 'not-stored') {
+        // The passkey signs in; restoring can be finished later from Profile > Account recovery.
+        showToast(result.kind === 'signs-in-only' ? RECOVERY_COPY.signsInOnly : RECOVERY_COPY.notStored, 'info');
+        handleSkipToApp();
+      } else {
+        setError(result.message);
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to register passkey.';
       setError(msg);
@@ -281,6 +300,7 @@ export function AuthSetupWizard() {
             </motion.div>
           )}
         </AnimatePresence>
+        {passkeyStorePrompt.element}
       </motion.div>
     </div>
   );

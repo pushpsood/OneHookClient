@@ -174,7 +174,7 @@ describe('web onboarding prerequisites', () => {
     publicKey: 'pub',
     createdAt: 1,
   });
-  const wrap = (epochNumber: number, method: 'ESCROW' | 'PRF' | 'DEVICE') => ({
+  const wrap = (epochNumber: number, method: 'ESCROW' | 'PASSKEY_BLOB' | 'DEVICE') => ({
     epoch: epochNumber,
     method,
     wrapId: `${method}#1`,
@@ -185,7 +185,7 @@ describe('web onboarding prerequisites', () => {
     const state: HistoryState = {
       epochs: [epoch(1)],
       activeEpoch: 1,
-      wraps: [wrap(1, 'ESCROW'), wrap(1, 'PRF'), wrap(1, 'DEVICE')],
+      wraps: [wrap(1, 'ESCROW'), wrap(1, 'PASSKEY_BLOB'), wrap(1, 'DEVICE')],
     };
     expect(evaluateRegistrationPrerequisites(state)).toEqual({
       satisfied: true,
@@ -194,10 +194,7 @@ describe('web onboarding prerequisites', () => {
     });
   });
 
-  it('passes on escrow alone, since no client can write a PRF wrap yet', () => {
-    // Apple's PRF API needs iOS 18 while the app targets 17, and existing passkeys lack the extension.
-    // Requiring PRF would block every real user for a rung that cannot exist — so it is reported as a
-    // recommendation instead of a blocker.
+  it('passes on escrow alone; a restore passkey is only recommended', () => {
     const result = evaluateRegistrationPrerequisites({
       epochs: [epoch(1)],
       activeEpoch: 1,
@@ -205,7 +202,7 @@ describe('web onboarding prerequisites', () => {
     });
     expect(result.satisfied).toBe(true);
     expect(result.missing).toEqual([]);
-    expect(result.recommended).toEqual(['PRF']);
+    expect(result.recommended).toEqual(['PASSKEY_BLOB']);
   });
 
   it('fails closed when there is no history state at all', () => {
@@ -223,7 +220,7 @@ describe('web onboarding prerequisites', () => {
     const result = evaluateRegistrationPrerequisites({
       epochs: [epoch(1)],
       activeEpoch: 1,
-      wraps: [wrap(1, 'PRF'), wrap(1, 'DEVICE')],
+      wraps: [wrap(1, 'PASSKEY_BLOB'), wrap(1, 'DEVICE')],
     });
     expect(result.satisfied).toBe(false);
     expect(result.missing).toEqual(['ESCROW']);
@@ -234,7 +231,7 @@ describe('web onboarding prerequisites', () => {
     const result = evaluateRegistrationPrerequisites({
       epochs: [epoch(1)],
       activeEpoch: 1,
-      wraps: [wrap(1, 'PRF'), wrap(1, 'DEVICE')],
+      wraps: [wrap(1, 'PASSKEY_BLOB'), wrap(1, 'DEVICE')],
     });
     expect(result.satisfied).toBe(false);
     expect(result.missing).toEqual(['ESCROW']);
@@ -272,7 +269,7 @@ describe('web onboarding prerequisites', () => {
   });
 
   it('explains each gap in terms the user can act on', () => {
-    const reasons = describeMissingPrerequisites(['EPOCH', 'ESCROW', 'PRF']);
+    const reasons = describeMissingPrerequisites(['EPOCH', 'ESCROW', 'PASSKEY_BLOB']);
     expect(reasons).toHaveLength(3);
     expect(reasons.join(' ')).toMatch(/iCloud Keychain|Block Store/);
     expect(reasons.join(' ')).toMatch(/passkey/i);

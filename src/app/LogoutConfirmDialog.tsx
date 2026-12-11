@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ShieldCheck, Zap, LockKeyhole, LogOut } from 'lucide-react';
 import { UiElement, trackProps } from '../lib/analytics/analytics';
@@ -7,9 +7,15 @@ interface LogoutConfirmDialogProps {
   open: boolean;
   /** Dismiss and keep the session (the encouraged choice). */
   onStay: () => void;
-  /** Proceed with the actual sign-out. */
-  onConfirm: () => void;
+  /** Proceed with the actual sign-out. `removeDeviceKeys`: also remove this device's message keys. */
+  onConfirm: (options: { removeDeviceKeys: boolean }) => void;
 }
+
+export const LOGOUT_COPY = {
+  removeKeys: 'Also remove this device’s message keys',
+  removeKeysHint:
+    'For a shared computer. This browser is removed from your account. To read earlier messages here again, you’ll need your passkey or another device.',
+} as const;
 
 /**
  * Confirmation shown before signing out. It intentionally frames staying signed in as the better
@@ -22,6 +28,11 @@ interface LogoutConfirmDialogProps {
  */
 export function LogoutConfirmDialog({ open, onStay, onConfirm }: LogoutConfirmDialogProps) {
   const stayButtonRef = useRef<HTMLButtonElement>(null);
+  const [removeKeys, setRemoveKeys] = useState(false);
+
+  useEffect(() => {
+    if (!open) setRemoveKeys(false);
+  }, [open]);
 
   // Escape keeps the member signed in (the safe, non-destructive default).
   useEffect(() => {
@@ -120,9 +131,22 @@ export function LogoutConfirmDialog({ open, onStay, onConfirm }: LogoutConfirmDi
               >
                 Keep me signed in
               </button>
+              <label className="flex items-start gap-2.5 text-left cursor-pointer py-1">
+                <input
+                  type="checkbox"
+                  checked={removeKeys}
+                  onChange={(e) => setRemoveKeys(e.target.checked)}
+                  data-track-exempt="duplicate: the choice is reported with the Log out tap (settings.sign_out value forget_keys)"
+                  className="mt-0.5 w-4 h-4 accent-accent shrink-0"
+                />
+                <span className="min-w-0">
+                  <span className="block text-sm text-text">{LOGOUT_COPY.removeKeys}</span>
+                  <span className="block text-[11px] text-text-muted leading-relaxed">{LOGOUT_COPY.removeKeysHint}</span>
+                </span>
+              </label>
               <button
                 type="button"
-                onClick={onConfirm}
+                onClick={() => onConfirm({ removeDeviceKeys: removeKeys })}
                 {...trackProps(UiElement.SETTINGS_SIGN_OUT)}
                 className="w-full py-3 inline-flex items-center justify-center gap-2 border border-border text-red-500 text-sm font-semibold rounded-lg hover:bg-surface-hover transition-colors cursor-pointer"
               >

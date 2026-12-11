@@ -14,9 +14,9 @@
  * This is the MANUAL FALLBACK, not the primary mechanism. The history key is versioned as an epoch
  * carrying several independently encrypted copies ("wraps"), and `unlockHistoryKey` in
  * chat-encryption.ts tries the cheaper rungs first: platform escrow (already present after an OS
- * restore), a passkey via WebAuthn PRF (one biometric prompt, no second device), then a device wrap
- * written by a device that already has access. QR is what remains when none of those is available —
- * notably on platforms with no PRF support. Below it is the reset: a new epoch with a horizon
+ * restore), a device wrap written by a device that already has access, then the key stored in a
+ * passkey (largeBlob, one prompt, no second device). QR is what remains when none of those is
+ * available — notably after a QR sign-in or with a passkey provider that can't store data. Below it is the reset: a new epoch with a horizon
  * (`resetHistoryKey`; "Start over with new encryption keys" in web account settings, "Start over on this
  * device" in the iOS and Android apps).
  *

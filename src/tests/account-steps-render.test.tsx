@@ -141,7 +141,7 @@ describe('onboarding wiring', () => {
       'IdentityApi.updateUsername(',
       'IdentityApi.setPassword(',
       'linkGoogleAccount()',
-      'setUpAccountRecovery(',
+      'setUpRestorePasskey(',
     ]) {
       expect(wizard).toContain(call);
     }

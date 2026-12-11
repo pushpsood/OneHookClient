@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { ChevronRight, Heart, ShieldCheck } from 'lucide-react';
 import { AccountRecoveryDialog } from '../../components/profile/AccountRecoveryDialog';
-import { readRecoveryStatus, type RecoveryStatus } from '../../lib/account-recovery';
+import { readRecoveryChecklist } from '../../lib/account-recovery';
+import { RECOVERY_CHECKLIST_COPY, type RecoveryChecklist } from '../../lib/passkey-status';
 import { onAccountChanged } from '../../lib/account-events';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
 import { MATCHING_INTRO_COPY } from '../matching/MatchingIntroView';
@@ -26,14 +27,14 @@ export function ProfileAccountRows({
   onOpenMatching: () => void;
 }) {
   const [recoveryOpen, setRecoveryOpen] = useState(false);
-  const [recoveryStatus, setRecoveryStatus] = useState<RecoveryStatus | null>(null);
+  const [recoveryChecklist, setRecoveryChecklist] = useState<RecoveryChecklist | null>(null);
 
   useEffect(() => {
     if (!userId) return;
     let active = true;
     const read = () =>
-      void readRecoveryStatus(userId).then((status) => {
-        if (active && status) setRecoveryStatus(status);
+      void readRecoveryChecklist(userId).then((checklist) => {
+        if (active && checklist) setRecoveryChecklist(checklist);
       });
     read();
     // A passkey removed (or a reset) in settings can change it; re-read in the background.
@@ -80,9 +81,11 @@ export function ProfileAccountRows({
           <ShieldCheck className={`${ICON_SECTION.section.rowIcon} text-accent`} aria-hidden="true" />
           <span className="min-w-0">
             <span className="block text-sm font-semibold">Account recovery</span>
-            {recoveryStatus && (
+            {recoveryChecklist && (
               <span className="block text-xs text-text-secondary">
-                {recoveryStatus === 'on' ? 'On' : 'Not set up'}
+                {recoveryChecklist.finished
+                  ? RECOVERY_CHECKLIST_COPY.finished
+                  : `${RECOVERY_CHECKLIST_COPY.notFinished}: ${RECOVERY_CHECKLIST_COPY.passkeyStep.toLowerCase()}`}
               </span>
             )}
           </span>
@@ -93,9 +96,9 @@ export function ProfileAccountRows({
     <AccountRecoveryDialog
       userId={userId}
       open={recoveryOpen}
-      status={recoveryStatus}
+      checklist={recoveryChecklist}
       onClose={() => setRecoveryOpen(false)}
-      onStatusChange={setRecoveryStatus}
+      onChecklistChange={setRecoveryChecklist}
     />
     </>
   );

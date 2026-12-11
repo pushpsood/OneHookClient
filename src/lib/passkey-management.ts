@@ -1,13 +1,8 @@
 /**
- * Account settings > Passkeys: how the account's Cognito passkeys are shown, which one backs message
- * recovery, and what an add / remove failure says.
- *
- * A passkey "backs message recovery" when the active history epoch has a PRF wrap whose `wrapId` is that
- * passkey's credential id (chat-encryption.ts `addPasskeyUnlock`). Removing such a passkey also removes
- * its wrap (`revokePasskeyUnlock`, `DELETE /chat/history/wraps/{epoch}/PRF/{wrapId}`).
+ * Account settings > Passkeys: how the account's Cognito passkeys are shown and what an add / remove
+ * failure says. Whether a passkey restores messages is in passkey-status.ts.
  */
 import type { AuthWebAuthnCredential } from 'aws-amplify/auth';
-import { normalizeCredentialId } from './chat-encryption';
 
 export interface PasskeyRow {
   id: string;
@@ -24,13 +19,18 @@ export const PASSKEY_COPY = {
   cancelled: 'Passkey wasn’t added.',
   addFailed: 'Could not add a passkey. Please try again.',
   added: 'Passkey added.',
-  addedWithRecovery: 'Passkey added. It can now also restore your messages on a new device.',
+  addedWithRecovery: 'Your passkey restores your messages on your other devices.',
+  fixed: 'Passkey updated. It restores your messages on your other devices.',
+  notFixed: 'Your messages weren’t saved to the passkey. You can try again.',
+  removeRestoring:
+    'This passkey restores your messages. Removing it means a new device can’t use it to restore your earlier messages.',
+  removeLastRestoring:
+    'It is the only one: until you add another, only a device that can already read your messages can restore them.',
   removed: 'Passkey removed.',
   removeFailed: 'Could not remove the passkey. Please try again.',
   recoveryNotUpdated:
-    'Passkey removed, but message recovery couldn’t be updated, so it may still show as on. Open Account recovery to check.',
+    'Passkey removed, but its recovery record couldn’t be deleted. It will be cleaned up next time.',
   listFailed: 'Could not load your passkeys.',
-  usedForRecovery: 'Used for message recovery',
   newPasskey: 'New passkey',
 } as const;
 
@@ -55,12 +55,6 @@ export function toPasskeyRows(credentials: AuthWebAuthnCredential[]): PasskeyRow
   return credentials
     .map((credential, index) => toPasskeyRow(credential, index))
     .filter((row): row is PasskeyRow => row !== null);
-}
-
-/** True when the active epoch has a PRF wrap sealed to this passkey. */
-export function backsRecovery(passkeyId: string, prfWrapIds: readonly string[]): boolean {
-  const id = normalizeCredentialId(passkeyId);
-  return prfWrapIds.some((wrapId) => normalizeCredentialId(wrapId) === id);
 }
 
 /**

@@ -92,8 +92,8 @@ function OnboardedRoute({ children }: { children: ReactNode }) {
  * if it isn't already in the store, and we wait for it before deciding to avoid flashing the wizard.
  *
  * <p>It ALSO verifies the guarantees that made sign-up app-only. Sign-up is native so that every
- * account starts with a copy of its history key in platform escrow plus a passkey (PRF) wrap — two
- * independent holders — and the web app can create neither. Letting a half-registered user finish
+ * account starts with a copy of its history key in platform escrow plus this device — two
+ * independent holders — and the web app can't create the escrow copy. Letting a half-registered user finish
  * onboarding here would leave that account with one holder on a platform with no escrow: silent until
  * the device is lost, then unrecoverable. So the wizard renders only once those holders exist, and
  * otherwise the user is pointed back to the app. Fail-CLOSED, matching {@link OnboardedRoute}.

@@ -1,12 +1,9 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, KeyRound, Loader, X } from 'lucide-react';
+import { CheckCircle2, Circle, Info, KeyRound, Loader, X } from 'lucide-react';
 import { DeviceManagementCard } from './DeviceManagementCard';
-import {
-  RECOVERY_COPY,
-  recoveryDepsFor,
-  setUpAccountRecovery,
-  type RecoveryStatus,
-} from '../../lib/account-recovery';
+import { RECOVERY_COPY, readRecoveryChecklist, recoveryDepsFor, setUpRestorePasskey } from '../../lib/account-recovery';
+import { RECOVERY_CHECKLIST_COPY, type RecoveryChecklist } from '../../lib/passkey-status';
+import { usePasskeyStorePrompt } from './PasskeyStorePrompt';
 import { Screen, UiElement, trackProps, trackUi } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
 import { isLocalDevHost } from '../../lib/local-dev';
@@ -15,27 +12,31 @@ import { useGuardedAction } from '../../hooks/use-guarded-action';
 import { LocalUnavailableButton } from '../common/LocalUnavailableButton';
 
 /**
- * Profile > Account recovery. Shows whether recovery is on, offers to set it up (a passkey that can
- * unlock message history on a new device), and below that the same devices / restore panel Settings
+ * Profile > Account recovery: the recovery checklist (OneHookBackend docs/history-restore-plan.md
+ * §4.2), the action for the open checkpoint, and below that the same devices / restore panel Settings
  * has (DeviceManagementCard). Closing it is `profile.recovery_open` dismiss.
+ *
+ * On the web the iCloud Keychain checkpoint is information only ("Set up on your iPhone"); recovery is
+ * finished once a passkey restores messages for the current key. "Signs in only" passkeys never count.
  */
 export function AccountRecoveryDialog({
   userId,
   open,
-  status,
+  checklist,
   onClose,
-  onStatusChange,
+  onChecklistChange,
 }: {
   userId?: string;
   open: boolean;
-  /** Last known status, or null when unknown. */
-  status: RecoveryStatus | null;
+  /** Last known checklist, or null when unknown. */
+  checklist: RecoveryChecklist | null;
   onClose: () => void;
-  onStatusChange: (status: RecoveryStatus) => void;
+  onChecklistChange: (checklist: RecoveryChecklist) => void;
 }) {
   const { run, isBusy } = useGuardedAction();
   const busy = isBusy('setup');
   const [message, setMessage] = useState<string | null>(null);
+  const storePrompt = usePasskeyStorePrompt();
 
   useEffect(() => {
     if (!open) {
@@ -54,20 +55,37 @@ export function AccountRecoveryDialog({
     run('setup', async () => {
       if (!userId) return;
       setMessage(null);
-      const result = await setUpAccountRecovery(recoveryDepsFor(userId));
+      const result = await setUpRestorePasskey(recoveryDepsFor(userId, storePrompt.confirm), 'recovery');
       if (result.kind === 'protected') {
         // Shown at once; the other recovery views refetch in the background.
-        onStatusChange('on');
+        onChecklistChange({ passkeyDone: true, onlySignInPasskeys: false, finished: true, passkeyAction: null });
         notifyAccountChanged('recovery');
-      } else if (result.kind === 'cancelled') {
+        return;
+      }
+      if (result.kind === 'cancelled') {
         trackUi(UiElement.SETTINGS_RECOVERY_SETUP, { action: 'dismiss', context: Screen.PROFILE });
         setMessage(RECOVERY_COPY.cancelled);
       } else if (result.kind === 'unsupported') {
         setMessage(RECOVERY_COPY.unsupported);
+      } else if (result.kind === 'signs-in-only') {
+        setMessage(RECOVERY_COPY.signsInOnly);
+      } else if (result.kind === 'not-stored') {
+        setMessage(RECOVERY_COPY.notStored);
       } else {
         setMessage(result.message);
       }
+      notifyAccountChanged('passkeys');
+      const latest = await readRecoveryChecklist(userId);
+      if (latest) onChecklistChange(latest);
     });
+
+  const finished = checklist?.finished === true;
+  const actionLabel =
+    checklist?.passkeyAction === 'fix'
+      ? RECOVERY_CHECKLIST_COPY.fix
+      : checklist?.passkeyAction === 'update'
+        ? RECOVERY_CHECKLIST_COPY.update
+        : RECOVERY_CHECKLIST_COPY.passkeyMissing;
 
   return (
     <div
@@ -105,44 +123,70 @@ export function AccountRecoveryDialog({
         </div>
 
         <div className="p-6 space-y-6">
-          {status === 'on' ? (
-            <p className="text-sm flex items-center gap-2 text-green-600" role="status">
-              <CheckCircle2 className="w-4 h-4" aria-hidden="true" /> Recovery is on.
-            </p>
-          ) : (
-            <div className="space-y-3">
-              <p className="text-sm flex items-center gap-2">
-                <KeyRound className="w-4 h-4 text-accent" aria-hidden="true" />
-                {status === 'not-set-up' ? 'Recovery is not set up.' : 'Set up recovery with a passkey.'}
-              </p>
-              {/* Setting up recovery registers a passkey first, which can't happen on localhost. */}
-              {isLocalDevHost() ? (
-                <LocalUnavailableButton
-                  feature="passkey"
-                  className="py-2.5 px-4 bg-accent text-bg text-xs font-semibold rounded-xl inline-flex items-center gap-2"
-                >
-                  Set up recovery
-                </LocalUnavailableButton>
+          <p
+            className={`text-sm flex items-center gap-2 ${finished ? 'text-green-600' : ''}`}
+            role="status"
+            data-testid="recovery-status"
+          >
+            {finished ? (
+              <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+            ) : (
+              <KeyRound className="w-4 h-4 text-accent" aria-hidden="true" />
+            )}
+            {checklist ? (finished ? RECOVERY_CHECKLIST_COPY.finished : RECOVERY_CHECKLIST_COPY.notFinished) : 'Set up recovery with a passkey.'}
+          </p>
+
+          <ul className="space-y-3" aria-label="Recovery checklist">
+            <li className="flex items-start gap-3" data-testid="checkpoint-passkey">
+              {checklist?.passkeyDone ? (
+                <CheckCircle2 className="w-4 h-4 mt-0.5 text-green-600 shrink-0" aria-label="Done" />
               ) : (
-                <button
-                  type="button"
-                  onClick={() => void setUp()}
-                  disabled={busy || !userId}
-                  aria-busy={busy}
-                  {...trackProps(UiElement.SETTINGS_RECOVERY_SETUP, { context: Screen.PROFILE })}
-                  className="py-2.5 px-4 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity disabled:opacity-40 inline-flex items-center gap-2 cursor-pointer"
-                >
-                  {busy && <Loader className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
-                  Set up recovery
-                </button>
+                <Circle className="w-4 h-4 mt-0.5 text-text-muted shrink-0" aria-label="Not done" />
               )}
-              {message && (
-                <p className="text-xs text-text-secondary leading-relaxed" role="alert">
-                  {message}
-                </p>
-              )}
-            </div>
-          )}
+              <div className="space-y-2 min-w-0">
+                <p className="text-sm font-medium">{RECOVERY_CHECKLIST_COPY.passkeyStep}</p>
+                {checklist?.onlySignInPasskeys && (
+                  <p className="text-xs text-text-secondary leading-relaxed">{RECOVERY_CHECKLIST_COPY.onlySignIn}</p>
+                )}
+                {!checklist?.passkeyDone &&
+                  // Creating a passkey can't happen on localhost.
+                  (isLocalDevHost() ? (
+                    <LocalUnavailableButton
+                      feature="passkey"
+                      className="py-2.5 px-4 bg-accent text-bg text-xs font-semibold rounded-xl inline-flex items-center gap-2"
+                    >
+                      {actionLabel}
+                    </LocalUnavailableButton>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void setUp()}
+                      disabled={busy || !userId}
+                      aria-busy={busy}
+                      {...trackProps(UiElement.SETTINGS_RECOVERY_SETUP, { context: Screen.PROFILE })}
+                      className="py-2.5 px-4 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity disabled:opacity-40 inline-flex items-center gap-2 cursor-pointer"
+                    >
+                      {busy && <Loader className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+                      {actionLabel}
+                    </button>
+                  ))}
+                {message && (
+                  <p className="text-xs text-text-secondary leading-relaxed" role="alert">
+                    {message}
+                  </p>
+                )}
+              </div>
+            </li>
+            <li className="flex items-start gap-3" data-testid="checkpoint-icloud">
+              <Info className="w-4 h-4 mt-0.5 text-text-muted shrink-0" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="text-sm font-medium">{RECOVERY_CHECKLIST_COPY.icloudStep}</p>
+                <p className="text-xs text-text-secondary">{RECOVERY_CHECKLIST_COPY.icloudInfo}</p>
+              </div>
+            </li>
+          </ul>
+
+          {storePrompt.element}
 
           <DeviceManagementCard />
         </div>

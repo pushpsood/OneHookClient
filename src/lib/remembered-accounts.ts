@@ -11,7 +11,7 @@
  * Only identifiers are stored, never tokens, codes or passwords: every write goes through
  * {@link sanitize}, which copies the known fields and drops everything else.
  */
-import { fromBase64Url, toBase64Url } from './passkey-prf';
+import { fromBase64Url, toBase64Url } from './passkey-blob';
 import { groupDigits, splitE164 } from './phone-numbers';
 
 export const REMEMBERED_ACCOUNTS_KEY = 'oh.rememberedAccounts.v1';

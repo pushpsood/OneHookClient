@@ -64,7 +64,7 @@ describe('history-key unlock ladder wiring', () => {
   });
 
   it('does try a passkey where the user has explicitly asked to restore', () => {
-    // The recovery flow is the one place a prompt is warranted, and trying PRF there is what saves the
+    // The recovery flow is the one place a prompt is warranted, and trying the passkey there is what saves the
     // user from fetching a second device unnecessarily.
     const recovery = sources.find((f) => f.path.endsWith('/hooks/use-key-recovery.ts'))!;
     expect(recovery.text).toContain('unlockHistoryKey');

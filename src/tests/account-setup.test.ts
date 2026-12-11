@@ -31,10 +31,10 @@ import {
   usernameFormatError,
 } from '../lib/account-setup';
 import {
-  RecoverySetupDeps,
+  RECOVERY_COPY,
+  type PasskeySetupDeps,
   isCancelError,
-  recoveryStatusFrom,
-  setUpAccountRecovery,
+  setUpRestorePasskey,
 } from '../lib/account-recovery';
 import { UI_ELEMENTS } from '../lib/analytics/generated/telemetryCatalog';
 
@@ -188,47 +188,98 @@ describe('sign-in options', () => {
   });
 });
 
-describe('account recovery setup', () => {
-  const deps = (over: Partial<RecoverySetupDeps> = {}): RecoverySetupDeps => ({
+describe('adding a passkey that restores messages (5.3)', () => {
+  const deps = (over: Partial<PasskeySetupDeps> = {}): PasskeySetupDeps => ({
     initialize: vi.fn(async () => undefined),
-    unlockMethods: vi.fn(async () => ({ prf: 0, escrow: 0, prfSupportedHere: true })),
-    registerPasskey: vi.fn(async () => undefined),
-    addPasskeyUnlock: vi.fn(async () => 'cred-1'),
+    records: vi.fn(async () => ({ activeEpoch: 1, records: [], holdsActiveKey: true })),
+    listPasskeyIds: vi.fn(async () => []),
+    knownIds: vi.fn(() => []),
+    canCreate: vi.fn(async () => true),
+    createPasskey: vi.fn(async () => ({ credentialId: 'new-1', largeBlobSupported: true })),
+    storeKey: vi.fn(async (ids: string | string[]) => ({ result: 'written' as const, credentialId: typeof ids === 'string' ? ids : ids[0] })),
+    recordSignInOnly: vi.fn(async () => undefined),
+    rememberPasskey: vi.fn(),
+    confirm: vi.fn(async () => true),
     ...over,
   });
 
-  it('is on with a passkey or escrow wrap', () => {
-    expect(recoveryStatusFrom({ prf: 1, escrow: 0 })).toBe('on');
-    expect(recoveryStatusFrom({ prf: 0, escrow: 1 })).toBe('on');
-    expect(recoveryStatusFrom({ prf: 0, escrow: 0 })).toBe('not-set-up');
-  });
-
-  it('registers this device, creates a passkey and seals the history key to it', async () => {
+  it('creates a passkey, explains the second prompt, then stores the key in that passkey', async () => {
     const d = deps();
-    await expect(setUpAccountRecovery(d)).resolves.toEqual({ kind: 'protected' });
+    await expect(setUpRestorePasskey(d)).resolves.toEqual({ kind: 'protected', credentialId: 'new-1' });
     expect(d.initialize).toHaveBeenCalled();
-    expect(d.registerPasskey).toHaveBeenCalled();
-    expect(d.addPasskeyUnlock).toHaveBeenCalled();
+    expect(d.createPasskey).toHaveBeenCalledTimes(1);
+    expect(d.rememberPasskey).toHaveBeenCalledWith('new-1');
+    expect(d.confirm).toHaveBeenCalledWith(RECOVERY_COPY.secondPrompt);
+    expect(RECOVERY_COPY.secondPrompt).toMatch(/One more .* saves your messages to this passkey, so they open on your other devices\./);
+    expect(d.storeKey).toHaveBeenCalledWith('new-1');
   });
 
-  it('is idempotent: an account that already has recovery is not prompted again', async () => {
-    const d = deps({ unlockMethods: vi.fn(async () => ({ prf: 1, escrow: 0, prfSupportedHere: true })) });
-    await expect(setUpAccountRecovery(d)).resolves.toEqual({ kind: 'protected' });
-    expect(d.registerPasskey).not.toHaveBeenCalled();
-  });
-
-  it('reports an unsupported browser without prompting', async () => {
-    const d = deps({ unlockMethods: vi.fn(async () => ({ prf: 0, escrow: 0, prfSupportedHere: false })) });
-    await expect(setUpAccountRecovery(d)).resolves.toEqual({ kind: 'unsupported' });
-    expect(d.registerPasskey).not.toHaveBeenCalled();
-  });
-
-  it('a cancelled passkey sheet is cancelled, not an error', async () => {
-    const cancel = Object.assign(new Error('The operation either timed out or was not allowed.'), { name: 'NotAllowedError' });
-    await expect(setUpAccountRecovery(deps({ registerPasskey: vi.fn(async () => Promise.reject(cancel)) }))).resolves.toEqual({
-      kind: 'cancelled',
+  it('is idempotent in recovery: an account with a restore passkey is not prompted', async () => {
+    const d = deps({
+      listPasskeyIds: vi.fn(async () => ['a']),
+      records: vi.fn(async () => ({ activeEpoch: 2, records: [{ epoch: 2, method: 'PASSKEY_BLOB' as const, wrapId: 'a' }], holdsActiveKey: true })),
     });
-    await expect(setUpAccountRecovery(deps({ addPasskeyUnlock: vi.fn(async () => null) }))).resolves.toEqual({
+    await expect(setUpRestorePasskey(d)).resolves.toEqual({ kind: 'protected' });
+    expect(d.createPasskey).not.toHaveBeenCalled();
+    expect(d.storeKey).not.toHaveBeenCalled();
+  });
+
+  it('"Signs in only" passkeys never count: recovery still creates one that restores', async () => {
+    const d = deps({
+      listPasskeyIds: vi.fn(async () => ['a']),
+      records: vi.fn(async () => ({ activeEpoch: 1, records: [{ epoch: 1, method: 'PASSKEY_SIGNIN_ONLY' as const, wrapId: 'a' }], holdsActiveKey: true })),
+      knownIds: vi.fn(() => ['a']),
+    });
+    await expect(setUpRestorePasskey(d)).resolves.toMatchObject({ kind: 'protected' });
+    expect(d.createPasskey).toHaveBeenCalled();
+  });
+
+  it('reuses a passkey this browser knows instead of creating a duplicate (targeted write)', async () => {
+    const d = deps({ listPasskeyIds: vi.fn(async () => ['b/x+', 'other']), knownIds: vi.fn(() => ['b_x-']) });
+    await expect(setUpRestorePasskey(d, 'add')).resolves.toEqual({ kind: 'protected', credentialId: 'b/x+' });
+    expect(d.createPasskey).not.toHaveBeenCalled();
+    expect(d.storeKey).toHaveBeenCalledWith('b/x+');
+  });
+
+  it('on a refused duplicate, says so and uses a picker limited to this account’s passkeys', async () => {
+    const d = deps({
+      listPasskeyIds: vi.fn(async () => ['a', 'b']),
+      createPasskey: vi.fn(async () => Promise.reject(Object.assign(new Error('dup'), { name: 'InvalidStateError' }))),
+    });
+    await expect(setUpRestorePasskey(d, 'add')).resolves.toMatchObject({ kind: 'protected' });
+    expect(d.confirm).toHaveBeenCalledWith(RECOVERY_COPY.duplicate());
+    expect(d.storeKey).toHaveBeenCalledWith(['a', 'b']);
+    expect(RECOVERY_COPY.duplicate()).toMatch(/already has a passkey for this account, so we’ll use it\./);
+  });
+
+  it('never shows an empty picker or creates where the device can’t', async () => {
+    const d = deps({ canCreate: vi.fn(async () => false) });
+    await expect(setUpRestorePasskey(d)).resolves.toEqual({ kind: 'unsupported' });
+    expect(d.createPasskey).not.toHaveBeenCalled();
+    expect(d.storeKey).not.toHaveBeenCalled();
+
+    const dup = deps({ createPasskey: vi.fn(async () => Promise.reject(Object.assign(new Error('dup'), { name: 'PasskeyAlreadyExists' }))) });
+    await expect(setUpRestorePasskey(dup)).resolves.toMatchObject({ kind: 'error' });
+    expect(dup.storeKey).not.toHaveBeenCalled();
+  });
+
+  it('records "Signs in only" when the new passkey can’t store data, without a second prompt', async () => {
+    const d = deps({ createPasskey: vi.fn(async () => ({ credentialId: 'gpm', largeBlobSupported: false })) });
+    await expect(setUpRestorePasskey(d)).resolves.toEqual({ kind: 'signs-in-only', credentialId: 'gpm' });
+    expect(d.recordSignInOnly).toHaveBeenCalledWith('gpm');
+    expect(d.storeKey).not.toHaveBeenCalled();
+  });
+
+  it('a declined or cancelled second prompt leaves a sign-in passkey that doesn’t restore yet', async () => {
+    await expect(setUpRestorePasskey(deps({ confirm: vi.fn(async () => false) }))).resolves.toEqual({ kind: 'not-stored', credentialId: 'new-1' });
+    await expect(
+      setUpRestorePasskey(deps({ storeKey: vi.fn(async () => ({ result: 'cancelled' as const, credentialId: null })) }))
+    ).resolves.toEqual({ kind: 'not-stored', credentialId: 'new-1' });
+  });
+
+  it('a cancelled creation sheet is cancelled, not an error', async () => {
+    const cancel = Object.assign(new Error('The operation either timed out or was not allowed.'), { name: 'NotAllowedError' });
+    await expect(setUpRestorePasskey(deps({ createPasskey: vi.fn(async () => Promise.reject(cancel)) }))).resolves.toEqual({
       kind: 'cancelled',
     });
     expect(isCancelError({ name: 'PasskeyRegistrationCanceled' })).toBe(true);
@@ -236,6 +287,7 @@ describe('account recovery setup', () => {
 
   it('never throws: a failed device registration is an error result', async () => {
     const d = deps({ initialize: vi.fn(async () => Promise.reject(new Error('offline'))) });
-    await expect(setUpAccountRecovery(d)).resolves.toMatchObject({ kind: 'error' });
+    await expect(setUpRestorePasskey(d)).resolves.toMatchObject({ kind: 'error' });
   });
 });
+

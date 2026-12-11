@@ -11,7 +11,7 @@ import {
   sealRecoveryBundle,
   type RecoverySessionBinding,
 } from '../lib/key-recovery';
-import { readPasskey } from '../lib/passkey-prf';
+import { readPasskey } from '../lib/passkey-blob';
 import type { PasskeyRestoreNote } from '../lib/chat-encryption';
 import { requireUserPresence, type UserPresenceResult } from '../lib/user-presence';
 import {
@@ -125,10 +125,9 @@ export function useHistoryRecovery(userId: string | undefined, matchRefetch?: ()
       await manager.initialize();
 
       // Try the cheaper rungs before asking the user to fetch a second device. A device wrap opens the
-      // key silently; PRF costs one biometric prompt, which is warranted here because the user has just
-      // asked to restore. Only if both come up empty is the QR transfer worth their time.
-      // One passkey prompt: the history key stored in the passkey (largeBlob), or its PRF copy.
-      const unlocked = await manager.unlockHistoryKey(() => readPasskey());
+      // key silently; a passkey costs one prompt, limited to the account's restore passkeys (none: no
+      // prompt). Only if both come up empty is the QR transfer worth their time.
+      const unlocked = await manager.unlockHistoryKey(readPasskey);
       setPasskeyNote(manager.lastPasskeyNote);
       if (unlocked !== 'unavailable') {
         setPhase('not-needed');

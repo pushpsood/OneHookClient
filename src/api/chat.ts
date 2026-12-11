@@ -655,11 +655,11 @@ export interface RegisterDeviceResponse {
 }
 
 /**
- * How an encrypted copy of the history private key can be opened. Ordered by preference: escrow is
- * already present after an OS restore, PRF needs no other device, a device wrap needs one approval,
- * and QR (not a wrap) is the manual fallback.
+ * A record on an epoch (OneHookBackend docs/history-restore-plan.md §11). `DEVICE` carries the key
+ * encrypted to one device; the others are markers with no key: `ESCROW` (iCloud Keychain backup),
+ * `PASSKEY_BLOB` (that passkey holds the key) and `PASSKEY_SIGNIN_ONLY` (that passkey can't hold it).
  */
-export type WrapMethod = 'ESCROW' | 'PRF' | 'DEVICE';
+export type WrapMethod = 'ESCROW' | 'DEVICE' | 'PASSKEY_BLOB' | 'PASSKEY_SIGNIN_ONLY';
 
 /** One epoch of the account history key. Only the PUBLIC half is ever published. */
 export interface HistoryEpochRecord {
@@ -835,8 +835,8 @@ export const ChatApi = {
   /**
    * The caller's history-key state: every epoch, which is active, and the active epoch's wraps.
    *
-   * This is the read a device performs at sign-in to decide how to unlock — platform escrow, then
-   * PRF, then a device wrap, then QR, then reset. Wrap ciphertext is returned because only this
+   * This is the read a device performs at sign-in to decide how to unlock — platform escrow, then a
+   * device wrap, then the key stored in a passkey, then QR, then reset. Wrap ciphertext is returned because only this
    * account can open it; the server holds no key that would let it do so.
    */
   getHistoryState: (): Promise<HistoryState> =>
@@ -857,7 +857,7 @@ export const ChatApi = {
 
   /**
    * Add or replace one wrap. Idempotent on (epoch, method, wrapId), so re-approving a device or
-   * re-deriving a PRF wrap refreshes rather than accumulating rows.
+   * re-recording a passkey refreshes rather than accumulating rows.
    */
   putHistoryWrap: (request: PutWrapRequest): Promise<{ wraps: AhkWrapRecord }> =>
     callSdk(async () => body<{ wraps: AhkWrapRecord }>(await sdkClient.putHistoryWrap(request))),

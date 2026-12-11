@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, Loader } from 'lucide-react';
 import { ModalDialog } from '../common/ModalDialog';
 import { ChatEncryptionManager } from '../../lib/chat-encryption';
+import { getCognitoAuth } from '../../lib/cognito-auth';
+import { knownPasskeys, normalizeCredentialId } from '../../lib/known-passkeys';
 import { notifyAccountChanged } from '../../lib/account-events';
 import { useGuardedAction } from '../../hooks/use-guarded-action';
 import { Screen, UiElement, trackProps } from '../../lib/analytics/analytics';
@@ -20,6 +22,9 @@ export const START_OVER_COPY = {
   lostRace:
     'Another of your devices changed your encryption keys just now, so nothing changed here. Reload, then restore from that device.',
   failed: 'Could not start over. Please try again.',
+  savePasskey: 'Save the new key to your passkey, so signing in with it restores your new messages on your other devices.',
+  savedPasskey: 'Saved. Your passkey restores your new messages.',
+  notSavedPasskey: 'The new key wasn’t saved to a passkey. Your other passkeys show “Needs update” until you update them.',
 } as const;
 
 /**
@@ -43,12 +48,18 @@ export function StartOverDialog({
   const [notice, setNotice] = useState<string | null>(null);
   const { run, isBusy } = useGuardedAction();
   const busy = isBusy('reset');
+  /** The passkeys to offer the new key to: one this browser knows, else the account's (a limited picker). */
+  const [passkeyTargets, setPasskeyTargets] = useState<string[] | null>(null);
+  const [passkeyNotice, setPasskeyNotice] = useState<string | null>(null);
+  const saving = isBusy('save-passkey');
 
   useEffect(() => {
     if (!open) {
       setTyped('');
       setError(null);
       setNotice(null);
+      setPasskeyTargets(null);
+      setPasskeyNotice(null);
     }
   }, [open]);
 
@@ -68,9 +79,34 @@ export function StartOverDialog({
         setNotice(START_OVER_COPY.done);
         notifyAccountChanged('history-reset');
         onDone?.();
+        // 5.9: offer to store the new key in a passkey (a separate tap: the prompt needs a user gesture).
+        try {
+          const ids = (await getCognitoAuth().listPasskeys())
+            .map((c) => c.credentialId)
+            .filter((id): id is string => Boolean(id));
+          const known = new Set(knownPasskeys(userId));
+          const here = ids.filter((id) => known.has(normalizeCredentialId(id)));
+          const targets = here.length > 0 ? [here[0]] : ids;
+          if (targets.length > 0) setPasskeyTargets(targets);
+        } catch {
+          /* the account keeps its device copy; passkeys show "Needs update" */
+        }
       } catch (err) {
         setError(err instanceof Error && err.message ? err.message : START_OVER_COPY.failed);
       }
+    });
+
+  const savePasskey = () =>
+    run('save-passkey', async () => {
+      if (!userId || !passkeyTargets) return;
+      try {
+        const { result } = await new ChatEncryptionManager(userId).storeKeyInPasskey(passkeyTargets);
+        setPasskeyNotice(result === 'written' ? START_OVER_COPY.savedPasskey : START_OVER_COPY.notSavedPasskey);
+        if (result === 'written') notifyAccountChanged('recovery');
+      } catch {
+        setPasskeyNotice(START_OVER_COPY.notSavedPasskey);
+      }
+      setPasskeyTargets(null);
     });
 
   return (
@@ -89,6 +125,23 @@ export function StartOverDialog({
           <p className="text-xs text-green-600 leading-relaxed" role="status">
             {notice}
           </p>
+          {passkeyTargets && (
+            <div className="space-y-2">
+              <p className="text-xs text-text-secondary leading-relaxed">{START_OVER_COPY.savePasskey}</p>
+              <button
+                type="button"
+                onClick={() => void savePasskey()}
+                disabled={saving}
+                aria-busy={saving}
+                {...trackProps(UiElement.SETTINGS_PASSKEY_ADD, { value: 'update' })}
+                className="px-4 py-2 bg-accent text-bg rounded-lg text-xs font-semibold hover:opacity-90 disabled:opacity-50 inline-flex items-center gap-2"
+              >
+                {saving && <Loader className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+                Save to passkey
+              </button>
+            </div>
+          )}
+          {passkeyNotice && <p className="text-xs text-text-secondary leading-relaxed">{passkeyNotice}</p>}
           <div className="flex justify-end pt-2">
             <button
               type="button"

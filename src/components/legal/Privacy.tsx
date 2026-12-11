@@ -43,7 +43,7 @@ export function Privacy() {
             Privacy Policy
           </h1>
           <p className="text-lg opacity-60">
-            Last updated: December 7, 2026
+            Last updated: December 11, 2026
             <br />
             Effective from: May 23, 2026
           </p>
@@ -588,12 +588,24 @@ export function Privacy() {
                 <h4 className="font-bold mb-2">Restoring your messages on a new device</h4>
                 <p className="opacity-70">
                   To let you read your earlier messages on another device, the key that opens them can
-                  be kept in places only you can unlock: your iCloud Keychain (on iPhone and iPad), your
-                  OneHook passkey itself (the passkey stores a copy, opened with Face ID, Touch ID or your
-                  device passcode, and synced end-to-end encrypted by your passkey provider), and
-                  encrypted copies on our servers that only your passkey or one of your devices can open.
-                  We cannot open any of them. Removing a passkey from your account deletes its copies on
-                  our servers.
+                  be kept in your OneHook passkey (in iCloud Keychain or Google Password Manager, opened
+                  with Face ID, Touch ID or your device PIN, and synced end-to-end encrypted by that
+                  provider) and, on iPhone and iPad, in an iCloud Keychain backup. Our servers store
+                  only copies of the key locked to one of your devices, which only that device can open,
+                  and a record of which of your passkeys hold the key. That record contains no key. We
+                  cannot open any of them. Anyone who can use your passkey, or who controls your Apple
+                  or Google account, could read your message history, so keep those accounts secure.
+                  Removing a passkey from your account deletes its records on our servers; removing a
+                  device deletes that device&rsquo;s copies.
+                </p>
+              </div>
+              <div>
+                <h4 className="font-bold mb-2">Keys kept in your browser</h4>
+                <p className="opacity-70">
+                  On the website, your browser keeps the key in its own storage, locked with a key the
+                  browser won&rsquo;t let anyone export. Software running in your browser, such as an
+                  extension, could still use it. On a shared computer you can remove this
+                  browser&rsquo;s message keys when you sign out.
                 </p>
               </div>
               <div>
@@ -920,7 +932,7 @@ export function Privacy() {
           {/* Footer */}
           <div className="pt-8 mt-12 border-t border-border">
             <p className="text-sm opacity-50 text-center">
-              © 2026 OneHook. Your privacy is our priority. Last updated December 7, 2026.
+              © 2026 OneHook. Your privacy is our priority. Last updated December 11, 2026.
             </p>
           </div>
         </motion.div>

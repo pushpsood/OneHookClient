@@ -7,7 +7,7 @@ import { useToast } from '../common/Toast';
 /**
  * Shown once after signing in with a passkey that still holds the account's history key from before a
  * reset ("Start over"), on a device that holds the current key. Updating stores the current key in the
- * passkey (one Face ID / Touch ID), so it restores the new history on other Apple devices again.
+ * passkey (one Face ID / Touch ID), so it restores the new history on your other devices again.
  * "Not now" is remembered for that passkey and key, so it is never asked twice.
  */
 const DISMISS_PREFIX = 'onehook.passkeyUpdate.dismissed';
@@ -44,7 +44,9 @@ export function PasskeyUpdatePrompt({
   const update = async () => {
     setBusy(true);
     try {
-      const stored = await new ChatEncryptionManager(userId).storeKeyInPasskey(passkey.credentialId);
+      // One targeted prompt; the server record follows the result (PASSKEY_BLOB or PASSKEY_SIGNIN_ONLY).
+      const { result } = await new ChatEncryptionManager(userId).storeKeyInPasskey(passkey.credentialId);
+      const stored = result === 'written';
       showToast(
         stored ? 'Passkey updated. It restores your messages on your other devices again.' : 'That passkey couldn’t be updated. You can try again later from Passkeys.',
         stored ? 'success' : 'error'
@@ -75,7 +77,7 @@ export function PasskeyUpdatePrompt({
           <button
             onClick={() => void update()}
             disabled={busy}
-            {...trackProps(UiElement.SETTINGS_PASSKEY_ADD, { value: 'update_stored_key' })}
+            {...trackProps(UiElement.SETTINGS_PASSKEY_ADD, { value: 'update' })}
             className="py-3 px-6 bg-accent text-bg text-[10px] uppercase tracking-[0.2em] font-black hover:opacity-90 disabled:opacity-50 transition-opacity"
           >
             Update passkey
@@ -83,7 +85,7 @@ export function PasskeyUpdatePrompt({
           <button
             onClick={notNow}
             disabled={busy}
-            {...trackProps(UiElement.SETTINGS_PASSKEY_ADD, { action: 'dismiss', value: 'update_stored_key' })}
+            {...trackProps(UiElement.SETTINGS_PASSKEY_ADD, { action: 'dismiss', value: 'update' })}
             className="py-3 px-6 border border-border text-text hover:bg-surface-hover text-[10px] uppercase tracking-[0.2em] font-bold hover:border-accent transition-colors"
           >
             Not now

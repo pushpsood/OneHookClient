@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChatEncryptionManager } from '../lib/chat-encryption';
-import { isPrfSupported, readPasskey } from '../lib/passkey-prf';
+import { readPasskey } from '../lib/passkey-blob';
 
 /**
  * Runs the history-key unlock ladder once per signed-in session.
@@ -11,8 +11,8 @@ import { isPrfSupported, readPasskey } from '../lib/passkey-prf';
  *
  * Order and the reason for it:
  *  1. a DEVICE wrap sealed to this device — silent, no prompts, so it is tried first;
- *  2. PRF, which needs a biometric prompt, so it is only attempted when the account actually has a PRF
- *     wrap this device could open AND the platform supports it.
+ *  2. the key stored in the passkey used to sign in, which costs no extra prompt;
+ *  3. a passkey prompt limited to the account's restore passkeys, only when `promptForPasskey`.
  *
  * Deliberately does NOT prompt on load when there is nothing to gain. A biometric dialog appearing
  * unbidden at sign-in would be both alarming and usually pointless, so `promptForPasskey` is opt-in and
@@ -20,7 +20,7 @@ import { isPrfSupported, readPasskey } from '../lib/passkey-prf';
  *
  * QR transfer stays in the UI above this: it needs explicit user involvement.
  */
-export type UnlockOutcome = 'idle' | 'unlocking' | 'already-held' | 'device-wrap' | 'prf' | 'unavailable';
+export type UnlockOutcome = 'idle' | 'unlocking' | 'already-held' | 'device-wrap' | 'passkey' | 'unavailable';
 
 export function useHistoryUnlock(userId: string | undefined, promptForPasskey = false) {
   const [outcome, setOutcome] = useState<UnlockOutcome>('idle');
@@ -44,10 +44,7 @@ export function useHistoryUnlock(userId: string | undefined, promptForPasskey = 
         // id, so a device the backend has never seen has nothing to find.
         await manager.initialize();
 
-        const usePrf = promptForPasskey && (await isPrfSupported());
-        const result = await manager.unlockHistoryKey(
-          usePrf ? () => readPasskey() : undefined
-        );
+        const result = await manager.unlockHistoryKey(promptForPasskey ? readPasskey : undefined);
         if (active) {
           setOutcome(result);
           setPasskeyToUpdate(manager.passkeyToUpdate);
@@ -68,8 +65,8 @@ export function useHistoryUnlock(userId: string | undefined, promptForPasskey = 
     outcome,
     passkeyToUpdate,
     /** True once history is readable on this device, however it was obtained. */
-    unlocked: outcome === 'already-held' || outcome === 'device-wrap' || outcome === 'prf',
-    /** True when the silent rungs found nothing, so the UI should offer PRF or QR. */
+    unlocked: outcome === 'already-held' || outcome === 'device-wrap' || outcome === 'passkey',
+    /** True when the silent rungs found nothing, so the UI should offer a passkey or QR. */
     needsUserAction: outcome === 'unavailable',
   };
 }

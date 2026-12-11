@@ -24,6 +24,7 @@ vi.mock('../api/chat', () => ({ ChatApi: api }));
 
 import {
   ChatEncryptionManager,
+  lockHistoryKey,
   resetSharedEncryptionState,
   secureHistoryKeyForSignOut,
 } from '../lib/chat-encryption';
@@ -33,8 +34,11 @@ const USER_B = 'user-b';
 
 function readRecord(userId: string): Promise<Record<string, unknown> | undefined> {
   return new Promise((resolve, reject) => {
-    const open = indexedDB.open('onehook-e2ee', 3);
-    open.onupgradeneeded = () => open.result.createObjectStore('identity-keys', { keyPath: 'userId' });
+    const open = indexedDB.open('onehook-e2ee', 4);
+    open.onupgradeneeded = () => {
+      open.result.createObjectStore('identity-keys', { keyPath: 'userId' });
+      open.result.createObjectStore('browser-keys', { keyPath: 'id' });
+    };
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
       const get = open.result.transaction('identity-keys', 'readonly').objectStore('identity-keys').get(userId);
@@ -46,8 +50,11 @@ function readRecord(userId: string): Promise<Record<string, unknown> | undefined
 
 function writeRecord(record: Record<string, unknown>): Promise<void> {
   return new Promise((resolve, reject) => {
-    const open = indexedDB.open('onehook-e2ee', 3);
-    open.onupgradeneeded = () => open.result.createObjectStore('identity-keys', { keyPath: 'userId' });
+    const open = indexedDB.open('onehook-e2ee', 4);
+    open.onupgradeneeded = () => {
+      open.result.createObjectStore('identity-keys', { keyPath: 'userId' });
+      open.result.createObjectStore('browser-keys', { keyPath: 'id' });
+    };
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
       const tx = open.result.transaction('identity-keys', 'readwrite');
@@ -61,8 +68,11 @@ function writeRecord(record: Record<string, unknown>): Promise<void> {
 /** Empties the store. Deleting the database would block: the app keeps its connection open. */
 function clearStore(): Promise<void> {
   return new Promise((resolve, reject) => {
-    const open = indexedDB.open('onehook-e2ee', 3);
-    open.onupgradeneeded = () => open.result.createObjectStore('identity-keys', { keyPath: 'userId' });
+    const open = indexedDB.open('onehook-e2ee', 4);
+    open.onupgradeneeded = () => {
+      open.result.createObjectStore('identity-keys', { keyPath: 'userId' });
+      open.result.createObjectStore('browser-keys', { keyPath: 'id' });
+    };
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
       const tx = open.result.transaction('identity-keys', 'readwrite');
@@ -82,9 +92,10 @@ async function giveHistoryKey(userId: string, epoch = 1): Promise<void> {
   ])) as CryptoKeyPair;
   record.historyKeyId = 'hk-1';
   record.historyEpoch = epoch;
-  record.historyPrivateKey = pair.privateKey;
+  const locked = await lockHistoryKey(userId, 'hk-1', new Uint8Array(await crypto.subtle.exportKey('pkcs8', pair.privateKey)));
+  record.historyPrivateKey = locked.privateKey;
   record.historyPublicKey = pair.publicKey;
-  record.historyPrivateKeyPkcs8 = new Uint8Array(await crypto.subtle.exportKey('pkcs8', pair.privateKey));
+  record.historyKeySealed = locked.sealed;
   await writeRecord(record);
 }
 
@@ -141,7 +152,7 @@ describe('sign-out', () => {
 
     const after = await readRecord(USER_A);
     expect(after?.historyPrivateKey).toBeUndefined();
-    expect(after?.historyPrivateKeyPkcs8).toBeUndefined();
+    expect(after?.historyKeySealed).toBeUndefined();
     expect(after?.devicePrivateKey).toBeTruthy();
     expect(after?.deviceId).toBe(deviceId);
     expect(after?.historyPublicKey).toBeTruthy();
@@ -159,7 +170,7 @@ describe('sign-out', () => {
 
     expect(api.putHistoryWrap).toHaveBeenCalledTimes(1);
     expect(api.putHistoryWrap.mock.calls[0][0]).toMatchObject({ epoch: 1, method: 'DEVICE', wrapId: deviceId });
-    expect((await readRecord(USER_A))?.historyPrivateKeyPkcs8).toBeUndefined();
+    expect((await readRecord(USER_A))?.historyKeySealed).toBeUndefined();
   });
 
   it('KEEPS the key when the wrap cannot be published, since it may be the only copy', async () => {
@@ -171,7 +182,7 @@ describe('sign-out', () => {
 
     await secureHistoryKeyForSignOut(USER_A);
 
-    expect((await readRecord(USER_A))?.historyPrivateKeyPkcs8).toBeInstanceOf(Uint8Array);
+    expect((await readRecord(USER_A))?.historyKeySealed).toBeTruthy();
   });
 
   it('KEEPS the key when history state cannot be read, and never hangs past the timeout', async () => {
@@ -185,7 +196,7 @@ describe('sign-out', () => {
     await secureHistoryKeyForSignOut(USER_A, 50);
 
     expect(Date.now() - started).toBeLessThan(1000);
-    expect((await readRecord(USER_A))?.historyPrivateKeyPkcs8).toBeInstanceOf(Uint8Array);
+    expect((await readRecord(USER_A))?.historyKeySealed).toBeTruthy();
   });
 
   it('does not touch another account on the same browser', async () => {
@@ -198,8 +209,8 @@ describe('sign-out', () => {
 
     await secureHistoryKeyForSignOut(USER_A);
 
-    expect((await readRecord(USER_A))?.historyPrivateKeyPkcs8).toBeUndefined();
-    expect((await readRecord(USER_B))?.historyPrivateKeyPkcs8).toBeInstanceOf(Uint8Array);
+    expect((await readRecord(USER_A))?.historyKeySealed).toBeUndefined();
+    expect((await readRecord(USER_B))?.historyKeySealed).toBeTruthy();
   });
 });
 
@@ -208,9 +219,12 @@ describe('sign-out wiring', () => {
 
   it('every web sign-out goes through CognitoAuthService.logout, which secures the history key first', () => {
     const auth = src('lib/cognito-auth.ts');
-    const logout = auth.slice(auth.indexOf('async logout()'));
+    const logout = auth.slice(auth.indexOf('async logout('));
     expect(logout.indexOf('secureHistoryKeyForSignOut')).toBeGreaterThan(-1);
-    expect(logout.indexOf('secureHistoryKeyForSignOut')).toBeLessThan(logout.indexOf('await signOut()'));
+    expect(logout.indexOf('secureHistoryKeyForSignOut')).toBeLessThan(logout.indexOf('await signOut('));
+    // "Also remove this device's message keys" removes the device before signing out.
+    expect(logout.indexOf('removeThisDeviceKeys')).toBeGreaterThan(-1);
+    expect(logout.indexOf('removeThisDeviceKeys')).toBeLessThan(logout.indexOf('await signOut('));
   });
 
   it('the set-password sign-out clears all app state, not just the auth flag', () => {

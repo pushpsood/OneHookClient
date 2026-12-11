@@ -1,4 +1,5 @@
-import { takeCreatedCredentialId, withPrfCapture } from './sign-in-prf';
+import { peekSignInCredentialId, takeCreatedPasskey, withPasskeyCapture, type CreatedPasskey } from './sign-in-passkey';
+import { rememberKnownPasskey } from './known-passkeys';
 import { Amplify } from 'aws-amplify';
 import {
   signIn,
@@ -19,7 +20,7 @@ import { IdentityApi } from '../api/identity';
 import { requestGoogleIdToken } from './google-identity';
 import { requestAppleIdToken } from './apple-identity';
 import { appleRedirectUri, appleServicesId, googleClientId } from '../utils/env.config';
-import { resetSharedEncryptionState, secureHistoryKeyForSignOut } from './chat-encryption';
+import { removeThisDeviceKeys, resetSharedEncryptionState, secureHistoryKeyForSignOut } from './chat-encryption';
 import { userHandleFromCreationOptions } from './remembered-accounts';
 import { signalPasskeyUserDetails, withPasskeyUserLabel } from './passkey-user-details';
 import { currentPasskeyLabel } from './current-passkey-label';
@@ -227,10 +228,20 @@ class CognitoAuthService {
    */
   /** Registers a passkey; resolves with its credential id (base64url) when the browser reports it. */
   async registerWebAuthn(): Promise<string | null> {
+    return (await this.registerPasskey())?.credentialId ?? null;
+  }
+
+  /**
+   * Registers a passkey and reports its credential id and whether its provider can store the history
+   * key (`largeBlob.supported`). This browser remembers the passkey for the account (known-passkeys.ts).
+   */
+  async registerPasskey(): Promise<CreatedPasskey | null> {
     // The CURRENT username (Identity), not the token's, which still has the old one after a change.
-    const label = await currentPasskeyLabel(await this.getSignedInAccount().catch(() => null));
+    const account = await this.getSignedInAccount().catch(() => null);
+    const label = await currentPasskeyLabel(account);
     let userHandle: string | null = null;
-    await withPrfCapture(() =>
+    takeCreatedPasskey();
+    await withPasskeyCapture(() =>
       withPasskeyUserLabel(label, () => associateWebAuthnCredential(), {
         onUserHandle: (handle) => {
           userHandle = handle;
@@ -238,7 +249,9 @@ class CognitoAuthService {
       })
     );
     void signalPasskeyUserDetails(userHandle, label);
-    return takeCreatedCredentialId();
+    const created = takeCreatedPasskey();
+    if (created) rememberKnownPasskey(account?.sub, created.credentialId);
+    return created;
   }
 
   /**
@@ -342,8 +355,8 @@ class CognitoAuthService {
    * Sign in using a Cognito-managed WebAuthn passkey via USER_AUTH (`WEB_AUTHN` challenge).
    */
   async loginWithPasskey(identifier: string): Promise<any> {
-    // The same prompt also asks the passkey for its PRF value, so history unlocks right after sign-in.
-    return withPrfCapture(() =>
+    // The same prompt also reads the key stored in the passkey, so history unlocks right after sign-in.
+    const result = await withPasskeyCapture(() =>
       signIn({
         username: identifier,
         options: {
@@ -352,6 +365,12 @@ class CognitoAuthService {
         },
       })
     );
+    // This browser has now used that passkey for this account (Fix / Update may target it).
+    const credentialId = peekSignInCredentialId();
+    if (credentialId && result?.isSignedIn) {
+      rememberKnownPasskey(await this.currentUserSub(), credentialId);
+    }
+    return result;
   }
 
   /**
@@ -458,14 +477,27 @@ class CognitoAuthService {
     return this.getStoredTokens(); // fetchAuthSession handles refresh automatically in Amplify
   }
 
-  async logout(): Promise<void> {
-    // While the session is still valid: make sure this browser can re-open history next time, then
-    // drop the history private key from IndexedDB (see secureHistoryKeyForSignOut). Bounded and
-    // non-throwing, so sign-out never hangs or fails because of it.
-    const userId = await this.currentUserSub();
-    if (userId) await secureHistoryKeyForSignOut(userId);
+  /**
+   * Signs out.
+   *  - default: while the session is still valid, make sure this browser can re-open history next
+   *    time, then drop the history private key (secureHistoryKeyForSignOut). Bounded and non-throwing.
+   *  - `removeDeviceKeys`: "Also remove this device's message keys": removes this device from the
+   *    account and deletes this account's keys here (removeThisDeviceKeys).
+   *  - `keysAlreadyGone`: this device was removed and its keys are deleted; just sign out.
+   *  - `global`: Cognito global sign-out, which signs every device out of the account.
+   */
+  async logout(
+    options: { removeDeviceKeys?: boolean; keysAlreadyGone?: boolean; global?: boolean } = {}
+  ): Promise<void> {
+    if (!options.keysAlreadyGone) {
+      const userId = await this.currentUserSub();
+      if (userId) {
+        if (options.removeDeviceKeys) await removeThisDeviceKeys(userId).catch(() => undefined);
+        else await secureHistoryKeyForSignOut(userId);
+      }
+    }
     resetSharedEncryptionState();
-    await signOut();
+    await signOut(options.global ? { global: true } : undefined);
   }
 
   /** The signed-in user's `sub` from the cached session, or null. No network call when tokens are valid. */
