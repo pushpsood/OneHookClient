@@ -1,11 +1,10 @@
 import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { subscriptionTierDisplayName } from 'onehook-api-client/membership';
 import { MOST_POPULAR_TIER } from '../../config/membership.config';
-import { MrOneHookPlan } from 'onehook-mr-onehook-client';
-import { openMrOneHookPro, useActivatingMembershipPoll, useMrOneHookPro } from '../../store/mr-onehook-pro-store';
+import { useActivatingMembershipPoll, useMrOneHookPro } from '../../store/mr-onehook-pro-store';
 import { buildProScreenModel } from '../../lib/mr-onehook-pro';
 import { motion } from 'motion/react';
-import { SlidersHorizontal, UserCog, Sparkles, LogOut, Check, Heart, ShieldBan } from 'lucide-react';
+import { SlidersHorizontal, UserCog, Sparkles, LogOut, Heart, ShieldBan, HelpCircle } from 'lucide-react';
 import type { UserProfile } from '../../types';
 import { isPaidTier, useAppStore } from '../../store/app-store';
 import { AppearanceCard } from '../../components/profile/AppearanceCard';
@@ -13,6 +12,14 @@ import { AccountSettingsCard } from '../../components/profile/AccountSettingsCar
 import { DeviceManagementCard } from '../../components/profile/DeviceManagementCard';
 import { SetPasswordCard } from '../../components/profile/SetPasswordCard';
 import { SafetyBlockedDialog } from '../profile/SafetyBlockedDialog';
+import { AccountRecoveryCard } from '../profile/ProfileAccountRows';
+import {
+  InviteFriendCard,
+  MembershipSummaryCard,
+  ProfileMrOneHookTabCard,
+  WalletTilesCard,
+} from '../profile/ProfileHubCards';
+import { ChatIntroStoriesDialog } from '../../components/chat/ChatOverlays';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
 import { MatchingSettingsCard } from './MatchingSettingsCard';
 import { MatchingTabToggleCard } from './MatchingTabToggleCard';
@@ -39,6 +46,8 @@ export function SettingsView({
   onLogout,
   onMatchingChanged,
   onOpenMatchingProfile,
+  onOpenMrOneHookChat,
+  onNavigateToDiscovery,
 }: {
   user: UserProfile;
   onUpgrade?: () => void;
@@ -49,8 +58,13 @@ export function SettingsView({
   onMatchingChanged?: () => Promise<void> | void;
   /** Open the matching profile editor (Profile tab). */
   onOpenMatchingProfile?: () => void;
+  /** Open the Mr.OneHook conversation in the Chat tab. */
+  onOpenMrOneHookChat?: () => void;
+  /** Navigate to Discover when triggered from walkthrough story controls. */
+  onNavigateToDiscovery?: () => void;
 }) {
   const { userState } = useAppStore();
+  const matchingOn = isMatchingOn(userState);
   const paid = useAppStore(isPaidTier);
   const tierLabel = userState?.subscriptionTier
     ? subscriptionTierDisplayName(userState.subscriptionTier)
@@ -58,6 +72,7 @@ export function SettingsView({
   const pro = useMrOneHookPro(user.id);
   const activating = Boolean(userState?.pendingSubscriptionTier);
   const [blockedOpen, setBlockedOpen] = useState(false);
+  const [chatTourOpen, setChatTourOpen] = useState(false);
   useActivatingMembershipPoll(activating, user.id);
   const proSummary = pro.status
     ? buildProScreenModel(pro.status, {
@@ -91,6 +106,39 @@ export function SettingsView({
         {userState != null && !isMatchingOn(userState) && (
           <MatchingTabToggleCard hidden={userState.matchingTabHidden} />
         )}
+        <InviteFriendCard userId={user.id} inviterName={user.displayName || user.name || ''} />
+        <div className="bg-surface-card border border-border rounded-2xl p-6 flex items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <HelpCircle className={`${ICON_SECTION.section.rowIcon} text-accent mt-0.5 shrink-0`} aria-hidden="true" />
+            <div>
+              <div className="text-sm font-medium text-text">How OneHook works</div>
+              <p className="text-xs text-text-secondary mt-0.5">
+                Revisit the walkthrough on one connection at a time, encryption, and requests.
+              </p>
+            </div>
+          </div>
+          {/* TODO(telemetry-parity): promote profile.chat_tour_open to include "web" in telemetry catalog */}
+          <button
+            type="button"
+            onClick={() => setChatTourOpen(true)}
+            data-track-exempt="disabled: pending telemetry web parity enablement for profile.chat_tour_open"
+            className="px-4 py-2 border border-border rounded-xl text-xs font-semibold text-text hover:bg-surface-hover shrink-0 cursor-pointer"
+          >
+            Open tour
+          </button>
+        </div>
+        <ChatIntroStoriesDialog
+          open={chatTourOpen}
+          onClose={() => setChatTourOpen(false)}
+          onExploreDiscover={() => {
+            setChatTourOpen(false);
+            onNavigateToDiscovery?.();
+          }}
+          onAddByUsername={() => {
+            setChatTourOpen(false);
+            onOpenMrOneHookChat?.();
+          }}
+        />
       </SettingsSection>
 
       {/* ── Matching (optional; chat works without it) ──────────── */}
@@ -140,9 +188,13 @@ export function SettingsView({
           )}
         </div>
 
+        {matchingOn && <WalletTilesCard />}
+        {matchingOn && <MembershipSummaryCard />}
+
         <AccountSettingsCard />
         <SetPasswordCard />
         <DeviceManagementCard />
+        <AccountRecoveryCard userId={user.id} />
 
         {/* Verification marks the MATCHING profile (Profile writes `verified` on that item), so it is
             offered once the member has one. */}
@@ -200,47 +252,13 @@ export function SettingsView({
         title="OneHook AI"
         description="Mr OneHook, your AI companion, and how OneHook personalizes your experience."
       >
-        <div className="bg-surface-card border border-border p-6 rounded-2xl space-y-5">
-          <div className="flex items-center gap-2 text-sm font-semibold text-text">
-            <Sparkles className={`${ICON_SECTION.section.headingIcon} text-accent`} /> Mr OneHook
-          </div>
-          <p className="text-xs text-text-secondary leading-relaxed max-w-md">
-            Mr OneHook is your AI companion. He helps you understand your connections and get more
-            out of OneHook. Every member gets 10 messages a day and 1 saved chat. Mr OneHook Pro adds
-            unlimited messages, 3 saved chats and files.
-          </p>
-          {activating && (
-            <p role="status" className="text-xs text-text-secondary">Activating your membership…</p>
-          )}
-          {pro.proVisible && (
-            <div className="flex items-center justify-between gap-3 text-xs">
-              {pro.plan === MrOneHookPlan.PRO ? (
-                <span className="inline-flex items-center gap-1.5 text-green-600 font-semibold">
-                  <Check className="w-3.5 h-3.5" />{' '}
-                  {proSummary ?? 'Mr OneHook Pro'}
-                </span>
-              ) : (
-                <span className="text-text-secondary">Free plan</span>
-              )}
-              <button
-                type="button"
-                onClick={openMrOneHookPro}
-                {...trackProps(UiElement.PROFILE_MR_ONEHOOK_PRO_OPEN)}
-                className="px-3 py-1.5 rounded-lg border border-accent/50 text-accent font-semibold hover:bg-accent/5 cursor-pointer"
-              >
-                {pro.plan === MrOneHookPlan.PRO ? 'Manage Mr OneHook Pro' : 'Get Mr OneHook Pro'}
-              </button>
-            </div>
-          )}
-
-          <div className="pt-4 border-t border-border space-y-2">
-            <h3 className="text-sm font-semibold text-text">Personalization</h3>
-            <p className="text-xs text-text-secondary leading-relaxed max-w-md">
-              OneHook AI uses your in-app activity to personalize your matches. This follows your
-              app privacy choices — manage analytics consent to control how your activity is used.
-            </p>
-          </div>
-        </div>
+        <ProfileMrOneHookTabCard
+          userId={user.id}
+          onOpenChat={onOpenMrOneHookChat}
+          activating={activating}
+          proSummary={proSummary}
+          showPersonalization
+        />
       </SettingsSection>
     </motion.div>
   );

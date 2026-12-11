@@ -1233,7 +1233,8 @@ function ChatBackdrop({ wallpaper }: { wallpaper: ChatWallpaper }) {
   );
 }
 
-function Composer({
+/** Chat message composer bar. Exported for UI tests. */
+export function Composer({
   value,
   onChange,
   onSend,
@@ -1282,7 +1283,7 @@ function Composer({
           type="text"
           disabled={Boolean(readOnlyReason)}
           aria-label={readOnlyReason ?? 'Message'}
-          placeholder={readOnlyReason || placeholder || 'Write a message…'}
+          placeholder={readOnlyReason || placeholder || 'Encrypted message'}
           className={`w-full py-3 ${sendLabel ? 'pr-40' : 'pr-20'} pl-0 border-b border-border focus:border-accent transition-all outline-none text-sm bg-transparent placeholder:text-text-muted text-text disabled:cursor-not-allowed`}
         />
         <button
@@ -1296,10 +1297,11 @@ function Composer({
           {sendLabel ?? 'Send'}
         </button>
       </div>
-      <div className="mt-2 flex items-center justify-between text-[10px] text-text-muted font-mono">
-        <span>Encrypted</span>
-        <span>{footerRight || 'One Connection at a Time'}</span>
-      </div>
+      {footerRight && (
+        <div className="mt-2 flex items-center justify-end text-[10px] text-text-muted font-mono">
+          <span>{footerRight}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -3268,7 +3270,7 @@ export function MatchConversation({
 // and the user explicitly approves the excerpts.
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** The Mr OneHook conversation with its scope header. Exported for UI tests (the header's Pro button). */
+/** The Mr OneHook conversation container. Exported for UI tests (the header's Pro button). */
 export function MrOneHookConversation({
   currentUser,
   wallpaper,
@@ -3285,11 +3287,10 @@ export function MrOneHookConversation({
   handoff: ({ matchId: string } & AskHandoff) | null;
   onHandoffTaken: () => void;
 }) {
-  // Scope the conversation to product-only (default) or a single match the user picks here.
+  // Default to product-only, or match-scoped when handed off from a match chat or resuming a match session.
   const [scope, setScope] = useState<MrOneHookScope>(() =>
     handoff ? { type: 'match', matchId: handoff.matchId } : { type: 'product' },
   );
-  const [scopeMenuOpen, setScopeMenuOpen] = useState(false);
   useEffect(() => {
     if (handoff) setScope({ type: 'match', matchId: handoff.matchId });
   }, [handoff]);
@@ -3309,97 +3310,19 @@ export function MrOneHookConversation({
 
   return (
     <>
-      {/* Scope selector: Product-only, or ground answers in one authorized match's local history. */}
-      <div className="shrink-0 px-4 md:px-6 pt-3 pb-2 border-b border-border/60 bg-surface-card/60">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-[10px] uppercase tracking-widest font-bold text-text-muted">
-            Context
-          </span>
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setScopeMenuOpen((v) => !v)}
-              {...trackProps(UiElement.CHAT_MR_ONEHOOK_SCOPE_OPEN)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-border text-xs font-semibold text-text hover:bg-surface-hover transition-colors cursor-pointer"
-              aria-haspopup="menu"
-              aria-expanded={scopeMenuOpen}
-            >
-              <Sparkles className={`${ICON_SECTION.toolbar.pillIcon} text-accent`} />
-              <span className="max-w-[160px] truncate">
-                {scope.type === 'product' ? 'OneHook (product only)' : activeMatchName}
-              </span>
-              <ChevronDown className={`${ICON_SECTION.toolbar.pillIcon} opacity-70`} />
-            </button>
-            <AnimatePresence>
-              {scopeMenuOpen && (
-                <>
-                  <div className="fixed inset-0 z-40" onClick={() => setScopeMenuOpen(false)} data-track-exempt="backdrop: click-away that closes the scope menu." />
-                  <motion.div
-                    initial={{ opacity: 0, y: -4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -4 }}
-                    role="menu"
-                    className="absolute left-0 mt-2 w-64 max-h-72 overflow-y-auto bg-surface-card border border-border rounded-xl shadow-xl z-50 py-1"
-                  >
-                    <button
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={scope.type === 'product'}
-                      onClick={() => {
-                        setScope({ type: 'product' });
-                        setScopeMenuOpen(false);
-                      }}
-                      {...trackProps(UiElement.CHAT_MR_ONEHOOK_SCOPE_SELECT, { targetId: 'product' })}
-                      className="w-full text-left px-4 py-2.5 text-sm hover:bg-surface-hover transition-colors flex items-center justify-between text-text cursor-pointer"
-                    >
-                      <span>OneHook (product only)</span>
-                      {scope.type === 'product' && <Check className="w-3.5 h-3.5 text-accent" />}
-                    </button>
-                    {matches.length > 0 && <div className="my-0.5 border-t border-border" />}
-                    {matches.map((m) => {
-                      const name = m.peerProfile?.displayName || m.peerProfile?.name || 'Your Match';
-                      const checked = scope.type === 'match' && scope.matchId === m.matchId;
-                      return (
-                        <button
-                          key={m.matchId}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={checked}
-                          onClick={() => {
-                            setScope({ type: 'match', matchId: m.matchId });
-                            setScopeMenuOpen(false);
-                          }}
-                          {...trackProps(UiElement.CHAT_MR_ONEHOOK_SCOPE_SELECT, { targetId: m.matchId })}
-                          className="w-full text-left px-4 py-2.5 text-sm hover:bg-surface-hover transition-colors flex items-center justify-between text-text cursor-pointer"
-                        >
-                          <span className="truncate">{name}</span>
-                          {checked && <Check className="w-3.5 h-3.5 text-accent shrink-0" />}
-                        </button>
-                      );
-                    })}
-                  </motion.div>
-                </>
-              )}
-            </AnimatePresence>
-          </div>
-          {scope.type === 'match' && (
-            <span className="text-[10px] text-text-muted italic">
-              Mr.OneHook can reference this chat only after you review &amp; approve excerpts.
-            </span>
-          )}
-          {pro.proVisible && (
-            <button
-              type="button"
-              onClick={openMrOneHookPro}
-              {...trackProps(UiElement.CHAT_MR_ONEHOOK_GET_PRO, { value: 'header' })}
-              className="ml-auto flex items-center gap-1 px-3 py-1.5 rounded-full border border-accent/40 text-xs font-semibold text-accent hover:bg-accent/5 cursor-pointer"
-            >
-              <Sparkles className={ICON_SECTION.toolbar.pillIcon} aria-hidden="true" />
-              {pro.plan === MrOneHookPlan.PRO ? 'Mr OneHook Pro' : 'Get Mr OneHook Pro'}
-            </button>
-          )}
+      {pro.proVisible && (
+        <div className="shrink-0 px-4 md:px-6 pt-3 pb-2 border-b border-border/60 bg-surface-card/60 flex items-center justify-end">
+          <button
+            type="button"
+            onClick={openMrOneHookPro}
+            {...trackProps(UiElement.CHAT_MR_ONEHOOK_GET_PRO, { value: 'header' })}
+            className="flex items-center gap-1 px-3 py-1.5 rounded-full border border-accent/40 text-xs font-semibold text-accent hover:bg-accent/5 cursor-pointer"
+          >
+            <Sparkles className={ICON_SECTION.toolbar.pillIcon} aria-hidden="true" />
+            {pro.plan === MrOneHookPlan.PRO ? 'Mr OneHook Pro' : 'Get Mr OneHook Pro'}
+          </button>
         </div>
-      </div>
+      )}
 
       {scope.type === 'match' && activeMatch ? (
         <MrOneHookMatchScope
@@ -3945,7 +3868,7 @@ export function MrOneHookChatBody({
         footerRight={
           typeof chat.remainingMessages === 'number'
             ? `${chat.remainingMessages} free message${chat.remainingMessages === 1 ? '' : 's'} left today`
-            : 'OneHook AI · Always Here'
+            : undefined
         }
       />
     </>

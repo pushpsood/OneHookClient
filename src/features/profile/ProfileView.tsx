@@ -4,7 +4,6 @@ import React, {
   useRef,
   type ReactNode,
   type ChangeEvent,
-  type KeyboardEvent,
 } from 'react';
 import { subscriptionTierDisplayName } from 'onehook-api-client/membership';
 import { motion } from 'motion/react';
@@ -24,28 +23,19 @@ import {
   Sparkles,
   Check,
   Eye,
-  HelpCircle,
   Heart,
 } from 'lucide-react';
 import type { UserProfile } from '../../types';
 import { SubscriptionTier } from '../../types';
 import { ProfileApi } from '../../api/profile';
 import { ChatProfileCard } from './ChatProfileCard';
-import { ChatIntroStoriesDialog } from '../../components/chat/ChatOverlays';
 import { ICON_SECTION } from '../../lib/icon-tokens';
-import {
-  InviteFriendCard,
-  MembershipSummaryCard,
-  ProfileMrOneHookTabCard,
-  WalletTilesCard,
-} from './ProfileHubCards';
 import {
   BirthTimePlaceFields,
   birthTimePlaceUpdate,
   fromApiBirthTimePlace,
   type BirthTimePlace,
 } from '../../components/onboarding/BirthTimePlaceFields';
-import { ProfileAccountRows } from './ProfileAccountRows';
 import { isMatchingOn } from '../../lib/app-mode';
 import { errorCode, errorMessage } from '../../lib/api-errors';
 import { MATCHING_COPY, draftNotice, gapCopy, useMatchingMode } from '../settings/matching-mode';
@@ -205,8 +195,7 @@ export function ProfileView({
   onOpenSettings,
   openMatchingBuilder,
   onMatchingBuilderOpened,
-  onOpenMrOneHookChat,
-  onNavigateToDiscovery,
+  onMatchingChanged,
 }: {
   key?: string;
   user: UserProfile;
@@ -217,10 +206,8 @@ export function ProfileView({
   openMatchingBuilder?: boolean;
   /** Called once the builder was opened for {@link openMatchingBuilder}. */
   onMatchingBuilderOpened?: () => void;
-  /** Open the Mr.OneHook conversation in the Chat tab. */
-  onOpenMrOneHookChat?: () => void;
-  /** Navigate to Discover when triggered from walkthrough story controls. */
-  onNavigateToDiscovery?: () => void;
+  /** Re-read state and profile when matching is enabled from Profile. */
+  onMatchingChanged?: () => Promise<void> | void;
 }) {
   const { userState, setCurrentUser } = useAppStore();
   const matchingOn = isMatchingOn(userState);
@@ -229,42 +216,23 @@ export function ProfileView({
   const [building, setBuilding] = useState(Boolean(openMatchingBuilder));
   const showEditor = !erasing && (hasMatchingProfile || building);
   const matchingSectionRef = useRef<HTMLDivElement | null>(null);
-  const [hubTab, setHubTab] = useState<'general' | 'profile' | 'ai'>('profile');
-  const [chatTourOpen, setChatTourOpen] = useState(false);
-  const tabRefs = useRef<Record<'general' | 'profile' | 'ai', HTMLButtonElement | null>>({
-    general: null,
-    profile: null,
-    ai: null,
-  });
-  const handleHubTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, current: 'general' | 'profile' | 'ai') => {
-    const order: ('general' | 'profile' | 'ai')[] = ['general', 'profile', 'ai'];
-    const idx = order.indexOf(current);
-    let nextIdx: number | null = null;
-    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % order.length;
-    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + order.length) % order.length;
-    else if (e.key === 'Home') nextIdx = 0;
-    else if (e.key === 'End') nextIdx = order.length - 1;
-    if (nextIdx === null) return;
-    e.preventDefault();
-    const next = order[nextIdx];
-    setHubTab(next);
-    tabRefs.current[next]?.focus();
-  };
-  // The matching profile builder: the same entry the Matching tab, the profile row and Settings use.
+  // The matching profile builder: the same entry the Matching tab and Settings use.
   const showMatchingBuilder = () => {
-    setHubTab('profile');
     setBuilding(true);
     requestAnimationFrame(() => matchingSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   };
   useEffect(() => {
     if (!openMatchingBuilder) return;
-    setHubTab('profile');
     showMatchingBuilder();
     onMatchingBuilderOpened?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openMatchingBuilder]);
   const matchingMode = useMatchingMode(async () => {
-    await onSaved?.();
+    if (onMatchingChanged) {
+      await onMatchingChanged();
+    } else {
+      await onSaved?.();
+    }
   });
   const [enableMessage, setEnableMessage] = useState<string | null>(null);
   const tierLabel = userState?.subscriptionTier
@@ -913,142 +881,6 @@ export function ProfileView({
         <ChatProfileCard user={user} onSaved={onSaved} />
       </div>
 
-      {/* Segmented Hub Tablist (mirrors iOS Profile General | Profile | Mr.OneHook) */}
-      <div
-        role="tablist"
-        aria-label="Profile sections"
-        className="flex items-center border-b border-border overflow-x-auto"
-      >
-        {(
-          [
-            { id: 'general', label: 'General' },
-            { id: 'profile', label: 'Profile' },
-            { id: 'ai', label: 'Mr.OneHook' },
-          ] as const
-        ).map((tab) => {
-          const selected = hubTab === tab.id;
-          return (
-            /* TODO(telemetry-parity): promote profile.tab_select to include "web" in telemetry catalog */
-            <button
-              key={tab.id}
-              ref={(el) => {
-                tabRefs.current[tab.id] = el;
-              }}
-              type="button"
-              role="tab"
-              id={`profile-hub-tab-${tab.id}`}
-              aria-selected={selected}
-              tabIndex={selected ? 0 : -1}
-              onClick={() => setHubTab(tab.id)}
-              onKeyDown={(e) => handleHubTabKeyDown(e, tab.id)}
-              data-track-exempt="disabled: pending telemetry web parity enablement for profile.tab_select"
-              className={`flex-none px-5 py-3 text-xs font-semibold border-b-2 transition-colors cursor-pointer ${
-                selected
-                  ? 'border-accent text-accent'
-                  : 'border-transparent text-text-secondary hover:text-text'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* General hub panel: Wallet tiles, Membership summary/compare, Invite, How OneHook works */}
-      <div
-        role="tabpanel"
-        id="profile-hub-panel-general"
-        aria-labelledby="profile-hub-tab-general"
-        hidden={hubTab !== 'general'}
-      >
-        <div className="space-y-6">
-          {/* Matching off: no membership section (plans, Boosts, Roses and archives belong to matching,
-              and turning it off deletes archives). Invites and the way to turn matching on remain. */}
-          {matchingOn && <WalletTilesCard />}
-          {matchingOn && <MembershipSummaryCard />}
-          <InviteFriendCard userId={user.id} inviterName={user.displayName || user.name || ""} />
-          {!matchingOn && (
-            <div className="bg-surface-card border border-border rounded-2xl p-5 flex items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <Heart className={`${ICON_SECTION.section.headingIcon} text-green-600`} aria-hidden="true" />
-                <div>
-                  <div className="text-sm font-semibold text-text">Turn on matching</div>
-                  <p className="text-xs text-text-secondary mt-0.5">
-                    {erasing ? 'Being turned off' : 'Build a matching profile'}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                disabled={erasing}
-                onClick={showMatchingBuilder}
-                data-track-exempt="duplicate: same entry as the Profile tab's Turn on matching row"
-                className="px-4 py-2 border border-border rounded-xl text-xs font-semibold text-text hover:bg-surface-hover shrink-0 disabled:opacity-50"
-              >
-                Turn on
-              </button>
-            </div>
-          )}
-          <div className="bg-surface-card border border-border rounded-2xl p-5 flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <HelpCircle className={`${ICON_SECTION.section.headingIcon} text-accent`} />
-              <div>
-                <div className="text-sm font-semibold text-text">How OneHook works</div>
-                <p className="text-xs text-text-secondary mt-0.5">
-                  Revisit the walkthrough on one connection at a time, encryption, and requests.
-                </p>
-              </div>
-            </div>
-            {/* TODO(telemetry-parity): promote profile.chat_tour_open to include "web" in telemetry catalog */}
-            <button
-              type="button"
-              onClick={() => setChatTourOpen(true)}
-              data-track-exempt="disabled: pending telemetry web parity enablement for profile.chat_tour_open"
-              className="px-4 py-2 border border-border rounded-xl text-xs font-semibold text-text hover:bg-surface-hover shrink-0"
-            >
-              Open tour
-            </button>
-          </div>
-          {onOpenSettings && (
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              data-track-exempt="duplicate: opens Settings also linked from Profile matching card"
-              className="w-full py-3 border border-border rounded-2xl text-xs font-semibold text-text hover:bg-surface-hover transition-colors"
-            >
-              Open Settings &amp; Security
-            </button>
-          )}
-        </div>
-        <ChatIntroStoriesDialog
-          open={chatTourOpen}
-          onClose={() => setChatTourOpen(false)}
-          onExploreDiscover={() => {
-            setChatTourOpen(false);
-            onNavigateToDiscovery?.();
-          }}
-          onAddByUsername={() => {
-            setChatTourOpen(false);
-            onOpenMrOneHookChat?.();
-          }}
-        />
-      </div>
-
-      {/* Profile editor tab panel (default visible so SSR & existing flows work unchanged) */}
-      <div
-        role="tabpanel"
-        id="profile-hub-panel-profile"
-        aria-labelledby="profile-hub-tab-profile"
-        hidden={hubTab !== 'profile'}
-        className="space-y-12"
-      >
-      <ProfileAccountRows
-        userId={user.id}
-        showMatching={!matchingOn}
-        erasing={erasing}
-        onOpenMatching={showMatchingBuilder}
-      />
-
       <div ref={matchingSectionRef} className="scroll-mt-4 empty:hidden">
       <MatchingStatusCard
         matchingStatus={userState?.matching.status}
@@ -1058,7 +890,7 @@ export function ProfileView({
         busy={matchingMode.busy}
         gaps={matchingMode.gaps}
         message={enableMessage}
-        onBuild={() => setBuilding(true)}
+        onBuild={showMatchingBuilder}
         onTurnOn={() => void turnOnMatching()}
         onOpenSettings={onOpenSettings}
       />
@@ -1820,27 +1652,13 @@ export function ProfileView({
       />
       </>
       )}
-      </div>
-
-      {/* Mr.OneHook AI tab panel */}
-      <div
-        role="tabpanel"
-        id="profile-hub-panel-ai"
-        aria-labelledby="profile-hub-tab-ai"
-        hidden={hubTab !== 'ai'}
-      >
-        <ProfileMrOneHookTabCard
-          userId={user.id}
-          onOpenChat={() => onOpenMrOneHookChat?.()}
-        />
-      </div>
     </motion.div>
   );
 }
 
 /**
- * Where the member stands with matching: off (offer to build a matching profile), a draft (its 30-day
- * clock, and turning matching on), on, or erasing after an opt-out.
+ * Shown in Profile only while matching is not ON: provides an enable-matching toggle (disabling
+ * matching is kept strictly in Settings).
  */
 function MatchingStatusCard({
   matchingStatus,
@@ -1866,23 +1684,56 @@ function MatchingStatusCard({
   onOpenSettings?: () => void;
 }) {
   if (matchingStatus === 'ON') return null;
+  const erasing = matchingStatus === 'ERASING';
+  const handleToggle = () => {
+    if (erasing || busy) return;
+    if (hasMatchingProfile) {
+      onTurnOn();
+    } else {
+      onBuild();
+    }
+  };
   return (
     <section
       aria-labelledby="matching-status-title"
       className="bg-surface border border-border rounded-2xl p-5 space-y-3 text-text"
     >
-      <h2 id="matching-status-title" className="text-sm font-semibold">
-        {matchingStatus === 'ERASING' ? MATCHING_COPY.erasingTitle : 'Your matching profile'}
-      </h2>
-      {matchingStatus === 'ERASING' ? (
-        <p className="text-xs text-text-secondary leading-relaxed">{MATCHING_COPY.erasingBody}</p>
-      ) : (
-        <>
+      <div className="flex items-start justify-between gap-4">
+        <div className="space-y-1">
+          <h2 id="matching-status-title" className="text-sm font-semibold flex items-center gap-2">
+            <Heart className={`${ICON_SECTION.section.headingIcon} text-accent`} aria-hidden="true" />
+            {erasing ? MATCHING_COPY.erasingTitle : 'Enable matching'}
+          </h2>
           <p className="text-xs text-text-secondary leading-relaxed">
-            {hasMatchingProfile
-              ? draftNotice(draftExpiresAt)
-              : 'Matching is off, so you use OneHook for chats only. Build a matching profile to find someone new in Discover; it stays private until you turn matching on.'}
+            {erasing
+              ? MATCHING_COPY.erasingBody
+              : hasMatchingProfile
+                ? draftNotice(draftExpiresAt)
+                : 'Matching is off, so you use OneHook for chats only. Turn on matching to build a matching profile and find someone new in Discover; it stays private until enabled.'}
           </p>
+        </div>
+        {!erasing && (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={false}
+            aria-labelledby="matching-status-title"
+            disabled={busy}
+            onClick={handleToggle}
+            {...(hasMatchingProfile
+              ? trackProps(UiElement.SETTINGS_MATCHING_ENABLE, { context: Screen.PROFILE })
+              : trackProps(UiElement.PROFILE_MATCHING_OPEN))}
+            className="relative inline-flex h-6 w-11 shrink-0 rounded-full bg-border transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <span
+              aria-hidden="true"
+              className="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform"
+            />
+          </button>
+        )}
+      </div>
+      {!erasing && (
+        <>
           {gaps.length > 0 && (
             <ul className="list-disc pl-5 text-xs text-red-600 space-y-0.5" aria-label="What your matching profile still needs">
               {gaps.map((g) => (
@@ -1891,39 +1742,31 @@ function MatchingStatusCard({
             </ul>
           )}
           {message && gaps.length === 0 && <p className="text-xs text-red-600" role="alert">{message}</p>}
-          <div className="flex flex-wrap gap-2">
-            {!hasMatchingProfile && !building && (
-              <button
-                type="button"
-                onClick={onBuild}
-                {...trackProps(UiElement.SETTINGS_MATCHING_PROFILE_OPEN, { context: Screen.PROFILE })}
-                className="py-2 px-4 bg-accent text-bg text-xs font-semibold rounded-lg hover:opacity-90 transition-opacity cursor-pointer"
-              >
-                Build a matching profile
-              </button>
-            )}
-            {hasMatchingProfile && (
-              <button
-                type="button"
-                onClick={onTurnOn}
-                disabled={busy}
-                {...trackProps(UiElement.SETTINGS_MATCHING_ENABLE, { context: Screen.PROFILE })}
-                className="py-2 px-4 bg-accent text-bg text-xs font-semibold rounded-lg hover:opacity-90 transition-opacity disabled:opacity-40 cursor-pointer"
-              >
-                {busy ? 'Turning on…' : 'Turn on matching'}
-              </button>
-            )}
-            {onOpenSettings && (
-              <button
-                type="button"
-                onClick={onOpenSettings}
-                {...trackProps(UiElement.PROFILE_SETTINGS_OPEN, { context: Screen.PROFILE })}
-                className="py-2 px-4 border border-border text-xs font-semibold rounded-lg hover:bg-surface-hover transition-colors cursor-pointer"
-              >
-                Matching settings
-              </button>
-            )}
-          </div>
+          {busy && <p className="text-xs text-text-secondary">Turning on…</p>}
+          {(onOpenSettings || (!hasMatchingProfile && !building)) && (
+            <div className="flex flex-wrap gap-2">
+              {!hasMatchingProfile && !building && (
+                <button
+                  type="button"
+                  onClick={onBuild}
+                  {...trackProps(UiElement.SETTINGS_MATCHING_PROFILE_OPEN, { context: Screen.PROFILE })}
+                  className="py-2 px-4 bg-accent text-bg text-xs font-semibold rounded-lg hover:opacity-90 transition-opacity cursor-pointer"
+                >
+                  Build a matching profile
+                </button>
+              )}
+              {onOpenSettings && (
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  {...trackProps(UiElement.PROFILE_SETTINGS_OPEN, { context: Screen.PROFILE })}
+                  className="py-2 px-4 border border-border text-xs font-semibold rounded-lg hover:bg-surface-hover transition-colors cursor-pointer"
+                >
+                  Matching settings
+                </button>
+              )}
+            </div>
+          )}
         </>
       )}
     </section>

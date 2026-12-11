@@ -615,11 +615,9 @@ export function AppContent() {
                     onOpenSettings={() => setAppState('SETTINGS')}
                     openMatchingBuilder={openMatchingBuilder}
                     onMatchingBuilderOpened={() => setOpenMatchingBuilder(false)}
-                    onOpenMrOneHookChat={() => {
-                      setActiveMatchId(null);
-                      setAppState('MATCHES');
+                    onMatchingChanged={async () => {
+                      await Promise.all([refetchUserState(), refetchProfile()]);
                     }}
-                    onNavigateToDiscovery={() => setAppState(defaultTabFor(userState))}
                   />
                 </div>
               </motion.div>
@@ -644,6 +642,11 @@ export function AppContent() {
                       await Promise.all([refetchUserState(), refetchProfile()]);
                     }}
                     onOpenMatchingProfile={showMatchingBuilder}
+                    onOpenMrOneHookChat={() => {
+                      setActiveMatchId(null);
+                      setAppState('MATCHES');
+                    }}
+                    onNavigateToDiscovery={() => setAppState(defaultTabFor(userState))}
                   />
                 </div>
               </motion.div>

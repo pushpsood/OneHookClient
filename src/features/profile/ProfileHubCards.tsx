@@ -474,7 +474,8 @@ export function InviteFriendCard({ userId, inviterName = '' }: { userId: string;
   };
 
   return (
-    <section
+    <div
+      role="region"
       aria-labelledby="invites-title"
       className="bg-surface-card border border-border rounded-2xl p-5 space-y-4 text-text"
     >
@@ -546,7 +547,7 @@ export function InviteFriendCard({ userId, inviterName = '' }: { userId: string;
       ) : allowance ? (
         <p className="text-xs text-text-secondary">{inviteBlockedText(allowance)}</p>
       ) : null}
-    </section>
+    </div>
   );
 }
 
@@ -591,9 +592,15 @@ export function MembershipSummaryCard() {
 export function ProfileMrOneHookTabCard({
   userId,
   onOpenChat,
+  activating,
+  proSummary,
+  showPersonalization,
 }: {
   userId: string;
-  onOpenChat: () => void;
+  onOpenChat?: () => void;
+  activating?: boolean;
+  proSummary?: string;
+  showPersonalization?: boolean;
 }) {
   const pro = useMrOneHookPro(userId);
   const [prefs, setPref] = useMrOneHookPrefs(userId);
@@ -610,24 +617,29 @@ export function ProfileMrOneHookTabCard({
                 <Sparkles className={ICON_SECTION.section.headingIcon} aria-hidden="true" /> Mr.OneHook AI
               </span>
               <h3 className="text-lg font-serif italic font-bold text-text">
-                {isPro ? 'Mr OneHook Pro active' : 'Free plan'}
+                {isPro ? (proSummary ?? 'Mr OneHook Pro active') : 'Free plan'}
               </h3>
               <p className="text-xs text-text-secondary">
                 {isPro
                   ? 'Unlimited messages · 3 saved chats · Photos, PDFs & voice context'
-                  : '10 messages per day · 1 saved chat'}
+                  : '10 messages per day · 1 saved chat. Mr OneHook Pro adds unlimited messages, 3 saved chats and files.'}
               </p>
+              {activating && (
+                <p role="status" className="text-xs text-text-secondary">Activating your membership…</p>
+              )}
             </div>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onOpenChat}
-                // TODO(telemetry-parity): switch to UiElement.PROFILE_MR_ONEHOOK_CHAT_OPEN once enabled on web.
-                data-track-exempt="disabled: pending telemetry web parity enablement for profile.mr_onehook_chat_open"
-                className="h-8 inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-accent text-bg text-xs font-semibold hover:opacity-90 cursor-pointer"
-              >
-                <MessageCircle className={ICON_SECTION.section.actionIcon} /> Open chat
-              </button>
+              {onOpenChat && (
+                <button
+                  type="button"
+                  onClick={onOpenChat}
+                  // TODO(telemetry-parity): switch to UiElement.PROFILE_MR_ONEHOOK_CHAT_OPEN once enabled on web.
+                  data-track-exempt="disabled: pending telemetry web parity enablement for profile.mr_onehook_chat_open"
+                  className="h-8 inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-accent text-bg text-xs font-semibold hover:opacity-90 cursor-pointer"
+                >
+                  <MessageCircle className={ICON_SECTION.section.actionIcon} /> Open chat
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setTourOpen(true)}
@@ -648,7 +660,7 @@ export function ProfileMrOneHookTabCard({
               {...trackProps(UiElement.PROFILE_MR_ONEHOOK_PRO_OPEN)}
               className="w-full py-2.5 rounded-xl border border-accent/40 text-xs font-semibold text-accent hover:bg-accent/5 cursor-pointer"
             >
-              {isPro ? 'Manage Mr OneHook Pro' : 'Upgrade to Mr OneHook Pro'}
+              {isPro ? 'Manage Mr OneHook Pro' : 'Get Mr OneHook Pro'}
             </button>
           )}
         </div>
@@ -704,6 +716,16 @@ export function ProfileMrOneHookTabCard({
             Match conversations are end-to-end encrypted on your devices. Excerpts only reach Mr.OneHook when you review and confirm each message, and are never stored in the conversation.
           </p>
         </div>
+
+        {showPersonalization && (
+          <div className="bg-surface-card border border-border rounded-2xl p-6 space-y-2 text-text">
+            <h3 className="text-sm font-semibold text-text">Personalization</h3>
+            <p className="text-xs text-text-secondary leading-relaxed">
+              OneHook AI uses your in-app activity to personalize your matches. This follows your
+              app privacy choices — manage analytics consent to control how your activity is used.
+            </p>
+          </div>
+        )}
       </div>
 
       <ModalDialog open={tourOpen} onClose={() => setTourOpen(false)} label="How Mr.OneHook works" className="max-w-md w-full">

@@ -10,6 +10,7 @@ import { AccountSettingsCard } from '../components/profile/AccountSettingsCard';
 import { LivenessVerification } from '../components/profile/LivenessVerification';
 import { MembershipCompareModal } from '../features/profile/MembershipCompareModal';
 import { ProfileView } from '../features/profile/ProfileView';
+import { SettingsView } from '../features/settings/SettingsView';
 import { SafetyBlockedDialog } from '../features/profile/SafetyBlockedDialog';
 import { IdentityApi } from '../api/identity';
 import { LivenessApi } from '../api/liveness';
@@ -139,7 +140,7 @@ describe('Profile Hub, Settings & Security end-to-end flows', () => {
     vi.restoreAllMocks();
   });
 
-  it('switches Profile hub tabs, persists Mr.OneHook prefs, and refreshes membership tier comparison', async () => {
+  it('keeps Profile strictly to profile details while Settings hosts General/Mr.OneHook controls and refreshes membership comparison', async () => {
     vi.spyOn(StateApi, 'getWallet').mockResolvedValue({
       boosts: 0,
       roses: 0,
@@ -152,19 +153,22 @@ describe('Profile Hub, Settings & Security end-to-end flows', () => {
       refreshAccessToken: vi.fn().mockResolvedValue(undefined),
     } as never);
 
-    render(wrap(<ProfileView user={makeUser()} onOpenMrOneHookChat={() => {}} />));
+    render(wrap(<ProfileView user={makeUser()} />));
 
-    const profileTab = screen.getByRole('tab', { name: 'Profile' });
-    const generalTab = screen.getByRole('tab', { name: 'General' });
-    const aiTab = screen.getByRole('tab', { name: 'Mr.OneHook' });
-    expect(profileTab.getAttribute('aria-selected')).toBe('true');
+    // Profile no longer shows the General / Profile / Mr.OneHook segmented tabs, invites, recovery, or disable matching.
+    expect(screen.queryByRole('tablist', { name: 'Profile sections' })).toBeNull();
+    expect(screen.queryByText('Invite a friend')).toBeNull();
+    expect(screen.queryByText(/How OneHook works/i)).toBeNull();
+    expect(screen.queryByText('Account recovery')).toBeNull();
+    expect(screen.queryByRole('switch', { name: /Disable matching/i })).toBeNull();
 
-    fireEvent.click(generalTab);
-    expect(generalTab.getAttribute('aria-selected')).toBe('true');
+    cleanup();
+    render(wrap(<SettingsView user={makeUser()} onLogout={() => {}} onOpenMrOneHookChat={() => {}} />));
+
     expect(screen.getByText(/How OneHook works/i)).toBeTruthy();
+    expect(screen.getByText('Account recovery')).toBeTruthy();
+    expect(screen.getByRole('switch', { name: 'Disable matching' })).toBeTruthy();
 
-    fireEvent.click(aiTab);
-    expect(aiTab.getAttribute('aria-selected')).toBe('true');
     const toggle = screen.getByRole('checkbox', { name: /in message menus/i }) as HTMLInputElement;
     expect(toggle.checked).toBe(true);
     fireEvent.click(toggle);
@@ -179,7 +183,7 @@ describe('Profile Hub, Settings & Security end-to-end flows', () => {
     expect(refreshStateSpy).toHaveBeenCalled();
   });
 
-  it('shows only invites and Turn on matching in General while matching is off', () => {
+  it('shows enable-matching toggle in Profile and hides wallet/membership summary in Settings while matching is off', () => {
     vi.spyOn(StateApi, 'getWallet').mockResolvedValue({
       boosts: 0,
       roses: 0,
@@ -189,18 +193,21 @@ describe('Profile Hub, Settings & Security end-to-end flows', () => {
     });
     useAppStore.setState({ userState: makeState({ matching: { status: MatchingMode.OFF, generation: 1 } }) });
 
-    render(wrap(<ProfileView user={makeUser()} onOpenMrOneHookChat={() => {}} />));
-    fireEvent.click(screen.getByRole('tab', { name: 'General' }));
-    const general = document.getElementById('profile-hub-panel-general')!;
+    render(wrap(<ProfileView user={makeUser()} />));
 
-    expect(general.textContent).toContain('Invite a friend');
-    expect(general.textContent).toContain('Turn on matching');
-    expect(general.textContent).not.toContain('Your Wallet');
-    expect(general.textContent).not.toContain('Archives');
-    expect(general.textContent).not.toContain('Boosts');
-    expect(general.textContent).not.toContain('Roses');
-    expect(general.textContent).not.toMatch(/Membership/);
-    expect(general.textContent).not.toMatch(/refresh membership/i);
+    const enableSwitch = screen.getByRole('switch', { name: /Enable matching/i });
+    expect(enableSwitch.getAttribute('aria-checked')).toBe('false');
+    expect(screen.queryByText('Invite a friend')).toBeNull();
+
+    cleanup();
+    const { container } = render(wrap(<SettingsView user={makeUser()} onLogout={() => {}} />));
+
+    expect(container.textContent).toContain('Invite a friend');
+    expect(container.textContent).toContain('How OneHook works');
+    expect(container.textContent).not.toContain('Your Wallet');
+    expect(container.textContent).not.toContain('Boosts');
+    expect(container.textContent).not.toContain('Roses');
+    expect(container.textContent).not.toMatch(/refresh membership/i);
   });
 
   it('loads blocked accounts and removes an account after explicit confirmation', async () => {

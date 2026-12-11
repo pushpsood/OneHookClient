@@ -75,9 +75,44 @@ export function MatchingSettingsCard({
                 : MATCHING_COPY.offBody}
           </p>
         </div>
-        <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-surface border border-border text-text-secondary">
-          {status === 'ON' ? 'On' : status === 'ERASING' ? 'Turning off' : 'Off'}
-        </span>
+        <div className="flex items-center gap-2.5 shrink-0">
+          <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-surface border border-border text-text-secondary">
+            {status === 'ON' ? 'On' : status === 'ERASING' ? 'Turning off' : 'Off'}
+          </span>
+          {status !== 'ERASING' && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={status === 'ON'}
+              aria-label={status === 'ON' ? 'Disable matching' : 'Enable matching'}
+              disabled={busy}
+              onClick={() => {
+                if (status === 'ON') {
+                  setConfirmOpen(true);
+                } else if (hasDraft || !onOpenMatchingProfile) {
+                  void turnOn();
+                } else {
+                  onOpenMatchingProfile();
+                }
+              }}
+              {...(status === 'ON'
+                ? trackProps(UiElement.SETTINGS_MATCHING_DISABLE)
+                : hasDraft || !onOpenMatchingProfile
+                  ? trackProps(UiElement.SETTINGS_MATCHING_ENABLE)
+                  : trackProps(UiElement.SETTINGS_MATCHING_PROFILE_OPEN))}
+              className={`relative inline-flex h-6 w-11 shrink-0 rounded-full transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                status === 'ON' ? 'bg-ig-blue' : 'bg-border'
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                  status === 'ON' ? 'translate-x-5' : ''
+                }`}
+              />
+            </button>
+          )}
+        </div>
       </div>
 
       {status === 'ON' && userState?.discoveryPaused && (

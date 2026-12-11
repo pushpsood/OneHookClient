@@ -6,13 +6,13 @@ export type ResolvedTheme = 'light' | 'dark';
 const STORAGE_KEY = 'onehook_app_theme';
 
 function getSystemTheme(): ResolvedTheme {
-  if (typeof window === 'undefined') return 'light';
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return 'light';
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
 export function getStoredTheme(): Theme {
-  if (typeof window === 'undefined') return 'system';
-  const stored = localStorage.getItem(STORAGE_KEY);
+  if (typeof window === 'undefined' || typeof window.localStorage?.getItem !== 'function') return 'system';
+  const stored = window.localStorage.getItem(STORAGE_KEY);
   if (stored === 'light' || stored === 'dark' || stored === 'system') {
     return stored;
   }
@@ -33,7 +33,7 @@ const listeners = new Set<ThemeListener>();
 let currentTheme: Theme = typeof window !== 'undefined' ? getStoredTheme() : 'system';
 let currentResolved: ResolvedTheme = typeof window !== 'undefined' ? resolveTheme(currentTheme) : 'light';
 
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
     if (currentTheme === 'system') {
       currentResolved = getSystemTheme();
@@ -45,8 +45,8 @@ if (typeof window !== 'undefined') {
 export function setAppTheme(newTheme: Theme) {
   currentTheme = newTheme;
   currentResolved = resolveTheme(newTheme);
-  if (typeof window !== 'undefined') {
-    localStorage.setItem(STORAGE_KEY, newTheme);
+  if (typeof window !== 'undefined' && typeof window.localStorage?.setItem === 'function') {
+    window.localStorage.setItem(STORAGE_KEY, newTheme);
   }
   listeners.forEach((l) => l(currentTheme, currentResolved));
 }
