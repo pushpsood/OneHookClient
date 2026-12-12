@@ -1,16 +1,16 @@
 // GENERATED FILE - DO NOT EDIT.
-// telemetry-integrity: sha256 949819f01d3c67d9af460c1bd3d65244e4d4fb5abab5516b2294aa3c4be8ff81
+// telemetry-integrity: sha256 8d60e1f6d6c0db23e1ea3b42524e1f852bb3e4b6afc6f95d11d5ade2ecc1e70e
 // Source of truth: OneHookBackend/packages/telemetry/src/catalog.ts
 // Regenerate: (OneHookBackend) npm run telemetry:generate && npm run telemetry:sync.
 // iOS / Android copies: pulled from onehook-api-client (telemetry/) by OneHookPlatform scripts/sync-api-specs.mjs.
-// Catalog version 1.40.0, hash ef056b5193342852.
+// Catalog version 1.40.0, hash 078ae3a97f6fa317.
 //
 // HARD RULE: every user interaction MUST emit ui_interaction with an id from THIS file, and
 // ids are controlled by the backend. Read TELEMETRY_CONTRACT.txt (printed by every build).
 /* eslint-disable */
 
 export const TELEMETRY_CATALOG_VERSION = "1.40.0";
-export const TELEMETRY_CATALOG_HASH = "ef056b5193342852";
+export const TELEMETRY_CATALOG_HASH = "078ae3a97f6fa317";
 
 /** Every signal type the ingest accepts. */
 export const SignalType = {
@@ -630,6 +630,8 @@ export const UiElement = {
   SETTINGS_RECOVERY_SETUP: "settings.recovery_setup",
   SETTINGS_DEVICE_REVOKE: "settings.device_revoke",
   SETTINGS_DEVICE_REVOKE_CONFIRM: "settings.device_revoke_confirm",
+  SETTINGS_SIGN_OUT_OTHERS: "settings.sign_out_others",
+  SETTINGS_SIGN_OUT_OTHERS_CONFIRM: "settings.sign_out_others_confirm",
   SETTINGS_SAFETY_OPEN: "settings.safety_open",
   SETTINGS_THEME_SELECT: "settings.theme_select",
   SETTINGS_THEME_OPEN: "settings.theme_open",
@@ -1060,6 +1062,8 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "settings.recovery_setup": { screen: "SETTINGS", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["web", "ios", "android"] },
   "settings.device_revoke": { screen: "SETTINGS", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
   "settings.device_revoke_confirm": { screen: "SETTINGS", kind: "dialog_button", actions: ["submit", "dismiss"], values: ["remove", "remove_sign_out_all", "remove_start_over"], platforms: ["web", "ios", "android"] },
+  "settings.sign_out_others": { screen: "SETTINGS", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios"] },
+  "settings.sign_out_others_confirm": { screen: "SETTINGS", kind: "dialog_button", actions: ["submit", "dismiss"], values: null, platforms: ["web", "ios"] },
   "settings.safety_open": { screen: "SETTINGS", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["ios"] },
   "settings.theme_select": { screen: "SETTINGS", kind: "segmented", actions: ["select", "tap"], values: ["light", "dark", "system"], platforms: ["web", "ios", "android"] },
   "settings.theme_open": { screen: "SETTINGS", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["web", "ios", "android"] },
