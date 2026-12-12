@@ -10,15 +10,11 @@ import { StartOverDialog } from './StartOverDialog';
 import { onAccountChanged } from '../../lib/account-events';
 import { Screen, UiElement, trackProps } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
-import { getCognitoAuth } from '../../lib/cognito-auth';
 
 export const REMOVE_DEVICE_COPY = {
   message:
-    'This signs that device out and stops new messages reaching it. Anything already on it stays there. If someone else has it, choose Start over so they can’t read new messages with the key it already has.',
-  signOutOthers: 'Also sign out all my other devices',
-  signOutOthersHint: 'You’ll need to sign in again here too.',
+    'Removing a device signs it out straight away and stops new messages reaching it. Anything already on it stays there. If someone else has it, choose Start over so they can’t read new messages with the key it already has.',
   removed: 'Device removed.',
-  signedOutEverywhere: 'Device removed and all your devices are signed out. Sign in again to continue.',
   removeAndStartOver: 'Remove and start over',
 } as const;
 
@@ -26,8 +22,10 @@ export const REMOVE_DEVICE_COPY = {
  * Shows the devices registered for end-to-end encrypted chat (wire v2), the account-history key
  * status, and lets the member remove a device (OneHookBackend docs/history-restore-plan.md §5.13).
  * Removing signs that device out (the backend ends its session), deletes its entry, push tokens and
- * history-key copies, and stops it registering again with the same id. Optionally every device is
- * signed out (Cognito global sign-out), and for a lost device Start over is offered.
+ * history-key copies, and stops it registering again with the same id. For a lost device Start over is
+ * offered. Signing out every other device is a separate action in Account settings
+ * (SignOutOthersCard); it is not offered here, because the old "sign out all my devices" option used
+ * Cognito global sign-out and signed this browser out too.
  */
 export function DeviceManagementCard() {
   const { showToast } = useToast();
@@ -44,7 +42,6 @@ export function DeviceManagementCard() {
   const [error, setError] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<string | null>(null);
   const [confirmRevoke, setConfirmRevoke] = useState<{ deviceId: string; label: string } | null>(null);
-  const [signOutOthers, setSignOutOthers] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [startOverOpen, setStartOverOpen] = useState(false);
 
@@ -71,12 +68,13 @@ export function DeviceManagementCard() {
     void load();
     // A reset or recovery change elsewhere in settings changes this browser's status.
     return onAccountChanged((change) => {
-      if (change === 'history-reset' || change === 'recovery') void load();
+      // 'devices': another device was removed (a live DEVICE_REMOVED notification).
+      if (change === 'history-reset' || change === 'recovery' || change === 'devices') void load();
     });
   }, [load]);
 
   const handleRevoke = useCallback(
-    async (deviceId: string, options: { signOutEverywhere: boolean; startOver: boolean }) => {
+    async (deviceId: string, options: { startOver: boolean }) => {
       if (!manager) return;
       try {
         setRevoking(deviceId);
@@ -87,17 +85,6 @@ export function DeviceManagementCard() {
         return;
       }
       setRevoking(null);
-      if (options.signOutEverywhere) {
-        // After the revoke: Cognito global sign-out ends every session, this one too.
-        try {
-          await getCognitoAuth().logout({ global: true });
-        } catch {
-          /* signed out locally at least */
-        }
-        useAppStore.getState().logout();
-        showToast(REMOVE_DEVICE_COPY.signedOutEverywhere, 'info');
-        return;
-      }
       showToast(REMOVE_DEVICE_COPY.removed, 'success');
       if (options.startOver) setStartOverOpen(true);
       await load();
@@ -291,33 +278,16 @@ export function DeviceManagementCard() {
           Remove {confirmRevoke?.label ?? 'device'}?
         </h3>
         <p className="text-xs text-text-secondary leading-relaxed">{REMOVE_DEVICE_COPY.message}</p>
-        <label className="flex items-start gap-2.5 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={signOutOthers}
-            onChange={(e) => setSignOutOthers(e.target.checked)}
-            data-track-exempt="duplicate: the choice is reported with the Remove device tap (settings.device_revoke value)"
-            className="mt-0.5 w-4 h-4 accent-accent shrink-0"
-          />
-          <span className="min-w-0">
-            <span className="block text-xs text-text">{REMOVE_DEVICE_COPY.signOutOthers}</span>
-            <span className="block text-[11px] text-text-muted">{REMOVE_DEVICE_COPY.signOutOthersHint}</span>
-          </span>
-        </label>
         <div className="flex flex-wrap justify-end gap-2 pt-2">
           <button
             type="button"
-            onClick={() => {
-              setConfirmRevoke(null);
-              setSignOutOthers(false);
-            }}
+            onClick={() => setConfirmRevoke(null)}
             {...trackProps(UiElement.SETTINGS_DEVICE_REVOKE_CONFIRM, { action: 'dismiss', targetId: confirmRevoke?.deviceId })}
             className="px-4 py-2 border border-border rounded-lg text-xs font-medium text-text hover:bg-surface-hover"
           >
             Cancel
           </button>
-          {/* For a lost or stolen device. Not offered with "sign out all", which signs this browser out too. */}
-          {!signOutOthers && (
+          {/* For a lost or stolen device. */}
           <button
             type="button"
             disabled={!confirmRevoke || revoking === confirmRevoke.deviceId}
@@ -325,26 +295,23 @@ export function DeviceManagementCard() {
               if (!confirmRevoke) return;
               const id = confirmRevoke.deviceId;
               setConfirmRevoke(null);
-              await handleRevoke(id, { signOutEverywhere: false, startOver: true });
+              await handleRevoke(id, { startOver: true });
             }}
             {...trackProps(UiElement.SETTINGS_DEVICE_REVOKE_CONFIRM, { value: 'remove_start_over', targetId: confirmRevoke?.deviceId })}
             className="px-4 py-2 border border-red-600 text-red-600 rounded-lg text-xs font-semibold hover:opacity-90 disabled:opacity-50"
           >
             {REMOVE_DEVICE_COPY.removeAndStartOver}
           </button>
-          )}
           <button
             type="button"
             disabled={!confirmRevoke || revoking === confirmRevoke.deviceId}
             onClick={async () => {
               if (!confirmRevoke) return;
               const id = confirmRevoke.deviceId;
-              const everywhere = signOutOthers;
               setConfirmRevoke(null);
-              setSignOutOthers(false);
-              await handleRevoke(id, { signOutEverywhere: everywhere, startOver: false });
+              await handleRevoke(id, { startOver: false });
             }}
-            {...trackProps(UiElement.SETTINGS_DEVICE_REVOKE_CONFIRM, { value: signOutOthers ? 'remove_sign_out_all' : 'remove', targetId: confirmRevoke?.deviceId })}
+            {...trackProps(UiElement.SETTINGS_DEVICE_REVOKE_CONFIRM, { value: 'remove', targetId: confirmRevoke?.deviceId })}
             className="px-4 py-2 bg-red-600 text-white rounded-lg text-xs font-semibold hover:opacity-90 disabled:opacity-50"
           >
             Remove device

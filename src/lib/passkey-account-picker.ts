@@ -13,6 +13,7 @@
 import { IdentityApi } from '../api/identity';
 import { withCredentialRequest } from './passkey-immediate';
 import { errorMessage, errorStatus } from './api-errors';
+import { signInRefusalMessage } from './existing-account';
 import {
   resolvePasskeyAccount,
   userHandleToBase64Url,
@@ -148,7 +149,7 @@ export async function findPasskeyAccount(
     };
   } catch (err) {
     if (errorStatus(err) === 404) return { kind: 'deleted' };
-    return { kind: 'error', message: errorMessage(err, PASSKEY_SIGN_IN_COPY.lookupFailed) };
+    return { kind: 'error', message: signInRefusalMessage(err) ?? errorMessage(err, PASSKEY_SIGN_IN_COPY.lookupFailed) };
   }
 }
 
@@ -237,6 +238,9 @@ export function describePasskeySignInError(err: unknown, stage: 'choose' | 'sign
   const name = errorName(err);
   const message = err instanceof Error ? err.message : '';
   if (err instanceof PasskeyPickerUnavailableError) return { kind: 'unavailable', message: err.message };
+  // The account is being deleted (also a NotAuthorizedException: "User is disabled."), paused or banned.
+  const refusal = signInRefusalMessage(err);
+  if (refusal) return { kind: 'error', message: refusal };
   if (name === 'UserNotFoundException' || /User does not exist/i.test(message)) {
     return { kind: 'not_found', message: PASSKEY_SIGN_IN_COPY.notFound };
   }

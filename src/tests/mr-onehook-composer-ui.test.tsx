@@ -46,6 +46,7 @@ vi.mock('../store/mr-onehook-pro-store', async (importOriginal) => ({
 vi.mock('../components/profile/AppearanceCard', () => ({ AppearanceCard: () => null }));
 vi.mock('../components/profile/AccountSettingsCard', () => ({ AccountSettingsCard: () => null }));
 vi.mock('../components/profile/DeviceManagementCard', () => ({ DeviceManagementCard: () => null }));
+vi.mock('../components/profile/SignOutOthersCard', () => ({ SignOutOthersCard: () => null }));
 vi.mock('../components/profile/SetPasswordCard', () => ({ SetPasswordCard: () => null }));
 vi.mock('../features/settings/MatchingSettingsCard', () => ({ MatchingSettingsCard: () => null }));
 vi.mock('../features/settings/MatchingTabToggleCard', () => ({ MatchingTabToggleCard: () => null }));

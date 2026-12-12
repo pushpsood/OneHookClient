@@ -30,6 +30,11 @@ export interface NotificationEffect {
   toast?: { message: string; type: 'success' | 'error' | 'info' };
   /** End this session: sign out fully and say why on the sign-in screen (lib/session-ended.ts). */
   endSession?: 'account-closed';
+  /**
+   * One of the member's devices was removed (lib/device-removed.ts): this browser signs out when it is
+   * the one named, else the device list is re-read. `deviceId` is null when the notification has none.
+   */
+  deviceRemoved?: { deviceId: string | null };
 }
 
 const NONE: NotificationEffect = {
@@ -202,6 +207,13 @@ export function notificationEffect(n: AppNotification): NotificationEffect {
       // The member's own account is being deleted, from this or another device. No toast: the sign-in
       // screen says why. The device that asked for the deletion signs itself out as before.
       return { ...NONE, endSession: 'account-closed' };
+    case 'DEVICE_REMOVED': {
+      // A new nullable field: absent from an older schema, so check its type.
+      const raw = (n as { deviceId?: unknown }).deviceId;
+      const deviceId = typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+      // No toast: the removed device's sign-in screen says why; the others just refresh their list.
+      return { ...NONE, deviceRemoved: { deviceId } };
+    }
     default:
       return NONE;
   }

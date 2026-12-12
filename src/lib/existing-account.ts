@@ -87,11 +87,85 @@ export function accountUnavailableMessage(
   return EXISTING_ACCOUNT_COPY.unavailableUntil(formatRetryTime(at, now, locale));
 }
 
+export const ACCOUNT_DELETING_COPY = {
+  deleting: 'This account is being deleted.',
+  deletingUntil: (time: string) =>
+    `This account is being deleted. You can create a new account with this number after ${time}.`,
+} as const;
+
+/** Every text a failed call may carry: its message, the body's `error`, and the same on `details`. */
+function errorTexts(err: unknown): string[] {
+  if (typeof err === 'string') return [err];
+  if (!err || typeof err !== 'object') return [];
+  const out: string[] = [];
+  for (const source of [err, (err as { details?: unknown }).details]) {
+    if (!source || typeof source !== 'object') continue;
+    for (const key of ['message', 'error'] as const) {
+      const value = (source as Record<string, unknown>)[key];
+      if (typeof value === 'string' && value) out.push(value);
+    }
+  }
+  return out;
+}
+
+/** A field read from the error itself or its `details` (the SDK exception kept by ApiError). */
+function errorField(err: unknown, key: string): unknown {
+  if (!err || typeof err !== 'object') return undefined;
+  const direct = (err as Record<string, unknown>)[key];
+  if (direct !== undefined && direct !== null) return direct;
+  const details = (err as { details?: unknown }).details;
+  return details && typeof details === 'object' ? (details as Record<string, unknown>)[key] : undefined;
+}
+
+function positiveSeconds(value: unknown): number | undefined {
+  const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
 /**
- * The sign-in gate's refusal (`ACCOUNT_SUSPENDED[:untilMs]`, `ACCOUNT_BANNED`) in plain words, or null
- * for any other error.
+ * Sign-in to an account that is being deleted, or null for any other error. Three shapes:
+ *
+ *  - Cognito `NotAuthorizedException` "User is disabled." (deletion is the only thing that disables a
+ *    user). Only that exact message: a wrong password is also NotAuthorizedException;
+ *  - a Lambda trigger's refusal carrying `ACCOUNT_DELETING:<epochSeconds>` or bare `ACCOUNT_DELETING`
+ *    ("PreAuthentication failed with error ACCOUNT_DELETING:1767268800.");
+ *  - an Identity 400 with `code: ACCOUNT_DELETING`, the time in the message suffix or in `retryAt`.
+ *
+ * Says when a new account can use the number when the time is known and still ahead.
  */
-export function signInRefusalMessage(err: unknown): string | null {
+export function accountDeletingMessage(
+  err: unknown,
+  now: Date = new Date(),
+  locale?: string | string[]
+): string | null {
+  const texts = errorTexts(err);
+  let deleting = false;
+  let retryAt: number | undefined;
+  for (const text of texts) {
+    const match = /ACCOUNT_DELETING(?::(\d+))?/.exec(text);
+    if (match) {
+      deleting = true;
+      retryAt ??= positiveSeconds(match[1]);
+    }
+  }
+  if (errorField(err, 'code') === 'ACCOUNT_DELETING') deleting = true;
+  if (!deleting && texts.some((t) => /^\s*User is disabled\.?\s*$/i.test(t))) deleting = true;
+  if (!deleting) return null;
+  retryAt ??= positiveSeconds(errorField(err, 'retryAt'));
+  if (retryAt === undefined) return ACCOUNT_DELETING_COPY.deleting;
+  const at = new Date(retryAt * 1000);
+  if (Number.isNaN(at.getTime()) || at.getTime() <= now.getTime()) return ACCOUNT_DELETING_COPY.deleting;
+  return ACCOUNT_DELETING_COPY.deletingUntil(formatRetryTime(at, now, locale));
+}
+
+/**
+ * The sign-in gate's refusal in plain words, or null for any other error: the account is being
+ * deleted ({@link accountDeletingMessage}), `ACCOUNT_BANNED`, or `ACCOUNT_SUSPENDED[:untilMs]`.
+ * Deletion is checked first, so it is never shown as a suspension.
+ */
+export function signInRefusalMessage(err: unknown, now: Date = new Date()): string | null {
+  const deleting = accountDeletingMessage(err, now);
+  if (deleting) return deleting;
   const message = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
   if (message.includes('ACCOUNT_BANNED')) return 'This account can\u2019t be used on OneHook.';
   const suspended = /ACCOUNT_SUSPENDED(?::(\d+))?/.exec(message);

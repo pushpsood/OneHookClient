@@ -10,6 +10,7 @@ import { isPaidTier, useAppStore } from '../../store/app-store';
 import { AppearanceCard } from '../../components/profile/AppearanceCard';
 import { AccountSettingsCard } from '../../components/profile/AccountSettingsCard';
 import { DeviceManagementCard } from '../../components/profile/DeviceManagementCard';
+import { SignOutOthersCard } from '../../components/profile/SignOutOthersCard';
 import { SetPasswordCard } from '../../components/profile/SetPasswordCard';
 import { SafetyBlockedDialog } from '../profile/SafetyBlockedDialog';
 import { AccountRecoveryCard } from '../profile/ProfileAccountRows';
@@ -231,6 +232,9 @@ export function SettingsView({
         </div>
 
         {blockedOpen && <SafetyBlockedDialog open={blockedOpen} onClose={() => setBlockedOpen(false)} />}
+
+        {/* Sign out of every other device (this browser stays signed in). */}
+        <SignOutOthersCard />
 
         {/* Sign out */}
         {onLogout && (

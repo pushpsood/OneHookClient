@@ -6,7 +6,8 @@
  * passkey added or removed, recovery set up, a history reset) this tells the others to refetch in the
  * background instead of showing what they read before.
  */
-export type AccountChange = 'passkeys' | 'recovery' | 'history-reset' | 'identity';
+/** `devices`: one of the account's devices was removed elsewhere (a live DEVICE_REMOVED notification). */
+export type AccountChange = 'passkeys' | 'recovery' | 'history-reset' | 'identity' | 'devices';
 
 const EVENT = 'onehook:account-changed';
 

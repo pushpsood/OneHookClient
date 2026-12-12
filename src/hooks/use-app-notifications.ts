@@ -10,12 +10,15 @@ import { noteChatActivity, refreshArchives } from '../store/archive-store';
 import { useOptionalToast } from '../components/common/Toast';
 import { refreshUserStateInStore } from './use-api';
 import { requestSessionEnd } from '../lib/session-ended';
+import { applyDeviceRemoved } from '../lib/device-removed';
 
 /**
  * Listens to the member's in-app notifications while the app shell is mounted and applies each one
  * (lib/notification-effects.ts): deduplicates repeat deliveries, refreshes state / requests /
  * archives / likes / chat activity badges, refreshes profile when requested, and surfaces a toast.
- * `ACCOUNT_CLOSED` ends the session instead (lib/session-ended.ts, hooks/use-session-ended.ts).
+ * `ACCOUNT_CLOSED` ends the session instead (lib/session-ended.ts, hooks/use-session-ended.ts);
+ * `DEVICE_REMOVED` signs this browser out when it names it, else re-reads the device list
+ * (lib/device-removed.ts).
  */
 export function useAppNotifications(
   userId: string | undefined,
@@ -46,6 +49,14 @@ export function useAppNotifications(
         if (effect.endSession) {
           // Only for the signed-in member's own account (the subscription is already scoped to it).
           if (!n.userId || n.userId === userId) requestSessionEnd(effect.endSession);
+          return;
+        }
+        if (effect.deviceRemoved) {
+          if (!n.userId || n.userId === userId) {
+            void applyDeviceRemoved(userId, effect.deviceRemoved.deviceId).catch((err) =>
+              console.warn('Could not apply a removed device:', err)
+            );
+          }
           return;
         }
         if (effect.refreshState) void refreshUserStateInStore();

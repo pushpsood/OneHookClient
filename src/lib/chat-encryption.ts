@@ -426,6 +426,34 @@ export function onDeviceRevoked(listener: DeviceRevokedListener): () => void {
   return () => deviceRevokedListeners.delete(listener);
 }
 
+/** This browser's chat device id for the account, or null when it has none (never creates one). */
+export async function thisBrowserDeviceId(userId: string): Promise<string | null> {
+  if (!userId) return null;
+  try {
+    const db = await openDatabase();
+    const stored = await readIdentity(db, userId);
+    return stored?.deviceId ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * This browser was removed from the account (registration answered DEVICE_REVOKED, or a live
+ * DEVICE_REMOVED notification named this device): deletes its keys for the account and tells the app
+ * once ({@link onDeviceRevoked}), which signs out and says why.
+ */
+export async function handleThisDeviceRemoved(userId: string): Promise<void> {
+  const first = !revokedHandled.has(userId);
+  revokedHandled.add(userId);
+  try {
+    await deleteLocalKeys(userId);
+  } catch {
+    /* the sign-out still happens */
+  }
+  if (first) for (const listener of deviceRevokedListeners) listener(userId);
+}
+
 /** Deletes this account's keys from this browser (device key and history key). */
 export async function deleteLocalKeys(userId: string): Promise<void> {
   const db = await openDatabase();
@@ -1560,15 +1588,8 @@ export class ChatEncryptionManager {
   }
 
   private async handleDeviceRevoked(): Promise<void> {
-    const first = !revokedHandled.has(this.userId);
-    revokedHandled.add(this.userId);
-    try {
-      await deleteLocalKeys(this.userId);
-    } catch {
-      /* the sign-out still happens */
-    }
     this.identity = null;
-    if (first) for (const listener of deviceRevokedListeners) listener(this.userId);
+    await handleThisDeviceRemoved(this.userId);
   }
 
   private defaultDisplayName(): string {

@@ -48,6 +48,7 @@ import { classifySignInSecret, showsSignInSecretAsCode } from '../../lib/sign-in
 import { dialCodeDisplay, groupDigits, splitE164 } from '../../lib/phone-numbers';
 import { NEW_PASSWORD_AUTOFILL } from '../../lib/password-autofill';
 import { clearSignedOutNotice, peekSignedOutNotice } from '../../lib/session-ended';
+import { signInRefusalMessage } from '../../lib/existing-account';
 import { AutofillUsernameField } from '../common/AutofillUsernameField';
 import {
   canGetSavedPassword,
@@ -90,6 +91,15 @@ type TypedPasskeyIdentifier =
   | { kind: 'empty' }
   | { kind: 'identifier'; value: string }
   | { kind: 'invalid'; message: string };
+
+/**
+ * What a failed sign-in step tells the member: the sign-in gate's refusal (the account is being
+ * deleted, paused or banned; lib/existing-account.ts) when it is one, else the error's own message,
+ * else `fallback`.
+ */
+export function signInFailureMessage(err: unknown, fallback: string): string {
+  return signInRefusalMessage(err) ?? (err instanceof Error && err.message ? err.message : fallback);
+}
 
 /** A phone number grouped the way it is typed ("+91 81309 28886"); anything else as is. */
 export function displayIdentifier(identifier: string): string {
@@ -403,12 +413,12 @@ export function Login() {
     } catch (err: any) {
       console.error('Login error details:', err, JSON.stringify(err));
       // Map Cognito errors to user-friendly messages
-      let message = err instanceof Error ? err.message : 'Sign in failed. Please try again.';
+      let message = signInFailureMessage(err, 'Sign in failed. Please try again.');
 
       // Specifically handle UserNotFoundException if needed
       if (
-        err.name === 'UserNotFoundException' ||
-        (err.message && err.message.includes('User does not exist'))
+        err?.name === 'UserNotFoundException' ||
+        (err?.message && err.message.includes('User does not exist'))
       ) {
         message = 'Account not found. Please check your details or sign up.';
       }
@@ -476,7 +486,7 @@ export function Login() {
           : undefined;
       finishPasswordSignIn(await signInWithCodeBoxPassword(saved.password), alsoSave);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Sign in failed. Please try again.';
+      const message = signInFailureMessage(err, 'Sign in failed. Please try again.');
       setError(message);
       showToast(message, 'error');
     } finally {
@@ -526,7 +536,7 @@ export function Login() {
     try {
       finishPasswordSignIn(await getCognitoAuth().loginWithPassword(id, saved.password));
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Sign in failed. Please try again.';
+      const message = signInFailureMessage(err, 'Sign in failed. Please try again.');
       setError(message);
       showToast(message, 'error');
     } finally {
@@ -576,7 +586,7 @@ export function Login() {
         throw new Error('Invalid verification code. Please try again.');
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Verification failed. Please try again.';
+      const message = signInFailureMessage(err, 'Verification failed. Please try again.');
       setError(message);
       showToast(message, 'error');
     } finally {
@@ -595,7 +605,7 @@ export function Login() {
       setStep('SET_PASSWORD');
       showToast(`Verification code sent to your ${identifierLabel}.`, 'info');
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Could not send verification code.';
+      const message = signInFailureMessage(err, 'Could not send verification code.');
       setError(message);
       showToast(message, 'error');
     } finally {
@@ -632,7 +642,7 @@ export function Login() {
       setPassword('');
       setConfirmPassword('');
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Could not set password.';
+      const message = signInFailureMessage(err, 'Could not set password.');
       setError(message);
       showToast(message, 'error');
     } finally {
@@ -648,7 +658,7 @@ export function Login() {
       setAuthenticated(true);
       navigate('/auth/setup', { replace: true });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Google sign-in failed.';
+      const message = signInFailureMessage(err, 'Google sign-in failed.');
       setError(message);
       showToast(message, 'error');
     } finally {
@@ -664,7 +674,7 @@ export function Login() {
       setAuthenticated(true);
       navigate('/auth/setup', { replace: true });
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Apple sign-in failed.';
+      const message = signInFailureMessage(err, 'Apple sign-in failed.');
       setError(message);
       showToast(message, 'error');
     } finally {
@@ -763,7 +773,7 @@ export function Login() {
       if (name === 'UserNotFoundException' || /User does not exist/i.test(message)) {
         factors = [];
       } else {
-        showFailure(message || PASSKEY_SIGN_IN_COPY.failed);
+        showFailure(signInRefusalMessage(err) ?? (message || PASSKEY_SIGN_IN_COPY.failed));
         return;
       }
     } finally {
@@ -1072,8 +1082,7 @@ export function Login() {
       showToast(`Verification code sent to your ${identifierLabel}!`, 'info');
     } catch (err: any) {
       console.error('Resend OTP error details:', err, JSON.stringify(err));
-      const message =
-        err instanceof Error ? err.message : 'Failed to resend verification code. Please try again.';
+      const message = signInFailureMessage(err, 'Failed to resend verification code. Please try again.');
       setError(message);
       showToast(message, 'error');
     } finally {

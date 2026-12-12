@@ -30,7 +30,8 @@ import { PreferencesApi } from '../api/preferences';
 import { ChatApi, ChatMessagingApi } from '../api/chat';
 import { LiveLocationApi } from '../api/live-location';
 import { PartnerRestrictionsApi } from '../api/rest';
-import { ChatEncryptionManager } from '../lib/chat-encryption';
+import { ChatEncryptionManager, DeviceRevokedError, handleThisDeviceRemoved, resetSharedEncryptionState } from '../lib/chat-encryption';
+import { resetSessionEndedForTests } from '../lib/session-ended';
 import { mrOneHookClient } from '../api/external-sdk-clients';
 import * as cognitoMod from '../lib/cognito-auth';
 
@@ -303,6 +304,8 @@ describe('Full AppContent E2E flows', () => {
     expect(screen.getByText('Your Wallet')).toBeTruthy();
     expect(screen.getByText('Account recovery')).toBeTruthy();
     expect(screen.getByText('Personalization')).toBeTruthy();
+    // Account: "Sign out of all other devices", next to Log out.
+    expect(screen.getByRole('button', { name: 'Sign out of all other devices' })).toBeTruthy();
 
     // Open WalletSheet from Settings -> Account -> Your Wallet tile, then close it.
     fireEvent.click(screen.getByRole('button', { name: /Boosts/i }));
@@ -362,5 +365,47 @@ describe('Full AppContent E2E flows', () => {
       fireEvent.click(screen.getByRole('button', { name: /Turn off and erase/i }));
     });
     await waitFor(() => expect(useAppStore.getState().userState?.matching.status).toBe(MatchingMode.OFF));
+  });
+
+  it('a removed device (DEVICE_REMOVED for this browser) signs out at once, like DEVICE_REVOKED', async () => {
+    resetSharedEncryptionState();
+    resetSessionEndedForTests();
+    const logout = vi.fn().mockResolvedValue(undefined);
+    vi.spyOn(cognitoMod, 'getCognitoAuth').mockReturnValue({
+      getCurrentUser: vi.fn().mockResolvedValue({ username: 'u1', sub: 'u1' }),
+      listWebAuthnCredentials: vi.fn().mockResolvedValue([]),
+      refreshAccessToken: vi.fn().mockResolvedValue(undefined),
+      logout,
+    } as never);
+    vi.spyOn(StateApi, 'getUserState').mockResolvedValue(makeState());
+    vi.spyOn(ProfileApi, 'getMine').mockResolvedValue({ chat: makeChatProfile() } as never);
+    useAppStore.setState({
+      isAuthenticated: true,
+      userState: makeState(),
+      currentUser: { id: 'u1', userId: 'u1', name: 'Asha', displayName: 'Asha', age: 28, bio: '', photos: [], prompts: [], verified: false },
+    });
+    render(
+      <MemoryRouter>
+        <ToastProvider>
+          <AppContent />
+        </ToastProvider>
+      </MemoryRouter>
+    );
+    await screen.findAllByRole('button', { name: 'Profile' });
+
+    // lib/device-removed.ts takes this path when the notification names this browser's device id.
+    await act(async () => {
+      await handleThisDeviceRemoved('u1');
+    });
+    await waitFor(() => expect(logout).toHaveBeenCalledWith({ keysAlreadyGone: true }));
+    expect(logout).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(useAppStore.getState().currentUser).toBeFalsy());
+    expect(await screen.findByText(new DeviceRevokedError().message)).toBeTruthy();
+
+    // Delivered again: no second sign-out.
+    await act(async () => {
+      await handleThisDeviceRemoved('u1');
+    });
+    expect(logout).toHaveBeenCalledTimes(1);
   });
 });

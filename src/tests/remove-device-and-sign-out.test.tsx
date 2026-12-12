@@ -10,6 +10,7 @@ import { ToastProvider } from '../components/common/Toast';
 import * as cognitoMod from '../lib/cognito-auth';
 import { useAppStore } from '../store/app-store';
 import type { UserProfile } from '../types';
+import { notifyAccountChanged } from '../lib/account-events';
 
 const enc = vi.hoisted(() => ({
   initialize: vi.fn(),
@@ -96,18 +97,50 @@ describe('removing a device', () => {
     expect(await screen.findByText(REMOVE_DEVICE_COPY.removed)).toBeTruthy();
   });
 
-  it('"Also sign out all my other devices" signs out everywhere after the revoke', async () => {
-    const order: string[] = [];
-    enc.revokeDevice.mockImplementation(async () => void order.push('revoke'));
-    auth.logout.mockImplementation(async () => void order.push('global'));
+  it('offers Remove device, Start over and Cancel only, never "sign out all my devices"', async () => {
     render(wrap(<DeviceManagementCard />));
     fireEvent.click(await screen.findByRole('button', { name: /Remove/ }));
-    fireEvent.click(screen.getByLabelText(new RegExp(REMOVE_DEVICE_COPY.signOutOthers)));
-    expect(screen.queryByRole('button', { name: REMOVE_DEVICE_COPY.removeAndStartOver })).toBeNull();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.querySelector('input[type="checkbox"]')).toBeNull();
+    expect(screen.queryByText(/sign out all my other devices/i)).toBeNull();
+    // Removing a device always signs it out (server side), and the dialog says so.
+    expect(REMOVE_DEVICE_COPY.message).toMatch(/signs it out/);
+    const buttons = Array.from(dialog.querySelectorAll('button')).map((b) => ({
+      name: b.textContent?.trim(),
+      id: b.getAttribute('data-track-id'),
+      action: b.getAttribute('data-track-action'),
+      value: b.getAttribute('data-track-value'),
+    }));
+    expect(buttons).toEqual([
+      { name: 'Cancel', id: 'settings.device_revoke_confirm', action: 'dismiss', value: null },
+      { name: REMOVE_DEVICE_COPY.removeAndStartOver, id: 'settings.device_revoke_confirm', action: null, value: 'remove_start_over' },
+      { name: 'Remove device', id: 'settings.device_revoke_confirm', action: null, value: 'remove' },
+    ]);
+    expect(dialog.innerHTML).not.toContain('remove_sign_out_all');
+  });
+
+  it('Remove device never signs this browser out (no Cognito global sign-out)', async () => {
+    render(wrap(<DeviceManagementCard />));
+    fireEvent.click(await screen.findByRole('button', { name: /Remove/ }));
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Remove device' })));
-    expect(order).toEqual(['revoke', 'global']);
-    expect(auth.logout).toHaveBeenCalledWith({ global: true });
-    await waitFor(() => expect(useAppStore.getState().currentUser).toBeFalsy());
+    expect(enc.revokeDevice).toHaveBeenCalledWith('d2');
+    expect(auth.logout).not.toHaveBeenCalled();
+    expect(useAppStore.getState().currentUser).toBeTruthy();
+  });
+
+  it('Cancel removes nothing', async () => {
+    render(wrap(<DeviceManagementCard />));
+    fireEvent.click(await screen.findByRole('button', { name: /Remove/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(enc.revokeDevice).not.toHaveBeenCalled();
+  });
+
+  it('re-reads the device list when another device was removed (account change "devices")', async () => {
+    render(wrap(<DeviceManagementCard />));
+    await screen.findByRole('button', { name: /Remove/ });
+    const before = enc.getDeviceOverview.mock.calls.length;
+    await act(async () => notifyAccountChanged('devices'));
+    await waitFor(() => expect(enc.getDeviceOverview.mock.calls.length).toBe(before + 1));
   });
 
   it('offers Start over for a lost device', async () => {

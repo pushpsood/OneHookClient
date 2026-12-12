@@ -80,6 +80,14 @@ type Exception = RouteException | SiteException;
  */
 const EXCEPTIONS: readonly Exception[] = [
   {
+    kind: 'route',
+    base: 'api',
+    method: 'POST',
+    path: '/chat/sessions/sign-out-others',
+    reason:
+      'TEMPORARY: "Sign out of all other devices" (api/sessions.ts). The Chat route is being added to the backend in parallel and the installed onehook-api-client has no operation for it yet. Call it through sdkClient and delete this entry once the SDK publishes it.',
+  },
+  {
     kind: 'site',
     file: 'src/api/profile.ts',
     owner: 'uploadMedia',

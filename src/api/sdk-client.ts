@@ -84,6 +84,17 @@ function parseJwtSub(token: string): string | null {
   }
 }
 
+/**
+ * The same `Authorization` / `X-User-Id` headers the SDK sends (see `authMiddleware`), for the one
+ * request that has no SDK operation yet (api/sessions.ts). Empty when signed out.
+ */
+export async function authorizationHeaders(): Promise<Record<string, string>> {
+  const token = await getAuthToken();
+  if (!token) return {};
+  const sub = parseJwtSub(token);
+  return { Authorization: `Bearer ${token}`, ...(sub ? { 'X-User-Id': sub } : {}) };
+}
+
 sdkClient.middlewareStack.add(
   (next) => async (args) => {
     const token = await getAuthToken();
