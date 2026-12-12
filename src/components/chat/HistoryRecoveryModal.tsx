@@ -351,7 +351,7 @@ function NextTimeOffer({ userId }: { userId?: string }) {
     try {
       const result =
         plan.kind === 'create'
-          ? await setUpRestorePasskey(recoveryDepsFor(userId, storePrompt.confirm), 'recovery')
+          ? await setUpRestorePasskey(recoveryDepsFor(userId, storePrompt), 'recovery')
           : await storeInKnownPasskey(userId, plan.credentialId);
       if (result.kind === 'protected') {
         setMessage(NEXT_TIME_COPY.done);

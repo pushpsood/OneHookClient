@@ -350,7 +350,7 @@ describe('passkeys', () => {
     localStorage.removeItem('onehook.knownPasskeys.u1');
   });
 
-  it('adds a passkey once per click burst, shows it at once, explains the second prompt and stores the key', async () => {
+  it('adds a passkey once per click burst, shows it at once; without activation one inline tap stores the key', async () => {
     auth.listPasskeys.mockResolvedValueOnce([PASSKEY_A]);
     enc.passkeyRecords.mockResolvedValue({ activeEpoch: 1, records: [], holdsActiveKey: true });
     render(wrap(<AccountSettingsCard />));
@@ -370,12 +370,67 @@ describe('passkeys', () => {
     await act(async () => register.resolve({ credentialId: 'cred-C', largeBlobSupported: true }));
     const list = screen.getByRole('list', { name: 'Your passkeys' });
     expect(list.textContent).toContain(PASSKEY_COPY.newPasskey);
-    // The explanation comes before the second prompt.
+    // jsdom has no navigator.userActivation: the reason and one button, inline (no dialog).
     expect((await screen.findByTestId('passkey-store-message')).textContent).toBe(RECOVERY_COPY.secondPrompt);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
     expect(enc.storeKeyInPasskey).not.toHaveBeenCalled();
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Continue' })));
+    const save = screen.getByRole('button', { name: RECOVERY_COPY.saveButton });
+    expect(save.getAttribute('data-track-id')).toBe('settings.passkey_add');
+    expect(save.getAttribute('data-track-value')).toBe('store_key');
+    await act(async () => fireEvent.click(save));
     expect(enc.storeKeyInPasskey).toHaveBeenCalledWith('cred-C');
     expect(await screen.findByText(PASSKEY_COPY.addedWithRecovery)).toBeTruthy();
+    expect(screen.queryByTestId('passkey-store-step')).toBeNull();
+  });
+
+  describe('with the tap’s activation still there (Chrome)', () => {
+    let activation: { isActive: boolean };
+    beforeEach(() => {
+      activation = { isActive: true };
+      Object.defineProperty(navigator, 'userActivation', { configurable: true, get: () => activation });
+    });
+    afterEach(() => {
+      delete (navigator as { userActivation?: unknown }).userActivation;
+    });
+
+    it('stores the key right after the passkey is created, the reason inline while the prompt is up', async () => {
+      auth.listPasskeys.mockResolvedValue([PASSKEY_A]);
+      enc.passkeyRecords.mockResolvedValue({ activeEpoch: 1, records: [], holdsActiveKey: true });
+      render(wrap(<AccountSettingsCard />));
+      await screen.findByText('iCloud Keychain');
+      auth.registerPasskey.mockResolvedValue({ credentialId: 'cred-C', largeBlobSupported: true });
+      const write = deferred<{ result: 'written'; credentialId: string }>();
+      enc.storeKeyInPasskey.mockReturnValue(write.promise);
+
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: /Add a passkey/ })));
+      await waitFor(() => expect(enc.storeKeyInPasskey).toHaveBeenCalledWith('cred-C'));
+      expect(screen.getByTestId('passkey-store-message').textContent).toBe(RECOVERY_COPY.saving);
+      expect(screen.queryByRole('button', { name: RECOVERY_COPY.saveButton })).toBeNull();
+      expect(screen.queryByRole('dialog')).toBeNull();
+
+      await act(async () => write.resolve({ result: 'written', credentialId: 'cred-C' }));
+      expect(await screen.findByText(PASSKEY_COPY.addedWithRecovery)).toBeTruthy();
+      expect(screen.queryByTestId('passkey-store-step')).toBeNull();
+    });
+
+    it('a refused immediate attempt (NotAllowedError) offers the inline save button once; "Not now" leaves it not stored', async () => {
+      auth.listPasskeys.mockResolvedValue([PASSKEY_A]);
+      enc.passkeyRecords.mockResolvedValue({ activeEpoch: 1, records: [], holdsActiveKey: true });
+      render(wrap(<AccountSettingsCard />));
+      await screen.findByText('iCloud Keychain');
+      auth.registerPasskey.mockResolvedValue({ credentialId: 'cred-C', largeBlobSupported: true });
+      // writePasskey maps NotAllowedError to "cancelled".
+      enc.storeKeyInPasskey.mockResolvedValue({ result: 'cancelled', credentialId: null });
+
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: /Add a passkey/ })));
+      expect(await screen.findByRole('button', { name: RECOVERY_COPY.saveButton })).toBeTruthy();
+      expect(enc.storeKeyInPasskey).toHaveBeenCalledTimes(1);
+
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Not now' })));
+      expect(await screen.findByText(RECOVERY_COPY.notStored)).toBeTruthy();
+      expect(enc.storeKeyInPasskey).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('on a refused duplicate, says the device already has a passkey and uses it', async () => {
@@ -388,7 +443,7 @@ describe('passkeys', () => {
 
     await act(async () => fireEvent.click(screen.getByRole('button', { name: /Add a passkey/ })));
     expect((await screen.findByTestId('passkey-store-message')).textContent).toMatch(/already has a passkey for this account, so we’ll use it/);
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Continue' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: RECOVERY_COPY.saveButton })));
     expect(enc.storeKeyInPasskey).toHaveBeenCalledWith(['cred-A']);
     expect(screen.queryByText(PASSKEY_COPY.newPasskey)).toBeNull();
   });

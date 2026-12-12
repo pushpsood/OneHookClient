@@ -69,7 +69,7 @@ export function SecondPasskeyNudge({ userId }: { userId?: string }) {
     setBusy(true);
     setMessage(undefined);
     try {
-      const result = await setUpRestorePasskey(recoveryDepsFor(userId, storePrompt.confirm), 'recovery');
+      const result = await setUpRestorePasskey(recoveryDepsFor(userId, storePrompt), 'recovery');
       if (result.kind === 'protected') {
         setMessage(PASSKEY_NUDGE_COPY.done);
         setVisible(false);

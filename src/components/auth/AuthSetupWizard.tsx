@@ -91,7 +91,7 @@ export function AuthSetupWizard() {
       // so it restores messages on the member's other devices.
       const userId = (await getCognitoAuth().getCurrentUser())?.sub;
       const result = userId
-        ? await setUpRestorePasskey(recoveryDepsFor(userId, passkeyStorePrompt.confirm), 'add')
+        ? await setUpRestorePasskey(recoveryDepsFor(userId, passkeyStorePrompt), 'add')
         : ({ kind: 'error', message: RECOVERY_COPY.failed } as const);
       if (result.kind === 'protected') {
         showToast('Passkey saved. It restores your messages on your other devices.', 'success');

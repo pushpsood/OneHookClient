@@ -8,7 +8,8 @@
  *  2. a passkey this browser has used is reused; otherwise one is created (only where this device can);
  *     if the provider already has one (InvalidStateError), it is used through a picker limited to this
  *     account's passkeys;
- *  3. one more prompt stores the key in it, after a short explanation.
+ *  3. one more prompt stores the key in it: at once while the browser still has the tap's activation
+ *     (Chrome), otherwise after one tap on an inline "Save messages to this passkey" step (Safari).
  * Recovery is optional: nothing here blocks sign-in, chat or device registration.
  */
 import { ChatEncryptionManager, type PasskeyRecord } from './chat-encryption';
@@ -51,7 +52,11 @@ export const RECOVERY_COPY = {
   notStored: 'Your passkey signs you in, but it doesn’t restore your messages yet. You can fix this from Profile > Passkeys.',
   signsInOnly: 'This passkey signs you in but can’t restore your messages. You can save one that can.',
   failed: 'We couldn’t set up recovery. Please try again.',
+  /** Inline while the second prompt is up. */
+  saving: 'Saving your messages to this passkey, so they open on your other devices.',
+  /** Inline next to the save button when the browser needs another tap first. */
   secondPrompt: 'One more Face ID, Touch ID or PIN saves your messages to this passkey, so they open on your other devices.',
+  saveButton: 'Save messages to this passkey',
   duplicate: () =>
     isApplePlatform()
       ? 'Your iCloud Keychain already has a passkey for this account, so we’ll use it.'
@@ -75,11 +80,33 @@ export interface PasskeySetupDeps {
   storeKey(credentialIds: string | string[]): Promise<{ result: PasskeyWriteResult; credentialId: string | null }>;
   recordSignInOnly(credentialId: string): Promise<void>;
   rememberPasskey(credentialId: string): void;
-  /** Shows `message` and waits for the member before the next prompt; false for "Not now". */
+  /** True while the page still has transient user activation, so a WebAuthn call can start now. */
+  hasActivation(): boolean;
+  /** Shows `message` inline while the second prompt is up; null hides it. */
+  notice(message: string | null): void;
+  /**
+   * Shows `message` inline with a "Save messages to this passkey" button and resolves true on its tap
+   * (the tap is the activation the prompt needs); false for "Not now".
+   */
   confirm(message: string): Promise<boolean>;
 }
 
-export function recoveryDepsFor(userId: string, confirm: (message: string) => Promise<boolean>): PasskeySetupDeps {
+/** The inline step the screens render (see `usePasskeyStorePrompt`). */
+export interface PasskeyStoreStep {
+  notice(message: string | null): void;
+  confirm(message: string): Promise<boolean>;
+}
+
+/**
+ * `navigator.userActivation.isActive`: Chrome keeps a tap's activation for about 5 s, through the first
+ * passkey prompt; Safari uses it up on the first credentials call. False where the API is missing.
+ */
+export function hasTransientActivation(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return (navigator as Navigator & { userActivation?: { isActive?: boolean } }).userActivation?.isActive === true;
+}
+
+export function recoveryDepsFor(userId: string, step: PasskeyStoreStep): PasskeySetupDeps {
   const manager = new ChatEncryptionManager(userId);
   return {
     initialize: () => manager.initialize(),
@@ -92,7 +119,9 @@ export function recoveryDepsFor(userId: string, confirm: (message: string) => Pr
     storeKey: (ids) => manager.storeKeyInPasskey(ids),
     recordSignInOnly: (id) => manager.recordPasskeySignInOnly(id),
     rememberPasskey: (id) => rememberKnownPasskey(userId, id),
-    confirm,
+    hasActivation: hasTransientActivation,
+    notice: (message) => step.notice(message),
+    confirm: (message) => step.confirm(message),
   };
 }
 
@@ -124,16 +153,42 @@ function resultOfWrite(write: { result: PasskeyWriteResult; credentialId: string
   }
 }
 
-/** Shows the explanation, then stores the key (the second prompt). */
-async function storeAfterConfirm(
+async function storeWithNotice(
   deps: PasskeySetupDeps,
-  message: string,
+  lead: string | null,
+  target: string | string[]
+): Promise<{ result: PasskeyWriteResult; credentialId: string | null }> {
+  deps.notice(withLead(lead, RECOVERY_COPY.saving));
+  try {
+    return await deps.storeKey(target);
+  } finally {
+    deps.notice(null);
+  }
+}
+
+function withLead(lead: string | null, text: string): string {
+  return lead ? `${lead} ${text}` : text;
+}
+
+/**
+ * The second prompt (storing the key). With the tap's activation still there it starts at once, the
+ * reason shown inline. Without it (or after a closed sheet, which looks the same as a missing
+ * activation: NotAllowedError), one inline "Save messages to this passkey" tap starts it.
+ * `lead` is shown before the reason (the "already has a passkey" note).
+ */
+async function storeKeyStep(
+  deps: PasskeySetupDeps,
+  lead: string | null,
   target: string | string[],
   fallbackId?: string
 ): Promise<PasskeySetupResult> {
-  if (!(await deps.confirm(message))) return { kind: 'not-stored', credentialId: fallbackId };
   try {
-    return resultOfWrite(await deps.storeKey(target), fallbackId);
+    if (deps.hasActivation()) {
+      const write = await storeWithNotice(deps, lead, target);
+      if (write.result !== 'cancelled') return resultOfWrite(write, fallbackId);
+    }
+    if (!(await deps.confirm(withLead(lead, RECOVERY_COPY.secondPrompt)))) return { kind: 'not-stored', credentialId: fallbackId };
+    return resultOfWrite(await storeWithNotice(deps, lead, target), fallbackId);
   } catch {
     return { kind: 'error', message: RECOVERY_COPY.failed };
   }
@@ -164,7 +219,7 @@ export async function setUpRestorePasskey(
       const restoring = reusable.find((id) => statusOf(id) === 'restores');
       if (restoring) return { kind: 'protected', credentialId: restoring };
       if (!state.holdsActiveKey) return { kind: 'not-stored', credentialId: reusable[0] };
-      return storeAfterConfirm(deps, RECOVERY_COPY.secondPrompt, reusable[0], reusable[0]);
+      return storeKeyStep(deps, null, reusable[0], reusable[0]);
     }
   }
 
@@ -179,7 +234,7 @@ export async function setUpRestorePasskey(
       // The provider already has one of this account's passkeys: use it, through a picker limited to them.
       if (accountIds.length === 0) return { kind: 'error', message: RECOVERY_COPY.failed };
       if (!state.holdsActiveKey) return { kind: 'not-stored' };
-      return storeAfterConfirm(deps, RECOVERY_COPY.duplicate(), accountIds);
+      return storeKeyStep(deps, RECOVERY_COPY.duplicate(), accountIds);
     }
     if (isCancelError(err)) return { kind: 'cancelled' };
     return { kind: 'error', message: err instanceof Error && err.message ? err.message : RECOVERY_COPY.failed };
@@ -192,7 +247,7 @@ export async function setUpRestorePasskey(
     return { kind: 'signs-in-only', credentialId: created.credentialId };
   }
   if (!state.holdsActiveKey) return { kind: 'not-stored', credentialId: created.credentialId };
-  return storeAfterConfirm(deps, RECOVERY_COPY.secondPrompt, created.credentialId, created.credentialId);
+  return storeKeyStep(deps, null, created.credentialId, created.credentialId);
 }
 
 /** Fix / Update: stores the current key in one passkey this browser knows (one prompt). */

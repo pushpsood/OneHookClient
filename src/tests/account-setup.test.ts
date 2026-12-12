@@ -199,19 +199,66 @@ describe('adding a passkey that restores messages (5.3)', () => {
     storeKey: vi.fn(async (ids: string | string[]) => ({ result: 'written' as const, credentialId: typeof ids === 'string' ? ids : ids[0] })),
     recordSignInOnly: vi.fn(async () => undefined),
     rememberPasskey: vi.fn(),
+    hasActivation: vi.fn(() => true),
+    notice: vi.fn(),
     confirm: vi.fn(async () => true),
     ...over,
   });
 
-  it('creates a passkey, explains the second prompt, then stores the key in that passkey', async () => {
+  it('with the tap’s activation left (Chrome), stores the key at once with the reason inline, no extra step', async () => {
     const d = deps();
+    let noticeDuringPrompt: unknown;
+    d.storeKey = vi.fn(async (ids: string | string[]) => {
+      noticeDuringPrompt = vi.mocked(d.notice).mock.calls.at(-1)?.[0];
+      return { result: 'written' as const, credentialId: typeof ids === 'string' ? ids : ids[0] };
+    });
     await expect(setUpRestorePasskey(d)).resolves.toEqual({ kind: 'protected', credentialId: 'new-1' });
     expect(d.initialize).toHaveBeenCalled();
     expect(d.createPasskey).toHaveBeenCalledTimes(1);
     expect(d.rememberPasskey).toHaveBeenCalledWith('new-1');
+    expect(d.confirm).not.toHaveBeenCalled();
+    expect(d.storeKey).toHaveBeenCalledTimes(1);
+    expect(d.storeKey).toHaveBeenCalledWith('new-1');
+    expect(noticeDuringPrompt).toBe(RECOVERY_COPY.saving);
+    expect(RECOVERY_COPY.saving).toBe('Saving your messages to this passkey, so they open on your other devices.');
+    expect(vi.mocked(d.notice).mock.calls.at(-1)?.[0]).toBeNull();
+  });
+
+  it('without activation (Safari, or no userActivation), waits for one tap on the inline save step', async () => {
+    const d = deps({ hasActivation: vi.fn(() => false) });
+    await expect(setUpRestorePasskey(d)).resolves.toEqual({ kind: 'protected', credentialId: 'new-1' });
+    expect(d.confirm).toHaveBeenCalledTimes(1);
     expect(d.confirm).toHaveBeenCalledWith(RECOVERY_COPY.secondPrompt);
     expect(RECOVERY_COPY.secondPrompt).toMatch(/One more .* saves your messages to this passkey, so they open on your other devices\./);
+    expect(RECOVERY_COPY.saveButton).toBe('Save messages to this passkey');
+    expect(vi.mocked(d.confirm).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(d.storeKey).mock.invocationCallOrder[0]);
+    expect(d.storeKey).toHaveBeenCalledTimes(1);
     expect(d.storeKey).toHaveBeenCalledWith('new-1');
+  });
+
+  it('an immediate attempt refused with NotAllowedError falls back to the inline save step once', async () => {
+    const storeKey = vi
+      .fn()
+      .mockResolvedValueOnce({ result: 'cancelled' as const, credentialId: null })
+      .mockResolvedValueOnce({ result: 'written' as const, credentialId: 'new-1' });
+    const d = deps({ storeKey });
+    await expect(setUpRestorePasskey(d)).resolves.toEqual({ kind: 'protected', credentialId: 'new-1' });
+    expect(d.confirm).toHaveBeenCalledTimes(1);
+    expect(storeKey).toHaveBeenCalledTimes(2);
+
+    // Closed again after the tap: no third attempt, the passkey signs in but doesn't restore yet.
+    const twice = vi.fn(async () => ({ result: 'cancelled' as const, credentialId: null }));
+    const again = deps({ storeKey: twice });
+    await expect(setUpRestorePasskey(again)).resolves.toEqual({ kind: 'not-stored', credentialId: 'new-1' });
+    expect(again.confirm).toHaveBeenCalledTimes(1);
+    expect(twice).toHaveBeenCalledTimes(2);
+  });
+
+  it('"Not now" on the inline save step after a refused attempt keeps "doesn’t restore yet"', async () => {
+    const storeKey = vi.fn(async () => ({ result: 'cancelled' as const, credentialId: null }));
+    const d = deps({ storeKey, confirm: vi.fn(async () => false) });
+    await expect(setUpRestorePasskey(d)).resolves.toEqual({ kind: 'not-stored', credentialId: 'new-1' });
+    expect(storeKey).toHaveBeenCalledTimes(1);
   });
 
   it('is idempotent in recovery: an account with a restore passkey is not prompted', async () => {
@@ -247,7 +294,8 @@ describe('adding a passkey that restores messages (5.3)', () => {
       createPasskey: vi.fn(async () => Promise.reject(Object.assign(new Error('dup'), { name: 'InvalidStateError' }))),
     });
     await expect(setUpRestorePasskey(d, 'add')).resolves.toMatchObject({ kind: 'protected' });
-    expect(d.confirm).toHaveBeenCalledWith(RECOVERY_COPY.duplicate());
+    expect(d.notice).toHaveBeenCalledWith(`${RECOVERY_COPY.duplicate()} ${RECOVERY_COPY.saving}`);
+    expect(d.confirm).not.toHaveBeenCalled();
     expect(d.storeKey).toHaveBeenCalledWith(['a', 'b']);
     expect(RECOVERY_COPY.duplicate()).toMatch(/already has a passkey for this account, so we’ll use it\./);
   });
@@ -271,7 +319,9 @@ describe('adding a passkey that restores messages (5.3)', () => {
   });
 
   it('a declined or cancelled second prompt leaves a sign-in passkey that doesn’t restore yet', async () => {
-    await expect(setUpRestorePasskey(deps({ confirm: vi.fn(async () => false) }))).resolves.toEqual({ kind: 'not-stored', credentialId: 'new-1' });
+    const declined = deps({ hasActivation: vi.fn(() => false), confirm: vi.fn(async () => false) });
+    await expect(setUpRestorePasskey(declined)).resolves.toEqual({ kind: 'not-stored', credentialId: 'new-1' });
+    expect(declined.storeKey).not.toHaveBeenCalled();
     await expect(
       setUpRestorePasskey(deps({ storeKey: vi.fn(async () => ({ result: 'cancelled' as const, credentialId: null })) }))
     ).resolves.toEqual({ kind: 'not-stored', credentialId: 'new-1' });

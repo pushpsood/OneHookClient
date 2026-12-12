@@ -417,7 +417,7 @@ export function OnboardingWizard() {
     try {
       const uid = await getResolvedUserId();
       const result = uid
-        ? await setUpRestorePasskey(recoveryDepsFor(uid, passkeyStorePrompt.confirm), 'recovery')
+        ? await setUpRestorePasskey(recoveryDepsFor(uid, passkeyStorePrompt), 'recovery')
         : ({ kind: 'error', message: RECOVERY_COPY.failed } as const);
       // Finished only once a passkey restores messages; anything else keeps the step open.
       if (result.kind === 'protected') {

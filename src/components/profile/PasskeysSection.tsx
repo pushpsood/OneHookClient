@@ -135,7 +135,7 @@ export function PasskeysSection({ userId }: { userId?: string }) {
   const setUp = (mode: PasskeySetupMode, key: string) =>
     run(key, async () => {
       if (!userId) return;
-      const deps = recoveryDepsFor(userId, storePrompt.confirm);
+      const deps = recoveryDepsFor(userId, storePrompt);
       const remember = deps.rememberPasskey;
       deps.rememberPasskey = (id) => {
         remember(id);

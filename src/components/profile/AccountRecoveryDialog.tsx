@@ -55,7 +55,7 @@ export function AccountRecoveryDialog({
     run('setup', async () => {
       if (!userId) return;
       setMessage(null);
-      const result = await setUpRestorePasskey(recoveryDepsFor(userId, storePrompt.confirm), 'recovery');
+      const result = await setUpRestorePasskey(recoveryDepsFor(userId, storePrompt), 'recovery');
       if (result.kind === 'protected') {
         // Shown at once; the other recovery views refetch in the background.
         onChecklistChange({ passkeyDone: true, onlySignInPasskeys: false, finished: true, passkeyAction: null });
