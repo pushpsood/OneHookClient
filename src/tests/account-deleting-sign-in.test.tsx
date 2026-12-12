@@ -1,11 +1,16 @@
 // @vitest-environment jsdom
 /**
  * Sign-in to an account that is being deleted (lib/existing-account.ts `accountDeletingMessage`,
- * components/auth/Login.tsx, lib/passkey-account-picker.ts). Cognito answers NotAuthorizedException
- * "User is disabled." (deletion is the only thing that disables a user), a Lambda trigger answers
- * `ACCOUNT_DELETING[:epochSeconds]`, and Identity answers 400 `code: ACCOUNT_DELETING` (time in the
- * message suffix or `retryAt`). Every sign-in path says "This account is being deleted." (with when a
- * new account can use the number, when known). Other NotAuthorizedExceptions are untouched.
+ * components/auth/Login.tsx, lib/passkey-account-picker.ts). The backend reveals the deletion only after
+ * the person proves they own the account (OneHookBackend c3b1522): the code is sent and a wrong code
+ * behaves as for any account; only a correct code answer fails with UserLambdaValidationException
+ * "DefineAuthChallenge failed with error ACCOUNT_DELETING:<retryAt>." (bare "…ACCOUNT_DELETING." under a
+ * hold). Only the correct password gets NotAuthorizedException "User is disabled." (deletion is the only
+ * thing that disables a user). Google/Apple refuse only after the token verifies (AuthSocial 400
+ * `code: ACCOUNT_DELETING[:<retryAt>]`, or the same DefineAuthChallenge string); PreTokenGeneration keeps
+ * ACCOUNT_DELETING as the backstop. Identity's code-request APIs never answer ACCOUNT_DELETING. Every such
+ * refusal says "This account is being deleted." (with when a new account can use the number, when known).
+ * Other NotAuthorizedExceptions are untouched.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -38,7 +43,7 @@ import {
   formatRetryTime,
   signInRefusalMessage,
 } from '../lib/existing-account';
-import { describePasskeySignInError, findPasskeyAccount, PASSKEY_SIGN_IN_COPY } from '../lib/passkey-account-picker';
+import { describePasskeySignInError, PASSKEY_SIGN_IN_COPY } from '../lib/passkey-account-picker';
 
 const DELETING = 'This account is being deleted.';
 const until = (time: string) =>
@@ -75,7 +80,7 @@ describe('accountDeletingMessage', () => {
     expect(accountDeletingMessage(new Error('Network error'), now)).toBeNull();
   });
 
-  it.each(['PreAuthentication', 'CreateAuthChallenge', 'PreTokenGeneration'])(
+  it.each(['DefineAuthChallenge', 'PreAuthentication', 'CreateAuthChallenge', 'PreTokenGeneration'])(
     '%s: ACCOUNT_DELETING:<epochSeconds> says when, ACCOUNT_DELETING alone does not',
     (trigger) => {
       expect(accountDeletingMessage(lambda(trigger, `ACCOUNT_DELETING:${secs(laterToday)}`), now)).toBe(
@@ -153,13 +158,6 @@ describe('passkey sign-in', () => {
       kind: 'rejected',
       message: PASSKEY_SIGN_IN_COPY.rejected,
     });
-  });
-
-  it('findPasskeyAccount: Identity 400 ACCOUNT_DELETING says the account is being deleted', async () => {
-    const lookup = await findPasskeyAccount({ kind: 'resolve', sub: 'sub-1', userHandle: 'h', credentialId: 'c' } as never, async () => {
-      throw new ApiError('Being deleted', 400, 'ACCOUNT_DELETING');
-    });
-    expect(lookup).toEqual({ kind: 'error', message: DELETING });
   });
 });
 
@@ -271,19 +269,45 @@ const inThreeDays = () => {
 };
 
 describe('Login: every sign-in path', () => {
-  it('identifier submit (code request): PreAuthentication ACCOUNT_DELETING:<time>', async () => {
+  it('identifier submit: the code is sent; only the correct code answer says DefineAuthChallenge ACCOUNT_DELETING:<time>', async () => {
     const t = inThreeDays();
-    auth.requestOtp.mockRejectedValue(lambda('PreAuthentication', `ACCOUNT_DELETING:${t.secs}`));
-    render(wrap(<Login />));
-    enterPhone();
-    await signIn();
+    await toCodeStep();
+    expect(auth.requestOtp).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(DELETING)).toBeNull();
+    auth.confirmLogin.mockRejectedValue(lambda('DefineAuthChallenge', `ACCOUNT_DELETING:${t.secs}`));
+    await submitSecret('123456');
     await shown(t.text);
   });
 
-  it('identifier submit: "User is disabled."', async () => {
-    auth.requestOtp.mockRejectedValue(disabled());
+  it('a wrong code (confirmLogin resolves to a non-signed-in step) still says "Invalid verification code"', async () => {
+    await toCodeStep();
+    auth.confirmLogin.mockResolvedValue(CODE_SENT);
+    await submitSecret('000000');
+    expect((await screen.findAllByText(/Invalid verification code/)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(DELETING)).toBeNull();
+    expect(screen.queryByText(/This account is being deleted/)).toBeNull();
+    expect(useAppStore.getState().isAuthenticated).toBe(false);
+  });
+
+  it('correct code under a hold: bare DefineAuthChallenge ACCOUNT_DELETING says "This account is being deleted."', async () => {
+    await toCodeStep();
+    auth.confirmLogin.mockRejectedValue(lambda('DefineAuthChallenge', 'ACCOUNT_DELETING'));
+    await submitSecret('123456');
+    await shown(DELETING);
+    expect(screen.queryByText(/You can create a new account/)).toBeNull();
+  });
+
+  it('username + password: a wrong password is not the deletion; only the correct one gets "User is disabled."', async () => {
     render(wrap(<Login />));
-    enterPhone();
+    fireEvent.click(screen.getByRole('button', { name: 'Username' }));
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'asha_k' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Wrong-Horse-1!' } });
+    auth.loginWithPassword.mockRejectedValueOnce(notAuthorized('Incorrect username or password.'));
+    await signIn();
+    expect(auth.loginWithPassword).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(DELETING)).toBeNull();
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Correct-Horse-1!' } });
+    auth.loginWithPassword.mockRejectedValueOnce(disabled());
     await signIn();
     await shown(DELETING);
   });
@@ -317,7 +341,7 @@ describe('Login: every sign-in path', () => {
     await shown(DELETING);
   });
 
-  it('resend code: ACCOUNT_DELETING', async () => {
+  it('resend code: the resend succeeds; the following correct code is refused', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       await toCodeStep();
@@ -325,8 +349,11 @@ describe('Login: every sign-in path', () => {
       for (let i = 0; i < 61; i += 1) await act(async () => void vi.advanceTimersByTime(1000));
       const resend = screen.getByRole('button', { name: /Resend/i }) as HTMLButtonElement;
       expect(resend.disabled).toBe(false);
-      auth.requestOtp.mockRejectedValue(lambda('PreAuthentication', 'ACCOUNT_DELETING'));
       await act(async () => fireEvent.click(resend));
+      expect(auth.requestOtp).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText(DELETING)).toBeNull();
+      auth.confirmLogin.mockRejectedValue(lambda('DefineAuthChallenge', 'ACCOUNT_DELETING'));
+      await submitSecret('123456');
       await shown(DELETING);
     } finally {
       vi.useRealTimers();
@@ -351,13 +378,17 @@ describe('Login: every sign-in path', () => {
     expect(screen.queryByText(PASSKEY_SIGN_IN_COPY.rejected)).toBeNull();
   });
 
-  it('passkey for a typed number: the factor probe says ACCOUNT_DELETING:<time>', async () => {
+  it('passkey for a typed number: the factor probe answers normally; loginWithPasskey says ACCOUNT_DELETING:<time>', async () => {
     const t = inThreeDays();
-    auth.getAvailableFirstFactors.mockRejectedValue(lambda('PreAuthentication', `ACCOUNT_DELETING:${t.secs}`));
+    auth.getAvailableFirstFactors.mockResolvedValue(['WEB_AUTHN', 'PASSWORD_SRP', 'PASSWORD']);
+    auth.loginWithPasskey.mockRejectedValue(lambda('PreTokenGeneration', `ACCOUNT_DELETING:${t.secs}`));
     render(wrap(<Login />));
     enterPhone();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: /Use a Passkey/i })));
+    expect(auth.getAvailableFirstFactors).toHaveBeenCalledTimes(1);
+    expect(auth.loginWithPasskey).toHaveBeenCalledWith(PHONE);
     await shown(t.text);
+    expect(screen.queryByText(PASSKEY_SIGN_IN_COPY.rejected)).toBeNull();
   });
 
   it('Google: Identity 400 code ACCOUNT_DELETING with retryAt', async () => {
@@ -370,8 +401,8 @@ describe('Login: every sign-in path', () => {
     await shown(t.text);
   });
 
-  it('Apple: "User is disabled."', async () => {
-    auth.signInWithApple.mockRejectedValue(disabled());
+  it('Apple: after the token verifies, DefineAuthChallenge ACCOUNT_DELETING', async () => {
+    auth.signInWithApple.mockRejectedValue(lambda('DefineAuthChallenge', 'ACCOUNT_DELETING'));
     render(wrap(<Login />));
     await act(async () => fireEvent.click(screen.getAllByRole('button', { name: /Sign in with Apple/i })[0]));
     await shown(DELETING);
