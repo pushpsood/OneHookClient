@@ -13,7 +13,7 @@ import { MediaImage } from '../common/MediaImage';
 import { DateOfBirthField } from './DateOfBirthField';
 import { ageOn, onboardingGateMessage, validateDob } from '../../utils/dob';
 import { getCognitoAuth } from '../../lib/cognito-auth';
-import { errorStatus } from '../../lib/api-errors';
+import { errorCode, errorMessage, errorStatus } from '../../lib/api-errors';
 import { toUserProfile } from '../../lib/profile-model';
 import { UiElement, trackProps, trackScreenView, trackUi, Screen } from '../../lib/analytics/analytics';
 import {
@@ -217,7 +217,7 @@ export function OnboardingWizard() {
       showToast('Photo added.', 'success');
     } catch (err: any) {
       console.error('Error adding photo:', err);
-      showToast(err?.message || 'Could not upload image. Please try again.', 'error');
+      showToast(errorMessage(err, 'Could not upload image. Please try again.'), 'error');
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -275,7 +275,7 @@ export function OnboardingWizard() {
       advance('photo');
     } catch (err) {
       const status = errorStatus(err);
-      const message = (err as { message?: string })?.message ?? '';
+      const message = errorMessage(err, '');
       if (status === 400 && /birthDetails|at least 18/.test(message)) {
         showToast(message, 'error');
         setStep('basics');
@@ -403,7 +403,7 @@ export function OnboardingWizard() {
       if (isProviderCancel(err)) {
         trackUi(UiElement.ONBOARDING_SOCIAL_LINK, { action: 'dismiss', value: 'google' });
       } else {
-        setStepError(err instanceof Error && err.message ? err.message : 'Could not link Google. Please try again.');
+        setStepError(errorMessage(err, 'Could not link Google. Please try again.'));
       }
     } finally {
       setStepBusy(false);
@@ -478,8 +478,8 @@ export function OnboardingWizard() {
       // entered is wrong, and nothing is lost. StateApi.completeOnboarding already retried with
       // backoff, so reaching this branch means it persisted (typically an Identity outage).
       const status = errorStatus(err);
-      const message = (err as { message?: string })?.message ?? '';
-      const gate = status === 409 ? onboardingGateMessage(message) : null;
+      // The gate's reason is the body's `code` (SDK errors); older answers put it at the start of the text.
+      const gate = status === 409 ? onboardingGateMessage(errorCode(err) ?? errorMessage(err, '')) : null;
       const shown = gate
         ? gate
         : status === 409

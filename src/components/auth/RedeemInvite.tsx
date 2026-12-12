@@ -11,7 +11,7 @@ import { ROUTE_SEO } from '../../config/seo-routes';
 import { SOCIALS } from '../common/socials';
 import { WEB_SIGNUP_ENABLED } from '../../config/signup.config';
 import { SignupInAppNotice } from './SignupInAppNotice';
-import { errorCode } from '../../lib/api-errors';
+import { errorCode, errorMessage } from '../../lib/api-errors';
 import { inviteUnavailableCopy, inviteUnavailableReason } from '../../lib/invitation';
 import { codeRefusal, codeRefusalReason } from '../../lib/registration-code';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
@@ -112,7 +112,7 @@ function RedeemInviteFlow() {
       showToast('Invite valid! Verify your phone to continue.', 'success');
       setStep('phone');
     } catch (err) {
-      const message = inviteErrorMessage(err) ?? (err instanceof Error ? err.message : 'Invalid or expired invite code');
+      const message = inviteErrorMessage(err) ?? errorMessage(err, 'Invalid or expired invite code');
       setError(message);
       showToast(message, 'error');
     } finally {
@@ -133,7 +133,7 @@ function RedeemInviteFlow() {
       setStep('otp');
       setResendCooldown(60);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Could not send verification code';
+      const message = errorMessage(err, 'Could not send verification code');
       setError(message);
       showToast(message, 'error');
     } finally {
@@ -152,7 +152,7 @@ function RedeemInviteFlow() {
       setResendCooldown(60);
       showToast('New verification code sent!', 'info');
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Could not send verification code';
+      const message = errorMessage(err, 'Could not send verification code');
       setError(message);
       showToast(message, 'error');
     } finally {
@@ -218,7 +218,7 @@ function RedeemInviteFlow() {
         }
         return;
       }
-      const message = inviteErrorMessage(err) ?? (err instanceof Error ? err.message : 'Registration failed. Please try again.');
+      const message = inviteErrorMessage(err) ?? errorMessage(err, 'Registration failed. Please try again.');
       setError(message);
       showToast(message, 'error');
     } finally {

@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { AlertCircle, ChevronDown, Fingerprint, KeyRound, Loader, Trash2 } from 'lucide-react';
 import { getCognitoAuth } from '../../lib/cognito-auth';
+import { errorMessage } from '../../lib/api-errors';
 import { useToast } from '../common/Toast';
 import { AppleIcon, GoogleIcon } from '../common/BrandIcons';
 import { PhoneNumberInput } from '../common/PhoneNumberInput';
@@ -94,11 +95,11 @@ type TypedPasskeyIdentifier =
 
 /**
  * What a failed sign-in step tells the member: the sign-in gate's refusal (the account is being
- * deleted, paused or banned; lib/existing-account.ts) when it is one, else the error's own message,
- * else `fallback`.
+ * deleted, paused or banned; lib/existing-account.ts) when it is one, else the error's text
+ * ({@link errorMessage}: an SDK error's `error`, never its "UnknownError" placeholder), else `fallback`.
  */
 export function signInFailureMessage(err: unknown, fallback: string): string {
-  return signInRefusalMessage(err) ?? (err instanceof Error && err.message ? err.message : fallback);
+  return signInRefusalMessage(err) ?? errorMessage(err, fallback);
 }
 
 /** A phone number grouped the way it is typed ("+91 81309 28886"); anything else as is. */

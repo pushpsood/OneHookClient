@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { Mail, ShieldCheck, Loader, ArrowRight, Fingerprint } from 'lucide-react';
 import { getCognitoAuth } from '../../lib/cognito-auth';
+import { errorMessage } from '../../lib/api-errors';
 import { useToast } from '../common/Toast';
 import { useAppStore } from '../../store/app-store';
 import { UiElement, trackProps, trackUi } from '../../lib/analytics/analytics';
@@ -51,7 +52,7 @@ export function AuthSetupWizard() {
       setStep('EMAIL_VERIFY');
       showToast('Verification code sent to email', 'info');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to update email.';
+      const msg = errorMessage(err, 'Failed to update email.');
       setError(msg);
       showToast(msg, 'error');
     } finally {
@@ -73,7 +74,7 @@ export function AuthSetupWizard() {
       showToast('Email verified successfully!', 'success');
       setStep('WEBAUTHN_SETUP');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Invalid code.';
+      const msg = errorMessage(err, 'Invalid code.');
       setError(msg);
       showToast(msg, 'error');
     } finally {
@@ -107,7 +108,7 @@ export function AuthSetupWizard() {
         setError(result.message);
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to register passkey.';
+      const msg = errorMessage(err, 'Failed to register passkey.');
       setError(msg);
       showToast(msg, 'error');
     } finally {

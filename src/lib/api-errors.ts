@@ -57,15 +57,14 @@ export function errorCode(err: unknown): string | undefined {
 
 /**
  * The human-readable text of a failed call: the body's `error` (SDK exceptions carry it there), else
- * the error's own `message` (ApiError, network failures) unless it is the SDK's "UnknownError"
- * placeholder, else `fallback`.
+ * the error's own `message` (ApiError, network failures), else `fallback`. The SDK's "UnknownError"
+ * placeholder is never returned, in either field.
  */
 export function errorMessage(err: unknown, fallback: string): string {
   if (!err || typeof err !== 'object') return fallback;
   const e = err as ErrorLike;
-  if (typeof e.error === 'string' && e.error.trim()) return e.error;
-  if (typeof e.message === 'string' && e.message.trim() && e.message !== SDK_PLACEHOLDER_MESSAGE) {
-    return e.message;
+  for (const text of [e.error, e.message]) {
+    if (typeof text === 'string' && text.trim() && text.trim() !== SDK_PLACEHOLDER_MESSAGE) return text;
   }
   return fallback;
 }
