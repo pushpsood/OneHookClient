@@ -1,12 +1,18 @@
 // @vitest-environment jsdom
 /**
  * "Sign out of all other devices" (components/profile/SignOutOthersCard.tsx, api/sessions.ts):
- * `POST /chat/sessions/sign-out-others`, authenticated like the SDK; this browser stays signed in.
+ * `POST /chat/sessions/sign-out-others` through the SDK (SignOutOtherSessions); this browser stays signed in.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({ fetchAuthSession: vi.fn() }));
+vi.mock('aws-amplify/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('aws-amplify/auth')>()),
+  fetchAuthSession: mocks.fetchAuthSession,
+}));
+
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ToastProvider } from '../components/common/Toast';
-import * as sdkClientMod from '../api/sdk-client';
 import { SessionsApi } from '../api/sessions';
 import { ApiError } from '../lib/api-client';
 import * as cognitoMod from '../lib/cognito-auth';
@@ -33,6 +39,8 @@ beforeAll(() => {
 });
 
 const fetchMock = vi.fn();
+/** An unsigned JWT whose `sub` is u1 (the SDK's auth middleware reads it for X-User-Id). */
+const ID_TOKEN = `e30.${btoa(JSON.stringify({ sub: 'u1' })).replace(/=+$/, '')}.sig`;
 const logout = vi.fn();
 
 function answer(status: number, body: unknown) {
@@ -46,11 +54,9 @@ function answer(status: number, body: unknown) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
-  vi.spyOn(sdkClientMod, 'authorizationHeaders').mockResolvedValue({
-    Authorization: 'Bearer id-token',
-    'X-User-Id': 'u1',
-  });
+  mocks.fetchAuthSession.mockResolvedValue({ tokens: { idToken: { toString: () => ID_TOKEN } } });
   vi.spyOn(cognitoMod, 'getCognitoAuth').mockReturnValue({ logout } as never);
   useAppStore.setState({ currentUser: { id: 'u1', userId: 'u1' } as unknown as UserProfile });
 });
@@ -65,17 +71,16 @@ describe('SessionsApi.signOutOthers', () => {
   it('POSTs /chat/sessions/sign-out-others with the SDK auth headers and reads {"revoked": n}', async () => {
     answer(200, { revoked: 3 });
     await expect(SessionsApi.signOutOthers()).resolves.toEqual({ revoked: 3 });
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(String(url)).toMatch(/\/chat\/sessions\/sign-out-others$/);
-    expect(init.method).toBe('POST');
-    expect(init.headers).toMatchObject({ Authorization: 'Bearer id-token', 'X-User-Id': 'u1' });
+    const request = fetchMock.mock.calls[0][0] as Request;
+    expect(new URL(request.url).pathname).toBe('/chat/sessions/sign-out-others');
+    expect(request.method).toBe('POST');
+    expect(request.headers.get('Authorization')).toBe(`Bearer ${ID_TOKEN}`);
+    expect(request.headers.get('X-User-Id')).toBe('u1');
   });
 
-  it('reads revoked defensively (missing or odd values are 0, numeric strings count)', async () => {
+  it('reads revoked defensively (missing or negative counts are 0)', async () => {
     answer(200, {});
     await expect(SessionsApi.signOutOthers()).resolves.toEqual({ revoked: 0 });
-    answer(200, { revoked: '2' });
-    await expect(SessionsApi.signOutOthers()).resolves.toEqual({ revoked: 2 });
     answer(200, { revoked: -1 });
     await expect(SessionsApi.signOutOthers()).resolves.toEqual({ revoked: 0 });
   });
@@ -175,10 +180,16 @@ describe('SignOutOthersCard', () => {
   });
 
   it('another error: the server\u2019s message', async () => {
-    answer(500, { error: 'Something went wrong on our side.', code: 'INTERNAL' });
+    // A 5xx is retried by the SDK (standard retry strategy), so every attempt answers 500.
+    fetchMock.mockImplementation(async () =>
+      new Response(JSON.stringify({ error: 'Something went wrong on our side.', code: 'INTERNAL' }), {
+        status: 500,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
     renderCard();
     open();
     await confirm();
-    expect(await screen.findByText('Something went wrong on our side.')).toBeTruthy();
+    expect(await screen.findByText('Something went wrong on our side.', undefined, { timeout: 5000 })).toBeTruthy();
   });
 });

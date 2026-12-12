@@ -208,8 +208,8 @@ export function notificationEffect(n: AppNotification): NotificationEffect {
       // screen says why. The device that asked for the deletion signs itself out as before.
       return { ...NONE, endSession: 'account-closed' };
     case 'DEVICE_REMOVED': {
-      // A new nullable field: absent from an older schema, so check its type.
-      const raw = (n as { deviceId?: unknown }).deviceId;
+      // Nullable, and absent from an older schema (subscribed without it), so check it is a string.
+      const raw = n.deviceId;
       const deviceId = typeof raw === 'string' && raw.trim() ? raw.trim() : null;
       // No toast: the removed device's sign-in screen says why; the others just refresh their list.
       return { ...NONE, deviceRemoved: { deviceId } };

@@ -36,8 +36,8 @@ export interface AppNotification {
   body: string;
   matchId?: string | null;
   /**
-   * DEVICE_REMOVED: the removed device's chat device id. A new nullable field: an older schema or
-   * generated type lacks it, so read it as unknown and check it is a string.
+   * DEVICE_REMOVED: the removed device's chat device id. Nullable, and absent when an older AppSync
+   * schema made us subscribe without it.
    */
   deviceId?: string | null;
   createdAt: number;
