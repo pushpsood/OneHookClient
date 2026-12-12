@@ -38,6 +38,7 @@ export const API_OPERATIONS: readonly ApiOperation[] = [
   { operationId: "CertifyMessages", method: "POST", path: "/chat/messages/certify", service: "chat", auth: "cognito" },
   { operationId: "GetParticipantRegistry", method: "GET", path: "/chat/registry/{userId}", service: "chat", auth: "cognito" },
   { operationId: "GetPartnerChatRestrictions", method: "GET", path: "/chat/restrictions/{userId}", service: "chat", auth: "cognito" },
+  { operationId: "SignOutOtherSessions", method: "POST", path: "/chat/sessions/sign-out-others", service: "chat", auth: "cognito" },
   { operationId: "GetChatSettings", method: "GET", path: "/chat/settings", service: "chat", auth: "cognito" },
   { operationId: "UpdateChatSettings", method: "PUT", path: "/chat/settings", service: "chat", auth: "cognito" },
   { operationId: "ListAdminInvites", method: "GET", path: "/identity/admin/invites", service: "identity", auth: "iam" },
