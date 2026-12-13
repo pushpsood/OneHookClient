@@ -10,6 +10,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { MemoryRouter } from 'react-router-dom';
 import { ToastProvider } from '../components/common/Toast';
 import * as cognitoMod from '../lib/cognito-auth';
+import { IdentityApi } from '../api/identity';
 
 vi.mock('../lib/passkey-blob', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/passkey-blob')>()),
@@ -70,6 +71,7 @@ beforeAll(() => {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(cognitoMod, 'getCognitoAuth').mockReturnValue(auth as never);
+  vi.spyOn(IdentityApi, 'getUser').mockResolvedValue({ userId: 'u1' } as never);
   auth.getCurrentUser.mockResolvedValue({ username: 'u1', email: '', sub: 'u1' });
   auth.listPasskeys.mockResolvedValue([]);
   auth.registerPasskey.mockResolvedValue({ credentialId: 'cred-N', largeBlobSupported: true });
@@ -85,7 +87,10 @@ afterEach(() => {
 });
 
 function withActivation(isActive: boolean) {
-  Object.defineProperty(navigator, 'userActivation', { configurable: true, get: () => ({ isActive }) });
+  Object.defineProperty(navigator, 'userActivation', {
+    configurable: true,
+    get: () => ({ isActive }),
+  });
 }
 
 async function openPasskeyStep() {
@@ -96,7 +101,7 @@ async function openPasskeyStep() {
       </ToastProvider>
     </MemoryRouter>
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Skip' }));
   return screen.findByRole('button', { name: 'Create Passkey' });
 }
 
@@ -124,7 +129,9 @@ describe('sign-up: saving messages to the new passkey', () => {
 
     await act(async () => fireEvent.click(create));
     const save = await screen.findByRole('button', { name: RECOVERY_COPY.saveButton });
-    expect(screen.getByTestId('passkey-store-message').textContent).toBe(RECOVERY_COPY.secondPrompt);
+    expect(screen.getByTestId('passkey-store-message').textContent).toBe(
+      RECOVERY_COPY.secondPrompt
+    );
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(enc.storeKeyInPasskey).not.toHaveBeenCalled();
 

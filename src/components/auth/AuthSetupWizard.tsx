@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { Mail, ShieldCheck, Loader, ArrowRight, Fingerprint } from 'lucide-react';
 import { getCognitoAuth } from '../../lib/cognito-auth';
-import { errorMessage } from '../../lib/api-errors';
+import { IdentityApi } from '../../api/identity';
+import { errorCode, errorMessage } from '../../lib/api-errors';
+import { codeRefusal, codeRefusalReason } from '../../lib/registration-code';
 import { useToast } from '../common/Toast';
 import { useAppStore } from '../../store/app-store';
 import { UiElement, trackProps, trackUi } from '../../lib/analytics/analytics';
@@ -12,7 +14,14 @@ import { LocalUnavailableButton } from '../common/LocalUnavailableButton';
 import { RECOVERY_COPY, recoveryDepsFor, setUpRestorePasskey } from '../../lib/account-recovery';
 import { usePasskeyStorePrompt } from '../profile/PasskeyStorePrompt';
 
-type SetupStep = 'EMAIL_PROMPT' | 'EMAIL_VERIFY' | 'WEBAUTHN_SETUP';
+type SetupStep = 'CHECKING' | 'EMAIL_PROMPT' | 'EMAIL_VERIFY' | 'WEBAUTHN_SETUP';
+
+/**
+ * The email step links the address through Identity (RequestEmailOtp, then LinkEmail), the same calls
+ * as Profile > Account settings. The app client may not write Cognito attributes itself; Identity
+ * verifies the code and sets the Cognito email server-side. An account that already has an email in
+ * Identity goes straight to the passkey step (the Cognito token's email claim can lag a link).
+ */
 
 export function AuthSetupWizard() {
   // Passkeys can't be created on localhost (lib/local-dev.ts).
@@ -21,12 +30,32 @@ export function AuthSetupWizard() {
   const { showToast } = useToast();
   const { setAuthenticated } = useAppStore();
 
-  const [step, setStep] = useState<SetupStep>('EMAIL_PROMPT');
+  const [step, setStep] = useState<SetupStep>('CHECKING');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const passkeyStorePrompt = usePasskeyStorePrompt();
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      let linked = false;
+      try {
+        const sub = (await getCognitoAuth().getCurrentUser())?.sub;
+        if (sub) linked = Boolean((await IdentityApi.getUser(sub))?.email);
+      } catch {
+        // Unknown: offer the email step; Identity rejects re-linking the same address.
+      }
+      if (!cancelled)
+        setStep((current) =>
+          current === 'CHECKING' ? (linked ? 'WEBAUTHN_SETUP' : 'EMAIL_PROMPT') : current
+        );
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleSkipToWebAuthn = () => {
     setStep('WEBAUTHN_SETUP');
@@ -46,13 +75,12 @@ export function AuthSetupWizard() {
     setError(null);
 
     try {
-      const auth = getCognitoAuth();
-      await auth.updateUserEmail(email);
+      await IdentityApi.requestEmailOtp(email.trim());
       trackUi(UiElement.LOGIN_PASSKEY_SETUP, { value: 'email_submit' });
       setStep('EMAIL_VERIFY');
       showToast('Verification code sent to email', 'info');
     } catch (err) {
-      const msg = errorMessage(err, 'Failed to update email.');
+      const msg = errorMessage(err, 'Could not send verification code.');
       setError(msg);
       showToast(msg, 'error');
     } finally {
@@ -68,13 +96,13 @@ export function AuthSetupWizard() {
     setError(null);
 
     try {
-      const auth = getCognitoAuth();
-      await auth.verifyEmail(code);
+      await IdentityApi.linkEmail(email.trim(), code.trim());
       trackUi(UiElement.LOGIN_PASSKEY_SETUP, { value: 'code_submit' });
       showToast('Email verified successfully!', 'success');
       setStep('WEBAUTHN_SETUP');
     } catch (err) {
-      const msg = errorMessage(err, 'Invalid code.');
+      const reason = codeRefusalReason(errorCode(err));
+      const msg = reason ? codeRefusal(reason).message : errorMessage(err, 'Invalid code.');
       setError(msg);
       showToast(msg, 'error');
     } finally {
@@ -102,7 +130,10 @@ export function AuthSetupWizard() {
         setError(RECOVERY_COPY.unsupported);
       } else if (result.kind === 'signs-in-only' || result.kind === 'not-stored') {
         // The passkey signs in; restoring can be finished later from Profile > Account recovery.
-        showToast(result.kind === 'signs-in-only' ? RECOVERY_COPY.signsInOnly : RECOVERY_COPY.notStored, 'info');
+        showToast(
+          result.kind === 'signs-in-only' ? RECOVERY_COPY.signsInOnly : RECOVERY_COPY.notStored,
+          'info'
+        );
         handleSkipToApp();
       } else {
         setError(result.message);
@@ -124,6 +155,12 @@ export function AuthSetupWizard() {
         className="w-full max-w-md bg-white border border-border p-10 shadow-sm relative overflow-hidden"
       >
         <AnimatePresence mode="wait">
+          {step === 'CHECKING' && (
+            <motion.div key="checking" className="flex justify-center py-16" aria-busy="true">
+              <Loader className="w-6 h-6 animate-spin text-accent" aria-label="Loading" />
+            </motion.div>
+          )}
+
           {step === 'EMAIL_PROMPT' && (
             <motion.div
               key="email-prompt"

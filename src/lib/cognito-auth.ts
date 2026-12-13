@@ -6,8 +6,6 @@ import {
   confirmSignIn,
   fetchAuthSession,
   fetchUserAttributes,
-  updateUserAttribute,
-  confirmUserAttribute,
   signOut,
   associateWebAuthnCredential,
   listWebAuthnCredentials,
@@ -209,17 +207,6 @@ class CognitoAuthService {
 
   async confirmLogin(challengeResponse: string): Promise<any> {
     return confirmSignIn({ challengeResponse });
-  }
-
-  async updateUserEmail(email: string): Promise<any> {
-    const result = await updateUserAttribute({
-      userAttribute: { attributeKey: 'email', value: email },
-    });
-    return result;
-  }
-
-  async verifyEmail(code: string): Promise<void> {
-    await confirmUserAttribute({ userAttributeKey: 'email', confirmationCode: code });
   }
 
   /**

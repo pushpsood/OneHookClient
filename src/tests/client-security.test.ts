@@ -70,6 +70,16 @@ describe('client security guard rails', () => {
       );
     }
   });
+
+  it('never writes Cognito user attributes from the client (Identity links email server-side)', () => {
+    // The app client may write only `phone_number`; email goes through Identity's RequestEmailOtp +
+    // LinkEmail, and attributes such as custom:subscriptionTier are server-owned.
+    for (const { path, text } of sources) {
+      expect(text, `${path} must not write Cognito attributes directly`).not.toMatch(
+        /\b(updateUserAttributes?|confirmUserAttribute|sendUserAttributeVerificationCode)\b|AWSCognitoIdentityProviderService\.(UpdateUserAttributes|VerifyUserAttribute)/
+      );
+    }
+  });
 });
 
 describe('ChatEncryptionManager', () => {
