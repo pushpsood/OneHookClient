@@ -7,12 +7,12 @@
  */
 import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import { createPortal } from 'react-dom';
+import { RoseIcon } from '../../components/ui/RoseIcon';
 import {
   Archive,
   Check,
   CheckCircle2,
   Columns3,
-  Flower2,
   Heart,
   Image as ImageIcon,
   Inbox,
@@ -240,8 +240,8 @@ function LikeRow({
           </span>
           {isVerified && <CheckCircle2 className={`${ICON_SECTION.section.actionIcon} text-ig-blue`} />}
           {isRose && (
-            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded-full bg-rose-500/15 text-rose-500 text-[10px] font-bold">
-              <Flower2 className={ICON_SECTION.section.badgeIcon} /> Rose
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full bg-rose-500/15 text-rose-500 text-[10px] font-bold">
+              <RoseIcon className={ICON_SECTION.section.badgeIcon} /> Rose
             </span>
           )}
           <span className="text-text-secondary">

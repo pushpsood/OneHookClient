@@ -323,7 +323,7 @@ export function AppContent() {
     } else {
       showToast(
         likeKind === 'ROSE'
-          ? 'Your rose is on its way 🌹 — we’ll let you know if they feel the same.'
+          ? 'Your rose is on its way — we’ll let you know if they feel the same.'
           : "Your comment is on its way — we'll let you know if they feel the same.",
         'info'
       );

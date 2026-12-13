@@ -7,6 +7,7 @@ import { useAppStore } from '../../store/app-store';
 import type { LikeTarget, LikeTargetType } from './like-target';
 import { trackLikeComposerOpen, trackLikeCommentAbandoned, UiElement, trackProps } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
+import { RoseIcon } from '../../components/ui/RoseIcon';
 
 const MUST_MIN_WORDS = 10;
 
@@ -278,7 +279,7 @@ export function CommentComposer({
               {...trackProps(UiElement.LIKE_COMPOSER_SEND)}
               className="flex-1 py-3.5 bg-accent text-white text-[10px] font-bold uppercase tracking-[0.3em] hover:opacity-90 transition-opacity flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow"
             >
-              <Send className="w-3.5 h-3.5" /> {submitting ? 'Sending…' : isRose ? 'Send Rose 🌹' : 'Send Like'}
+              {isRose ? <RoseIcon className={ICON_SECTION.composer.inlineActionIcon} /> : <Send className="w-3.5 h-3.5" />} {submitting ? 'Sending…' : isRose ? 'Send Rose' : 'Send Like'}
             </button>
           </div>
         </div>

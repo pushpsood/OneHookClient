@@ -3,7 +3,8 @@
  * and HookFormingGuard confirmation (mirrors iOS `LikeBackFlow.swift` + `ProfileDetailViewController`).
  */
 import { useEffect, useState } from 'react';
-import { Flower2, Heart, MapPin, Sparkles, X } from 'lucide-react';
+import { Heart, MapPin, Sparkles, X } from 'lucide-react';
+import { RoseIcon } from '../../components/ui/RoseIcon';
 import { ModalDialog } from '../../components/common/ModalDialog';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { useToast } from '../../components/common/Toast';
@@ -205,7 +206,7 @@ export function LikerProfileDialog({
               {displayName}
               {isRose && (
                 <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-500 text-[10px] font-bold">
-                  <Flower2 className={ICON_SECTION.section.badgeIcon} /> Rose
+                  <RoseIcon className={ICON_SECTION.section.badgeIcon} /> Rose
                 </span>
               )}
             </h2>

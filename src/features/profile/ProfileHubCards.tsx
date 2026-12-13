@@ -10,7 +10,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
-  Flower2,
   Gift,
   HelpCircle,
   Lock,
@@ -22,6 +21,7 @@ import {
 } from 'lucide-react';
 import { MrOneHookPlan } from 'onehook-mr-onehook-client';
 import { ModalDialog } from '../../components/common/ModalDialog';
+import { RoseIcon } from '../../components/ui/RoseIcon';
 import { useOptionalToast } from '../../components/common/Toast';
 import { errorMessage } from '../../lib/api-errors';
 import { invitationMessage, svgToPng, type InvitationContent } from '../../lib/invitation';
@@ -110,7 +110,7 @@ export function WalletTilesCard() {
             data-track-exempt="disabled: pending telemetry web parity enablement for profile.wallet_tile"
             className="p-3 rounded-xl border border-border bg-surface hover:bg-surface-hover text-left space-y-1 transition-colors cursor-pointer"
           >
-            <Flower2 className={`${ICON_SECTION.section.rowIcon} text-rose-500`} aria-hidden="true" />
+            <RoseIcon className={ICON_SECTION.section.rowIcon} />
             <p className="text-lg font-bold leading-tight">{totalRoses}</p>
             <p className="text-[11px] text-text-secondary">Roses</p>
           </button>

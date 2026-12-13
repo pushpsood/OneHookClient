@@ -1,7 +1,8 @@
 /**
  * Compare Likes side-by-side table & Must teaser (mirrors iOS `LikesCompareViewController.swift`).
  */
-import { CheckCircle2, Flower2, MapPin, Sparkles, X } from 'lucide-react';
+import { CheckCircle2, MapPin, Sparkles, X } from 'lucide-react';
+import { RoseIcon } from '../../components/ui/RoseIcon';
 import { ModalDialog } from '../../components/common/ModalDialog';
 import { MediaImage } from '../../components/common/MediaImage';
 import type { ReceivedLike } from '../../api/rest';
@@ -109,7 +110,7 @@ export function LikesCompareDialog({
                       </button>
                       {isRose && (
                         <span className="absolute top-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold">
-                          <Flower2 className={ICON_SECTION.section.badgeIcon} /> Rose
+                          <RoseIcon className={ICON_SECTION.section.badgeIcon} /> Rose
                         </span>
                       )}
                     </div>

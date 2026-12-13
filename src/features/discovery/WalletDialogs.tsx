@@ -3,7 +3,8 @@
  * `WalletViewController.swift`, and `PendingNoticeSheet.swift`).
  */
 import { useEffect, useState } from 'react';
-import { Archive, BellRing, Flame, Flower2, Sparkles, X, Zap } from 'lucide-react';
+import { Archive, BellRing, Flame, Sparkles, X, Zap } from 'lucide-react';
+import { RoseIcon } from '../../components/ui/RoseIcon';
 import { ModalDialog } from '../../components/common/ModalDialog';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { useToast } from '../../components/common/Toast';
@@ -304,7 +305,7 @@ export function WalletSheet({
                 section === 'roses' ? 'bg-accent text-bg' : 'text-text-secondary'
               }`}
             >
-              <Flower2 className={ICON_SECTION.toolbar.pillIcon} /> Roses
+              <RoseIcon className={ICON_SECTION.toolbar.pillIcon} /> Roses
             </button>
             <button
               type="button"
