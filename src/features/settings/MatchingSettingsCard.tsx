@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, Heart } from 'lucide-react';
-import type { UserProfile, UserStateSnapshot } from '../../types';
+import { subscriptionTierDisplayName } from 'onehook-api-client/membership';
+import { SubscriptionTier, type UserProfile, type UserStateSnapshot } from '../../types';
+import { hasDiscoveryAccess } from '../../lib/app-mode';
 import { useToast } from '../../components/common/Toast';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
+import { MembershipCompareModal } from '../profile/MembershipCompareModal';
 import { MATCHING_COPY, draftNotice, gapCopy, useMatchingMode } from './matching-mode';
 import { ICON_SECTION } from '../../lib/icon-tokens';
 
@@ -27,9 +30,12 @@ export function MatchingSettingsCard({
   const { showToast } = useToast();
   const { busy, gaps, enable, disable } = useMatchingMode(onChanged);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const status = userState?.matching.status ?? 'OFF';
   const hasDraft = Boolean(user.matchingStatus);
+  const discoveryEligible = hasDiscoveryAccess(userState);
+  const infinityTierName = subscriptionTierDisplayName(SubscriptionTier.INFINITY);
 
   const turnOn = async () => {
     setMessage(null);
@@ -69,17 +75,21 @@ export function MatchingSettingsCard({
           </h3>
           <p className="text-xs text-text-secondary leading-relaxed max-w-md">
             {status === 'ON'
-              ? MATCHING_COPY.onBody
+              ? discoveryEligible
+                ? MATCHING_COPY.onBody
+                : `Your account has matching on, but Discovery on web is exclusive to ${infinityTierName}. You can still view Likes, Hook requests, and Archive requests.`
               : status === 'ERASING'
                 ? MATCHING_COPY.erasingBody
-                : MATCHING_COPY.offBody}
+                : discoveryEligible
+                  ? MATCHING_COPY.offBody
+                  : `Discovery and matching on web are exclusive to ${infinityTierName}. Upgrade to ${infinityTierName} to browse Discovery and enable matching on web.`}
           </p>
         </div>
         <div className="flex items-center gap-2.5 shrink-0">
           <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-surface border border-border text-text-secondary">
             {status === 'ON' ? 'On' : status === 'ERASING' ? 'Turning off' : 'Off'}
           </span>
-          {status !== 'ERASING' && (
+          {status !== 'ERASING' && (status === 'ON' || discoveryEligible) && (
             <button
               type="button"
               role="switch"
@@ -115,7 +125,7 @@ export function MatchingSettingsCard({
         </div>
       </div>
 
-      {status === 'ON' && userState?.discoveryPaused && (
+      {status === 'ON' && discoveryEligible && userState?.discoveryPaused && (
         <p className="text-xs text-text-secondary">
           Discover is paused right now: you have as many hooks as your plan allows.
         </p>
@@ -142,7 +152,17 @@ export function MatchingSettingsCard({
 
       {status !== 'ERASING' && (
         <div className="flex flex-wrap gap-2">
-          {status === 'OFF' && hasDraft && (
+          {!discoveryEligible && (
+            <button
+              type="button"
+              onClick={() => setCompareOpen(true)}
+              {...trackProps(UiElement.PROFILE_UPGRADE_OPEN)}
+              className="py-2.5 px-4 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity cursor-pointer"
+            >
+              Upgrade to {infinityTierName}
+            </button>
+          )}
+          {discoveryEligible && status === 'OFF' && hasDraft && (
             <button
               type="button"
               onClick={() => void turnOn()}
@@ -153,7 +173,7 @@ export function MatchingSettingsCard({
               {busy ? 'Turning on…' : 'Turn on matching'}
             </button>
           )}
-          {onOpenMatchingProfile && (
+          {discoveryEligible && onOpenMatchingProfile && (
             <button
               type="button"
               onClick={onOpenMatchingProfile}
@@ -180,6 +200,8 @@ export function MatchingSettingsCard({
           )}
         </div>
       )}
+
+      <MembershipCompareModal open={compareOpen} onClose={() => setCompareOpen(false)} />
 
       {confirmOpen && (
         <div

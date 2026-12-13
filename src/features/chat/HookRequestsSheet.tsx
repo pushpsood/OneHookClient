@@ -276,7 +276,7 @@ export function HookRequestsSheet({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex items-start justify-center p-4 md:p-6 md:pt-16"
+            className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 md:p-6"
             onClick={onClose}
             data-track-exempt="backdrop: click-away that closes the hook requests sheet; the explicit close control (hook_requests.close) is tracked."
           >

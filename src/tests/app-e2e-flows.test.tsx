@@ -213,7 +213,10 @@ describe('Full AppContent E2E flows', () => {
   });
 
   it('runs Profile enable toggle -> Settings moved cards & disable toggle -> Open Mr.OneHook chat while hooked -> Match composer placeholder', async () => {
-    let serverState = makeState({ matching: { status: MatchingMode.OFF, generation: 1 } });
+    let serverState = makeState({
+      subscriptionTier: SubscriptionTier.INFINITY,
+      matching: { status: MatchingMode.OFF, generation: 1 },
+    });
     let serverMatching: MatchingProfile | undefined = undefined;
 
     vi.spyOn(StateApi, 'getUserState').mockImplementation(async () => serverState);
@@ -228,6 +231,7 @@ describe('Full AppContent E2E flows', () => {
     vi.spyOn(StateApi, 'enableMatching').mockImplementation(async () => {
       serverMatching = makeMatchingProfile(MatchingProfileStatus.ACTIVE);
       serverState = makeState({
+        subscriptionTier: SubscriptionTier.INFINITY,
         matching: { status: MatchingMode.ON, generation: 2 },
         hooks: [{ matchId: 'match-1', peerId: 'peer-1', origin: HookOrigin.DISCOVERY, hookedAt: 1_700_000_000, suspended: false }],
         activeConnections: 1,
@@ -236,6 +240,7 @@ describe('Full AppContent E2E flows', () => {
     });
     vi.spyOn(StateApi, 'disableMatching').mockImplementation(async () => {
       serverState = makeState({
+        subscriptionTier: SubscriptionTier.INFINITY,
         matching: { status: MatchingMode.OFF, generation: 2 },
         hooks: [{ matchId: 'match-1', peerId: 'peer-1', origin: HookOrigin.DISCOVERY, hookedAt: 1_700_000_000, suspended: false }],
         activeConnections: 1,
@@ -294,17 +299,26 @@ describe('Full AppContent E2E flows', () => {
     // Profile must NOT have a toggle to disable matching.
     expect(screen.queryByRole('switch', { name: /Disable matching/i })).toBeNull();
 
-    // 2. Navigate to Settings -> verify all moved sections & interactive controls live here.
+    // 2. Navigate to Settings -> verify top section selector separates General, Account & Mr.OneHook cleanly.
     await act(async () => {
       fireEvent.click(screen.getAllByRole('button', { name: 'Settings' })[0]);
     });
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy());
+    // Default tab: General
     expect(screen.getByText('Invite a friend')).toBeTruthy();
     expect(screen.getByText('How OneHook works')).toBeTruthy();
+    expect(screen.queryByText('Your Wallet')).toBeNull();
+    expect(screen.queryByText('Personalization')).toBeNull();
+
+    // Open How OneHook works tour from Settings -> General, then close it.
+    fireEvent.click(screen.getByRole('button', { name: 'Open tour' }));
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Close walkthrough' }));
+
+    // Switch to Account section -> verify Wallet, Recovery, and Sign out of all other devices.
+    fireEvent.click(screen.getByRole('tab', { name: 'Account' }));
     expect(screen.getByText('Your Wallet')).toBeTruthy();
     expect(screen.getByText('Account recovery')).toBeTruthy();
-    expect(screen.getByText('Personalization')).toBeTruthy();
-    // Account: "Sign out of all other devices", next to Log out.
     expect(screen.getByRole('button', { name: 'Sign out of all other devices' })).toBeTruthy();
 
     // Open WalletSheet from Settings -> Account -> Your Wallet tile, then close it.
@@ -317,12 +331,9 @@ describe('Full AppContent E2E flows', () => {
     expect(await screen.findByRole('dialog', { name: /Account recovery/i })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /^Close$/i }));
 
-    // Open How OneHook works tour from Settings -> General, then close it.
-    fireEvent.click(screen.getByRole('button', { name: 'Open tour' }));
-    expect(await screen.findByRole('dialog')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Close walkthrough' }));
-
-    // Open How Mr.OneHook works tour from Settings -> OneHook AI, then close it.
+    // Switch to Mr.OneHook section -> Personalization & How Mr.OneHook works tour.
+    fireEvent.click(screen.getByRole('tab', { name: 'Mr.OneHook' }));
+    expect(screen.getByText('Personalization')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'How Mr.OneHook works' }));
     expect(await screen.findByRole('dialog', { name: 'How Mr.OneHook works' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /^Close$/i }));
@@ -332,7 +343,7 @@ describe('Full AppContent E2E flows', () => {
     fireEvent.click(askPref);
     expect(loadMrOneHookPrefs('u1').asksInMessageMenus).toBe(false);
 
-    // 3. Click "Open chat" under Settings -> OneHook AI while hooked to match-1 -> opens Mr.OneHook chat!
+    // 3. Click "Open chat" under Settings -> Mr.OneHook while hooked to match-1 -> opens Mr.OneHook chat!
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /Open chat/i }));
     });

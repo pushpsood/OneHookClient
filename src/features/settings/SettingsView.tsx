@@ -4,7 +4,7 @@ import { MOST_POPULAR_TIER } from '../../config/membership.config';
 import { useActivatingMembershipPoll, useMrOneHookPro } from '../../store/mr-onehook-pro-store';
 import { buildProScreenModel } from '../../lib/mr-onehook-pro';
 import { motion } from 'motion/react';
-import { SlidersHorizontal, UserCog, Sparkles, LogOut, Heart, ShieldBan, HelpCircle } from 'lucide-react';
+import { SlidersHorizontal, UserCog, Sparkles, LogOut, ShieldBan, HelpCircle } from 'lucide-react';
 import type { UserProfile } from '../../types';
 import { isPaidTier, useAppStore } from '../../store/app-store';
 import { AppearanceCard } from '../../components/profile/AppearanceCard';
@@ -24,7 +24,7 @@ import { ChatIntroStoriesDialog } from '../../components/chat/ChatOverlays';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
 import { MatchingSettingsCard } from './MatchingSettingsCard';
 import { MatchingTabToggleCard } from './MatchingTabToggleCard';
-import { isMatchingOn } from '../../lib/app-mode';
+import { hasDiscoveryAccess, isMatchingOn } from '../../lib/app-mode';
 import { ICON_SECTION } from '../../lib/icon-tokens';
 
 const LivenessVerification = lazy(() =>
@@ -33,11 +33,21 @@ const LivenessVerification = lazy(() =>
   }))
 );
 
+export type SettingsSectionId = 'general' | 'account' | 'mr_onehook';
+
+const SETTINGS_TABS: ReadonlyArray<{
+  id: SettingsSectionId;
+  label: string;
+  icon: typeof SlidersHorizontal;
+}> = [
+  { id: 'general', label: 'General', icon: SlidersHorizontal },
+  { id: 'account', label: 'Account', icon: UserCog },
+  { id: 'mr_onehook', label: 'Mr.OneHook', icon: Sparkles },
+];
+
 /**
- * iOS-style Settings surface. Everything that is NOT part of a member's public-facing profile lives
- * here, grouped into three sections — General, Account, and OneHook AI — mirroring the mobile app.
- * The Profile tab is kept strictly to profile content (photos, prompts, basics, lifestyle & match
- * preferences); this view owns appearance, account/security, membership and AI personalization.
+ * Settings surface with a top section selector separating General, Account, and Mr.OneHook so each
+ * category can be viewed on its own without a long vertical stack.
  */
 export function SettingsView({
   user,
@@ -49,6 +59,7 @@ export function SettingsView({
   onOpenMatchingProfile,
   onOpenMrOneHookChat,
   onNavigateToDiscovery,
+  initialSection = 'general',
 }: {
   user: UserProfile;
   onUpgrade?: () => void;
@@ -63,15 +74,19 @@ export function SettingsView({
   onOpenMrOneHookChat?: () => void;
   /** Navigate to Discover when triggered from walkthrough story controls. */
   onNavigateToDiscovery?: () => void;
+  /** Initial section shown (primarily for tests or deep links). */
+  initialSection?: SettingsSectionId;
 }) {
   const { userState } = useAppStore();
   const matchingOn = isMatchingOn(userState);
+  const discoveryEligible = hasDiscoveryAccess(userState);
   const paid = useAppStore(isPaidTier);
   const tierLabel = userState?.subscriptionTier
     ? subscriptionTierDisplayName(userState.subscriptionTier)
     : '—';
   const pro = useMrOneHookPro(user.id);
   const activating = Boolean(userState?.pendingSubscriptionTier);
+  const [activeSection, setActiveSection] = useState<SettingsSectionId>(initialSection);
   const [blockedOpen, setBlockedOpen] = useState(false);
   const [chatTourOpen, setChatTourOpen] = useState(false);
   useActivatingMembershipPoll(activating, user.id);
@@ -87,83 +102,115 @@ export function SettingsView({
     <motion.div
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      className="max-w-4xl mx-auto space-y-12 pb-24"
+      className="max-w-4xl mx-auto space-y-6 pb-20"
     >
-      <header className="pt-4 space-y-1">
-        <h1 className="text-2xl font-bold text-text">Settings</h1>
-        <p className="text-sm text-text-secondary">
-          Manage how OneHook looks, matching, your account and security, and your OneHook AI experience.
-        </p>
+      <header className="pt-4 space-y-4">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-bold text-text">Settings</h1>
+          <p className="text-sm text-text-secondary">
+            Manage General preferences, Account &amp; security, or Mr.OneHook personalization.
+          </p>
+        </div>
+
+        <div
+          role="tablist"
+          aria-label="Settings sections"
+          className="grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl bg-surface-card border border-border"
+        >
+          {SETTINGS_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const selected = activeSection === tab.id;
+            return (
+              <button
+                key={tab.id}
+                id={`settings-tab-${tab.id}`}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                aria-controls={`settings-panel-${tab.id}`}
+                onClick={() => setActiveSection(tab.id)}
+                data-track-exempt="disabled: local client settings section selector tab (no web catalog element)"
+                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                  selected
+                    ? 'bg-accent text-bg shadow-sm'
+                    : 'text-text-secondary hover:text-text hover:bg-surface-hover'
+                }`}
+              >
+                <Icon className={ICON_SECTION.section.actionIcon} aria-hidden="true" />
+                <span className="truncate">{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </header>
 
       {/* ── General ─────────────────────────────────────────────── */}
-      <SettingsSection
-        icon={<SlidersHorizontal className={ICON_SECTION.section.headingIcon} />}
-        title="General"
-        description="Appearance and app-wide preferences."
-      >
-        <AppearanceCard />
-        {/* The Matching tab exists only while matching is not ON (lib/app-mode.ts). */}
-        {userState != null && !isMatchingOn(userState) && (
-          <MatchingTabToggleCard hidden={userState.matchingTabHidden} />
-        )}
-        <InviteFriendCard userId={user.id} inviterName={user.displayName || user.name || ''} />
-        <div className="bg-surface-card border border-border rounded-2xl p-6 flex items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <HelpCircle className={`${ICON_SECTION.section.rowIcon} text-accent mt-0.5 shrink-0`} aria-hidden="true" />
-            <div>
-              <div className="text-sm font-medium text-text">How OneHook works</div>
-              <p className="text-xs text-text-secondary mt-0.5">
-                Revisit the walkthrough on one connection at a time, encryption, and requests.
-              </p>
+      {activeSection === 'general' && (
+        <SettingsSection
+          panelId="settings-panel-general"
+          labelledBy="settings-tab-general"
+          icon={<SlidersHorizontal className={ICON_SECTION.section.headingIcon} />}
+          title="General"
+          description="Appearance, discovery mode, invites, and chat walkthrough."
+        >
+          <AppearanceCard />
+          {/* The Matching preview tab exists only while eligible, matching is off, and not hidden. */}
+          {userState != null && !matchingOn && discoveryEligible && (
+            <MatchingTabToggleCard hidden={userState.matchingTabHidden} />
+          )}
+          <MatchingSettingsCard
+            user={user}
+            userState={userState}
+            onChanged={async () => {
+              await onMatchingChanged?.();
+            }}
+            onOpenMatchingProfile={onOpenMatchingProfile}
+          />
+          <InviteFriendCard userId={user.id} inviterName={user.displayName || user.name || ''} />
+          <div className="bg-surface-card border border-border rounded-2xl p-6 flex items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <HelpCircle className={`${ICON_SECTION.section.rowIcon} text-accent mt-0.5 shrink-0`} aria-hidden="true" />
+              <div>
+                <div className="text-sm font-medium text-text">How OneHook works</div>
+                <p className="text-xs text-text-secondary mt-0.5">
+                  Revisit the walkthrough on one connection at a time, encryption, and requests.
+                </p>
+              </div>
             </div>
+            {/* TODO(telemetry-parity): promote profile.chat_tour_open to include "web" in telemetry catalog */}
+            <button
+              type="button"
+              onClick={() => setChatTourOpen(true)}
+              data-track-exempt="disabled: pending telemetry web parity enablement for profile.chat_tour_open"
+              className="px-4 py-2 border border-border rounded-xl text-xs font-semibold text-text hover:bg-surface-hover shrink-0 cursor-pointer"
+            >
+              Open tour
+            </button>
           </div>
-          {/* TODO(telemetry-parity): promote profile.chat_tour_open to include "web" in telemetry catalog */}
-          <button
-            type="button"
-            onClick={() => setChatTourOpen(true)}
-            data-track-exempt="disabled: pending telemetry web parity enablement for profile.chat_tour_open"
-            className="px-4 py-2 border border-border rounded-xl text-xs font-semibold text-text hover:bg-surface-hover shrink-0 cursor-pointer"
-          >
-            Open tour
-          </button>
-        </div>
-        <ChatIntroStoriesDialog
-          open={chatTourOpen}
-          onClose={() => setChatTourOpen(false)}
-          onExploreDiscover={() => {
-            setChatTourOpen(false);
-            onNavigateToDiscovery?.();
-          }}
-          onAddByUsername={() => {
-            setChatTourOpen(false);
-            onOpenMrOneHookChat?.();
-          }}
-        />
-      </SettingsSection>
-
-      {/* ── Matching (optional; chat works without it) ──────────── */}
-      <SettingsSection
-        icon={<Heart className={ICON_SECTION.section.headingIcon} />}
-        title="Matching"
-        description="Find someone new in Discover. Optional: your chats work without it."
-      >
-        <MatchingSettingsCard
-          user={user}
-          userState={userState}
-          onChanged={async () => {
-            await onMatchingChanged?.();
-          }}
-          onOpenMatchingProfile={onOpenMatchingProfile}
-        />
-      </SettingsSection>
+          <ChatIntroStoriesDialog
+            open={chatTourOpen}
+            onClose={() => setChatTourOpen(false)}
+            onExploreDiscover={() => {
+              setChatTourOpen(false);
+              onNavigateToDiscovery?.();
+            }}
+            onAddByUsername={() => {
+              setChatTourOpen(false);
+              onOpenMrOneHookChat?.();
+            }}
+          />
+        </SettingsSection>
+      )}
 
       {/* ── Account ─────────────────────────────────────────────── */}
-      <SettingsSection
-        icon={<UserCog className={ICON_SECTION.section.headingIcon} />}
-        title="Account"
-        description="Membership, sign-in methods, security, devices, and verification."
-      >
+      {activeSection === 'account' && (
+        <SettingsSection
+          panelId="settings-panel-account"
+          labelledBy="settings-tab-account"
+          icon={<UserCog className={ICON_SECTION.section.headingIcon} />}
+          title="Account"
+          description="Membership, sign-in methods, security, devices, and verification."
+        >
         {/* Membership */}
         <div className="bg-surface-card border border-border p-6 rounded-2xl space-y-4">
           <div className="flex items-center justify-between gap-4">
@@ -248,39 +295,48 @@ export function SettingsView({
             </button>
           </div>
         )}
-      </SettingsSection>
+        </SettingsSection>
+      )}
 
-      {/* ── OneHook AI ──────────────────────────────────────────── */}
-      <SettingsSection
-        icon={<Sparkles className={ICON_SECTION.section.headingIcon} />}
-        title="OneHook AI"
-        description="Mr OneHook, your AI companion, and how OneHook personalizes your experience."
-      >
-        <ProfileMrOneHookTabCard
-          userId={user.id}
-          onOpenChat={onOpenMrOneHookChat}
-          activating={activating}
-          proSummary={proSummary}
-          showPersonalization
-        />
-      </SettingsSection>
+      {/* ── Mr.OneHook ──────────────────────────────────────────── */}
+      {activeSection === 'mr_onehook' && (
+        <SettingsSection
+          panelId="settings-panel-mr_onehook"
+          labelledBy="settings-tab-mr_onehook"
+          icon={<Sparkles className={ICON_SECTION.section.headingIcon} />}
+          title="Mr.OneHook"
+          description="Mr.OneHook, your AI companion, and how OneHook personalizes your experience."
+        >
+          <ProfileMrOneHookTabCard
+            userId={user.id}
+            onOpenChat={onOpenMrOneHookChat}
+            activating={activating}
+            proSummary={proSummary}
+            showPersonalization
+          />
+        </SettingsSection>
+      )}
     </motion.div>
   );
 }
 
 function SettingsSection({
+  panelId,
+  labelledBy,
   icon,
   title,
   description,
   children,
 }: {
+  panelId: string;
+  labelledBy: string;
   icon: ReactNode;
   title: string;
   description?: string;
   children: ReactNode;
 }) {
   return (
-    <section className="space-y-4">
+    <section id={panelId} role="tabpanel" aria-labelledby={labelledBy} className="space-y-4">
       <div className="flex items-center gap-3 px-1">
         <span className="w-8 h-8 rounded-xl bg-surface border border-border flex items-center justify-center text-accent">
           {icon}

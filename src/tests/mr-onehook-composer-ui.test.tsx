@@ -376,7 +376,7 @@ describe('Mr OneHook Pro entry points report their catalog id', () => {
       notices: [],
     });
     useMrOneHookProStore.setState({ status: status(MrOneHookPlan.FREE) as never, availability: 'ready' });
-    render(<SettingsView user={member} />);
+    render(<SettingsView user={member} initialSection="mr_onehook" />);
     const get = screen.getByRole('button', { name: 'Get Mr OneHook Pro' });
     expect(uiInteractionFromTarget(get)).toEqual({ elementId: 'profile.mr_onehook_pro_open', action: 'tap' });
     fireEvent.click(get);
@@ -384,7 +384,7 @@ describe('Mr OneHook Pro entry points report their catalog id', () => {
     cleanup();
 
     useMrOneHookProStore.setState({ status: status(MrOneHookPlan.PRO) as never, availability: 'ready' });
-    render(<SettingsView user={member} />);
+    render(<SettingsView user={member} initialSection="mr_onehook" />);
     expect(uiInteractionFromTarget(screen.getByRole('button', { name: 'Manage Mr OneHook Pro' }))).toEqual({
       elementId: 'profile.mr_onehook_pro_open',
       action: 'tap',

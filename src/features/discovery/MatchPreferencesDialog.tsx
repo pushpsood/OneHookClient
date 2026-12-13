@@ -1,0 +1,270 @@
+import React, { useEffect, useState } from 'react';
+import { SlidersHorizontal, X } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { isPaidSubscriptionTier, subscriptionTierDisplayName as tierName } from 'onehook-api-client/membership';
+import { SubscriptionTier } from '../../types';
+import { usePreferences } from '../../hooks/use-api';
+import { useAppStore } from '../../store/app-store';
+import { useToast } from '../../components/common/Toast';
+import { LockIcon, UpgradeDialog } from '../../components/common/LockedFeature';
+import { SuggestionsSection } from '../profile/CurrentSuggestionCard';
+import { TraditionsSection } from '../profile/TraditionsSection';
+import { ICON_SECTION } from '../../lib/icon-tokens';
+import { trackProps, trackUi, UiElement } from '../../lib/analytics/analytics';
+
+interface MatchPreferencesDialogProps {
+  open: boolean;
+  onClose: () => void;
+  userId?: string;
+  onSaved?: () => void;
+}
+
+/**
+ * Centered Discovery Preferences sheet (replaces embedding match filters inside ProfileView).
+ */
+export function MatchPreferencesDialog({
+  open,
+  onClose,
+  userId,
+  onSaved,
+}: MatchPreferencesDialogProps) {
+  const userState = useAppStore((s) => s.userState);
+  const { showToast } = useToast();
+  const { prefs, loading, save: savePreferences } = usePreferences(userId, open);
+
+  const [maxDistanceKm, setMaxDistanceKm] = useState('50');
+  const [minAge, setMinAge] = useState('18');
+  const [maxAge, setMaxAge] = useState('40');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!prefs) return;
+    setMaxDistanceKm(String(prefs.maxDistanceKm ?? '50'));
+    setMinAge(String(prefs.minAge ?? '18'));
+    setMaxAge(String(prefs.maxAge ?? '40'));
+  }, [prefs]);
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const parseNum = (v: string) => {
+      const n = Number(v);
+      return Number.isFinite(n) && v.trim() !== '' ? n : undefined;
+    };
+    const nextMinAge = parseNum(minAge);
+    const nextMaxAge = parseNum(maxAge);
+    if (nextMinAge !== undefined && nextMaxAge !== undefined && nextMinAge > nextMaxAge) {
+      showToast('Minimum age cannot exceed maximum age.', 'error');
+      return;
+    }
+    setSaving(true);
+    try {
+      await savePreferences({
+        maxDistanceKm: parseNum(maxDistanceKm),
+        minAge: nextMinAge,
+        maxAge: nextMaxAge,
+      });
+      showToast('Match preferences saved.', 'success');
+      onSaved?.();
+      onClose();
+    } catch {
+      showToast("Couldn't save match preferences. Please try again.", 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 md:p-6"
+          onClick={onClose}
+          data-track-exempt="backdrop: click-away that closes the discovery match preferences modal; explicit close button is tracked below."
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="match-preferences-title"
+            className="w-full max-w-lg bg-surface-card text-text border border-border shadow-2xl max-h-[85vh] flex flex-col rounded-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+            data-track-exempt="backdrop: modal container; stops backdrop dismissal, not an interactive control."
+          >
+            <div className="p-5 sm:p-6 border-b border-border flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <SlidersHorizontal className={`${ICON_SECTION.section.headingIcon} text-accent shrink-0`} aria-hidden="true" />
+                <div className="min-w-0">
+                  <h3 id="match-preferences-title" className="text-lg font-bold tracking-tight truncate">
+                    Match Preferences
+                  </h3>
+                  <p className="text-xs text-text-secondary">Tune who appears in your Discovery deck.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close match preferences"
+                data-track-exempt="disabled: pending telemetry web parity enablement for discover.preferences_open"
+                className={ICON_SECTION.modalHeader.button}
+              >
+                <X className={ICON_SECTION.modalHeader.icon} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
+              {loading ? (
+                <p className="text-xs text-text-secondary py-6 text-center">Loading preferences…</p>
+              ) : (
+                <>
+                  <div className="grid grid-cols-3 gap-3">
+                    <label className="block space-y-1.5">
+                      <span className="text-[11px] font-semibold text-text-secondary block">Distance (km)</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={500}
+                        value={maxDistanceKm}
+                        onChange={(e) => setMaxDistanceKm(e.target.value)}
+                        className="field-input"
+                      />
+                    </label>
+                    <label className="block space-y-1.5">
+                      <span className="text-[11px] font-semibold text-text-secondary block">Min age</span>
+                      <input
+                        type="number"
+                        min={18}
+                        max={99}
+                        value={minAge}
+                        onChange={(e) => setMinAge(e.target.value)}
+                        className="field-input"
+                      />
+                    </label>
+                    <label className="block space-y-1.5">
+                      <span className="text-[11px] font-semibold text-text-secondary block">Max age</span>
+                      <input
+                        type="number"
+                        min={18}
+                        max={99}
+                        value={maxAge}
+                        onChange={(e) => setMaxAge(e.target.value)}
+                        className="field-input"
+                      />
+                    </label>
+                  </div>
+
+                  <HidePastHooksPreference
+                    tier={userState?.subscriptionTier}
+                    value={Boolean(prefs?.hidePastHooks)}
+                    onChange={async (next) => {
+                      try {
+                        await savePreferences({ hidePastHooks: next });
+                      } catch {
+                        showToast('Could not save that preference. Please try again.', 'error');
+                      }
+                    }}
+                  />
+
+                  <SuggestionsSection paid={isPaidSubscriptionTier(userState?.subscriptionTier)} />
+
+                  <TraditionsSection />
+                </>
+              )}
+
+              <div className="pt-2 flex items-center justify-end gap-2.5 border-t border-border">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  data-track-exempt="disabled: pending telemetry web parity enablement for discover.preferences_open"
+                  className="px-4 py-2.5 text-xs font-semibold border border-border rounded-xl text-text hover:bg-surface-hover transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving || loading}
+                  data-track-exempt="disabled: pending telemetry web parity enablement for preferences.save"
+                  className="px-5 py-2.5 text-xs font-semibold bg-accent text-bg rounded-xl hover:opacity-90 transition-opacity disabled:opacity-40 cursor-pointer"
+                >
+                  {saving ? 'Saving…' : 'Save preferences'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/**
+ * INFINITY-only history filter (R26, E39): "Hide people I've hooked with before".
+ */
+function HidePastHooksPreference({
+  tier,
+  value,
+  onChange,
+}: {
+  tier?: SubscriptionTier;
+  value: boolean;
+  onChange: (next: boolean) => Promise<void>;
+}) {
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const label = 'Hide people I’ve hooked with before';
+  const detail = 'Discover never shows you anyone you have been hooked with, even after the 30-day pause ends.';
+  if (tier !== SubscriptionTier.INFINITY) {
+    return (
+      <div className="space-y-2" data-testid="hide-past-hooks-locked">
+        <button
+          type="button"
+          onClick={() => setUpgradeOpen(true)}
+          {...trackProps(UiElement.PREFERENCES_LOCKED_FILTER_TAP)}
+          className="w-full text-left border border-dashed border-border rounded-xl p-3 space-y-1 cursor-pointer opacity-80"
+          aria-label={`${label}, locked`}
+        >
+          <span className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.2em] font-black opacity-60">
+            <LockIcon /> {label}
+          </span>
+          <span className="block text-xs text-text-secondary">{detail}</span>
+        </button>
+        {upgradeOpen && (
+          <UpgradeDialog
+            feature={label}
+            detail={detail}
+            tierName={tierName(SubscriptionTier.INFINITY)}
+            element={UiElement.PREFERENCES_UPGRADE_OPEN}
+            onClose={() => setUpgradeOpen(false)}
+          />
+        )}
+      </div>
+    );
+  }
+  return (
+    <label className="flex items-start justify-between gap-4 border border-border rounded-xl p-3.5 cursor-pointer" data-testid="hide-past-hooks">
+      <span className="space-y-1">
+        <span className="block text-[10px] uppercase tracking-[0.2em] font-black opacity-60">{label}</span>
+        <span className="block text-xs text-text-secondary">{detail}</span>
+      </span>
+      <input
+        type="checkbox"
+        role="switch"
+        className="mt-1 w-5 h-5 accent-current shrink-0"
+        checked={value}
+        disabled={saving}
+        aria-checked={value}
+        onChange={async (e) => {
+          const next = e.target.checked;
+          trackUi(UiElement.PREFERENCES_HIDE_PAST_HOOKS_TOGGLE, { value: next ? 'on' : 'off' });
+          setSaving(true);
+          try {
+            await onChange(next);
+          } finally {
+            setSaving(false);
+          }
+        }}
+      />
+    </label>
+  );
+}

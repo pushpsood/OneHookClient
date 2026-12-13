@@ -1,4 +1,4 @@
-import { Home, MessageCircle, Search, Clapperboard, Settings, User } from 'lucide-react';
+import { Home, MessageCircle, Search, Clapperboard, Settings, User, Heart } from 'lucide-react';
 import { MediaImage } from '../components/common/MediaImage';
 import { UiElement, APP_TAB_SCREEN, trackProps } from '../lib/analytics/analytics';
 import type { AppTab } from '../lib/app-mode';
@@ -26,12 +26,15 @@ export function BottomTabBar({
   tabs,
   onTabChange,
   unreadCount = 0,
+  likesCount = 0,
   userPhoto,
   onOpenSearch,
-}: BottomTabBarProps) {
-  // Discovery, its search and its reels shortcut exist only while matching is ON.
+}: BottomTabBarProps & { likesCount?: number }) {
+  // Discovery, its search and its reels shortcut exist only for highest tier while matching is ON.
   const discovery = tabs.includes('DISCOVERY');
-  // The Matching tab exists only while matching is NOT on and the member has not hidden it.
+  // Likes can be seen whenever matching is ON (including non-Infinity users on web).
+  const likes = tabs.includes('LIKES');
+  // The Matching tab exists only while eligible, matching is NOT on, and the member has not hidden it.
   const matchingIntro = tabs.includes('MATCHING_INTRO');
   return (
     <nav
@@ -145,6 +148,33 @@ export function BottomTabBar({
           </span>
         )}
       </button>
+
+      {/* Likes */}
+      {likes && (
+        <button
+          type="button"
+          onClick={() => onTabChange('LIKES')}
+          aria-label="Likes"
+          {...trackProps(UiElement.NAV_TAB_SELECT, { value: APP_TAB_SCREEN.LIKES })}
+          className={`relative flex items-center justify-center p-3 flex-1 min-h-[48px] transition-colors cursor-pointer ${
+            activeTab === 'LIKES' ? 'text-text' : 'text-text-muted hover:text-text'
+          }`}
+        >
+          <Heart
+            className={ICON_SECTION.nav.icon}
+            strokeWidth={
+              activeTab === 'LIKES'
+                ? ICON_SECTION.nav.activeStrokeWidth
+                : ICON_SECTION.nav.inactiveStrokeWidth
+            }
+          />
+          {likesCount > 0 && (
+            <span className="absolute top-2 right-4 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center leading-none">
+              {likesCount > 99 ? '99+' : likesCount}
+            </span>
+          )}
+        </button>
+      )}
 
       {/* Profile */}
       <button

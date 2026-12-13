@@ -9,54 +9,72 @@
  * while matching is ON, and the Matching tab only while it is not.
  * Everything here is pure so the rules are unit-tested without rendering.
  */
-import type { Hook, UserStateSnapshot } from '../types';
+import { SubscriptionTier, type Hook, type UserStateSnapshot } from '../types';
 
-/** Web shell tabs. LIKES and DISCOVERY are matching-only; MATCHING_INTRO (the preview) is chat-only. */
+/** Web shell tabs. LIKES requires matching ON; DISCOVERY & MATCHING_INTRO are restricted to the highest tier. */
 export type AppTab = 'DISCOVERY' | 'MATCHES' | 'LIKES' | 'PROFILE' | 'SETTINGS' | 'MATCHING_INTRO';
 
-type ModeInput = (Pick<UserStateSnapshot, 'matching'> & { matchingTabHidden?: boolean }) | null | undefined;
+type ModeInput =
+  | (Pick<UserStateSnapshot, 'matching'> &
+      Partial<Pick<UserStateSnapshot, 'subscriptionTier'>> & { matchingTabHidden?: boolean })
+  | null
+  | undefined;
+
+/** True only for the highest subscription tier, which has access to Discovery/matching on Web. */
+export function hasDiscoveryAccess(
+  state: Pick<UserStateSnapshot, 'subscriptionTier'> | { subscriptionTier?: SubscriptionTier } | null | undefined
+): boolean {
+  return state?.subscriptionTier === SubscriptionTier.INFINITY;
+}
 
 /** True only while matching is ON: the one state in which /matching/* may be called. */
 export function isMatchingOn(state: ModeInput): boolean {
   return state?.matching?.status === 'ON';
 }
 
-/** Whether the shell shows the Matching tab: matching not ON and the member has not hidden it. */
+/** Whether the shell shows the Matching intro tab: matching not ON, eligible tier, and not hidden. */
 export function showsMatchingTab(state: ModeInput): boolean {
-  return !isMatchingOn(state) && !state?.matchingTabHidden;
+  return hasDiscoveryAccess(state) && !isMatchingOn(state) && !state?.matchingTabHidden;
 }
 
 const MATCHING_TABS: readonly AppTab[] = ['DISCOVERY', 'LIKES', 'MATCHES', 'PROFILE', 'SETTINGS'];
+const MATCHING_NO_DISCOVERY_TABS: readonly AppTab[] = ['LIKES', 'MATCHES', 'PROFILE', 'SETTINGS'];
 const CHAT_ONLY_TABS: readonly AppTab[] = ['MATCHING_INTRO', 'MATCHES', 'PROFILE', 'SETTINGS'];
 const CHAT_ONLY_HIDDEN_TABS: readonly AppTab[] = ['MATCHES', 'PROFILE', 'SETTINGS'];
 
-/** The tabs the shell shows. Unknown state fails closed to the chat-only shell. */
+/** The tabs the shell shows. Unknown or lower-tier states fail closed against Discovery. */
 export function appTabsFor(state: ModeInput): readonly AppTab[] {
-  if (isMatchingOn(state)) return MATCHING_TABS;
+  if (isMatchingOn(state)) {
+    return hasDiscoveryAccess(state) ? MATCHING_TABS : MATCHING_NO_DISCOVERY_TABS;
+  }
   return showsMatchingTab(state) ? CHAT_ONLY_TABS : CHAT_ONLY_HIDDEN_TABS;
 }
 
-/** Where the app opens: Discover with matching on, otherwise Chat (never the Matching tab). */
+/** Where the app opens: Discover when eligible & matching on, otherwise Chat. */
 export function defaultTabFor(state: ModeInput): AppTab {
-  return isMatchingOn(state) ? 'DISCOVERY' : 'MATCHES';
+  return isMatchingOn(state) && hasDiscoveryAccess(state) ? 'DISCOVERY' : 'MATCHES';
 }
 
 /**
- * Keeps `tab` when the shell still has it, else the default: after matching was turned off, or the
- * Matching tab was hidden (here or on another device) while it was selected.
+ * Keeps `tab` when the shell still has it, else the default: after matching was turned off, the
+ * tier changed off Discovery eligibility, or the Matching tab was hidden while it was selected.
  */
 export function resolveTab(tab: AppTab, state: ModeInput): AppTab {
   return appTabsFor(state).includes(tab) ? tab : defaultTabFor(state);
 }
 
 /**
- * Whether the deck may be fetched: matching ON, a free hook slot (R6: paused only at capacity) and no
- * pending downgrade choice. While paused, Matching answers 403 DISCOVERY_PAUSED anyway.
+ * Whether the deck may be fetched: matching ON, highest tier (`SubscriptionTier.INFINITY`), a free
+ * hook slot (R6: paused only at capacity), and no pending downgrade choice.
  */
 export function canDiscover(
-  state: Pick<UserStateSnapshot, 'matching' | 'discoveryPaused' | 'selectionRequired'> | null | undefined
+  state:
+    | (Pick<UserStateSnapshot, 'matching' | 'discoveryPaused' | 'selectionRequired'> &
+        Partial<Pick<UserStateSnapshot, 'subscriptionTier'>>)
+    | null
+    | undefined
 ): boolean {
-  return isMatchingOn(state) && !state?.discoveryPaused && !state?.selectionRequired;
+  return isMatchingOn(state) && hasDiscoveryAccess(state) && !state?.discoveryPaused && !state?.selectionRequired;
 }
 
 /**

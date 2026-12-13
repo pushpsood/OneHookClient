@@ -232,7 +232,7 @@ export function ContactShareSheetView({
 
   return (
     <div
-      className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
+      className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 md:p-6"
       onClick={() => !busy && onClose()}
       data-track-exempt="backdrop: click-away that closes the contact sheet; the close button (chat.attach_button dismiss) is tracked."
     >

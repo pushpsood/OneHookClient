@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { BellRing, Heart, RotateCcw, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { BellRing, Crown, Heart, RotateCcw, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { subscriptionTierDisplayName } from 'onehook-api-client/membership';
 import { SubscriptionTier, type DiscoveryCandidate, type UserProfile } from '../../types';
+import { hasDiscoveryAccess } from '../../lib/app-mode';
 import type { ApiError } from '../../lib/api-client';
 import { errorMessage } from '../../lib/api-errors';
 import { DISCOVER_LOAD_FAILED_COPY } from '../../hooks/use-api';
@@ -22,6 +24,8 @@ import { CATEGORY_LABELS, CategoryChips, DiscoveryEmptyState } from './Discovery
 import { DiscoveryCard } from './DiscoveryCard';
 import { CommentComposer } from './CommentComposer';
 import { LikesYouView } from './LikesYouView';
+import { MatchPreferencesDialog } from './MatchPreferencesDialog';
+import { MembershipCompareModal } from '../profile/MembershipCompareModal';
 import { BoostDialog, BoostHeaderPill, PendingNoticeDialog } from './WalletDialogs';
 import type { LikeTarget } from './like-target';
 import { trackCardImpression, trackCardSwipe, UiElement, trackProps } from '../../lib/analytics/analytics';
@@ -39,6 +43,7 @@ export function DiscoveryView({
   candidates,
   loading,
   error,
+  currentUser,
   onRetry,
   onPass,
   onLike,
@@ -81,11 +86,15 @@ export function DiscoveryView({
   const userState = useAppStore((s) => s.userState);
   const allowance = useArchiveStore((s) => s.list?.allowance);
   const tier = userState?.subscriptionTier ?? SubscriptionTier.MUST;
+  const discoveryEligible = hasDiscoveryAccess(userState);
+  const infinityTierName = subscriptionTierDisplayName(SubscriptionTier.INFINITY);
   const [mode, setMode] = useState<'matches' | 'likes'>('matches');
   const [pendingLikesCount, setPendingLikesCount] = useState(0);
   const [boostOpen, setBoostOpen] = useState(false);
   const [pendingNoticeOpen, setPendingNoticeOpen] = useState(false);
   const [undoUpgradeOpen, setUndoUpgradeOpen] = useState(false);
+  const [prefsOpen, setPrefsOpen] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(false);
   const [guardPrompt, setGuardPrompt] = useState<HookFormingPromptSpec | null>(null);
   const [pendingComment, setPendingComment] = useState<string | null>(null);
 
@@ -284,10 +293,13 @@ export function DiscoveryView({
           </button>
         )}
         <BoostHeaderPill onOpen={() => setBoostOpen(true)} />
-        {onOpenPreferences && (
+        {discoveryEligible && (
           <button
             type="button"
-            onClick={onOpenPreferences}
+            onClick={() => {
+              setPrefsOpen(true);
+              onOpenPreferences?.();
+            }}
             aria-label="Discovery preferences"
             title="Discovery preferences"
             // TODO(telemetry-parity): switch to UiElement.DISCOVER_PREFERENCES_OPEN once enabled on web.
@@ -299,6 +311,25 @@ export function DiscoveryView({
         )}
       </div>
     </div>
+  );
+
+  const sharedDialogs = (
+    <>
+      <BoostDialog open={boostOpen} onClose={() => setBoostOpen(false)} />
+      <PendingNoticeDialog
+        open={pendingNoticeOpen}
+        onClose={() => setPendingNoticeOpen(false)}
+        onOpenRequests={() => onOpenRequests?.()}
+        onOpenArchives={() => onOpenArchives?.()}
+      />
+      <MatchPreferencesDialog
+        open={prefsOpen}
+        onClose={() => setPrefsOpen(false)}
+        userId={currentUser?.id ?? userState?.userId}
+        onSaved={() => onRetry()}
+      />
+      <MembershipCompareModal open={compareOpen} onClose={() => setCompareOpen(false)} />
+    </>
   );
 
   if (mode === 'likes') {
@@ -314,13 +345,47 @@ export function DiscoveryView({
             onMatched={onMatched}
           />
         </div>
-        <BoostDialog open={boostOpen} onClose={() => setBoostOpen(false)} />
-        <PendingNoticeDialog
-          open={pendingNoticeOpen}
-          onClose={() => setPendingNoticeOpen(false)}
-          onOpenRequests={() => onOpenRequests?.()}
-          onOpenArchives={() => onOpenArchives?.()}
-        />
+        {sharedDialogs}
+      </div>
+    );
+  }
+
+  if (!discoveryEligible) {
+    return (
+      <div className="h-full flex flex-col bg-bg text-text overflow-y-auto">
+        {headerBar}
+        <div className="flex-1 flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-surface-card border border-border rounded-2xl p-8 text-center space-y-5 shadow-lg">
+            <div className="w-12 h-12 mx-auto rounded-full bg-accent/10 text-accent flex items-center justify-center">
+              <Crown className={ICON_SECTION.section.headingIcon} aria-hidden="true" />
+            </div>
+            <div className="space-y-2">
+              <h2 className="text-xl font-bold tracking-tight">Discovery is exclusive to {infinityTierName}</h2>
+              <p className="text-xs text-text-secondary leading-relaxed">
+                On web, only {infinityTierName} members can browse Discovery. You can still review your Likes, Hook requests, and Archive requests right here.
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2.5 justify-center pt-1">
+              <button
+                type="button"
+                onClick={() => setCompareOpen(true)}
+                {...trackProps(UiElement.DISCOVER_UPGRADE_OPEN)}
+                className="px-5 py-2.5 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity cursor-pointer"
+              >
+                Upgrade to {infinityTierName}
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('likes')}
+                data-track-exempt="disabled: pending telemetry web parity enablement for discover.mode_select"
+                className="px-5 py-2.5 border border-border text-text text-xs font-semibold rounded-xl hover:bg-surface-hover transition-colors cursor-pointer"
+              >
+                View Likes
+              </button>
+            </div>
+          </div>
+        </div>
+        {sharedDialogs}
       </div>
     );
   }
@@ -368,13 +433,7 @@ export function DiscoveryView({
             message={DISCOVER_EMPTY_COPY.message}
           />
         </div>
-        <BoostDialog open={boostOpen} onClose={() => setBoostOpen(false)} />
-        <PendingNoticeDialog
-          open={pendingNoticeOpen}
-          onClose={() => setPendingNoticeOpen(false)}
-          onOpenRequests={() => onOpenRequests?.()}
-          onOpenArchives={() => onOpenArchives?.()}
-        />
+        {sharedDialogs}
       </div>
     );
   }
@@ -417,13 +476,7 @@ export function DiscoveryView({
         )}
       </AnimatePresence>
 
-      <BoostDialog open={boostOpen} onClose={() => setBoostOpen(false)} />
-      <PendingNoticeDialog
-        open={pendingNoticeOpen}
-        onClose={() => setPendingNoticeOpen(false)}
-        onOpenRequests={() => onOpenRequests?.()}
-        onOpenArchives={() => onOpenArchives?.()}
-      />
+      {sharedDialogs}
       {undoUpgradeOpen && (
         <UpgradeDialog
           feature="Undo passes"

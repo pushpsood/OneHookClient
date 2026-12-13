@@ -68,7 +68,7 @@ export function KeepHooksChooser({
 
   return (
     <main
-      className="min-h-[100dvh] bg-bg text-text flex items-start sm:items-center justify-center p-4 sm:p-8"
+      className="min-h-[100dvh] bg-bg text-text flex items-center justify-center p-4 sm:p-8"
       aria-labelledby="keep-hooks-title"
     >
       <div className="w-full max-w-lg space-y-6">

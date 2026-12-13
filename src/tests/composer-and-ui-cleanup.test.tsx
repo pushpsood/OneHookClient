@@ -209,8 +209,29 @@ describe('Matching toggles in Profile vs Settings', () => {
     vi.restoreAllMocks();
   });
 
-  it('Profile enable-matching switch opens matching profile builder when user has no draft, and enables when draft exists', async () => {
-    useAppStore.setState({ userState: makeState({ matching: { status: MatchingMode.OFF, generation: 1 } }) });
+  it('Profile enable-matching switch is Infinity-only: opens builder when Infinity has no draft, and hides for MUST users', async () => {
+    useAppStore.setState({
+      userState: makeState({
+        subscriptionTier: SubscriptionTier.MUST,
+        matching: { status: MatchingMode.OFF, generation: 1 },
+      }),
+    });
+    render(
+      <MemoryRouter>
+        <ToastProvider>
+          <ProfileView user={makeUser()} />
+        </ToastProvider>
+      </MemoryRouter>
+    );
+    expect(screen.queryByRole('switch', { name: /Enable matching/i })).toBeNull();
+    cleanup();
+
+    useAppStore.setState({
+      userState: makeState({
+        subscriptionTier: SubscriptionTier.INFINITY,
+        matching: { status: MatchingMode.OFF, generation: 1 },
+      }),
+    });
     const enableSpy = vi.spyOn(StateApi, 'enableMatching').mockResolvedValue({} as never);
     const onMatchingChanged = vi.fn();
 

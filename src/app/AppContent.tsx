@@ -36,7 +36,7 @@ import { useHistoryUnlock } from '../hooks/use-history-unlock';
 import { DeviceRevokedError, onDeviceRevoked } from '../lib/chat-encryption';
 import { PasskeyUpdatePrompt } from '../components/chat/PasskeyUpdatePrompt';
 import { startAnalytics, stopAnalytics, trackScreenView, trackHookedStateView, APP_TAB_SCREEN, HookedStateAction, UiElement, trackProps } from '../lib/analytics/analytics';
-import { appTabsFor, canDiscover, defaultTabFor, isMatchingOn, resolveTab, type AppTab } from '../lib/app-mode';
+import { appTabsFor, canDiscover, defaultTabFor, hasDiscoveryAccess, isMatchingOn, resolveTab, type AppTab } from '../lib/app-mode';
 import { ownAvatar } from '../lib/profile-model';
 import { BottomTabBar } from './BottomTabBar';
 import { SiteFooter } from '../components/common/SiteFooter';
@@ -56,11 +56,13 @@ export function AppContent() {
   // (lib/app-mode.ts).
   const [appState, setAppState] = useState<AppTab>(() => defaultTabFor(userState));
   const matchingOn = isMatchingOn(userState);
+  const canUseDiscovery = matchingOn && hasDiscoveryAccess(userState);
   const tabs = appTabsFor(userState);
   // Set by every "Turn on matching" / "Edit matching profile" entry: Profile opens with the matching
   // profile builder showing, and clears it once it has done so.
   const [openMatchingBuilder, setOpenMatchingBuilder] = useState(false);
   const showMatchingBuilder = () => {
+    if (!hasDiscoveryAccess(userState)) return;
     setOpenMatchingBuilder(true);
     setAppState('PROFILE');
   };
@@ -87,7 +89,7 @@ export function AppContent() {
   // shell no longer has.
   useEffect(() => {
     setAppState((tab) => resolveTab(tab, userState));
-  }, [userState?.matching.status, userState?.matchingTabHidden]);
+  }, [userState?.matching.status, userState?.matchingTabHidden, userState?.subscriptionTier]);
 
   const { passkeyToUpdate } = useHistoryUnlock(currentUser?.id);
   const {
@@ -266,7 +268,7 @@ export function AppContent() {
 
   // Discovery is paused only at capacity (R6): while hooked, or while an outgoing unarchive request
   // reserves the member's one slot (the backend folds both into discoveryPaused).
-  const discoveryPaused = matchingOn && Boolean(userState?.discoveryPaused);
+  const discoveryPaused = canUseDiscovery && Boolean(userState?.discoveryPaused);
 
   // The "one connection at a time" exclusivity overlay was shown — differentiator research signal.
   useEffect(() => {
@@ -470,7 +472,7 @@ export function AppContent() {
           likesCount={pendingLikesCount}
           unreadCount={appState === 'MATCHES' ? 0 : unreadChatCount}
           onLogout={requestLogout}
-          onOpenSearch={() => setIsSearchOpen(true)}
+          onOpenSearch={canUseDiscovery ? () => setIsSearchOpen(true) : undefined}
           onOpenCreate={() => setIsCreateOpen(true)}
         />
 
@@ -515,7 +517,7 @@ export function AppContent() {
           {/* Active Screen View */}
           <main className="flex-1 overflow-hidden min-h-0 bg-bg">
             <AnimatePresence mode="wait">
-              {appState === 'DISCOVERY' && matchingOn && (
+              {appState === 'DISCOVERY' && matchingOn && hasDiscoveryAccess(userState) && (
               <motion.div
                 key="discovery"
                 initial={{ opacity: 0 }}
@@ -536,7 +538,6 @@ export function AppContent() {
                   onLike={handleLike}
                   onRetry={refreshCandidates}
                   onNavigateToProfile={() => setAppState('PROFILE')}
-                  onOpenPreferences={showMatchingBuilder}
                   onOpenRequests={() => {
                     setAppState('MATCHES');
                     setOpenRequestsTrigger((n) => n + 1);
@@ -562,10 +563,24 @@ export function AppContent() {
                 transition={{ duration: 0.15 }}
                 className="h-full"
               >
-                <LikesYouView />
+                <LikesYouView
+                  onOpenRequests={() => {
+                    setAppState('MATCHES');
+                    setOpenRequestsTrigger((n) => n + 1);
+                  }}
+                  onOpenArchives={() => {
+                    setAppState('MATCHES');
+                    setOpenArchivesTrigger((n) => n + 1);
+                  }}
+                  onMatched={async (matchId) => {
+                    if (matchId) setActiveMatchId(matchId);
+                    await refetchUserState();
+                    setAppState('MATCHES');
+                  }}
+                />
               </motion.div>
             )}
-            {appState === 'MATCHING_INTRO' && !matchingOn && (
+            {appState === 'MATCHING_INTRO' && !matchingOn && hasDiscoveryAccess(userState) && (
               <motion.div
                 key="matching-intro"
                 initial={{ opacity: 0 }}
@@ -602,7 +617,7 @@ export function AppContent() {
                   onRefetchState={async () => {
                     await refetchUserState();
                   }}
-                  onNavigateToDiscovery={matchingOn ? () => setAppState('DISCOVERY') : undefined}
+                  onNavigateToDiscovery={canUseDiscovery ? () => setAppState('DISCOVERY') : undefined}
                   onOpenMatchingSettings={() => setAppState('SETTINGS')}
                   openRequestsTrigger={openRequestsTrigger}
                   openArchivesTrigger={openArchivesTrigger}
@@ -619,7 +634,7 @@ export function AppContent() {
                 transition={{ duration: 0.15 }}
                 className="h-full overflow-y-auto bg-bg text-text"
               >
-                <div className="max-w-[700px] mx-auto p-4 sm:p-8">
+                <div className="max-w-3xl mx-auto p-4 sm:p-8">
                   <ProfileView
                     user={currentUser}
                     onSaved={refetchProfile}
@@ -642,7 +657,7 @@ export function AppContent() {
                 transition={{ duration: 0.15 }}
                 className="h-full overflow-y-auto bg-bg text-text"
               >
-                <div className="max-w-[700px] mx-auto p-4 sm:p-8">
+                <div className="max-w-3xl mx-auto p-4 sm:p-8">
                   <SettingsView
                     user={currentUser}
                     onUpgrade={handleUpgrade}
@@ -675,7 +690,7 @@ export function AppContent() {
           likesCount={pendingLikesCount}
           unreadCount={appState === 'MATCHES' ? 0 : unreadChatCount}
           userPhoto={userPhoto}
-          onOpenSearch={() => setIsSearchOpen(true)}
+          onOpenSearch={canUseDiscovery ? () => setIsSearchOpen(true) : undefined}
           onOpenCreate={() => setIsCreateOpen(true)}
         />
       </div>
@@ -691,8 +706,8 @@ export function AppContent() {
 
       <PasskeyUpdatePrompt userId={currentUser?.id} passkey={passkeyToUpdate} />
 
-      {/* Modern Instagram Sliding Search Drawer (searches the discovery deck, so matching only) */}
-      {matchingOn && (
+      {/* Modern Instagram Sliding Search Drawer (searches the discovery deck, so matching + Discovery tier only) */}
+      {canUseDiscovery && (
         <SearchDrawer
           isOpen={isSearchOpen}
           onClose={() => setIsSearchOpen(false)}

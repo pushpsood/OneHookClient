@@ -169,7 +169,7 @@ beforeEach(() => {
       effectiveCapacity: 1,
       selectionRequired: false,
       matchingTabHidden: false,
-      subscriptionTier: SubscriptionTier.SUPER,
+      subscriptionTier: SubscriptionTier.INFINITY,
       hooks: [],
       pending: {
         hookRequestsIn: 2,
@@ -531,13 +531,21 @@ describe('Icon size and thickness consistency per UI section', () => {
     ];
     expectUniformSectionIcons(lightboxSvgs, { size: 'w-6/h-6', stroke: '1.75' });
 
-    // SettingsView section heading icons
+    // SettingsView top section selector & section heading icons across General, Account, Mr.OneHook
     const settings = render(wrap(<SettingsView user={sampleUser} onLogout={noop} />));
-    const sectionIconWrappers = Array.from(
-      settings.container.querySelectorAll('section > div:first-child svg')
+    const tabIcons = Array.from(
+      settings.container.querySelectorAll('[role="tablist"][aria-label="Settings sections"] button svg')
     );
-    expect(sectionIconWrappers.length).toBeGreaterThanOrEqual(4);
-    expectUniformSectionIcons(sectionIconWrappers, { size: 'w-4/h-4', stroke: '1.75' });
+    expect(tabIcons.length).toBe(3);
+    expectUniformSectionIcons(tabIcons, { size: 'w-3.5/h-3.5', stroke: '1.75' });
+
+    const seenSectionIcons: SVGElement[] = [];
+    for (const label of ['General', 'Account', 'Mr.OneHook']) {
+      fireEvent.click(screen.getByRole('tab', { name: label }));
+      seenSectionIcons.push(...Array.from(settings.container.querySelectorAll<SVGElement>('section > div:first-child svg')));
+    }
+    expect(seenSectionIcons.length).toBe(3);
+    expectUniformSectionIcons(seenSectionIcons, { size: 'w-4/h-4', stroke: '1.75' });
   });
 
   it('keeps AttachmentComposer controls and Profile section/wallet tiles uniform', () => {

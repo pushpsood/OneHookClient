@@ -115,6 +115,7 @@ export function DesktopSidebar({
                       ? 'font-bold text-text bg-surface-hover'
                       : 'text-text hover:bg-surface-hover font-normal'
                   }`}
+                  aria-label={item.label}
                   title={!isHovered ? item.label : undefined}
                 >
                   {/* Icon or Avatar */}

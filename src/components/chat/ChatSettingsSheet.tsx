@@ -104,6 +104,7 @@ export function ChatSettingsSheet({
   onClose,
   wallpaper,
   onChooseWallpaper,
+  onOpenWallpaper,
   onExportChat,
   exportBlockedReason,
   onClearCache,
@@ -112,6 +113,7 @@ export function ChatSettingsSheet({
   onClose: () => void;
   wallpaper: ChatWallpaper;
   onChooseWallpaper: (id: string) => void;
+  onOpenWallpaper?: () => void;
   onExportChat?: () => void;
   exportBlockedReason?: string | null;
   onClearCache?: () => void;
@@ -439,11 +441,26 @@ export function ChatSettingsSheet({
                 </div>
               </div>
 
-              {/* Appearance — same wallpaper store as the shield menu. */}
+              {/* Appearance — shared wallpaper store. */}
               <div className="space-y-3 border-t border-border pt-5">
-                <label className="text-[10px] uppercase tracking-widest font-bold opacity-60 block">
-                  Chat wallpaper
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-[10px] uppercase tracking-widest font-bold opacity-60 block">
+                    Chat wallpaper
+                  </label>
+                  {onOpenWallpaper && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenWallpaper();
+                      }}
+                      {...trackProps(UiElement.CHAT_WALLPAPER_OPEN)}
+                      className="text-xs font-semibold text-accent hover:underline cursor-pointer"
+                    >
+                      Choose wallpaper
+                    </button>
+                  )}
+                </div>
                 <WallpaperGrid current={wallpaper} onChoose={onChooseWallpaper} />
               </div>
 

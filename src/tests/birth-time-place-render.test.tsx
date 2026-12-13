@@ -1,5 +1,7 @@
-import { describe, it, expect, vi } from 'vitest';
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { render as renderDom, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { ReactElement } from 'react';
 
@@ -9,7 +11,8 @@ vi.mock('../api/sdk-client', () => ({ sdkClient: {} }));
 import { ToastProvider } from '../components/common/Toast';
 import { ChatProfileCard } from '../features/profile/ChatProfileCard';
 import { ProfileView } from '../features/profile/ProfileView';
-import type { UserProfile } from '../types';
+import { useAppStore } from '../store/app-store';
+import { SubscriptionTier, UserState, type UserProfile } from '../types';
 
 /** Birth time and place are asked for in the matching profile editor only, never in the chat profile. */
 const render = (el: ReactElement) =>
@@ -71,10 +74,35 @@ describe('matching profile editor', () => {
     expect(html).not.toMatch(/data-track-[a-z-]+="[^"]*(08:30|Ludhiana|Asia\/Kolkata)/);
   });
 
-  it('the matching builder (no matching profile yet) shows the section empty', () => {
-    const html = render(<ProfileView user={me()} openMatchingBuilder />);
-    expect(html).toContain('Birth time and place');
-    expect(html).toMatch(/id="birth-time"[^>]*value=""/);
+  afterEach(() => {
+    cleanup();
+    useAppStore.setState({ userState: null });
+  });
+
+  it('the matching builder (no matching profile yet) shows the section empty for Infinity users', () => {
+    useAppStore.setState({
+      userState: {
+        userId: 'me',
+        state: UserState.AVAILABLE,
+        activeConnections: 0,
+        subscriptionTier: SubscriptionTier.INFINITY,
+        hooks: [],
+        effectiveCapacity: 1,
+        discoveryPaused: false,
+        matching: { status: 'OFF', generation: 0 },
+        selectionRequired: false,
+        matchingTabHidden: false,
+      },
+    });
+    const { container } = renderDom(
+      <MemoryRouter>
+        <ToastProvider>
+          <ProfileView user={me()} openMatchingBuilder />
+        </ToastProvider>
+      </MemoryRouter>
+    );
+    expect(container.innerHTML).toContain('Birth time and place');
+    expect((container.querySelector('#birth-time') as HTMLInputElement)?.value).toBe('');
   });
 
   it('a chat-only member who is not building a matching profile is not asked', () => {

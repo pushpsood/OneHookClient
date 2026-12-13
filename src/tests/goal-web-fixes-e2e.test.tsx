@@ -1,0 +1,609 @@
+// @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MotionGlobalConfig } from 'motion/react';
+import { MemoryRouter } from 'react-router-dom';
+import type { ReactNode } from 'react';
+import { MrOneHookPlan } from 'onehook-mr-onehook-client';
+import { ToastProvider } from '../components/common/Toast';
+import { AppContent } from '../app/AppContent';
+import { ChatView } from '../features/chat/ChatView';
+import { HookRequestsSheet } from '../features/chat/HookRequestsSheet';
+import { DiscoveryView } from '../features/discovery/DiscoveryView';
+import { ProfileView } from '../features/profile/ProfileView';
+import { SettingsView } from '../features/settings/SettingsView';
+import { useAppStore } from '../store/app-store';
+import { useArchiveStore, useChatActivityStore, useWalletStore } from '../store/archive-store';
+import { useMrOneHookProStore } from '../store/mr-onehook-pro-store';
+import { StateApi } from '../api/state';
+import { ProfileApi } from '../api/profile';
+import { IdentityApi } from '../api/identity';
+import { LivenessApi } from '../api/liveness';
+import { MatchingApi } from '../api/matching';
+import { PreferencesApi } from '../api/preferences';
+import { ChatApi, ChatMessagingApi } from '../api/chat';
+import { LiveLocationApi } from '../api/live-location';
+import { DistanceApi, PartnerRestrictionsApi, TraditionApi } from '../api/rest';
+import { mrOneHookClient } from '../api/external-sdk-clients';
+import * as cognitoMod from '../lib/cognito-auth';
+import { resetSessionEndedForTests } from '../lib/session-ended';
+import { ChatEncryptionManager, resetSharedEncryptionState } from '../lib/chat-encryption';
+import {
+  HookOrigin,
+  MatchingMode,
+  MatchingProfileStatus,
+  SubscriptionTier,
+  UserState,
+  type ChatProfile,
+  type DiscoveryCandidate,
+  type MatchingProfile,
+  type UserProfile,
+  type UserStateSnapshot,
+} from '../types';
+
+vi.mock('../hooks/use-app-notifications', () => ({ useAppNotifications: () => undefined }));
+vi.mock('../hooks/use-session-ended', () => ({ useSessionEnded: () => undefined }));
+vi.mock('../hooks/use-delivery-receipts', () => ({ useDeliveryReceipts: () => undefined }));
+vi.mock('../hooks/use-history-unlock', () => ({
+  useHistoryUnlock: () => ({ passkeyToUpdate: null, dismissPasskeyUpdate: () => {} }),
+}));
+vi.mock('../hooks/use-view-pass-refreshers', () => ({ useViewPassRefreshers: () => undefined }));
+vi.mock('../hooks/use-user-location', () => ({ useUserLocation: () => ({ coords: { lat: 19.07, lng: 72.87 } }) }));
+vi.mock('../app/CallProvider', () => ({
+  CallProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
+  useCall: () => ({ active: false, activeMatchId: null, startCall: vi.fn(), historyNonce: 0 }),
+}));
+vi.mock('../components/chat/KeyRecoveryResponder', () => ({ KeyRecoveryResponder: () => null }));
+vi.mock('../components/chat/PasskeyUpdatePrompt', () => ({ PasskeyUpdatePrompt: () => null }));
+vi.mock('../components/profile/FaceLivenessInner', () => ({ default: () => null }));
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const readSrc = (rel: string) => readFileSync(resolve(HERE, '..', rel), 'utf8');
+
+function installPolyfills() {
+  if (typeof window !== 'undefined' && typeof window.localStorage?.setItem !== 'function') {
+    const mem = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => mem.get(k) ?? null,
+      setItem: (k: string, v: string) => void mem.set(k, String(v)),
+      removeItem: (k: string) => void mem.delete(k),
+      clear: () => void mem.clear(),
+      key: (i: number) => Array.from(mem.keys())[i] ?? null,
+      get length() {
+        return mem.size;
+      },
+    };
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: storage });
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage });
+  }
+  if (typeof window !== 'undefined' && typeof window.matchMedia !== 'function') {
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: () => ({
+        matches: false,
+        media: '',
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      }),
+    });
+  }
+  if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};
+  if (typeof globalThis.ResizeObserver === 'undefined') {
+    globalThis.ResizeObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+  }
+  if (typeof globalThis.IntersectionObserver === 'undefined') {
+    globalThis.IntersectionObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof IntersectionObserver;
+  }
+  if (typeof globalThis.CSS === 'undefined') {
+    (globalThis as unknown as { CSS: { escape: (s: string) => string } }).CSS = {
+      escape: (s: string) => s,
+    };
+  } else if (typeof globalThis.CSS.escape !== 'function') {
+    globalThis.CSS.escape = (s: string) => s;
+  }
+}
+
+function makeChatProfile(): ChatProfile {
+  return {
+    userId: 'u1',
+    displayName: 'Asha',
+    birthDetails: { date: '1996-05-10' },
+    age: 29,
+    avatarKey: 'p1.jpg',
+  };
+}
+
+function makeMatchingProfile(): MatchingProfile {
+  return {
+    userId: 'u1',
+    status: MatchingProfileStatus.ACTIVE,
+    bio: 'Always up for coffee',
+    gender: 'FEMALE',
+    interestedIn: ['MALE'],
+    pictures: ['p1.jpg', 'p2.jpg', 'p3.jpg'],
+    prompts: [],
+    moderationStatus: 'APPROVED',
+  };
+}
+
+function makeUser(over: Partial<UserProfile> = {}): UserProfile {
+  return {
+    id: 'u1',
+    userId: 'u1',
+    name: 'Asha',
+    displayName: 'Asha',
+    photos: ['p1.jpg'],
+    pictures: ['p1.jpg'],
+    age: 29,
+    birthDetails: { date: '1996-05-10' },
+    birthDateOnFile: true,
+    bio: 'Architect & reader',
+    ...over,
+  };
+}
+
+function makeState(over: Partial<UserStateSnapshot> = {}): UserStateSnapshot {
+  return {
+    userId: 'u1',
+    state: UserState.AVAILABLE,
+    activeConnections: 0,
+    subscriptionTier: SubscriptionTier.MUST,
+    hooks: [],
+    effectiveCapacity: 1,
+    discoveryPaused: false,
+    matching: { status: MatchingMode.ON, generation: 1 },
+    selectionRequired: false,
+    matchingTabHidden: false,
+    ...over,
+  };
+}
+
+function wrap(node: ReactNode) {
+  return (
+    <MemoryRouter initialEntries={['/app']}>
+      <ToastProvider>{node}</ToastProvider>
+    </MemoryRouter>
+  );
+}
+
+describe('E2E Verification of all 4 user goals', () => {
+  beforeAll(() => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    MotionGlobalConfig.skipAnimations = true;
+    installPolyfills();
+  });
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    useArchiveStore.setState({ list: null, loading: false });
+    useWalletStore.setState({ wallet: null, loading: false, boosting: false });
+    useChatActivityStore.setState({ unreadMatchIds: new Set(), hasNewActivity: false });
+    useMrOneHookProStore.setState({
+      status: {
+        plan: MrOneHookPlan.FREE,
+        proVisible: true,
+        offers: [],
+        notices: [],
+        limits: { maxSessions: 1, maxMessagesPerDay: 10, maxAttachmentsPerMessage: 3, maxAttachmentBytes: 5_242_880 },
+      } as never,
+      availability: 'ready',
+    });
+
+    vi.spyOn(cognitoMod, 'getCognitoAuth').mockReturnValue({
+      getCurrentUser: vi.fn().mockResolvedValue({ username: 'u1', email: 'asha@onehook.club', sub: 'u1' }),
+      listWebAuthnCredentials: vi.fn().mockResolvedValue([]),
+      getUserDetails: vi.fn().mockResolvedValue({ attributes: { email: 'asha@onehook.club' }, isVerified: true }),
+      refreshAccessToken: vi.fn().mockResolvedValue(undefined),
+    } as never);
+
+    vi.spyOn(IdentityApi, 'getUser').mockResolvedValue({ userId: 'u1', email: 'asha@onehook.club' } as never);
+    vi.spyOn(IdentityApi, 'listMyInvites').mockResolvedValue({
+      invites: [],
+      allowance: { canGenerate: true, usesPerInvite: 1, validityDays: 14 },
+    } as never);
+    vi.spyOn(StateApi, 'getWallet').mockResolvedValue({
+      boosts: 1,
+      roses: 2,
+      archives: 0,
+      roseDailyLimit: 2,
+      products: [],
+    });
+    vi.spyOn(StateApi, 'listBlocks').mockResolvedValue([]);
+    vi.spyOn(StateApi, 'listIncomingRequests').mockResolvedValue({
+      requests: [{ requestId: 'req-1', fromUserId: 'sender-1', createdAt: 1_700_000_000, expiresAt: 1_700_600_000 }],
+    } as never);
+    vi.spyOn(StateApi, 'listOutgoingRequests').mockResolvedValue({ requests: [] });
+    vi.spyOn(StateApi, 'listArchives').mockResolvedValue({
+      archives: [],
+      allowance: { planIncluded: 1, planUsed: 0, purchased: 0, includedLeft: 1, includedPerRefill: 0 },
+    } as never);
+    vi.spyOn(TraditionApi, 'get').mockResolvedValue({ traditions: [] });
+    vi.spyOn(MatchingApi, 'pendingLikeCount').mockResolvedValue({ received: 1, sent: 0 });
+    vi.spyOn(MatchingApi, 'getReceivedLikes').mockResolvedValue({
+      likes: [{ fromUserId: 'liker-1', likedAt: 1_700_000_000, kind: 'LIKE', targetType: 'BIO' }] as never,
+      count: 1,
+    });
+    vi.spyOn(MatchingApi, 'rosesRemaining').mockResolvedValue({ remaining: 2, dailyLimit: 2, total: 2, walletRoses: 0 } as never);
+    vi.spyOn(MatchingApi, 'discover').mockResolvedValue({
+      candidates: [{ id: 'cand-1', userId: 'cand-1', name: 'Kabir', age: 30, pictures: ['k.jpg'], bio: 'Maker', interests: [] }],
+    } as never);
+    vi.spyOn(PreferencesApi, 'get').mockResolvedValue({
+      userId: 'u1',
+      maxDistanceKm: 40,
+      minAge: 24,
+      maxAge: 36,
+      hidePastHooks: false,
+      traditions: [],
+    } as never);
+    vi.spyOn(PreferencesApi, 'upsert').mockResolvedValue({} as never);
+    vi.spyOn(ProfileApi, 'getMine').mockResolvedValue({
+      chat: makeChatProfile(),
+      matching: makeMatchingProfile(),
+    } as never);
+    vi.spyOn(ProfileApi, 'getChat').mockResolvedValue({ userId: 'peer-1', displayName: 'Riya', age: 27 } as never);
+    vi.spyOn(ProfileApi, 'getMatching').mockImplementation(async (id: string) =>
+      id === 'cand-1'
+        ? ({ userId: 'cand-1', displayName: 'Kabir', age: 30, bio: 'Maker', pictures: ['k.jpg'] } as never)
+        : ({ userId: id, displayName: 'Mira', age: 28, bio: 'Painter', pictures: [] } as never)
+    );
+    vi.spyOn(DistanceApi, 'get').mockResolvedValue({ distanceKm: 3 } as never);
+    vi.spyOn(LivenessApi, 'getStatus').mockResolvedValue({ status: 'NONE' } as never);
+    vi.spyOn(ChatApi, 'getHistoryState').mockResolvedValue({ epoch: 1, hasRecovery: false } as never);
+    vi.spyOn(PartnerRestrictionsApi, 'get').mockResolvedValue({
+      screenshotBlock: false,
+      askMrOneHookAllowed: true,
+    } as never);
+    vi.spyOn(LiveLocationApi, 'getLiveLocations').mockResolvedValue([]);
+    vi.spyOn(LiveLocationApi, 'subscribe').mockImplementation(() => () => {});
+    vi.spyOn(ChatMessagingApi, 'getMessages').mockResolvedValue([]);
+    vi.spyOn(ChatMessagingApi, 'getStarredMessages').mockResolvedValue([]);
+    vi.spyOn(ChatMessagingApi, 'subscribeToNewMessages').mockReturnValue(() => {});
+    vi.spyOn(ChatMessagingApi, 'subscribeToStatusUpdates').mockReturnValue(() => {});
+    vi.spyOn(ChatMessagingApi, 'subscribeToDeletions').mockReturnValue(() => {});
+    vi.spyOn(ChatMessagingApi, 'subscribeToReactions').mockReturnValue(() => {});
+    vi.spyOn(ChatMessagingApi, 'subscribeToTyping').mockReturnValue(() => {});
+    vi.spyOn(ChatMessagingApi, 'subscribeToPresence').mockReturnValue(() => {});
+    vi.spyOn(ChatMessagingApi, 'subscribeToScreenshots').mockReturnValue(() => {});
+    vi.spyOn(ChatMessagingApi, 'updatePresence').mockResolvedValue(undefined);
+    vi.spyOn(ChatEncryptionManager.prototype, 'initialize').mockResolvedValue(undefined as never);
+    vi.spyOn(ChatEncryptionManager.prototype, 'ensureSession').mockResolvedValue(undefined as never);
+    vi.spyOn(mrOneHookClient, 'listChatSessions').mockResolvedValue({ sessions: [] } as never);
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    resetSharedEncryptionState();
+    resetSessionEndedForTests();
+    useAppStore.setState({ currentUser: null, userState: null });
+  });
+
+  it('Goal 1: MUST & SUPER users never see Discovery or fetch candidates, while Infinity sees Discovery, and MUST/SUPER retain Likes, Hook Requests & Archive Requests', async () => {
+    const discoverSpy = vi.spyOn(MatchingApi, 'discover');
+
+    for (const tier of [SubscriptionTier.MUST, SubscriptionTier.SUPER]) {
+      const state = makeState({
+        subscriptionTier: tier,
+        matching: { status: MatchingMode.ON, generation: 1 },
+        hooks: [{ matchId: 'match-1', peerId: 'peer-1', origin: HookOrigin.DISCOVERY, hookedAt: 1_700_000_000, suspended: false }],
+        activeConnections: 1,
+      });
+      vi.spyOn(StateApi, 'getUserState').mockResolvedValue(state);
+      useAppStore.setState({ userState: state, currentUser: makeUser() });
+
+      render(wrap(<AppContent />));
+
+      // Opens on Chat (never Discovery) and never fetches discovery candidates.
+      await screen.findByPlaceholderText('Encrypted message');
+      expect(discoverSpy).not.toHaveBeenCalled();
+
+      // Discovery nav item & Search are absent in both desktop sidebar and mobile bottom bar.
+      expect(screen.queryByRole('button', { name: 'Discover' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Home' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Reels' })).toBeNull();
+
+      // Likes nav is visible on web (desktop & mobile) and renders LikesYouView.
+      const likesButtons = screen.getAllByRole('button', { name: /^Likes/i });
+      expect(likesButtons.length).toBeGreaterThanOrEqual(2);
+      const likesSpy = vi.spyOn(MatchingApi, 'getReceivedLikes');
+      fireEvent.click(likesButtons[0]);
+      await screen.findByLabelText('Sort likes');
+      await waitFor(() => expect(likesSpy).toHaveBeenCalled());
+
+      // Hook requests & Archive requests remain reachable in Chat.
+      fireEvent.click(screen.getAllByRole('button', { name: 'Messages' })[0]);
+      const hookReqBtn = await screen.findByRole('button', { name: /Hook requests/i });
+      fireEvent.click(hookReqBtn);
+      expect(await screen.findByRole('dialog', { name: 'Requests' })).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Close requests' }));
+
+      fireEvent.click(screen.getByRole('button', { name: /Open conversation picker/i }));
+      const archivedBtn = await screen.findByRole('button', { name: /Archived chats/i });
+      fireEvent.click(archivedBtn);
+      expect(await screen.findByRole('dialog', { name: /Archived chats/i })).toBeTruthy();
+
+      cleanup();
+    }
+
+    // MUST/SUPER with matching OFF also never sees MATCHING_INTRO / Discovery.
+    const mustOffState = makeState({
+      subscriptionTier: SubscriptionTier.MUST,
+      matching: { status: MatchingMode.OFF, generation: 1 },
+      matchingTabHidden: false,
+    });
+    vi.spyOn(StateApi, 'getUserState').mockResolvedValue(mustOffState);
+    useAppStore.setState({ userState: mustOffState, currentUser: makeUser({ matchingStatus: undefined }) });
+    render(wrap(<AppContent />));
+    await screen.findByRole('button', { name: /Mr\.OneHook.*Open conversation picker/i });
+    expect(screen.queryByRole('button', { name: 'Discover' })).toBeNull();
+    expect(screen.queryByText(/Enable matching/i)).toBeNull();
+    expect(discoverSpy).not.toHaveBeenCalled();
+    cleanup();
+
+    // Infinity tier DOES see Discovery and fetches candidates.
+    const infinityState = makeState({
+      subscriptionTier: SubscriptionTier.INFINITY,
+      matching: { status: MatchingMode.ON, generation: 1 },
+    });
+    vi.spyOn(StateApi, 'getUserState').mockResolvedValue(infinityState);
+    useAppStore.setState({ userState: infinityState, currentUser: makeUser() });
+
+    render(wrap(<AppContent />));
+    await waitFor(() => expect(discoverSpy).toHaveBeenCalled());
+    expect(screen.getAllByRole('button', { name: 'Discover' }).length).toBeGreaterThan(0);
+    expect(await screen.findByText(/Kabir/i)).toBeTruthy();
+  });
+
+  it('Goal 1 defense-in-depth: direct DiscoveryView render gates SUPER/MUST behind Infinity upgrade notice', () => {
+    useAppStore.setState({ userState: makeState({ subscriptionTier: SubscriptionTier.MUST }) });
+    render(
+      wrap(
+        <DiscoveryView
+          candidates={[{ id: 'c1', userId: 'c1', name: 'Hidden', age: 29, pictures: [], interests: [] } as unknown as DiscoveryCandidate]}
+          loading={false}
+          error={null}
+          onRetry={() => {}}
+          onPass={async () => true}
+          onLike={async () => true}
+        />
+      )
+    );
+    expect(screen.queryByText('Hidden')).toBeNull();
+    expect(screen.getByText(/Discovery is exclusive to/i)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'View Likes' })).toBeTruthy();
+  });
+
+  it('Goal 2a: All opened dashboard modals/sheets (HookRequestsSheet, ConversationPickerModal, AddByUsernameModal, MatchPreferencesDialog, CommentComposer, Share sheets) use centered flex positioning', () => {
+    const { container } = render(
+      wrap(
+        <HookRequestsSheet
+          open
+          onClose={() => {}}
+          incoming={[]}
+          outgoing={[]}
+          loading={false}
+          onChanged={() => {}}
+          onAccepted={() => {}}
+          onBlock={() => {}}
+        />
+      )
+    );
+    const backdrop = container.querySelector('.fixed.inset-0');
+    expect(backdrop?.className).toContain('items-center');
+    expect(backdrop?.className).toContain('justify-center');
+    expect(backdrop?.className).not.toContain('items-start');
+    expect(backdrop?.className).not.toContain('pt-16');
+
+    for (const rel of [
+      'features/chat/HookRequestsSheet.tsx',
+      'features/discovery/MatchPreferencesDialog.tsx',
+      'features/discovery/CommentComposer.tsx',
+      'components/chat/LocationShareSheet.tsx',
+      'components/chat/ContactShareSheet.tsx',
+    ]) {
+      const src = readSrc(rel);
+      expect(src, rel).toContain('items-center justify-center');
+      expect(src, rel).not.toMatch(/flex (items-start|items-end sm:items-center) justify-center/);
+    }
+    const chatSrc = readSrc('features/chat/ChatView.tsx');
+    expect(chatSrc).not.toContain('flex items-start justify-center');
+    expect(chatSrc).not.toContain('md:pt-16');
+  });
+
+  it('Goal 2b E2E: Mr.OneHook chat hides Shield safety/block (no Choose wallpaper / How chat works inside safety); real Hook chat exposes Unhook, Report, Block, Report & block, and fixes Contact Info Report wiring', async () => {
+    const releaseSpy = vi.spyOn(StateApi, 'releaseHook').mockResolvedValue({} as never);
+    const blockSpy = vi.spyOn(StateApi, 'blockUser').mockResolvedValue({} as never);
+
+    useAppStore.setState({
+      userState: makeState({
+        subscriptionTier: SubscriptionTier.INFINITY,
+        matching: { status: MatchingMode.ON, generation: 1 },
+        hooks: [{ matchId: 'match-1', peerId: 'peer-1', origin: HookOrigin.DISCOVERY, hookedAt: 1_700_000_000, suspended: false }],
+        activeConnections: 1,
+      }),
+      currentUser: makeUser(),
+    });
+
+    // 1. Start on Mr.OneHook (activeMatchId=undefined): Shield Safety & block must NOT appear!
+    render(
+      wrap(
+        <ChatView
+          currentUser={makeUser()}
+          userState={useAppStore.getState().userState!}
+          activeMatchId={undefined}
+        />
+      )
+    );
+
+    await screen.findByPlaceholderText('Say something to Mr.OneHook…');
+    expect(screen.queryByRole('button', { name: /Safety and block options/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Safety and report options/i })).toBeNull();
+
+    // Info button opens About Mr.OneHook directly; Wallpaper lives cleanly inside Chat settings (gear icon).
+    fireEvent.click(screen.getByRole('button', { name: 'About Mr.OneHook' }));
+    expect(await screen.findByText(/friendly AI companion/i)).toBeTruthy();
+    fireEvent.click(document.querySelector('button[data-track-id="chat.profile_open"][data-track-action="dismiss"]')!);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Chat settings' }));
+    const openWallpaper = await screen.findByRole('button', { name: 'Choose wallpaper' });
+    fireEvent.click(openWallpaper);
+    expect(await screen.findByRole('heading', { name: 'Choose wallpaper' })).toBeTruthy();
+    fireEvent.click(document.querySelector('button[data-track-id="chat.wallpaper_open"][data-track-action="dismiss"]')!);
+
+    // 2. Switch to real Hook chat -> Shield ("Safety & block") appears with ONLY View profile, Contact info, Unhook, Report, Block, Report & block.
+    fireEvent.click(screen.getByRole('button', { name: /Open conversation picker/i }));
+    fireEvent.click(await screen.findByText('Riya'));
+    await screen.findByPlaceholderText('Encrypted message');
+
+    const shieldBtn = screen.getByRole('button', { name: /Safety and block options/i });
+    fireEvent.click(shieldBtn);
+    expect(screen.getByRole('menuitem', { name: 'View profile' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Contact info & media' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Unhook' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Report' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Block' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Report & block' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'Choose wallpaper' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'How OneHook chat works' })).toBeNull();
+
+    // Test Unhook flow -> opens LetHookGoDialog ("Let Riya go?") -> confirm Delete chat permanently calls StateApi.releaseHook.
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Unhook' }));
+    expect(await screen.findByText(/Let Riya go\?/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete chat permanently' }));
+    await waitFor(() => expect(releaseSpy).toHaveBeenCalledWith('match-1', expect.anything()));
+
+    // Re-open Riya's conversation (since hook array prop keeps match-1 until store refreshes) to test Report & block + Block + Contact info Report!
+    fireEvent.click(screen.getByRole('button', { name: /Open conversation picker/i }));
+    fireEvent.click(await screen.findByText('Riya'));
+
+    // Test Report & block flow -> defaults "Also block" checkbox to checked.
+    fireEvent.click(screen.getByRole('button', { name: /Safety and block options/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Report & block' }));
+    expect(await screen.findByText('What happened?')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Harassment/i }));
+    const alsoBlockCheckbox = (await screen.findByRole('checkbox', { name: /Also block this person/i })) as HTMLInputElement;
+    expect(alsoBlockCheckbox.checked).toBe(true);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!);
+
+    // Test Report (without Report & block) -> "Also block" starts unchecked even for severe category if explicitly started from Report.
+    fireEvent.click(screen.getByRole('button', { name: /Safety and block options/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Report' }));
+    await screen.findByText('What happened?');
+    fireEvent.click(screen.getByRole('button', { name: /Harassment/i }));
+    const reportOnlyBox = (await screen.findByRole('checkbox', { name: /Also block this person/i })) as HTMLInputElement;
+    expect(reportOnlyBox.checked).toBe(false);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!);
+
+    // Test Contact Info Modal's "Report" button ACTUALLY opens ReportFlowDialog (never View Profile!).
+    fireEvent.click(screen.getByRole('button', { name: 'Contact info' }));
+    await screen.findByRole('dialog', { name: /Contact info for Riya/i });
+    fireEvent.click(screen.getByRole('button', { name: 'Report' }));
+    expect(await screen.findByText('What happened?')).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!);
+
+    // Test Block flow -> ReportBlockModal -> confirms StateApi.blockUser.
+    fireEvent.click(screen.getByRole('button', { name: /Safety and block options/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Block' }));
+    const blockDialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(blockDialog).getByRole('button', { name: 'Block' }));
+    await waitFor(() => expect(blockSpy).toHaveBeenCalledWith('peer-1', expect.anything()));
+  });
+
+  it('Goal 3: Profile omits all match preferences while Discovery opens MatchPreferencesDialog centered', async () => {
+    useAppStore.setState({
+      userState: makeState({ subscriptionTier: SubscriptionTier.INFINITY }),
+      currentUser: makeUser({ matchingStatus: 'ACTIVE' }),
+    });
+
+    render(wrap(<ProfileView user={makeUser({ matchingStatus: 'ACTIVE' })} />));
+
+    // Match preferences completely removed from Profile.
+    expect(screen.queryByText(/Distance \(km\)/i)).toBeNull();
+    expect(screen.queryByText(/Min Age/i)).toBeNull();
+    expect(screen.queryByText(/Max Age/i)).toBeNull();
+    expect(screen.queryByTestId('hide-past-hooks')).toBeNull();
+    expect(screen.queryByTestId('hide-past-hooks-locked')).toBeNull();
+    expect(screen.queryByText(/Lifestyle & Match Settings/i)).toBeNull();
+    expect(screen.getByText('Lifestyle & Interests')).toBeTruthy();
+
+    cleanup();
+
+    // Discovery hosts centered MatchPreferencesDialog when clicking the preferences button.
+    render(
+      wrap(
+        <DiscoveryView
+          candidates={[{ id: 'c1', userId: 'c1', name: 'Kabir', age: 30, pictures: [], interests: [] } as unknown as DiscoveryCandidate]}
+          loading={false}
+          error={null}
+          currentUser={makeUser()}
+          onRetry={() => {}}
+          onPass={async () => true}
+          onLike={async () => true}
+        />
+      )
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Discovery preferences' }));
+    expect(await screen.findByRole('dialog', { name: 'Match Preferences' })).toBeTruthy();
+    expect(await screen.findByText(/Distance \(km\)/i)).toBeTruthy();
+    await screen.findByDisplayValue('40');
+    expect(screen.getByTestId('hide-past-hooks')).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save preferences' }));
+    });
+    await waitFor(() =>
+      expect(PreferencesApi.upsert).toHaveBeenCalledWith(
+        'u1',
+        expect.objectContaining({
+          maxDistanceKm: 40,
+          minAge: 24,
+          maxAge: 36,
+        })
+      )
+    );
+  });
+
+  it('Goal 4: Settings renders a top section selector separating General, Account, and Mr.OneHook instead of stacked sections', () => {
+    useAppStore.setState({ userState: makeState({ subscriptionTier: SubscriptionTier.INFINITY }) });
+    render(wrap(<SettingsView user={makeUser()} onLogout={() => {}} onOpenMrOneHookChat={() => {}} />));
+
+    const tablist = screen.getByRole('tablist', { name: 'Settings sections' });
+    const tabs = tablist.querySelectorAll('[role="tab"]');
+    expect(Array.from(tabs).map((t) => t.textContent?.trim())).toEqual(['General', 'Account', 'Mr.OneHook']);
+
+    // Initially only General panel is shown.
+    expect(screen.getByRole('tabpanel')).toBeTruthy();
+    expect(screen.getByText('Display & Appearance')).toBeTruthy();
+    expect(screen.getByText('Invite a friend')).toBeTruthy();
+    expect(screen.queryByText('Membership')).toBeNull();
+    expect(screen.queryByText('Personalization')).toBeNull();
+
+    // Select Account -> shows Account panel only.
+    fireEvent.click(screen.getByRole('tab', { name: 'Account' }));
+    expect(screen.getByText('Membership')).toBeTruthy();
+    expect(screen.getByText('Account recovery')).toBeTruthy();
+    expect(screen.queryByText('Display & Appearance')).toBeNull();
+    expect(screen.queryByText('Personalization')).toBeNull();
+
+    // Select Mr.OneHook -> shows Mr.OneHook panel only.
+    fireEvent.click(screen.getByRole('tab', { name: 'Mr.OneHook' }));
+    expect(screen.getByText('Personalization')).toBeTruthy();
+    expect(screen.queryByText('Display & Appearance')).toBeNull();
+    expect(screen.queryByText('Membership')).toBeNull();
+  });
+});

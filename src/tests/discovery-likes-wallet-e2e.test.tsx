@@ -66,7 +66,7 @@ function makeState(over: Partial<UserStateSnapshot> = {}): UserStateSnapshot {
     userId: 'u1',
     state: UserState.AVAILABLE,
     activeConnections: 0,
-    subscriptionTier: SubscriptionTier.SUPER,
+    subscriptionTier: SubscriptionTier.INFINITY,
     effectiveCapacity: 1,
     selectionRequired: false,
     discoveryPaused: false,

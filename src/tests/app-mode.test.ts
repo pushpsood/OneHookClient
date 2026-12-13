@@ -1,29 +1,37 @@
 import { describe, it, expect } from 'vitest';
+import { SubscriptionTier } from '../types';
 import {
   appTabsFor,
   canDiscover,
   defaultTabFor,
   dropHookPartners,
   freeSlots,
+  hasDiscoveryAccess,
   isMatchingOn,
   resolveTab,
   showsMatchingTab,
 } from '../lib/app-mode';
 
-const mode = (status: 'OFF' | 'ON' | 'ERASING') => ({ matching: { status, generation: 1 } });
+const mode = (
+  status: 'OFF' | 'ON' | 'ERASING',
+  subscriptionTier: SubscriptionTier = SubscriptionTier.INFINITY
+) => ({
+  matching: { status, generation: 1 },
+  subscriptionTier,
+});
 
-describe('shell by matching mode (docs/chat-only-profiles.md §12)', () => {
-  it('a chat-only member (OFF) gets Matching intro, Chat, Profile and Settings, and opens on Chat', () => {
+describe('shell by matching mode & tier (Infinity-only matching/discovery on web)', () => {
+  it('an Infinity chat-only member (OFF) gets Matching intro, Chat, Profile and Settings, and opens on Chat', () => {
     expect(appTabsFor(mode('OFF'))).toEqual(['MATCHING_INTRO', 'MATCHES', 'PROFILE', 'SETTINGS']);
     expect(defaultTabFor(mode('OFF'))).toBe('MATCHES');
   });
 
-  it('ERASING keeps the Matching intro tab (Turn on is disabled there until erasing ends)', () => {
+  it('ERASING keeps the Matching intro tab for Infinity (Turn on is disabled there until erasing ends)', () => {
     expect(appTabsFor(mode('ERASING'))).toEqual(['MATCHING_INTRO', 'MATCHES', 'PROFILE', 'SETTINGS']);
     expect(defaultTabFor(mode('ERASING'))).toBe('MATCHES');
   });
 
-  it('the Matching intro tab disappears once matching is ON', () => {
+  it('the Matching intro tab disappears once matching is ON for Infinity', () => {
     expect(appTabsFor(mode('ON'))).not.toContain('MATCHING_INTRO');
     expect(resolveTab('MATCHING_INTRO', mode('ON'))).toBe('DISCOVERY');
     expect(resolveTab('MATCHING_INTRO', mode('OFF'))).toBe('MATCHING_INTRO');
@@ -35,13 +43,25 @@ describe('shell by matching mode (docs/chat-only-profiles.md §12)', () => {
     expect(isMatchingOn(mode('ERASING'))).toBe(false);
   });
 
-  it('matching ON adds Discover and Likes, and opens on Discover', () => {
+  it('matching ON adds Discover and Likes, and opens on Discover for Infinity only', () => {
     expect(appTabsFor(mode('ON'))).toEqual(['DISCOVERY', 'LIKES', 'MATCHES', 'PROFILE', 'SETTINGS']);
     expect(defaultTabFor(mode('ON'))).toBe('DISCOVERY');
   });
 
-  it('an unknown state fails closed to the chat-only shell', () => {
-    expect(appTabsFor(null)).toEqual(['MATCHING_INTRO', 'MATCHES', 'PROFILE', 'SETTINGS']);
+  it('MUST and SUPER users never get Discovery or Matching intro on web, even with matching ON (Likes remains visible)', () => {
+    for (const tier of [SubscriptionTier.MUST, SubscriptionTier.SUPER]) {
+      expect(hasDiscoveryAccess({ subscriptionTier: tier })).toBe(false);
+      expect(appTabsFor(mode('ON', tier))).toEqual(['LIKES', 'MATCHES', 'PROFILE', 'SETTINGS']);
+      expect(appTabsFor(mode('ON', tier))).not.toContain('DISCOVERY');
+      expect(defaultTabFor(mode('ON', tier))).toBe('MATCHES');
+      expect(resolveTab('DISCOVERY', mode('ON', tier))).toBe('MATCHES');
+      expect(appTabsFor(mode('OFF', tier))).toEqual(['MATCHES', 'PROFILE', 'SETTINGS']);
+    }
+    expect(hasDiscoveryAccess({ subscriptionTier: SubscriptionTier.INFINITY })).toBe(true);
+  });
+
+  it('an unknown state fails closed to the chat-only shell without Discovery', () => {
+    expect(appTabsFor(null)).toEqual(['MATCHES', 'PROFILE', 'SETTINGS']);
     expect(isMatchingOn(undefined)).toBe(false);
   });
 
@@ -79,14 +99,21 @@ describe('shell by matching mode (docs/chat-only-profiles.md §12)', () => {
 });
 
 describe('canDiscover', () => {
-  const s = (status: 'OFF' | 'ON' | 'ERASING', discoveryPaused = false, selectionRequired = false) => ({
-    ...mode(status),
+  const s = (
+    status: 'OFF' | 'ON' | 'ERASING',
+    discoveryPaused = false,
+    selectionRequired = false,
+    subscriptionTier: SubscriptionTier = SubscriptionTier.INFINITY
+  ) => ({
+    ...mode(status, subscriptionTier),
     discoveryPaused,
     selectionRequired,
   });
 
-  it('needs matching ON, a free slot and no pending downgrade choice', () => {
+  it('needs matching ON, Infinity tier, a free slot and no pending downgrade choice', () => {
     expect(canDiscover(s('ON'))).toBe(true);
+    expect(canDiscover(s('ON', false, false, SubscriptionTier.MUST))).toBe(false);
+    expect(canDiscover(s('ON', false, false, SubscriptionTier.SUPER))).toBe(false);
     expect(canDiscover(s('ON', true))).toBe(false);
     expect(canDiscover(s('ON', false, true))).toBe(false);
     expect(canDiscover(s('OFF'))).toBe(false);

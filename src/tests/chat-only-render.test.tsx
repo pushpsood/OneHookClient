@@ -132,20 +132,39 @@ describe('KeepHooksChooser', () => {
 });
 
 describe('MatchingSettingsCard', () => {
-  it('matching off, no draft: "Turn on matching" builds the matching profile first', () => {
+  it('matching off, no draft (Infinity): "Turn on matching" builds the matching profile first', () => {
     const html = render(
-      <MatchingSettingsCard user={me()} userState={state()} onChanged={() => undefined} onOpenMatchingProfile={() => undefined} />
+      <MatchingSettingsCard
+        user={me()}
+        userState={state({ subscriptionTier: SubscriptionTier.INFINITY })}
+        onChanged={() => undefined}
+        onOpenMatchingProfile={() => undefined}
+      />
     );
     expect(html).toContain('Matching is off');
     expect(html).toMatch(/data-track-id="settings.matching_profile_open"[^>]*>Turn on matching/);
     expect(html).not.toContain('settings.matching_disable');
   });
 
-  it('matching off with a draft: shows the expiry notice and enables directly', () => {
+  it('matching off (MUST tier): gates Discovery/matching behind Infinity upgrade instead of enabling', () => {
+    const html = render(
+      <MatchingSettingsCard
+        user={me()}
+        userState={state({ subscriptionTier: SubscriptionTier.MUST })}
+        onChanged={() => undefined}
+        onOpenMatchingProfile={() => undefined}
+      />
+    );
+    expect(html).not.toContain('settings.matching_profile_open');
+    expect(html).not.toContain('settings.matching_enable');
+    expect(html).toContain('data-track-id="profile.upgrade_open"');
+  });
+
+  it('matching off with a draft (Infinity): shows the expiry notice and enables directly', () => {
     const html = render(
       <MatchingSettingsCard
         user={me({ matchingStatus: 'DRAFT', draftExpiresAt: 1769600000 })}
-        userState={state()}
+        userState={state({ subscriptionTier: SubscriptionTier.INFINITY })}
         onChanged={() => undefined}
         onOpenMatchingProfile={() => undefined}
       />

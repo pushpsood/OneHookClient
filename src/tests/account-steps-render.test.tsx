@@ -4,6 +4,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import type { ReactElement } from 'react';
+import { SubscriptionTier } from '../types';
 
 // Server rendering runs no effects, so nothing here reaches the network.
 vi.mock('../api/sdk-client', () => ({ sdkClient: {} }));
@@ -23,7 +24,10 @@ const render = (el: ReactElement) =>
     </MemoryRouter>
   );
 
-const mode = (status: 'OFF' | 'ON' | 'ERASING') => ({ matching: { status, generation: 1 } });
+const mode = (status: 'OFF' | 'ON' | 'ERASING', tier: SubscriptionTier = SubscriptionTier.INFINITY) => ({
+  matching: { status, generation: 1 },
+  subscriptionTier: tier,
+});
 const noop = () => undefined;
 
 /** The `data-track-id` (and value) of every tracked element, in document order. */

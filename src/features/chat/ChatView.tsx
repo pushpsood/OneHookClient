@@ -32,6 +32,9 @@ import {
   Trash2,
   UserMinus,
   HelpCircle,
+  Flag,
+  Ban,
+  ShieldAlert,
 } from 'lucide-react';
 import type { BlockReason } from 'onehook-api-client';
 import type { ChatMessageDTO, ChatMessageView, Hook, UserProfile, UserStateSnapshot } from '../../types';
@@ -364,6 +367,7 @@ export function ChatView({
   // (where the decrypted messages live, for the optional evidence share); profile-sourced reports
   // render here without evidence.
   const [chatReportOpen, setChatReportOpen] = useState(false);
+  const [reportAlsoBlock, setReportAlsoBlock] = useState<boolean | undefined>(undefined);
   const [profileReportOpen, setProfileReportOpen] = useState(false);
 
   // Hook requests (State): the badge and the sheet share one read.
@@ -470,6 +474,9 @@ export function ChatView({
   const selectConversation = (next: Selection) => {
     setSelection(next);
     setPickerOpen(false);
+    setShieldOpen(false);
+    setContactInfoOpen(false);
+    setProfileOpen(false);
     onSelectMatch?.(next === MR_ONEHOOK ? null : next);
   };
 
@@ -492,6 +499,12 @@ export function ChatView({
     const remaining = matches.filter((m) => m.matchId !== matchId);
     const next: Selection = remaining[0]?.matchId ?? MR_ONEHOOK;
     setSelection(next);
+    setShieldOpen(false);
+    setContactInfoOpen(false);
+    setProfileOpen(false);
+    setChatReportOpen(false);
+    setProfileReportOpen(false);
+    setLetGoTarget(null);
     onSelectMatch?.(next === MR_ONEHOOK ? null : next);
   };
 
@@ -586,6 +599,240 @@ export function ChatView({
   // Position of the active conversation within the picker list (for CHAT_CONVERSATION_SWITCH index).
   const selectionIndex = pickerRows.findIndex((r) => r.id === selection);
 
+  const pickerTrigger = (tooltipAlign: 'center' | 'left', nameMaxClass = '') => (
+    <div className="relative group/picker flex items-center">
+      <button
+        type="button"
+        onClick={() => setPickerOpen(true)}
+        className="h-9 px-2.5 flex items-center gap-2 min-w-0 group cursor-pointer rounded-xl hover:bg-surface-hover text-text transition-colors"
+        title={avatarLabel}
+        aria-label={avatarLabel}
+        aria-haspopup="dialog"
+        {...trackProps(UiElement.CHAT_CONVERSATION_SWITCHER_OPEN)}
+      >
+        <span className="block w-6 h-6 rounded-full overflow-hidden border border-border group-hover:ring-2 group-hover:ring-accent/30 transition-all bg-surface shrink-0">
+          {isMrOneHook ? (
+            <span className="w-full h-full flex items-center justify-center bg-gradient-to-br from-rose-100 to-white dark:from-neutral-800 dark:to-neutral-900 ring-1 ring-accent/20">
+              <Mascot mood="Happy" className="w-5 h-5" />
+            </span>
+          ) : (
+            <MediaImage
+              src={peerPhoto}
+              alt=""
+              aria-hidden="true"
+              className="w-full h-full object-cover"
+            />
+          )}
+        </span>
+        <div className="flex items-center gap-1 min-w-0">
+          <span className={`text-sm font-semibold truncate text-text ${nameMaxClass}`}>
+            {isMrOneHook ? 'Mr.OneHook' : peerName}
+          </span>
+          <ChevronDown className={`${ICON_SECTION.header.caret} text-text/70`} />
+        </div>
+      </button>
+      <div
+        className={`pointer-events-none absolute ${
+          tooltipAlign === 'center' ? 'left-1/2 -translate-x-1/2' : 'left-0'
+        } top-full mt-1.5 px-2 py-0.5 bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 text-[11px] font-medium rounded-md whitespace-nowrap opacity-0 group-hover/picker:opacity-100 transition-all duration-150 shadow-md z-50`}
+      >
+        Switch conversation
+      </div>
+    </div>
+  );
+
+  const renderHeaderActions = (inPortal: boolean) => {
+    const tooltipPos = inPortal ? 'left-1/2 -translate-x-1/2' : 'right-0';
+    return (
+      <div className="flex items-center gap-0.5 sm:gap-1">
+        {isMrOneHook ? (
+          <div className="relative group/about flex items-center">
+            <button
+              type="button"
+              onClick={() => setProfileOpen(true)}
+              className="w-9 h-9 flex items-center justify-center rounded-xl text-text hover:bg-surface-hover transition-colors cursor-pointer"
+              title="About Mr.OneHook"
+              aria-label="About Mr.OneHook"
+              {...trackProps(UiElement.CHAT_PROFILE_OPEN)}
+            >
+              <Info className={ICON_SECTION.header.icon} />
+            </button>
+            <div className={`pointer-events-none absolute ${tooltipPos} top-full mt-1.5 px-2 py-0.5 bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 text-[11px] font-medium rounded-md whitespace-nowrap opacity-0 group-hover/about:opacity-100 transition-all duration-150 shadow-md z-50`}>
+              About Mr.OneHook
+            </div>
+          </div>
+        ) : activeMatch ? (
+          <div className="relative group/shield flex items-center">
+            <button
+              type="button"
+              onClick={() => setShieldOpen((v) => !v)}
+              className="w-9 h-9 flex items-center justify-center rounded-xl text-text hover:bg-surface-hover transition-colors cursor-pointer"
+              title="Safety & block"
+              aria-haspopup="menu"
+              aria-expanded={shieldOpen}
+              aria-label="Safety and block options"
+              {...trackProps(UiElement.CHAT_SAFETY_MENU_OPEN)}
+            >
+              <Shield className={ICON_SECTION.header.icon} />
+            </button>
+            {!shieldOpen && (
+              <div className={`pointer-events-none absolute ${tooltipPos} top-full mt-1.5 px-2 py-0.5 bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 text-[11px] font-medium rounded-md whitespace-nowrap opacity-0 group-hover/shield:opacity-100 transition-all duration-150 shadow-md z-50`}>
+                Safety &amp; block
+              </div>
+            )}
+            <AnimatePresence>
+              {shieldOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-40"
+                    onClick={() => setShieldOpen(false)}
+                    data-track-exempt="backdrop: click-away that closes the shield menu."
+                  />
+                  <motion.div
+                    initial={{ opacity: 0, y: -4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -4 }}
+                    role="menu"
+                    className="absolute right-0 top-full mt-2 w-56 bg-surface-card border border-border rounded-xl shadow-xl z-50 py-1.5 overflow-hidden"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShieldOpen(false);
+                        setProfileOpen(true);
+                      }}
+                      className="w-full text-left px-4 py-2.5 text-sm hover:bg-surface-hover transition-colors text-text flex items-center gap-2.5 cursor-pointer"
+                      {...trackProps(UiElement.CHAT_PROFILE_OPEN)}
+                    >
+                      <Info className={ICON_SECTION.section.actionIcon} />
+                      View profile
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShieldOpen(false);
+                        setContactInfoOpen(true);
+                      }}
+                      // TODO(telemetry-parity): switch to UiElement.CHAT_CONTACT_INFO_OPEN once enabled on web.
+                      data-track-exempt="disabled: pending telemetry web parity enablement for chat.contact_info_open"
+                      className="w-full text-left px-4 py-2.5 text-sm hover:bg-surface-hover transition-colors text-text flex items-center gap-2.5 cursor-pointer"
+                    >
+                      <Star className={ICON_SECTION.section.actionIcon} />
+                      Contact info &amp; media
+                    </button>
+                    <div className="my-1 border-t border-border" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShieldOpen(false);
+                        if (activeMatch) setLetGoTarget({ matchId: activeMatch.matchId, peerName });
+                      }}
+                      // TODO(telemetry-parity): switch to UiElement.CHAT_UNMATCH once enabled on web.
+                      data-track-exempt="disabled: pending telemetry web parity enablement for chat.unmatch"
+                      className="w-full text-left px-4 py-2.5 text-sm hover:bg-surface-hover transition-colors text-text flex items-center gap-2.5 cursor-pointer"
+                    >
+                      <UserMinus className={ICON_SECTION.section.actionIcon} />
+                      Unhook
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={reporting}
+                      onClick={() => {
+                        setShieldOpen(false);
+                        setReportAlsoBlock(false);
+                        setChatReportOpen(true);
+                      }}
+                      className="w-full text-left px-4 py-2.5 text-sm hover:bg-surface-hover transition-colors text-amber-600 dark:text-amber-400 flex items-center gap-2.5 disabled:opacity-40 cursor-pointer"
+                      {...trackProps(UiElement.CHAT_REPORT_OPEN)}
+                    >
+                      <Flag className={ICON_SECTION.section.actionIcon} />
+                      Report
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={reporting}
+                      onClick={() => {
+                        setShieldOpen(false);
+                        openBlockForActive();
+                      }}
+                      className="w-full text-left px-4 py-2.5 text-sm hover:bg-surface-hover transition-colors text-red-500 flex items-center gap-2.5 disabled:opacity-40 cursor-pointer"
+                      {...trackProps(UiElement.CHAT_BLOCK_OPEN)}
+                    >
+                      <Ban className={ICON_SECTION.section.actionIcon} />
+                      Block
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={reporting}
+                      onClick={() => {
+                        setShieldOpen(false);
+                        setReportAlsoBlock(true);
+                        setChatReportOpen(true);
+                      }}
+                      data-track-exempt="duplicate: opens the report flow with blocking enabled via chat.report_open"
+                      className="w-full text-left px-4 py-2.5 text-sm hover:bg-surface-hover transition-colors text-red-600 dark:text-red-400 font-medium flex items-center gap-2.5 disabled:opacity-40 cursor-pointer"
+                    >
+                      <ShieldAlert className={ICON_SECTION.section.actionIcon} />
+                      Report &amp; block
+                    </button>
+                  </motion.div>
+                </>
+              )}
+            </AnimatePresence>
+          </div>
+        ) : null}
+
+        {/* Chat settings (gear) */}
+        <div className="relative group/settings flex items-center">
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            className="w-9 h-9 flex items-center justify-center rounded-xl text-text hover:bg-surface-hover transition-colors cursor-pointer"
+            title="Chat settings"
+            aria-label="Chat settings"
+            {...trackProps(UiElement.CHAT_SETTINGS_OPEN)}
+          >
+            <Settings className={ICON_SECTION.header.icon} />
+          </button>
+          <div className={`pointer-events-none absolute ${tooltipPos} top-full mt-1.5 px-2 py-0.5 bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 text-[11px] font-medium rounded-md whitespace-nowrap opacity-0 group-hover/settings:opacity-100 transition-all duration-150 shadow-md z-50`}>
+            Chat settings
+          </div>
+        </div>
+
+        {/* Hook requests (received + sent) */}
+        <RequestsButton
+          count={pendingIncoming}
+          unlocked={unlockedIncoming}
+          onOpen={() => setRequestsOpen(true)}
+          tooltip={inPortal ? 'center' : 'right'}
+        />
+
+        {/* Add by username */}
+        <div className="relative group/add flex items-center">
+          <button
+            type="button"
+            onClick={() => setAddOpen(true)}
+            className="w-9 h-9 flex items-center justify-center rounded-xl text-text hover:bg-surface-hover transition-colors cursor-pointer"
+            title="Add by username"
+            aria-label="Add someone by username"
+            {...trackProps(UiElement.CHAT_ADD_HOOK_OPEN)}
+          >
+            <Plus className={ICON_SECTION.header.icon} />
+          </button>
+          <div className={`pointer-events-none absolute ${tooltipPos} top-full mt-1.5 px-2 py-0.5 bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 text-[11px] font-medium rounded-md whitespace-nowrap opacity-0 group-hover/add:opacity-100 transition-all duration-150 shadow-md z-50`}>
+            Add by username
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <motion.div
       initial={{ opacity: 0 }}
@@ -597,213 +844,9 @@ export function ChatView({
       {portalNode ? (
         createPortal(
           <div className="flex items-center gap-1.5 sm:gap-2">
-            {/* Conversation avatar + name */}
-            <div className="relative group/picker flex items-center">
-              <button
-                type="button"
-                onClick={() => setPickerOpen(true)}
-                className="h-9 px-2.5 flex items-center gap-2 min-w-0 group cursor-pointer rounded-xl hover:bg-surface-hover text-text transition-colors"
-                title={avatarLabel}
-                aria-label={avatarLabel}
-                aria-haspopup="dialog"
-                {...trackProps(UiElement.CHAT_CONVERSATION_SWITCHER_OPEN)}
-              >
-                <span className="block w-6 h-6 rounded-full overflow-hidden border border-border group-hover:ring-2 group-hover:ring-accent/30 transition-all bg-surface shrink-0">
-                  {isMrOneHook ? (
-                    <span className="w-full h-full flex items-center justify-center bg-gradient-to-br from-rose-100 to-white dark:from-neutral-800 dark:to-neutral-900 ring-1 ring-accent/20">
-                      <Mascot mood="Happy" className="w-5 h-5" />
-                    </span>
-                  ) : (
-                    <MediaImage
-                      src={peerPhoto}
-                      alt=""
-                      aria-hidden="true"
-                      className="w-full h-full object-cover"
-                    />
-                  )}
-                </span>
-                <div className="flex items-center gap-1 min-w-0">
-                  <span className="text-sm font-semibold truncate text-text max-w-[80px] xs:max-w-[120px] sm:max-w-[160px]">
-                    {isMrOneHook ? 'Mr.OneHook' : peerName}
-                  </span>
-                  <ChevronDown className={`${ICON_SECTION.header.caret} text-text/70`} />
-                </div>
-              </button>
-              <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-full mt-1.5 px-2 py-0.5 bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 text-[11px] font-medium rounded-md whitespace-nowrap opacity-0 group-hover/picker:opacity-100 transition-all duration-150 shadow-md z-50">
-                Switch conversation
-              </div>
-            </div>
-
+            {pickerTrigger('center', 'max-w-[80px] xs:max-w-[120px] sm:max-w-[160px]')}
             <div className="h-4 w-[1px] bg-border/60 mx-0.5 hidden xs:block" />
-
-            <div className="flex items-center gap-0.5 sm:gap-1">
-              {/* Shield / safety menu */}
-              <div className="relative group/shield flex items-center">
-                <button
-                  type="button"
-                  onClick={() => setShieldOpen((v) => !v)}
-                  className="w-9 h-9 flex items-center justify-center rounded-xl text-text hover:bg-surface-hover transition-colors cursor-pointer"
-                  title="Safety & report"
-                  aria-haspopup="menu"
-                  aria-expanded={shieldOpen}
-                  aria-label="Safety and report options"
-                  {...trackProps(UiElement.CHAT_SAFETY_MENU_OPEN)}
-                >
-                  <Shield className={ICON_SECTION.header.icon} />
-                </button>
-                {!shieldOpen && (
-                  <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-full mt-1.5 px-2 py-0.5 bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 text-[11px] font-medium rounded-md whitespace-nowrap opacity-0 group-hover/shield:opacity-100 transition-all duration-150 shadow-md z-50">
-                    Safety &amp; report
-                  </div>
-                )}
-                <AnimatePresence>
-                  {shieldOpen && (
-                    <>
-                      <div className="fixed inset-0 z-40" onClick={() => setShieldOpen(false)} data-track-exempt="backdrop: click-away that closes the shield menu." />
-                      <motion.div
-                        initial={{ opacity: 0, y: -4 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -4 }}
-                        role="menu"
-                        className="absolute right-0 mt-2 w-52 bg-surface-card border border-border rounded-xl shadow-xl z-50 py-1 overflow-hidden"
-                      >
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setShieldOpen(false);
-                            setProfileOpen(true);
-                          }}
-                          className="w-full text-left px-4 py-2.5 text-sm hover:bg-surface-hover transition-colors text-text cursor-pointer"
-                          {...trackProps(UiElement.CHAT_PROFILE_OPEN)}
-                        >
-                          {isMrOneHook ? 'About Mr.OneHook' : 'View profile'}
-                        </button>
-                        {!isMrOneHook && (
-                          <>
-                            <button
-                              type="button"
-                              role="menuitem"
-                              onClick={() => {
-                                setShieldOpen(false);
-                                setContactInfoOpen(true);
-                              }}
-                              // TODO(telemetry-parity): switch to UiElement.CHAT_CONTACT_INFO_OPEN once enabled on web.
-                              data-track-exempt="disabled: pending telemetry web parity enablement for chat.contact_info_open"
-                              className="w-full text-left px-4 py-2.5 text-sm hover:bg-surface-hover transition-colors text-text cursor-pointer"
-                            >
-                              Contact info &amp; media
-                            </button>
-                            <button
-                              type="button"
-                              role="menuitem"
-                              onClick={() => {
-                                setShieldOpen(false);
-                                if (activeMatch) setLetGoTarget({ matchId: activeMatch.matchId, peerName });
-                              }}
-                              // TODO(telemetry-parity): switch to UiElement.CHAT_UNMATCH once enabled on web.
-                              data-track-exempt="disabled: pending telemetry web parity enablement for chat.unmatch"
-                              className="w-full text-left px-4 py-2.5 text-sm hover:bg-surface-hover transition-colors text-text cursor-pointer"
-                            >
-                              Archive or unhook
-                            </button>
-                            <button
-                              type="button"
-                              role="menuitem"
-                              disabled={reporting}
-                              onClick={() => {
-                                setShieldOpen(false);
-                                setChatReportOpen(true);
-                              }}
-                              className="w-full text-left px-4 py-2.5 text-sm hover:bg-surface-hover transition-colors text-red-500 disabled:opacity-40 cursor-pointer"
-                              {...trackProps(UiElement.CHAT_REPORT_OPEN)}
-                            >
-                              Report
-                            </button>
-                            <button
-                              type="button"
-                              role="menuitem"
-                              disabled={reporting}
-                              onClick={() => {
-                                setShieldOpen(false);
-                                openBlockForActive();
-                              }}
-                              className="w-full text-left px-4 py-2.5 text-sm hover:bg-surface-hover transition-colors text-red-500 disabled:opacity-40 cursor-pointer"
-                              {...trackProps(UiElement.CHAT_BLOCK_OPEN)}
-                            >
-                              Block
-                            </button>
-                          </>
-                        )}
-                        <div className="my-0.5 border-t border-border" />
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setShieldOpen(false);
-                            setWallpaperOpen(true);
-                          }}
-                          className="w-full text-left px-4 py-2.5 text-sm hover:bg-surface-hover transition-colors text-text cursor-pointer"
-                          {...trackProps(UiElement.CHAT_WALLPAPER_OPEN)}
-                        >
-                          Choose wallpaper
-                        </button>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setShieldOpen(false);
-                            setIntroOpen(true);
-                          }}
-                          // TODO(telemetry-parity): switch to UiElement.CHAT_INTRO_TOUR_OPEN once enabled on web.
-                          data-track-exempt="disabled: pending telemetry web parity enablement for chat.intro_tour_open"
-                          className="w-full text-left px-4 py-2.5 text-sm hover:bg-surface-hover transition-colors text-text cursor-pointer"
-                        >
-                          How OneHook chat works
-                        </button>
-                      </motion.div>
-                    </>
-                  )}
-                </AnimatePresence>
-              </div>
-
-              {/* Chat settings (gear) */}
-              <div className="relative group/settings flex items-center">
-                <button
-                  type="button"
-                  onClick={() => setSettingsOpen(true)}
-                  className="w-9 h-9 flex items-center justify-center rounded-xl text-text hover:bg-surface-hover transition-colors cursor-pointer"
-                  title="Chat settings"
-                  aria-label="Chat settings"
-                  {...trackProps(UiElement.CHAT_SETTINGS_OPEN)}
-                >
-                  <Settings className={ICON_SECTION.header.icon} />
-                </button>
-                <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-full mt-1.5 px-2 py-0.5 bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 text-[11px] font-medium rounded-md whitespace-nowrap opacity-0 group-hover/settings:opacity-100 transition-all duration-150 shadow-md z-50">
-                  Chat settings
-                </div>
-              </div>
-
-              {/* Hook requests (received + sent) */}
-              <RequestsButton count={pendingIncoming} unlocked={unlockedIncoming} onOpen={() => setRequestsOpen(true)} tooltip="center" />
-
-              {/* Add by username */}
-              <div className="relative group/add flex items-center">
-                <button
-                  type="button"
-                  onClick={() => setAddOpen(true)}
-                  className="w-9 h-9 flex items-center justify-center rounded-xl text-text hover:bg-surface-hover transition-colors cursor-pointer"
-                  title="Add by username"
-                  aria-label="Add someone by username"
-                  {...trackProps(UiElement.CHAT_ADD_HOOK_OPEN)}
-                >
-                  <Plus className={ICON_SECTION.header.icon} />
-                </button>
-                <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-full mt-1.5 px-2 py-0.5 bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 text-[11px] font-medium rounded-md whitespace-nowrap opacity-0 group-hover/add:opacity-100 transition-all duration-150 shadow-md z-50">
-                  Add by username
-                </div>
-              </div>
-            </div>
+            {renderHeaderActions(true)}
           </div>,
           portalNode
         )
@@ -811,208 +854,9 @@ export function ChatView({
         /* Standalone fallback when TopBar is not present */
         <header className="px-4 h-12 border-b border-border flex items-center justify-between bg-surface-card shrink-0 relative z-20">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="relative group/picker flex items-center">
-              <button
-                type="button"
-                onClick={() => setPickerOpen(true)}
-                className="h-9 px-2.5 flex items-center gap-2 min-w-0 group cursor-pointer rounded-xl hover:bg-surface-hover text-text transition-colors"
-                title={avatarLabel}
-                aria-label={avatarLabel}
-                aria-haspopup="dialog"
-                {...trackProps(UiElement.CHAT_CONVERSATION_SWITCHER_OPEN)}
-              >
-                <span className="block w-6 h-6 rounded-full overflow-hidden border border-border group-hover:ring-2 group-hover:ring-accent/30 transition-all bg-surface shrink-0">
-                  {isMrOneHook ? (
-                    <span className="w-full h-full flex items-center justify-center bg-gradient-to-br from-rose-100 to-white dark:from-neutral-800 dark:to-neutral-900 ring-1 ring-accent/20">
-                      <Mascot mood="Happy" className="w-5 h-5" />
-                    </span>
-                  ) : (
-                    <MediaImage
-                      src={peerPhoto}
-                      alt=""
-                      aria-hidden="true"
-                      className="w-full h-full object-cover"
-                    />
-                  )}
-                </span>
-                <div className="flex items-center gap-1 min-w-0">
-                  <span className="text-sm font-semibold truncate text-text">
-                    {isMrOneHook ? 'Mr.OneHook' : peerName}
-                  </span>
-                  <ChevronDown className={`${ICON_SECTION.header.caret} text-text/70`} />
-                </div>
-              </button>
-              <div className="pointer-events-none absolute left-0 top-full mt-1.5 px-2 py-0.5 bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 text-[11px] font-medium rounded-md whitespace-nowrap opacity-0 group-hover/picker:opacity-100 transition-all duration-150 shadow-md z-50">
-                Switch conversation
-              </div>
-            </div>
+            {pickerTrigger('left')}
           </div>
-
-          <div className="flex items-center gap-1">
-            <div className="relative group/shield flex items-center">
-              <button
-                type="button"
-                onClick={() => setShieldOpen((v) => !v)}
-                className="w-9 h-9 flex items-center justify-center rounded-xl text-text hover:bg-surface-hover transition-colors cursor-pointer"
-                title="Safety & report"
-                aria-haspopup="menu"
-                aria-expanded={shieldOpen}
-                aria-label="Safety and report options"
-                {...trackProps(UiElement.CHAT_SAFETY_MENU_OPEN)}
-              >
-                <Shield className={ICON_SECTION.header.icon} />
-              </button>
-              {!shieldOpen && (
-                <div className="pointer-events-none absolute right-0 top-full mt-1.5 px-2 py-0.5 bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 text-[11px] font-medium rounded-md whitespace-nowrap opacity-0 group-hover/shield:opacity-100 transition-all duration-150 shadow-md z-50">
-                  Safety &amp; report
-                </div>
-              )}
-              <AnimatePresence>
-                {shieldOpen && (
-                  <>
-                    <div className="fixed inset-0 z-30" onClick={() => setShieldOpen(false)} data-track-exempt="backdrop: click-away that closes the shield menu." />
-                    <motion.div
-                      initial={{ opacity: 0, y: -4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -4 }}
-                      role="menu"
-                      className="absolute right-0 mt-2 w-52 bg-surface-card border border-border rounded-xl shadow-xl z-40 py-1 overflow-hidden"
-                    >
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setShieldOpen(false);
-                          setProfileOpen(true);
-                        }}
-                        className="w-full text-left px-4 py-2.5 text-sm hover:bg-surface-hover transition-colors text-text cursor-pointer"
-                        {...trackProps(UiElement.CHAT_PROFILE_OPEN)}
-                      >
-                        {isMrOneHook ? 'About Mr.OneHook' : 'View profile'}
-                      </button>
-                      {!isMrOneHook && (
-                        <>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            disabled={reporting}
-                            onClick={() => {
-                              setShieldOpen(false);
-                              setChatReportOpen(true);
-                            }}
-                            className="w-full text-left px-4 py-2.5 text-sm hover:bg-surface-hover transition-colors text-red-500 disabled:opacity-40 cursor-pointer"
-                            {...trackProps(UiElement.CHAT_REPORT_OPEN)}
-                          >
-                            Report
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            disabled={reporting}
-                            onClick={() => {
-                              setShieldOpen(false);
-                              openBlockForActive();
-                            }}
-                            className="w-full text-left px-4 py-2.5 text-sm hover:bg-surface-hover transition-colors text-red-500 disabled:opacity-40 cursor-pointer"
-                            {...trackProps(UiElement.CHAT_BLOCK_OPEN)}
-                          >
-                            Block
-                          </button>
-                        </>
-                      )}
-                      <div className="my-0.5 border-t border-border" />
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setShieldOpen(false);
-                          setWallpaperOpen(true);
-                        }}
-                        className="w-full text-left px-4 py-2.5 text-sm hover:bg-surface-hover transition-colors text-text cursor-pointer"
-                        {...trackProps(UiElement.CHAT_WALLPAPER_OPEN)}
-                      >
-                        Choose wallpaper
-                      </button>
-                      {!isMrOneHook && (
-                        <>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setShieldOpen(false);
-                              setContactInfoOpen(true);
-                            }}
-                            data-track-exempt="disabled: pending telemetry web parity enablement for chat.contact_info_open"
-                            className="w-full text-left px-4 py-2.5 text-sm hover:bg-surface-hover transition-colors text-text cursor-pointer"
-                          >
-                            Contact info &amp; media
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setShieldOpen(false);
-                              if (activeMatch) setLetGoTarget({ matchId: activeMatch.matchId, peerName });
-                            }}
-                            data-track-exempt="disabled: pending telemetry web parity enablement for chat.unmatch"
-                            className="w-full text-left px-4 py-2.5 text-sm hover:bg-surface-hover transition-colors text-text cursor-pointer"
-                          >
-                            Archive or unhook
-                          </button>
-                        </>
-                      )}
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setShieldOpen(false);
-                          setIntroOpen(true);
-                        }}
-                        data-track-exempt="disabled: pending telemetry web parity enablement for chat.intro_tour_open"
-                        className="w-full text-left px-4 py-2.5 text-sm hover:bg-surface-hover transition-colors text-text cursor-pointer"
-                      >
-                        How OneHook chat works
-                      </button>
-                    </motion.div>
-                  </>
-                )}
-              </AnimatePresence>
-            </div>
-
-            <div className="relative group/settings flex items-center">
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(true)}
-                className="w-9 h-9 flex items-center justify-center rounded-xl text-text hover:bg-surface-hover transition-colors cursor-pointer"
-                title="Chat settings"
-                aria-label="Chat settings"
-                {...trackProps(UiElement.CHAT_SETTINGS_OPEN)}
-              >
-                <Settings className={ICON_SECTION.header.icon} />
-              </button>
-              <div className="pointer-events-none absolute right-0 top-full mt-1.5 px-2 py-0.5 bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 text-[11px] font-medium rounded-md whitespace-nowrap opacity-0 group-hover/settings:opacity-100 transition-all duration-150 shadow-md z-50">
-                Chat settings
-              </div>
-            </div>
-
-            <RequestsButton count={pendingIncoming} unlocked={unlockedIncoming} onOpen={() => setRequestsOpen(true)} tooltip="right" />
-
-            <div className="relative group/add flex items-center">
-              <button
-                type="button"
-                onClick={() => setAddOpen(true)}
-                className="w-9 h-9 flex items-center justify-center rounded-xl text-text hover:bg-surface-hover transition-colors cursor-pointer"
-                title="Add by username"
-                aria-label="Add someone by username"
-                {...trackProps(UiElement.CHAT_ADD_HOOK_OPEN)}
-              >
-                <Plus className={ICON_SECTION.header.icon} />
-              </button>
-              <div className="pointer-events-none absolute right-0 top-full mt-1.5 px-2 py-0.5 bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 text-[11px] font-medium rounded-md whitespace-nowrap opacity-0 group-hover/add:opacity-100 transition-all duration-150 shadow-md z-50">
-                Add by username
-              </div>
-            </div>
-          </div>
+          {renderHeaderActions(false)}
         </header>
       )}
 
@@ -1044,7 +888,19 @@ export function ChatView({
           onSuspended={handleSuspended}
           onReportPeer={openBlockForActive}
           reportOpen={chatReportOpen}
-          onCloseReport={() => setChatReportOpen(false)}
+          reportAlsoBlock={reportAlsoBlock}
+          onOpenReport={() => {
+            setReportAlsoBlock(false);
+            setChatReportOpen(true);
+          }}
+          onOpenReportAndBlock={() => {
+            setReportAlsoBlock(true);
+            setChatReportOpen(true);
+          }}
+          onCloseReport={() => {
+            setChatReportOpen(false);
+            setReportAlsoBlock(undefined);
+          }}
           onRequestUnmatch={() => void runUnmatch()}
           contactInfoOpen={contactInfoOpen}
           onOpenContactInfo={() => setContactInfoOpen(true)}
@@ -1083,6 +939,7 @@ export function ChatView({
           setArchivedDialogOpen(true);
         }}
         onOpenContactInfo={(matchId) => {
+          setPickerOpen(false);
           selectConversation(matchId);
           setContactInfoOpen(true);
         }}
@@ -1131,6 +988,7 @@ export function ChatView({
         onClose={() => setSettingsOpen(false)}
         wallpaper={wallpaper}
         onChooseWallpaper={setWallpaper}
+        onOpenWallpaper={() => setWallpaperOpen(true)}
       />
 
       {/* ── PROFILE / ABOUT ───────────────────────────────────────────────── */}
@@ -1498,6 +1356,9 @@ export function MatchConversation({
   onSuspended,
   onReportPeer,
   reportOpen,
+  reportAlsoBlock,
+  onOpenReport,
+  onOpenReportAndBlock,
   onCloseReport,
   onRequestUnmatch,
   contactInfoOpen,
@@ -1524,6 +1385,9 @@ export function MatchConversation({
   onSuspended?: (reason: SuspensionReason) => void;
   onReportPeer?: () => void;
   reportOpen?: boolean;
+  reportAlsoBlock?: boolean;
+  onOpenReport?: () => void;
+  onOpenReportAndBlock?: () => void;
   onCloseReport?: () => void;
   onRequestUnmatch?: () => void;
   contactInfoOpen?: boolean;
@@ -3186,7 +3050,8 @@ export function MatchConversation({
         onOpenChatSettings={() => onOpenChatSettings?.()}
         onUnhook={() => onOpenLetGo?.()}
         onBlock={() => onReportPeer?.()}
-        onReport={() => onViewProfile?.()}
+        onReport={() => onOpenReport?.()}
+        onReportAndBlock={() => onOpenReportAndBlock?.()}
         onArchived={onArchived}
       />
 
@@ -3260,6 +3125,7 @@ export function MatchConversation({
           reportedName={peerName}
           conversationId={matchId}
           sourceMessages={evidenceSources}
+          initialAlsoBlock={reportAlsoBlock}
           onRequestBlock={onReportPeer}
           onRequestUnmatch={onRequestUnmatch}
         />
@@ -4109,7 +3975,7 @@ function ConversationPickerModal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex items-start justify-center p-4 md:p-6 md:pt-16"
+          className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 md:p-6"
           onClick={onClose}
           data-track-exempt="backdrop: click-away that closes the conversation switcher; the explicit close control (chat.conversation_switcher_open dismiss) is tracked."
         >

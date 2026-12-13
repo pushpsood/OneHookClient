@@ -43,17 +43,23 @@ describe('removed routes are not called', () => {
 describe('nothing calling /matching/* mounts for a chat-only member', () => {
   const app = read('app/AppContent.tsx');
 
-  it('Discover, Likes and Search mount only with matching on', () => {
-    expect(app).toMatch(/appState === 'DISCOVERY' && matchingOn/);
+  it('Discover, Likes and Search mount only when matching is on (and Discovery requires Infinity)', () => {
+    expect(app).toMatch(/appState === 'DISCOVERY' && matchingOn && hasDiscoveryAccess\(userState\)/);
     expect(app).toMatch(/appState === 'LIKES' && matchingOn/);
-    expect(app).toMatch(/\{matchingOn && \(\s*<SearchDrawer/);
+    expect(app).toMatch(/\{canUseDiscovery && \(\s*<SearchDrawer/);
   });
 
-  it('the deck, location and preferences are gated on the mode', () => {
+  it('the deck, location and preferences are gated on the mode and match preferences live outside Profile', () => {
     expect(app).toContain('enabled: canDiscover(userState)');
     expect(app).toMatch(/useUserLocation\([\s\S]*?matchingOn\s*\)/);
-    expect(read('features/profile/ProfileView.tsx')).toContain('usePreferences(user.id, matchingOn)');
-    expect(read('features/profile/ProfileView.tsx')).toMatch(/\{matchingOn && \(\s*<>[\s\S]*<SuggestionsSection[\s\S]*<TraditionsSection/);
+    const profileSrc = read('features/profile/ProfileView.tsx');
+    expect(profileSrc).not.toContain('usePreferences');
+    expect(profileSrc).not.toContain('SuggestionsSection');
+    expect(profileSrc).not.toContain('TraditionsSection');
+    const prefsDialog = read('features/discovery/MatchPreferencesDialog.tsx');
+    expect(prefsDialog).toContain('usePreferences(userId, open)');
+    expect(prefsDialog).toContain('<SuggestionsSection');
+    expect(prefsDialog).toContain('<TraditionsSection');
   });
 
   it('partner distance (a Matching route) is read only with matching on', () => {

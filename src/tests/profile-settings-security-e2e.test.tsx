@@ -165,10 +165,17 @@ describe('Profile Hub, Settings & Security end-to-end flows', () => {
     cleanup();
     render(wrap(<SettingsView user={makeUser()} onLogout={() => {}} onOpenMrOneHookChat={() => {}} />));
 
-    expect(screen.getByText(/How OneHook works/i)).toBeTruthy();
-    expect(screen.getByText('Account recovery')).toBeTruthy();
+    // Top selector separates General, Account, and Mr.OneHook cleanly.
+    expect(screen.getByRole('tab', { name: 'General' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText('How OneHook works')).toBeTruthy();
     expect(screen.getByRole('switch', { name: 'Disable matching' })).toBeTruthy();
+    expect(screen.queryByText('Account recovery')).toBeNull();
 
+    fireEvent.click(screen.getByRole('tab', { name: 'Account' }));
+    expect(screen.getByText('Account recovery')).toBeTruthy();
+    expect(screen.queryByText('How OneHook works')).toBeNull();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Mr.OneHook' }));
     const toggle = screen.getByRole('checkbox', { name: /in message menus/i }) as HTMLInputElement;
     expect(toggle.checked).toBe(true);
     fireEvent.click(toggle);
@@ -191,7 +198,12 @@ describe('Profile Hub, Settings & Security end-to-end flows', () => {
       roseDailyLimit: 0,
       products: [],
     });
-    useAppStore.setState({ userState: makeState({ matching: { status: MatchingMode.OFF, generation: 1 } }) });
+    useAppStore.setState({
+      userState: makeState({
+        subscriptionTier: SubscriptionTier.INFINITY,
+        matching: { status: MatchingMode.OFF, generation: 1 },
+      }),
+    });
 
     render(wrap(<ProfileView user={makeUser()} />));
 
@@ -204,6 +216,7 @@ describe('Profile Hub, Settings & Security end-to-end flows', () => {
 
     expect(container.textContent).toContain('Invite a friend');
     expect(container.textContent).toContain('How OneHook works');
+    fireEvent.click(screen.getByRole('tab', { name: 'Account' }));
     expect(container.textContent).not.toContain('Your Wallet');
     expect(container.textContent).not.toContain('Boosts');
     expect(container.textContent).not.toContain('Roses');

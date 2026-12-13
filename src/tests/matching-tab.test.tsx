@@ -50,7 +50,7 @@ const snapshot = (over: Partial<UserStateSnapshot> = {}): UserStateSnapshot => (
   userId: 'me',
   state: UserState.AVAILABLE,
   activeConnections: 0,
-  subscriptionTier: SubscriptionTier.MUST,
+  subscriptionTier: SubscriptionTier.INFINITY,
   hooks: [],
   effectiveCapacity: 1,
   discoveryPaused: false,
@@ -168,7 +168,7 @@ describe('the preview makes no /matching/* call', () => {
     const block = intro.slice(0, intro.indexOf('</motion.div>'));
     expect(block).toContain('className="h-full"');
     expect(block).toContain('<MatchingIntroView');
-    expect(block).not.toContain('max-w-[700px]');
+    expect(block).not.toContain('max-w-3xl');
     expect(block).not.toContain('<DiscoveryView');
   });
 });
@@ -176,10 +176,10 @@ describe('the preview makes no /matching/* call', () => {
 describe('the Matching tab item looks like the Discover item', () => {
   it('desktop: label "Discover" with the Discover icon', () => {
     const off = render(
-      <DesktopSidebar activeTab="MATCHES" tabs={appTabsFor({ matching: { status: 'OFF', generation: 0 } })} onTabChange={noop} currentUser={null} onLogout={noop} />
+      <DesktopSidebar activeTab="MATCHES" tabs={appTabsFor({ matching: { status: 'OFF', generation: 0 }, subscriptionTier: SubscriptionTier.INFINITY })} onTabChange={noop} currentUser={null} onLogout={noop} />
     );
     const on = render(
-      <DesktopSidebar activeTab="MATCHES" tabs={appTabsFor({ matching: { status: 'ON', generation: 1 } })} onTabChange={noop} currentUser={null} onLogout={noop} />
+      <DesktopSidebar activeTab="MATCHES" tabs={appTabsFor({ matching: { status: 'ON', generation: 1 }, subscriptionTier: SubscriptionTier.INFINITY })} onTabChange={noop} currentUser={null} onLogout={noop} />
     );
     const item = (h: string, value: string) => untracked(h.match(new RegExp(`<button[^>]*data-track-value="${value}"[\\s\\S]*?</button>`))![0]);
     expect(item(off, 'MATCHING_INTRO')).toBe(item(on, 'DISCOVER'));
@@ -187,8 +187,8 @@ describe('the Matching tab item looks like the Discover item', () => {
   });
 
   it('mobile: the Home label and icon', () => {
-    const off = render(<BottomTabBar activeTab="MATCHES" tabs={appTabsFor({ matching: { status: 'OFF', generation: 0 } })} onTabChange={noop} />);
-    const on = render(<BottomTabBar activeTab="MATCHES" tabs={appTabsFor({ matching: { status: 'ON', generation: 1 } })} onTabChange={noop} />);
+    const off = render(<BottomTabBar activeTab="MATCHES" tabs={appTabsFor({ matching: { status: 'OFF', generation: 0 }, subscriptionTier: SubscriptionTier.INFINITY })} onTabChange={noop} />);
+    const on = render(<BottomTabBar activeTab="MATCHES" tabs={appTabsFor({ matching: { status: 'ON', generation: 1 }, subscriptionTier: SubscriptionTier.INFINITY })} onTabChange={noop} />);
     const first = (h: string) => untracked(h.match(/<button[\s\S]*?<\/button>/)![0]);
     expect(first(off)).toBe(first(on));
     expect(first(off)).toContain('aria-label="Home"');
@@ -210,10 +210,10 @@ describe('Settings > General: Show Matching tab', () => {
     expect(tracked(html)).toEqual(['settings.matching_tab_toggle=show']);
   });
 
-  it('is offered in the General section only while matching is not ON', () => {
+  it('is offered in the General section only while eligible and matching is not ON', () => {
     const settings = read('features/settings/SettingsView.tsx');
-    const general = settings.slice(settings.indexOf('title="General"'), settings.indexOf('title="Matching"'));
-    expect(general).toMatch(/!isMatchingOn\(userState\) && \(\s*<MatchingTabToggleCard hidden=\{userState\.matchingTabHidden\} \/>/);
+    const general = settings.slice(settings.indexOf('title="General"'), settings.indexOf('title="Account"'));
+    expect(general).toMatch(/!matchingOn && discoveryEligible && \(\s*<MatchingTabToggleCard hidden=\{userState\.matchingTabHidden\} \/>/);
   });
 });
 

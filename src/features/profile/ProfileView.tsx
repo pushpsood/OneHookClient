@@ -9,7 +9,6 @@ import { subscriptionTierDisplayName } from 'onehook-api-client/membership';
 import { motion } from 'motion/react';
 import {
   CheckCircle2,
-  SlidersHorizontal,
   Plus,
   Trash2,
   Image as ImageIcon,
@@ -24,9 +23,9 @@ import {
   Check,
   Eye,
   Heart,
+  User,
 } from 'lucide-react';
-import type { UserProfile } from '../../types';
-import { SubscriptionTier } from '../../types';
+import { SubscriptionTier, type UserProfile } from '../../types';
 import { ProfileApi } from '../../api/profile';
 import { ChatProfileCard } from './ChatProfileCard';
 import { ICON_SECTION } from '../../lib/icon-tokens';
@@ -36,14 +35,9 @@ import {
   fromApiBirthTimePlace,
   type BirthTimePlace,
 } from '../../components/onboarding/BirthTimePlaceFields';
-import { isMatchingOn } from '../../lib/app-mode';
+import { hasDiscoveryAccess } from '../../lib/app-mode';
 import { errorCode, errorMessage } from '../../lib/api-errors';
 import { MATCHING_COPY, draftNotice, gapCopy, useMatchingMode } from '../settings/matching-mode';
-import { LockIcon, UpgradeDialog } from '../../components/common/LockedFeature';
-import { SuggestionsSection } from './CurrentSuggestionCard';
-import { TraditionsSection } from './TraditionsSection';
-import { isPaidSubscriptionTier, subscriptionTierDisplayName as tierName } from 'onehook-api-client/membership';
-import { usePreferences } from '../../hooks/use-api';
 import { useAppStore } from '../../store/app-store';
 import { useToast } from '../../components/common/Toast';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
@@ -210,14 +204,15 @@ export function ProfileView({
   onMatchingChanged?: () => Promise<void> | void;
 }) {
   const { userState, setCurrentUser } = useAppStore();
-  const matchingOn = isMatchingOn(userState);
+  const discoveryEligible = hasDiscoveryAccess(userState);
   const erasing = userState?.matching.status === 'ERASING';
   const hasMatchingProfile = Boolean(user.matchingStatus);
-  const [building, setBuilding] = useState(Boolean(openMatchingBuilder));
+  const [building, setBuilding] = useState(Boolean(openMatchingBuilder && (discoveryEligible || hasMatchingProfile)));
   const showEditor = !erasing && (hasMatchingProfile || building);
   const matchingSectionRef = useRef<HTMLDivElement | null>(null);
-  // The matching profile builder: the same entry the Matching tab and Settings use.
+  // The matching profile builder: available for the eligible tier.
   const showMatchingBuilder = () => {
+    if (!discoveryEligible && !hasMatchingProfile) return;
     setBuilding(true);
     requestAnimationFrame(() => matchingSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   };
@@ -239,8 +234,6 @@ export function ProfileView({
     ? subscriptionTierDisplayName(userState.subscriptionTier)
     : '—';
   const { showToast } = useToast();
-  // Preferences are a Matching route: loaded only while matching is ON.
-  const { prefs, save: savePreferences } = usePreferences(user.id, matchingOn);
   const fieldStatus = user.fieldModerationStatus || {};
 
   // Owner-only photo stats (identity from the JWT server-side) + full-screen viewer for own photos.
@@ -334,11 +327,7 @@ export function ProfileView({
 
   const [gender, setGender] = useState(user.gender || 'MALE');
   const [interestedInGenders, setInterestedInGenders] = useState<string[]>(
-    user.interestedIn && user.interestedIn.length > 0
-      ? user.interestedIn
-      : prefs?.interestedInGenders && prefs.interestedInGenders.length > 0
-      ? prefs.interestedInGenders
-      : ['FEMALE']
+    user.interestedIn && user.interestedIn.length > 0 ? user.interestedIn : ['FEMALE']
   );
 
   const [basic, setBasic] = useState({
@@ -354,9 +343,6 @@ export function ProfileView({
   const displayAge = user.age;
 
   const [optional, setOptional] = useState({
-    maxDistanceKm: String(prefs?.maxDistanceKm || '50'),
-    minAge: String(prefs?.minAge || '18'),
-    maxAge: String(prefs?.maxAge || '40'),
     relationshipType: user.relationshipType || 'MONOGAMOUS',
     wantsKids: user.wantsKids || 'OPEN',
     smoking: user.smokingStatus || 'NEVER',
@@ -402,11 +388,7 @@ export function ProfileView({
       setPromptsList((user.prompts as any) || []);
       setGender(user.gender || 'MALE');
       setInterestedInGenders(
-        user.interestedIn && user.interestedIn.length > 0
-          ? user.interestedIn
-          : prefs?.interestedInGenders && prefs.interestedInGenders.length > 0
-          ? prefs.interestedInGenders
-          : ['FEMALE']
+        user.interestedIn && user.interestedIn.length > 0 ? user.interestedIn : ['FEMALE']
       );
 
       setBasic({
@@ -419,9 +401,6 @@ export function ProfileView({
       });
 
       setOptional({
-        maxDistanceKm: String(prefs?.maxDistanceKm || '50'),
-        minAge: String(prefs?.minAge || '18'),
-        maxAge: String(prefs?.maxAge || '40'),
         relationshipType: user.relationshipType || 'MONOGAMOUS',
         wantsKids: user.wantsKids || 'OPEN',
         smoking: user.smokingStatus || 'NEVER',
@@ -447,7 +426,7 @@ export function ProfileView({
 
       setBirthTimePlace(fromApiBirthTimePlace(user.birthTimePlace));
     }
-  }, [prefs, user]);
+  }, [user]);
 
   const toggleInterestedIn = (val: string) => {
     setInterestedInGenders((prev) =>
@@ -806,23 +785,7 @@ export function ProfileView({
     showToast('Profile updated successfully!', 'success');
     setSavingProfile(false);
 
-    // --- Fire API calls in the background (non-blocking) ---
-    // Profile upsert and preferences save run asynchronously. Failures are logged
-    // and surfaced via a toast but do NOT block the UI or revert form state.
-    const targetPrefs = {
-      maxDistanceKm: numberOrUndefined(optional.maxDistanceKm),
-      minAge: numberOrUndefined(optional.minAge),
-      maxAge: numberOrUndefined(optional.maxAge),
-      interestedInGenders: interestedInGenders,
-    };
-
-    const prefsChanged =
-      matchingOn &&
-      (targetPrefs.maxDistanceKm !== prefs?.maxDistanceKm ||
-      targetPrefs.minAge !== prefs?.minAge ||
-      targetPrefs.maxAge !== prefs?.maxAge ||
-      JSON.stringify(targetPrefs.interestedInGenders) !== JSON.stringify(prefs?.interestedInGenders));
-
+    // --- Fire matching profile save in the background (non-blocking) ---
     saveMatching(profilePayload)
       .then(() => void onSaved?.())
       .catch((err) => {
@@ -835,12 +798,6 @@ export function ProfileView({
           'error'
         );
       });
-
-    if (prefsChanged) {
-      savePreferences(targetPrefs).catch((prefErr) => {
-        console.warn('Preferences save failed:', prefErr);
-      });
-    }
   };
 
   const primaryPhoto = photos[0];
@@ -875,26 +832,29 @@ export function ProfileView({
     <motion.div
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      className="max-w-4xl mx-auto space-y-12 pb-24"
+      className="max-w-4xl mx-auto space-y-6 pb-20"
     >
-      <div className="bg-surface-card text-text">
+      <div className="bg-surface-card text-text rounded-2xl">
         <ChatProfileCard user={user} onSaved={onSaved} />
       </div>
 
-      <div ref={matchingSectionRef} className="scroll-mt-4 empty:hidden">
-      <MatchingStatusCard
-        matchingStatus={userState?.matching.status}
-        hasMatchingProfile={hasMatchingProfile}
-        draftExpiresAt={user.matchingStatus === 'DRAFT' ? user.draftExpiresAt : undefined}
-        building={building}
-        busy={matchingMode.busy}
-        gaps={matchingMode.gaps}
-        message={enableMessage}
-        onBuild={showMatchingBuilder}
-        onTurnOn={() => void turnOnMatching()}
-        onOpenSettings={onOpenSettings}
-      />
-      </div>
+      {(discoveryEligible || hasMatchingProfile) && (
+        <div ref={matchingSectionRef} className="scroll-mt-4 empty:hidden">
+          <MatchingStatusCard
+            matchingStatus={userState?.matching.status}
+            hasMatchingProfile={hasMatchingProfile}
+            draftExpiresAt={user.matchingStatus === 'DRAFT' ? user.draftExpiresAt : undefined}
+            discoveryEligible={discoveryEligible}
+            building={building}
+            busy={matchingMode.busy}
+            gaps={matchingMode.gaps}
+            message={enableMessage}
+            onBuild={showMatchingBuilder}
+            onTurnOn={() => void turnOnMatching()}
+            onOpenSettings={onOpenSettings}
+          />
+        </div>
+      )}
 
       {showEditor && (
       <>
@@ -906,141 +866,142 @@ export function ProfileView({
         accept="image/*"
         className="hidden"
       />
-      
 
-      <div className="bg-surface-card text-text space-y-6">
-        {/* Instagram-style profile header */}
-        <div className="flex flex-col items-center gap-4 pt-4">
-          {/* Circular profile photo */}
-          <div
-            className="relative"
-            onMouseEnter={() => {
-              if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
-              hoverTimeoutRef.current = setTimeout(() => {
-                setIsHoveringAvatar(true);
-              }, 250);
-            }}
-            onMouseLeave={() => {
-              if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
-              hoverTimeoutRef.current = setTimeout(() => {
-                setIsHoveringAvatar(false);
-              }, 300);
-            }}
-          >
-            <button
-              type="button"
-              onClick={() => {
-                setIsHoveringAvatar(false);
-                setShowFullPreview(true);
+      <div className="space-y-6 text-text">
+        {/* Matching showcase summary card */}
+        <section className="bg-surface-card border border-border rounded-2xl p-6 sm:p-8 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-5">
+            <div
+              className="relative self-center sm:self-start shrink-0"
+              onMouseEnter={() => {
+                if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
+                hoverTimeoutRef.current = setTimeout(() => {
+                  setIsHoveringAvatar(true);
+                }, 250);
               }}
-              {...trackProps(UiElement.PROFILE_PREVIEW_OPEN)}
-              className="relative w-20 h-20 rounded-full overflow-hidden border-2 border-border hover:border-accent bg-surface cursor-pointer transition-all"
-              title="Preview how your profile appears"
+              onMouseLeave={() => {
+                if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
+                hoverTimeoutRef.current = setTimeout(() => {
+                  setIsHoveringAvatar(false);
+                }, 300);
+              }}
             >
-              {primaryPhoto ? (
-                <MediaImage
-                  src={primaryPhoto}
-                  style={pictureTransformStyle(user.pictureTransforms?.[primaryPhoto])}
-                  alt={user.displayName}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center text-text-muted">
-                  <ImageIcon className="w-8 h-8" />
-                </div>
-              )}
-            </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsHoveringAvatar(false);
+                  setShowFullPreview(true);
+                }}
+                {...trackProps(UiElement.PROFILE_PREVIEW_OPEN)}
+                className="relative w-20 h-20 rounded-full overflow-hidden border-2 border-border hover:border-accent bg-surface cursor-pointer transition-all"
+                title="Preview how your profile appears"
+              >
+                {primaryPhoto ? (
+                  <MediaImage
+                    src={primaryPhoto}
+                    style={pictureTransformStyle(user.pictureTransforms?.[primaryPhoto])}
+                    alt={user.displayName}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-text-muted">
+                    <ImageIcon className="w-8 h-8" />
+                  </div>
+                )}
+              </button>
 
-            {/* Floating Live Preview on Hover */}
-            <ProfilePreviewHoverCard
-              isVisible={isHoveringAvatar && !showFullPreview}
-              profileData={previewProfileData}
-              onClickFullPreview={() => {
-                setIsHoveringAvatar(false);
-                setShowFullPreview(true);
-              }}
-            />
-          </div>
-
-          {/* Name + verification */}
-          <div className="text-center space-y-1">
-            <div className="flex items-center justify-center gap-2">
-              <h2 className="text-lg font-semibold text-text">
-                {user.displayName || 'Anonymous'}, {displayAge ?? '—'}
-              </h2>
-              {user.verified && (
-                <CheckCircle2 className="w-4 h-4 text-ig-blue fill-ig-blue" />
-              )}
-            </div>
-            <div className="flex items-center justify-center gap-2 text-xs text-text-secondary">
-              <span className="px-2 py-0.5 bg-surface border border-border rounded-full text-[10px] font-semibold">
-                {tierLabel}
-              </span>
-              <ModerationBadge
-                status={effectiveModerationStatus}
-                showLabel
-                className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
+              <ProfilePreviewHoverCard
+                isVisible={isHoveringAvatar && !showFullPreview}
+                profileData={previewProfileData}
+                onClickFullPreview={() => {
+                  setIsHoveringAvatar(false);
+                  setShowFullPreview(true);
+                }}
               />
             </div>
-          </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-3 text-xs text-text-secondary">
-              {basic.work && (
-                <span className="flex items-center gap-1">
-                  <Briefcase className={ICON_SECTION.section.actionIcon} /> {basic.work}
+            <div className="flex-1 min-w-0 text-center sm:text-left space-y-2">
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                <h2 className="text-lg font-bold text-text">
+                  {user.displayName || 'Anonymous'}, {displayAge ?? '—'}
+                </h2>
+                {user.verified && (
+                  <CheckCircle2 className="w-4 h-4 text-ig-blue fill-ig-blue shrink-0" />
+                )}
+                <span className="px-2.5 py-0.5 bg-surface border border-border rounded-full text-[11px] font-semibold text-text-secondary">
+                  {tierLabel}
                 </span>
+                <ModerationBadge
+                  status={effectiveModerationStatus}
+                  showLabel
+                  className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full"
+                />
+              </div>
+
+              {(basic.work || basic.education || basic.hometown) && (
+                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-3 text-xs text-text-secondary">
+                  {basic.work && (
+                    <span className="flex items-center gap-1">
+                      <Briefcase className={ICON_SECTION.section.actionIcon} /> {basic.work}
+                    </span>
+                  )}
+                  {basic.education && (
+                    <span className="flex items-center gap-1">
+                      <GraduationCap className={ICON_SECTION.section.actionIcon} /> {basic.education}
+                    </span>
+                  )}
+                  {basic.hometown && (
+                    <span className="flex items-center gap-1">
+                      <MapPin className={ICON_SECTION.section.actionIcon} /> {basic.hometown}
+                    </span>
+                  )}
+                </div>
               )}
-              {basic.education && (
-                <span className="flex items-center gap-1">
-                  <GraduationCap className={ICON_SECTION.section.actionIcon} /> {basic.education}
-                </span>
-              )}
-              {basic.hometown && (
-                <span className="flex items-center gap-1">
-                  <MapPin className={ICON_SECTION.section.actionIcon} /> {basic.hometown}
-                </span>
+
+              {basic.bio && (
+                <p className="text-xs text-text-secondary leading-relaxed line-clamp-2">
+                  {basic.bio}
+                </p>
               )}
             </div>
 
-            {basic.bio && (
-              <p className="text-sm text-text text-center max-w-md mx-auto leading-relaxed opacity-90">
-                {basic.bio}
-              </p>
-            )}
-
-            {/* Edit Profile / Preview button */}
             <button
               type="button"
               onClick={() => setShowFullPreview(true)}
               {...trackProps(UiElement.PROFILE_PREVIEW_OPEN)}
-              className="w-full max-w-xs mx-auto py-2 bg-surface hover:bg-surface-hover border border-border text-sm font-semibold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer text-text"
+              className="self-center sm:self-start shrink-0 px-4 py-2 bg-surface hover:bg-surface-hover border border-border text-xs font-semibold rounded-xl transition-colors flex items-center gap-2 cursor-pointer text-text"
             >
               <Eye className={ICON_SECTION.section.rowIcon} /> Preview Profile
             </button>
           </div>
+        </section>
 
-        {/* Photo Gallery — IG 3-column grid */}
-        <div className="space-y-3 pt-4 border-t border-border">
-          <div className="flex items-center justify-between px-1">
-            <span className="text-sm font-semibold flex items-center gap-2">
-              <ImageIcon className={ICON_SECTION.section.headingIcon} /> Photos ({photos.length}/6)
-            </span>
+        {/* Photos Card */}
+        <section className="bg-surface-card border border-border rounded-2xl p-6 space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-text flex items-center gap-2">
+                <ImageIcon className={`${ICON_SECTION.section.headingIcon} text-accent`} aria-hidden="true" />
+                Photos ({photos.length}/6)
+              </h3>
+              <p className="text-xs text-text-secondary mt-0.5">Choose clear photos that represent you best.</p>
+            </div>
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={uploadingPhoto || photos.length >= 6}
               {...trackProps(UiElement.PROFILE_EDIT_PHOTO_ADD)}
-              className="py-1.5 px-4 bg-accent text-bg text-xs font-semibold rounded-lg hover:opacity-90 transition-opacity flex items-center gap-1.5 disabled:opacity-40"
+              className="py-2 px-3.5 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
             >
-              {uploadingPhoto ? <LoadingSpinner /> : <Plus className={ICON_SECTION.section.actionIcon} />} Add
+              {uploadingPhoto ? <LoadingSpinner /> : <Plus className={ICON_SECTION.section.actionIcon} />} Add photo
             </button>
           </div>
 
-          <div className="grid grid-cols-3 gap-1">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             {photos.map((photo, index) => (
               <div
                 key={index}
-                className="relative aspect-square overflow-hidden bg-surface group"
+                className="relative aspect-square rounded-xl overflow-hidden bg-surface border border-border group"
               >
                 <button
                   type="button"
@@ -1065,14 +1026,14 @@ export function ProfileView({
                   type="button"
                   onClick={() => handleRemovePhoto(index)}
                   {...trackProps(UiElement.PROFILE_EDIT_PHOTO_REMOVE)}
-                  className="absolute top-2 right-2 p-1.5 bg-black/70 hover:bg-red-600 text-white opacity-0 group-hover:opacity-100 transition-all shadow z-10"
+                  className="absolute top-2 right-2 p-1.5 rounded-lg bg-black/70 hover:bg-red-600 text-white opacity-0 group-hover:opacity-100 transition-all shadow z-10 cursor-pointer"
                   title="Remove Photo"
                 >
                   <Trash2 className={ICON_SECTION.section.rowIcon} />
                 </button>
                 {index === 0 && (
-                  <div className="absolute bottom-2 left-1/2 -translate-x-1/2 px-2 py-1 bg-accent text-bg text-[9px] font-black uppercase tracking-widest shadow z-10 whitespace-nowrap">
-                    Profile Pic
+                  <div className="absolute bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-accent text-bg text-[10px] font-bold shadow z-10 whitespace-nowrap">
+                    Main photo
                   </div>
                 )}
                 {index > 0 && (
@@ -1080,412 +1041,369 @@ export function ProfileView({
                     type="button"
                     onClick={() => setPrimaryPhoto(index)}
                     {...trackProps(UiElement.PROFILE_EDIT_PHOTO_SET_PRIMARY)}
-                    className="absolute bottom-2 left-1/2 -translate-x-1/2 px-2 py-1 bg-black/70 hover:bg-accent hover:text-bg text-white text-[9px] font-black uppercase tracking-widest opacity-0 group-hover:opacity-100 transition-all shadow z-10 whitespace-nowrap"
+                    className="absolute bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-black/75 hover:bg-accent hover:text-bg text-white text-[10px] font-semibold opacity-0 group-hover:opacity-100 transition-all shadow z-10 whitespace-nowrap cursor-pointer"
                   >
-                    Set Profile Pic
+                    Set as main
                   </button>
                 )}
               </div>
             ))}
             {photos.length < 6 && (
-              <div
+              <button
+                type="button"
                 onClick={() => fileInputRef.current?.click()}
                 {...trackProps(UiElement.PROFILE_EDIT_PHOTO_ADD)}
-                className="aspect-[3/4] border-2 border-dashed border-border hover:border-accent flex flex-col items-center justify-center gap-2 cursor-pointer text-text-muted hover:text-accent p-4 text-center transition-all"
+                className="aspect-square rounded-xl border-2 border-dashed border-border hover:border-accent flex flex-col items-center justify-center gap-2 cursor-pointer text-text-muted hover:text-accent p-4 text-center transition-colors bg-surface/50"
               >
                 <Plus className="w-5 h-5" />
-                <span className="text-[10px] font-black uppercase tracking-widest">Add Photo</span>
-              </div>
+                <span className="text-xs font-semibold">Add Photo</span>
+              </button>
             )}
           </div>
-        </div>
+        </section>
 
-        <div className="space-y-6 pt-6 border-t border-border">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] uppercase tracking-[0.3em] font-black text-accent flex items-center gap-2">
-              <Sparkles className={ICON_SECTION.section.headingIcon} /> Written Prompts ({promptsList.length} Prompts)
-            </span>
-            
+        {/* Written Prompts & Voice Note Card */}
+        <section className="bg-surface-card border border-border rounded-2xl p-6 space-y-6">
+          <div className="space-y-4">
+            <div>
+              <h3 className="text-sm font-bold text-text flex items-center gap-2">
+                <Sparkles className={`${ICON_SECTION.section.headingIcon} text-accent`} aria-hidden="true" />
+                Written Prompts ({promptsList.length})
+              </h3>
+              <p className="text-xs text-text-secondary mt-0.5">Share conversation starters people can reply to.</p>
+            </div>
+
+            {promptsList.length > 0 && (
+              <div className="space-y-2.5">
+                {promptsList.map((p, index) => (
+                  <div
+                    key={p.promptId}
+                    className="p-4 rounded-xl border border-border bg-surface flex items-start justify-between gap-4"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-bold text-accent">
+                          {p.promptId}
+                        </span>
+                        <ModerationBadge
+                          status={fieldStatus['prompt:' + p.promptId] || fieldStatus['prompt:' + index]}
+                          showLabel
+                        />
+                      </div>
+                      <p className="text-sm text-text leading-relaxed">
+                        &ldquo;{p.answer}&rdquo;
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => removePrompt(p.promptId)}
+                      {...trackProps(UiElement.PROFILE_EDIT_PROMPT_REMOVE)}
+                      className="text-text-muted hover:text-red-600 p-1.5 rounded-lg hover:bg-surface-hover transition-colors cursor-pointer"
+                      title="Remove prompt"
+                    >
+                      <Trash2 className={ICON_SECTION.section.rowIcon} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="p-4 rounded-xl border border-border bg-surface/60 space-y-3">
+              <label className="text-xs font-semibold text-text-secondary block">
+                Add a Conversation Starter
+              </label>
+              <select
+                value={newPromptId}
+                onChange={(e) => {
+                  trackUi(UiElement.SHARED_PROMPT_PRESET_SELECT, { context: Screen.PROFILE_EDIT });
+                  setNewPromptId(e.target.value);
+                }}
+                className="field-input text-xs font-medium"
+              >
+                {PROMPT_PRESETS.map((preset) => (
+                  <option key={preset} value={preset}>
+                    {preset}
+                  </option>
+                ))}
+              </select>
+              <div className="flex gap-2">
+                <input
+                  value={newPromptAnswer}
+                  onChange={(e) => setNewPromptAnswer(e.target.value)}
+                  placeholder="Write your answer..."
+                  className="field-input flex-1"
+                />
+                <button
+                  type="button"
+                  onClick={addPrompt}
+                  {...trackProps(UiElement.PROFILE_EDIT_PROMPT_ADD)}
+                  className="py-2 px-4 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity cursor-pointer"
+                >
+                  Add
+                </button>
+              </div>
+            </div>
           </div>
 
-          <div className="space-y-3">
-            {promptsList.map((p, index) => (
-              <div
-                key={p.promptId}
-                className="p-4 border border-border bg-surface flex items-start justify-between gap-4"
-              >
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-black uppercase tracking-widest text-accent">
-                      {p.promptId}
-                    </span>
-                    <ModerationBadge
-                      status={fieldStatus['prompt:' + p.promptId] || fieldStatus['prompt:' + index]}
-                      showLabel
-                    />
+          <div className="pt-5 border-t border-border space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-text flex items-center gap-2">
+                  <Mic className={`${ICON_SECTION.section.headingIcon} text-accent`} aria-hidden="true" />
+                  Voice Note
+                </h3>
+                <p className="text-xs text-text-secondary mt-0.5">What you&apos;d like someone to hear in your voice.</p>
+              </div>
+              {!audioPromptKey && !showAudioRecorder && (
+                <button
+                  type="button"
+                  onClick={() => setShowAudioRecorder(true)}
+                  {...trackProps(UiElement.PROFILE_EDIT_VOICE_ADD)}
+                  className="py-2 px-3.5 rounded-xl border border-border hover:bg-surface-hover text-xs font-semibold text-text transition-colors flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Mic className={ICON_SECTION.section.actionIcon} /> Record voice note
+                </button>
+              )}
+            </div>
+
+            {showAudioRecorder && (
+              <AudioRecorder
+                onSave={handleAudioBlobUpload}
+                onCancel={() => setShowAudioRecorder(false)}
+              />
+            )}
+
+            {uploadingAudio && (
+              <div className="flex items-center gap-2 text-xs font-medium text-text-muted p-4 rounded-xl bg-surface border border-border">
+                <LoadingSpinner /> Uploading voice note...
+              </div>
+            )}
+
+            {audioPromptKey && !uploadingAudio && (
+              <div className="p-4 rounded-xl border border-border bg-surface flex items-center justify-between gap-4">
+                <div className="flex items-center gap-4 flex-1">
+                  <button
+                    type="button"
+                    onClick={togglePlayAudio}
+                    {...trackProps(UiElement.PROFILE_VOICE_PLAY, { value: isPlayingAudio ? 'pause' : 'play' })}
+                    className="w-10 h-10 rounded-full bg-accent text-bg flex items-center justify-center shadow hover:bg-accent/90 shrink-0 cursor-pointer"
+                  >
+                    {isPlayingAudio ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-1" />}
+                  </button>
+                  <div className="flex-1 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-accent flex items-center gap-1.5">
+                        <Volume2 className="w-3.5 h-3.5" /> Voice Note
+                        <ModerationBadge
+                          status={
+                            uploadingAudio
+                              ? 'PENDING'
+                              : fieldStatus.audioPrompt ||
+                                (audioPromptKey ? fieldStatus[audioPromptKey] : undefined) ||
+                                (user.audioPrompt ? fieldStatus[user.audioPrompt] : undefined) ||
+                                (effectiveModerationStatus === 'APPROVED' ? 'APPROVED' : undefined)
+                          }
+                          showLabel
+                        />
+                      </span>
+                      <span className="text-[11px] font-mono text-text-muted">
+                        {formatSavedTime(playbackProgress)} / {formatSavedTime(audioDuration)}
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full bg-border rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-accent transition-all duration-100 ease-linear"
+                        style={{ width: `${audioDuration > 0 ? (playbackProgress / audioDuration) * 100 : 0}%` }}
+                      />
+                    </div>
                   </div>
-                  <p className="text-xs font-serif italic text-text leading-relaxed">
-                    "{p.answer}"
-                  </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => removePrompt(p.promptId)}
-                  {...trackProps(UiElement.PROFILE_EDIT_PROMPT_REMOVE)}
-                  className="text-text-muted hover:text-red-600 p-1"
-                  title="Remove prompt"
+                  onClick={handleRemoveAudio}
+                  {...trackProps(UiElement.PROFILE_EDIT_VOICE_REMOVE)}
+                  className="text-text-muted hover:text-red-600 p-2 rounded-lg hover:bg-surface-hover shrink-0 cursor-pointer"
+                  title="Remove Voice Note"
                 >
                   <Trash2 className={ICON_SECTION.section.rowIcon} />
                 </button>
+                <audio
+                  ref={audioRef}
+                  src={audioPreviewUrl || resolvedAudioSrc}
+                  onTimeUpdate={handleAudioTimeUpdate}
+                  onLoadedMetadata={handleAudioLoadedMetadata}
+                  onEnded={() => { setIsPlayingAudio(false); setPlaybackProgress(0); }}
+                  className="hidden"
+                />
               </div>
-            ))}
-          </div>
-
-          <div className="p-4 border border-border/70 bg-bg/20 space-y-3">
-            <label className="text-[10px] uppercase tracking-widest font-black opacity-60 block">
-              Add a Conversation Starter / Prompt
-            </label>
-            <select
-              value={newPromptId}
-              onChange={(e) => {
-                trackUi(UiElement.SHARED_PROMPT_PRESET_SELECT, { context: Screen.PROFILE_EDIT });
-                setNewPromptId(e.target.value);
-              }}
-              className="field-input text-xs font-bold"
-            >
-              {PROMPT_PRESETS.map((preset) => (
-                <option key={preset} value={preset}>
-                  {preset}
-                </option>
-              ))}
-            </select>
-            <div className="flex gap-2">
-              <input
-                value={newPromptAnswer}
-                onChange={(e) => setNewPromptAnswer(e.target.value)}
-                placeholder="Write your compelling answer..."
-                className="field-input flex-1"
-              />
-              <button
-                type="button"
-                onClick={addPrompt}
-                {...trackProps(UiElement.PROFILE_EDIT_PROMPT_ADD)}
-                className="py-2 px-5 bg-accent text-bg text-xs font-bold uppercase tracking-widest hover:bg-accent/90 transition-all shadow"
-              >
-                Save
-              </button>
-            </div>
-          </div>
-
-        <div className="space-y-6 pt-6 border-t border-border">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] uppercase tracking-[0.3em] font-black text-accent flex items-center gap-2">
-              <Mic className={ICON_SECTION.section.headingIcon} /> What they want you to know in their voice
-            </span>
-            {!audioPromptKey && !showAudioRecorder && (
-              <button
-                type="button"
-                onClick={() => setShowAudioRecorder(true)}
-                {...trackProps(UiElement.PROFILE_EDIT_VOICE_ADD)}
-                className="py-2 px-4 border border-border hover:border-accent text-[10px] font-black uppercase tracking-widest text-text hover:text-accent transition-all flex items-center gap-1.5"
-              >
-                <Mic className={ICON_SECTION.section.actionIcon} /> Add Voice Note
-              </button>
             )}
           </div>
+        </section>
 
-          {showAudioRecorder && (
-            <AudioRecorder
-              onSave={handleAudioBlobUpload}
-              onCancel={() => setShowAudioRecorder(false)}
-            />
-          )}
+        {/* Basics & Lifestyle Card (no discovery/match preferences here) */}
+        <section className="bg-surface-card border border-border rounded-2xl p-6 space-y-8">
+          <div className="grid lg:grid-cols-2 gap-8">
+            <section className="space-y-5">
+              <div>
+                <h3 className="text-sm font-bold text-text flex items-center gap-2">
+                  <User className={`${ICON_SECTION.section.headingIcon} text-accent`} aria-hidden="true" />
+                  About You
+                </h3>
+                <p className="mt-0.5 text-xs text-text-secondary leading-relaxed">
+                  Personal basics shown on your profile.
+                </p>
+              </div>
 
-          {uploadingAudio && (
-            <div className="flex items-center gap-2 text-xs font-bold text-text-muted p-4 bg-bg/20 border border-border">
-              <LoadingSpinner /> Uploading voice note...
-            </div>
-          )}
-
-          {audioPromptKey && !uploadingAudio && (
-            <div className="p-4 border border-border bg-surface flex items-center justify-between gap-4">
-              <div className="flex items-center gap-4 flex-1">
-                <button
-                  type="button"
-                  onClick={togglePlayAudio}
-                  {...trackProps(UiElement.PROFILE_VOICE_PLAY, { value: isPlayingAudio ? 'pause' : 'play' })}
-                  className="w-10 h-10 rounded-full bg-accent text-bg flex items-center justify-center shadow hover:bg-accent/90 shrink-0"
-                >
-                  {isPlayingAudio ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-1" />}
-                </button>
-                <div className="flex-1 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-black uppercase tracking-widest text-accent flex items-center gap-1.5">
-                      <Volume2 className="w-3.5 h-3.5" /> Voice Note
-                      <ModerationBadge
-                        status={
-                          uploadingAudio
-                            ? 'PENDING'
-                            : fieldStatus.audioPrompt ||
-                              (audioPromptKey ? fieldStatus[audioPromptKey] : undefined) ||
-                              (user.audioPrompt ? fieldStatus[user.audioPrompt] : undefined) ||
-                              (effectiveModerationStatus === 'APPROVED' ? 'APPROVED' : undefined)
-                        }
-                        showLabel
-                      />
-                    </span>
-                    <span className="text-[10px] font-mono text-text-muted">
-                      {formatSavedTime(playbackProgress)} / {formatSavedTime(audioDuration)}
-                    </span>
+              <div className="grid grid-cols-2 gap-4">
+                <Field label="Age">
+                  <div className="field-input opacity-80" aria-readonly>
+                    {displayAge ?? '—'}
                   </div>
-                  <div className="h-1.5 w-full bg-border rounded-full overflow-hidden">
-                    <div 
-                      className="h-full bg-accent transition-all duration-100 ease-linear" 
-                      style={{ width: `${audioDuration > 0 ? (playbackProgress / audioDuration) * 100 : 0}%` }} 
-                    />
-                  </div>
-                </div>
+                </Field>
+                <Field label="Height (cm)">
+                  <input
+                    value={basic.height}
+                    type="number"
+                    placeholder="e.g. 178"
+                    onChange={(e) => setBasic((prev) => ({ ...prev, height: e.target.value }))}
+                    className="field-input"
+                  />
+                </Field>
               </div>
-              <button
-                type="button"
-                onClick={handleRemoveAudio}
-                {...trackProps(UiElement.PROFILE_EDIT_VOICE_REMOVE)}
-                className="text-text-muted hover:text-red-600 p-2 shrink-0 ml-4"
-                title="Remove Voice Note"
-              >
-                <Trash2 className={ICON_SECTION.section.rowIcon} />
-              </button>
-              <audio
-                ref={audioRef}
-                src={audioPreviewUrl || resolvedAudioSrc}
-                onTimeUpdate={handleAudioTimeUpdate}
-                onLoadedMetadata={handleAudioLoadedMetadata}
-                onEnded={() => { setIsPlayingAudio(false); setPlaybackProgress(0); }}
-                className="hidden"
-              />
-            </div>
-          )}
-        </div>
 
-        </div>
-
-        <div className="grid lg:grid-cols-[1fr_1.2fr] gap-10 pt-6 border-t border-border">
-          <section className="space-y-6">
-            <div>
-              <div className="text-[10px] uppercase tracking-[0.3em] font-black text-accent">
-                Your Matching Basics
-              </div>
-              <p className="mt-1 text-xs opacity-50 leading-relaxed">
-                Shown on your discovery card, to people Discover shows you to.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <Field label="Age">
-                <div className="field-input opacity-80" aria-readonly>
-                  {displayAge ?? '—'}
-                </div>
-              </Field>
-              <Field label="Height (cm)">
-                <input
-                  value={basic.height}
-                  type="number"
-                  placeholder="e.g. 178"
-                  onChange={(e) => setBasic((prev) => ({ ...prev, height: e.target.value }))}
-                  className="field-input"
-                />
-              </Field>
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-[9px] uppercase tracking-[0.25em] font-black opacity-40 block">
-                Your Gender *
-              </label>
-              <div className="grid grid-cols-3 gap-2">
-                {GENDER_OPTIONS.map((g) => (
-                  <button
-                    key={g.value}
-                    type="button"
-                    onClick={() => setGender(g.value)}
-                    {...trackProps(UiElement.PROFILE_EDIT_CHOICE_SELECT, { targetId: g.value })}
-                    className={`py-2.5 px-3 text-[10px] font-black uppercase tracking-widest border transition-all ${
-                      gender === g.value
-                        ? 'bg-accent text-bg border-accent shadow-sm'
-                        : 'border-border bg-surface text-text hover:border-accent/40 hover:bg-surface-hover'
-                    }`}
-                  >
-                    {g.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-[9px] uppercase tracking-[0.25em] font-black opacity-40 block">
-                Interested In *
-              </label>
-              <div className="grid grid-cols-3 gap-2">
-                {GENDER_OPTIONS.map((g) => {
-                  const active = interestedInGenders.includes(g.value);
-                  return (
+              <div className="space-y-2">
+                <span className="text-xs font-semibold text-text-secondary block">
+                  Your Gender *
+                </span>
+                <div className="grid grid-cols-3 gap-2">
+                  {GENDER_OPTIONS.map((g) => (
                     <button
                       key={g.value}
                       type="button"
-                      onClick={() => toggleInterestedIn(g.value)}
+                      onClick={() => setGender(g.value)}
                       {...trackProps(UiElement.PROFILE_EDIT_CHOICE_SELECT, { targetId: g.value })}
-                      className={`py-2.5 px-3 text-[10px] font-black uppercase tracking-widest border transition-all flex items-center justify-center gap-1.5 ${
-                        active
+                      className={`py-2 px-3 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${
+                        gender === g.value
                           ? 'bg-accent text-bg border-accent shadow-sm'
                           : 'border-border bg-surface text-text hover:border-accent/40 hover:bg-surface-hover'
                       }`}
                     >
-                      {active && <Check className="w-3 h-3" />}
                       {g.label}
                     </button>
-                  );
-                })}
+                  ))}
+                </div>
               </div>
-            </div>
 
-            <Field
-              label="Bio / Story"
-              badge={<ModerationBadge status={fieldStatus.bio || (user.moderationStatus === 'APPROVED' ? 'APPROVED' : undefined)} showLabel />}
-            >
-              <textarea
-                value={basic.bio}
-                onChange={(e) => setBasic((prev) => ({ ...prev, bio: e.target.value }))}
-                placeholder="A glimpse into what makes you, you..."
-                className="field-input min-h-24 resize-none"
-              />
-            </Field>
-
-            <div className="grid grid-cols-2 gap-4">
-              <Field
-                label="Work / Job"
-                badge={<ModerationBadge status={fieldStatus.work || (user.moderationStatus === 'APPROVED' ? 'APPROVED' : undefined)} showLabel />}
-              >
-                <input
-                  value={basic.work}
-                  onChange={(e) => setBasic((prev) => ({ ...prev, work: e.target.value }))}
-                  placeholder="e.g. Architect, Founder"
-                  className="field-input"
-                />
-              </Field>
-              <Field
-                label="Education"
-                badge={<ModerationBadge status={fieldStatus.education || (user.moderationStatus === 'APPROVED' ? 'APPROVED' : undefined)} showLabel />}
-              >
-                <input
-                  value={basic.education}
-                  onChange={(e) => setBasic((prev) => ({ ...prev, education: e.target.value }))}
-                  placeholder="e.g. Pratt Institute"
-                  className="field-input"
-                />
-              </Field>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <Field
-                label="Hometown"
-                badge={<ModerationBadge status={fieldStatus.hometown || (user.moderationStatus === 'APPROVED' ? 'APPROVED' : undefined)} showLabel />}
-              >
-                <input
-                  value={basic.hometown}
-                  onChange={(e) => setBasic((prev) => ({ ...prev, hometown: e.target.value }))}
-                  placeholder="e.g. Mumbai, New York"
-                  className="field-input"
-                />
-              </Field>
-              <Field
-                label="Current Location"
-                badge={<ModerationBadge status={fieldStatus.currentLocation || (user.moderationStatus === 'APPROVED' ? 'APPROVED' : undefined)} showLabel />}
-              >
-                <input
-                  value={basic.currentLocation}
-                  onChange={(e) => setBasic((prev) => ({ ...prev, currentLocation: e.target.value }))}
-                  placeholder="e.g. Bandra West, Mumbai"
-                  className="field-input"
-                />
-              </Field>
-            </div>
-          </section>
-
-          <section className="space-y-6">
-            <div>
-              <div className="text-[10px] uppercase tracking-[0.3em] font-black text-accent flex items-center gap-2">
-                <SlidersHorizontal className={ICON_SECTION.section.headingIcon} /> Lifestyle & Match Settings
+              <div className="space-y-2">
+                <span className="text-xs font-semibold text-text-secondary block">
+                  Who you&apos;d like to meet *
+                </span>
+                <div className="grid grid-cols-3 gap-2">
+                  {GENDER_OPTIONS.map((g) => {
+                    const active = interestedInGenders.includes(g.value);
+                    return (
+                      <button
+                        key={g.value}
+                        type="button"
+                        onClick={() => toggleInterestedIn(g.value)}
+                        {...trackProps(UiElement.PROFILE_EDIT_CHOICE_SELECT, { targetId: g.value })}
+                        className={`py-2 px-3 text-xs font-semibold rounded-xl border transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                          active
+                            ? 'bg-accent text-bg border-accent shadow-sm'
+                            : 'border-border bg-surface text-text hover:border-accent/40 hover:bg-surface-hover'
+                        }`}
+                      >
+                        {active && <Check className="w-3 h-3" />}
+                        {g.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              <p className="mt-1 text-xs opacity-50 leading-relaxed">
-                Refine your lifestyle values and discovery parameters.
-              </p>
-            </div>
 
-            {!matchingOn && (
-              <p className="text-xs text-text-secondary">
-                Discovery preferences open once matching is on.
-              </p>
-            )}
-            {matchingOn && (
-            <>
-            <div className="grid grid-cols-3 gap-4">
-              <Field label="Distance (km)">
-                <input
-                  value={optional.maxDistanceKm}
-                  type="number"
-                  min="1"
-                  onChange={(e) =>
-                    setOptional((prev) => ({ ...prev, maxDistanceKm: e.target.value }))
-                  }
-                  className="field-input"
+              <Field
+                label="Bio / Story"
+                badge={<ModerationBadge status={fieldStatus.bio || (user.moderationStatus === 'APPROVED' ? 'APPROVED' : undefined)} showLabel />}
+              >
+                <textarea
+                  value={basic.bio}
+                  onChange={(e) => setBasic((prev) => ({ ...prev, bio: e.target.value }))}
+                  placeholder="A glimpse into what makes you, you..."
+                  className="field-input min-h-24 resize-none"
                 />
               </Field>
-              <Field label="Min Age">
-                <input
-                  value={optional.minAge}
-                  type="number"
-                  min="18"
-                  onChange={(e) => setOptional((prev) => ({ ...prev, minAge: e.target.value }))}
-                  className="field-input"
-                />
-              </Field>
-              <Field label="Max Age">
-                <input
-                  value={optional.maxAge}
-                  type="number"
-                  min="18"
-                  onChange={(e) => setOptional((prev) => ({ ...prev, maxAge: e.target.value }))}
-                  className="field-input"
-                />
-              </Field>
-            </div>
 
-            <HidePastHooksPreference
-              tier={userState?.subscriptionTier}
-              value={Boolean(prefs?.hidePastHooks)}
-              onChange={async (next) => {
-                try {
-                  await savePreferences({ hidePastHooks: next });
-                } catch {
-                  showToast('Could not save that preference. Please try again.', 'error');
-                }
-              }}
-            />
-
-            <SuggestionsSection paid={isPaidSubscriptionTier(userState?.subscriptionTier)} />
-
-            <TraditionsSection />
-            </>
-            )}
-
-            <div className="grid grid-cols-2 gap-4">
-              <Field label="Relationship Goal">
-                <select
-                  value={optional.relationshipType}
-                  onChange={(e) =>
-                    setOptional((prev) => ({ ...prev, relationshipType: e.target.value }))
-                  }
-                  className="field-input"
+              <div className="grid grid-cols-2 gap-4">
+                <Field
+                  label="Work / Job"
+                  badge={<ModerationBadge status={fieldStatus.work || (user.moderationStatus === 'APPROVED' ? 'APPROVED' : undefined)} showLabel />}
                 >
+                  <input
+                    value={basic.work}
+                    onChange={(e) => setBasic((prev) => ({ ...prev, work: e.target.value }))}
+                    placeholder="e.g. Architect, Founder"
+                    className="field-input"
+                  />
+                </Field>
+                <Field
+                  label="Education"
+                  badge={<ModerationBadge status={fieldStatus.education || (user.moderationStatus === 'APPROVED' ? 'APPROVED' : undefined)} showLabel />}
+                >
+                  <input
+                    value={basic.education}
+                    onChange={(e) => setBasic((prev) => ({ ...prev, education: e.target.value }))}
+                    placeholder="e.g. Pratt Institute"
+                    className="field-input"
+                  />
+                </Field>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <Field
+                  label="Hometown"
+                  badge={<ModerationBadge status={fieldStatus.hometown || (user.moderationStatus === 'APPROVED' ? 'APPROVED' : undefined)} showLabel />}
+                >
+                  <input
+                    value={basic.hometown}
+                    onChange={(e) => setBasic((prev) => ({ ...prev, hometown: e.target.value }))}
+                    placeholder="e.g. Mumbai, New York"
+                    className="field-input"
+                  />
+                </Field>
+                <Field
+                  label="Current Location"
+                  badge={<ModerationBadge status={fieldStatus.currentLocation || (user.moderationStatus === 'APPROVED' ? 'APPROVED' : undefined)} showLabel />}
+                >
+                  <input
+                    value={basic.currentLocation}
+                    onChange={(e) => setBasic((prev) => ({ ...prev, currentLocation: e.target.value }))}
+                    placeholder="e.g. Bandra West, Mumbai"
+                    className="field-input"
+                  />
+                </Field>
+              </div>
+            </section>
+
+            <section className="space-y-5">
+              <div>
+                <h3 className="text-sm font-bold text-text flex items-center gap-2">
+                  <Sparkles className={`${ICON_SECTION.section.headingIcon} text-accent`} aria-hidden="true" />
+                  Lifestyle &amp; Interests
+                </h3>
+                <p className="mt-0.5 text-xs text-text-secondary leading-relaxed">
+                  Share your lifestyle, values, and passions.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <Field label="Relationship Goal">
+                  <select
+                    value={optional.relationshipType}
+                    onChange={(e) =>
+                      setOptional((prev) => ({ ...prev, relationshipType: e.target.value }))
+                    }
+                    className="field-input"
+                  >
                   {RELATIONSHIP_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
                       {opt.label}
@@ -1622,23 +1540,24 @@ export function ProfileView({
             </div>
           </section>
         </div>
+        </section>
 
-        <section className="space-y-3 pt-6 border-t border-border" aria-labelledby="birth-time-place-title">
+        <section className="bg-surface-card border border-border rounded-2xl p-6 space-y-3" aria-labelledby="birth-time-place-title">
           <h3
             id="birth-time-place-title"
-            className="text-[10px] uppercase tracking-[0.3em] font-black text-accent flex items-center gap-2"
+            className="text-sm font-bold text-text flex items-center gap-2"
           >
-            <MapPin className={ICON_SECTION.section.headingIcon} aria-hidden="true" /> Birth time and place
+            <MapPin className={`${ICON_SECTION.section.headingIcon} text-accent`} aria-hidden="true" /> Birth time and place
           </h3>
           <BirthTimePlaceFields value={birthTimePlace} onChange={setBirthTimePlace} surface="profile" />
         </section>
 
-        <div className="flex gap-6 pt-4 border-t border-border">
+        <div className="flex justify-end pt-1">
           <button
             onClick={handleSaveMatchingDetails}
             disabled={savingProfile}
             {...trackProps(UiElement.PROFILE_EDIT_SAVE)}
-            className="flex-1 py-5 bg-accent text-bg text-[11px] font-black uppercase tracking-[0.4em] hover:scale-[1.01] shadow-2xl transition-all disabled:opacity-40"
+            className="w-full sm:w-auto px-8 py-3 bg-accent text-bg text-sm font-semibold rounded-xl hover:opacity-90 shadow-sm transition-all disabled:opacity-40 cursor-pointer"
           >
             {savingProfile ? 'Saving Changes…' : 'Save Changes'}
           </button>
@@ -1664,6 +1583,7 @@ function MatchingStatusCard({
   matchingStatus,
   hasMatchingProfile,
   draftExpiresAt,
+  discoveryEligible,
   building,
   busy,
   gaps,
@@ -1675,6 +1595,7 @@ function MatchingStatusCard({
   matchingStatus?: string;
   hasMatchingProfile: boolean;
   draftExpiresAt?: number;
+  discoveryEligible: boolean;
   building: boolean;
   busy: boolean;
   gaps: string[];
@@ -1684,9 +1605,10 @@ function MatchingStatusCard({
   onOpenSettings?: () => void;
 }) {
   if (matchingStatus === 'ON') return null;
+  if (!discoveryEligible && !hasMatchingProfile) return null;
   const erasing = matchingStatus === 'ERASING';
   const handleToggle = () => {
-    if (erasing || busy) return;
+    if (erasing || busy || !discoveryEligible) return;
     if (hasMatchingProfile) {
       onTurnOn();
     } else {
@@ -1696,7 +1618,7 @@ function MatchingStatusCard({
   return (
     <section
       aria-labelledby="matching-status-title"
-      className="bg-surface border border-border rounded-2xl p-5 space-y-3 text-text"
+      className="bg-surface-card border border-border rounded-2xl p-6 space-y-3 text-text"
     >
       <div className="flex items-start justify-between gap-4">
         <div className="space-y-1">
@@ -1707,12 +1629,14 @@ function MatchingStatusCard({
           <p className="text-xs text-text-secondary leading-relaxed">
             {erasing
               ? MATCHING_COPY.erasingBody
-              : hasMatchingProfile
-                ? draftNotice(draftExpiresAt)
-                : 'Matching is off, so you use OneHook for chats only. Turn on matching to build a matching profile and find someone new in Discover; it stays private until enabled.'}
+              : !discoveryEligible
+                ? `Discovery on web requires ${subscriptionTierDisplayName(SubscriptionTier.INFINITY)}. You can still manage your draft or view settings.`
+                : hasMatchingProfile
+                  ? draftNotice(draftExpiresAt)
+                  : 'Matching is off, so you use OneHook for chats only. Turn on matching to build a matching profile and find someone new in Discover; it stays private until enabled.'}
           </p>
         </div>
-        {!erasing && (
+        {!erasing && discoveryEligible && (
           <button
             type="button"
             role="switch"
@@ -1773,85 +1697,11 @@ function MatchingStatusCard({
   );
 }
 
-/**
- * INFINITY-only history filter (R26, E39): "Hide people I've hooked with before". Gated by the session
- * tier on the server too (403 PREMIUM_REQUIRED, and neutralised after a downgrade); other tiers see it
- * locked with the upgrade prompt.
- */
-function HidePastHooksPreference({
-  tier,
-  value,
-  onChange,
-}: {
-  tier?: SubscriptionTier;
-  value: boolean;
-  onChange: (next: boolean) => Promise<void>;
-}) {
-  const [upgradeOpen, setUpgradeOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const label = 'Hide people I’ve hooked with before';
-  const detail = 'Discover never shows you anyone you have been hooked with, even after the 30-day pause ends.';
-  if (tier !== SubscriptionTier.INFINITY) {
-    return (
-      <div className="space-y-2" data-testid="hide-past-hooks-locked">
-        <button
-          type="button"
-          onClick={() => setUpgradeOpen(true)}
-          {...trackProps(UiElement.PREFERENCES_LOCKED_FILTER_TAP)}
-          className="w-full text-left border border-dashed border-border p-3 space-y-1 cursor-pointer opacity-80"
-          aria-label={`${label}, locked`}
-        >
-          <span className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.3em] font-black opacity-60">
-            <LockIcon /> {label}
-          </span>
-          <span className="block text-xs text-text-secondary">{detail}</span>
-        </button>
-        {upgradeOpen && (
-          <UpgradeDialog
-            feature={label}
-            detail={detail}
-            tierName={tierName(SubscriptionTier.INFINITY)}
-            element={UiElement.PREFERENCES_UPGRADE_OPEN}
-            onClose={() => setUpgradeOpen(false)}
-          />
-        )}
-      </div>
-    );
-  }
-  return (
-    <label className="flex items-start justify-between gap-4 border border-border p-3 cursor-pointer" data-testid="hide-past-hooks">
-      <span className="space-y-1">
-        <span className="block text-[10px] uppercase tracking-[0.3em] font-black opacity-60">{label}</span>
-        <span className="block text-xs text-text-secondary">{detail}</span>
-      </span>
-      <input
-        type="checkbox"
-        role="switch"
-        className="mt-1 w-5 h-5 accent-current shrink-0"
-        checked={value}
-        disabled={saving}
-        aria-checked={value}
-        onChange={async (e) => {
-          const next = e.target.checked;
-          trackUi(UiElement.PREFERENCES_HIDE_PAST_HOOKS_TOGGLE, { value: next ? 'on' : 'off' });
-          setSaving(true);
-          try {
-            await onChange(next);
-          } finally {
-            setSaving(false);
-          }
-        }}
-      />
-    </label>
-  );
-}
-
-
 function Field({ label, badge, children }: { label: string; badge?: ReactNode; children: ReactNode }) {
   return (
-    <label className="block space-y-2">
-      <div className="flex items-center justify-between">
-        <span className="text-[9px] uppercase tracking-[0.25em] font-black opacity-40">{label}</span>
+    <label className="block space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-text-secondary">{label}</span>
         {badge}
       </div>
       {children}

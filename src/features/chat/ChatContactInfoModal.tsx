@@ -17,6 +17,7 @@ import {
   Link2,
   Phone,
   Search,
+  ShieldAlert,
   ShieldCheck,
   Star,
   UserCheck,
@@ -80,6 +81,7 @@ export function ChatContactInfoModal({
   onUnhook,
   onBlock,
   onReport,
+  onReportAndBlock,
   onArchived,
 }: {
   open: boolean;
@@ -101,6 +103,7 @@ export function ChatContactInfoModal({
   onUnhook: () => void;
   onBlock: () => void;
   onReport: () => void;
+  onReportAndBlock?: () => void;
   onArchived?: () => Promise<void> | void;
 }) {
   const { showToast } = useToast();
@@ -560,6 +563,20 @@ export function ChatContactInfoModal({
                   Block
                 </button>
               </div>
+              {onReportAndBlock && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onReportAndBlock();
+                  }}
+                  data-track-exempt="duplicate: opens the report flow with block pre-enabled via chat.report_open"
+                  className="w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl border border-red-500/30 text-xs font-semibold text-red-500 hover:bg-red-500/5 cursor-pointer"
+                >
+                  <ShieldAlert className={ICON_SECTION.section.actionIcon} />
+                  Report &amp; block {peerName}
+                </button>
+              )}
             </div>
           </div>
         </div>

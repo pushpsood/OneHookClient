@@ -71,6 +71,8 @@ export interface ReportFlowDialogProps {
   deps?: SubmitDeps;
   /** Test seam: force reduced motion. */
   forceReducedMotion?: boolean;
+  /** Optional override for whether the "Also block" toggle defaults to checked. */
+  initialAlsoBlock?: boolean;
 }
 
 function usePrefersReducedMotion(force?: boolean): boolean {
@@ -102,6 +104,7 @@ export function ReportFlowDialog({
   onRequestUnmatch,
   deps,
   forceReducedMotion,
+  initialAlsoBlock,
 }: ReportFlowDialogProps) {
   const reducedMotion = usePrefersReducedMotion(forceReducedMotion);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -139,14 +142,14 @@ export function ReportFlowDialog({
     setStep(init.step);
     setCategory(init.category);
     setDetails(init.details);
-    setAlsoBlock(init.alsoBlock);
+    setAlsoBlock(initialAlsoBlock ?? init.alsoBlock);
     setShare(init.share); // NEVER pre-ticked
     setSubmitting(false);
     setError(null);
     setResult(null);
     nudgeShownRef.current = false;
     trackReport(ReportEvent.REPORT_OPEN, { source });
-  }, [open, source]);
+  }, [open, source, initialAlsoBlock]);
 
   // The nudge is shown once, when the evidence section first appears.
   useEffect(() => {
@@ -193,7 +196,7 @@ export function ReportFlowDialog({
     (code: ReportCategory) => {
       setCategory(code);
       const m = getCategoryMeta(code);
-      setAlsoBlock(m.alsoBlockDefault);
+      setAlsoBlock(initialAlsoBlock ?? m.alsoBlockDefault);
       trackReport(ReportEvent.REPORT_CATEGORY_SELECTED, { category: code, source });
       const next = stepForCategory(m);
       if (next === 'self_harm') {
@@ -201,7 +204,7 @@ export function ReportFlowDialog({
       }
       setStep(next);
     },
-    [source]
+    [source, initialAlsoBlock]
   );
 
   const openNotReportable = useCallback(() => {
