@@ -1,16 +1,16 @@
 // GENERATED FILE - DO NOT EDIT.
-// telemetry-integrity: sha256 8d60e1f6d6c0db23e1ea3b42524e1f852bb3e4b6afc6f95d11d5ade2ecc1e70e
+// telemetry-integrity: sha256 b364e41188813b6475abaafdf002c793224bc0cf60fc0a543a7619dc1de19a27
 // Source of truth: OneHookBackend/packages/telemetry/src/catalog.ts
 // Regenerate: (OneHookBackend) npm run telemetry:generate && npm run telemetry:sync.
 // iOS / Android copies: pulled from onehook-api-client (telemetry/) by OneHookPlatform scripts/sync-api-specs.mjs.
-// Catalog version 1.40.0, hash 078ae3a97f6fa317.
+// Catalog version 1.41.0, hash 09794c6a30ede7e4.
 //
 // HARD RULE: every user interaction MUST emit ui_interaction with an id from THIS file, and
 // ids are controlled by the backend. Read TELEMETRY_CONTRACT.txt (printed by every build).
 /* eslint-disable */
 
-export const TELEMETRY_CATALOG_VERSION = "1.40.0";
-export const TELEMETRY_CATALOG_HASH = "078ae3a97f6fa317";
+export const TELEMETRY_CATALOG_VERSION = "1.41.0";
+export const TELEMETRY_CATALOG_HASH = "09794c6a30ede7e4";
 
 /** Every signal type the ingest accepts. */
 export const SignalType = {
@@ -573,6 +573,8 @@ export const UiElement = {
   PROFILE_EDIT_OPEN: "profile.edit_open",
   PROFILE_MATCHING_OPEN: "profile.matching_open",
   PROFILE_RECOVERY_OPEN: "profile.recovery_open",
+  PROFILE_STATUS_BADGE_OPEN: "profile.status_badge_open",
+  PROFILE_STATUS_BADGE_MANAGE: "profile.status_badge_manage",
   PROFILE_PREVIEW_OPEN: "profile.preview_open",
   PROFILE_PREFERENCES_OPEN: "profile.preferences_open",
   PROFILE_SETTINGS_OPEN: "profile.settings_open",
@@ -628,6 +630,8 @@ export const UiElement = {
   SETTINGS_PASSKEY_ADD: "settings.passkey_add",
   SETTINGS_PASSWORD_SET: "settings.password_set",
   SETTINGS_RECOVERY_SETUP: "settings.recovery_setup",
+  SETTINGS_DEVICES_OPEN: "settings.devices_open",
+  SETTINGS_DEVICES_RETRY: "settings.devices_retry",
   SETTINGS_DEVICE_REVOKE: "settings.device_revoke",
   SETTINGS_DEVICE_REVOKE_CONFIRM: "settings.device_revoke_confirm",
   SETTINGS_SIGN_OUT_OTHERS: "settings.sign_out_others",
@@ -1005,6 +1009,8 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "profile.edit_open": { screen: "PROFILE", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["ios", "android"] },
   "profile.matching_open": { screen: "PROFILE", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
   "profile.recovery_open": { screen: "PROFILE", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["web", "ios", "android"] },
+  "profile.status_badge_open": { screen: "PROFILE", kind: "button", actions: ["tap", "dismiss"], values: ["recovery", "verified", "approved", "tier"], platforms: ["ios"] },
+  "profile.status_badge_manage": { screen: "PROFILE", kind: "button", actions: ["tap"], values: ["recovery", "verified", "approved", "tier"], platforms: ["ios"] },
   "profile.preview_open": { screen: "PROFILE", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["web", "ios"] },
   "profile.preferences_open": { screen: "PROFILE", kind: "button", actions: ["tap"], values: null, platforms: ["ios", "android"] },
   "profile.settings_open": { screen: "PROFILE", kind: "button", actions: ["tap"], values: null, platforms: ["web"] },
@@ -1060,6 +1066,8 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "settings.passkey_add": { screen: "SETTINGS", kind: "button", actions: ["tap", "dismiss"], values: ["add", "fix", "update", "save_restoring", "post_qr"], platforms: ["web", "ios"] },
   "settings.password_set": { screen: "SETTINGS", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["web", "ios"] },
   "settings.recovery_setup": { screen: "SETTINGS", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["web", "ios", "android"] },
+  "settings.devices_open": { screen: "SETTINGS", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["ios"] },
+  "settings.devices_retry": { screen: "SETTINGS", kind: "button", actions: ["tap"], values: null, platforms: ["ios"] },
   "settings.device_revoke": { screen: "SETTINGS", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
   "settings.device_revoke_confirm": { screen: "SETTINGS", kind: "dialog_button", actions: ["submit", "dismiss"], values: ["remove", "remove_sign_out_all", "remove_start_over"], platforms: ["web", "ios", "android"] },
   "settings.sign_out_others": { screen: "SETTINGS", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios"] },
