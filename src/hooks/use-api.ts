@@ -327,9 +327,12 @@ export function useCandidates(
           setCandidatesList([]);
           setCandidates([]);
           const code = errorCode(err);
-          if (errorStatus(err) === 403 && code && DECK_REFUSALS.has(code)) {
-            // Not an error to show: the shell re-reads the state and switches to the paused overlay
-            // or the chat-only tabs.
+          // PREMIUM_REQUIRED without a category: the server's web rule (Discover on the web is
+          // Infinity only) refused a tier we hold as Infinity, so the tier changed (a downgrade).
+          const webDiscoverRefused = code === 'PREMIUM_REQUIRED' && (!category || category === 'ALL');
+          if (errorStatus(err) === 403 && code && (DECK_REFUSALS.has(code) || webDiscoverRefused)) {
+            // Not an error to show: the shell re-reads the state and switches to the paused overlay,
+            // the chat-only tabs, or (after a downgrade) the Discover preview with the upgrade.
             setError(null);
             onRefusedRef.current?.();
             return;
