@@ -236,7 +236,7 @@ export function DeviceManagementCard() {
                       })
                     }
                     disabled={revoking === device.deviceId}
-                    {...trackProps(UiElement.SETTINGS_DEVICE_REVOKE, { targetId: device.deviceId })}
+                    {...trackProps(UiElement.SETTINGS_DEVICE_REVOKE)}
                     className="self-start sm:self-auto py-2 px-4 border border-border text-text hover:bg-surface-hover text-[10px] uppercase tracking-[0.2em] font-bold hover:border-red-500 hover:text-red-500 transition-colors disabled:opacity-50 inline-flex items-center gap-2 shrink-0"
                   >
                     {revoking === device.deviceId ? (
@@ -282,7 +282,7 @@ export function DeviceManagementCard() {
           <button
             type="button"
             onClick={() => setConfirmRevoke(null)}
-            {...trackProps(UiElement.SETTINGS_DEVICE_REVOKE_CONFIRM, { action: 'dismiss', targetId: confirmRevoke?.deviceId })}
+            {...trackProps(UiElement.SETTINGS_DEVICE_REVOKE_CONFIRM, { action: 'dismiss' })}
             className="px-4 py-2 border border-border rounded-lg text-xs font-medium text-text hover:bg-surface-hover"
           >
             Cancel
@@ -297,7 +297,7 @@ export function DeviceManagementCard() {
               setConfirmRevoke(null);
               await handleRevoke(id, { startOver: true });
             }}
-            {...trackProps(UiElement.SETTINGS_DEVICE_REVOKE_CONFIRM, { value: 'remove_start_over', targetId: confirmRevoke?.deviceId })}
+            {...trackProps(UiElement.SETTINGS_DEVICE_REVOKE_CONFIRM, { value: 'remove_start_over' })}
             className="px-4 py-2 border border-red-600 text-red-600 rounded-lg text-xs font-semibold hover:opacity-90 disabled:opacity-50"
           >
             {REMOVE_DEVICE_COPY.removeAndStartOver}
@@ -311,7 +311,7 @@ export function DeviceManagementCard() {
               setConfirmRevoke(null);
               await handleRevoke(id, { startOver: false });
             }}
-            {...trackProps(UiElement.SETTINGS_DEVICE_REVOKE_CONFIRM, { value: 'remove', targetId: confirmRevoke?.deviceId })}
+            {...trackProps(UiElement.SETTINGS_DEVICE_REVOKE_CONFIRM, { value: 'remove' })}
             className="px-4 py-2 bg-red-600 text-white rounded-lg text-xs font-semibold hover:opacity-90 disabled:opacity-50"
           >
             Remove device

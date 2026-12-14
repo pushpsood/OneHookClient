@@ -148,7 +148,7 @@ export function HistoryRecoveryModal({
                       <button
                         onClick={() => void recovery.chooseDevice(device.deviceId)}
                         disabled={recovery.busy}
-                        {...trackProps(UiElement.CHAT_HISTORY_RECOVER_METHOD, { value: 'device', targetId: device.deviceId })}
+                        {...trackProps(UiElement.CHAT_HISTORY_RECOVER_METHOD, { value: 'device' })}
                         className="w-full flex items-center justify-between gap-4 p-4 border border-border hover:border-accent transition-colors text-left disabled:opacity-50"
                       >
                         <span className="min-w-0">

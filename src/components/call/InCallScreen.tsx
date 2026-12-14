@@ -1906,15 +1906,16 @@ export function InCallScreen({
                 {captionsOn ? <Captions className="w-6 h-6" /> : <CaptionsOff className="w-6 h-6" />}
               </ControlButton>
 
-              {/* Target-language menu (§12.5 / D12). A menu_item: the chosen language code rides as the
-                  telemetry targetId — never caption text. The on-device engine decides availability. */}
+              {/* Target-language menu (§12.5 / D12). A menu_item: telemetry records that a language was
+                  picked, never which one (a language choice is personal) and never caption text. The
+                  on-device engine decides availability. */}
               <label className="relative flex items-center" title="Caption language">
                 <span className="sr-only">Caption translation language</span>
                 <Languages className="pointer-events-none absolute left-2 w-5 h-5 text-white/70" aria-hidden="true" />
                 <select
                   value={captions ? baseSubtag(captions.targetLang) : 'en'}
                   onChange={(e) => {
-                    trackUi(UiElement.CALL_CAPTION_LANGUAGE_SELECT, { targetId: e.target.value });
+                    trackUi(UiElement.CALL_CAPTION_LANGUAGE_SELECT);
                     onSelectCaptionLanguage(e.target.value);
                   }}
                   aria-label="Caption translation language"

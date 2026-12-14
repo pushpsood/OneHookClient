@@ -43,7 +43,11 @@ export interface UiTrackOptions {
   value?: string;
   /** Position in a list / gallery. */
   index?: number;
-  /** Opaque id of the entity acted on (user / match / media key). Never PII or content. */
+  /**
+   * Opaque id of the entity acted on (user / match / media / request id). Never PII or content: no
+   * profile choice (gender, interested-in, language, interest, other answers), no device id, no
+   * free text. Every call site is pinned by src/tests/telemetry-target-id.test.ts.
+   */
   targetId?: string;
   /**
    * Host screen the interaction happened on. REQUIRED for SHARED elements (alerts, toasts, phone
