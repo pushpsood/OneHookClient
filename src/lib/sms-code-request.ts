@@ -8,7 +8,8 @@
  *   epoch seconds) or `SMS_TEMPORARILY_UNAVAILABLE` (429, `retryAt`). A WAF block (prod) answers 429
  *   `{code: RATE_LIMITED}`;
  * - Cognito sign-in (the code request, through Amplify) carries the code in the Lambda trigger's
- *   message: "DefineAuthChallenge failed with error OTP_RATE_LIMITED:1767268800." A Cognito WAF block
+ *   message, whichever trigger refused: "VerifyAuthChallengeResponse failed with error
+ *   OTP_RATE_LIMITED:1767268800." (or DefineAuthChallenge / CreateAuthChallenge). A Cognito WAF block
  *   surfaces as `ForbiddenException` / `WAFFilteredException` or a bare 403.
  *
  * Read defensively: an older SDK may not type `code` or `retryAt`, and Amplify may wrap the service

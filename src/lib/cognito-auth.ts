@@ -145,6 +145,10 @@ class CognitoAuthService {
    *      answer is not counted as a wrong code.
    *
    * Resend is the same two calls again. Finish with {@link confirmLogin}.
+   *
+   * Phone: the send answer also carries `phoneNumber`, the E.164 number exactly as typed. Cognito
+   * never gives the trigger the typed number for an unknown account, so without it the router can't
+   * refuse a non-+91 number with SMS_COUNTRY_NOT_SUPPORTED (it just sends nothing).
    */
   async requestOtp(identifier: string): Promise<any> {
     const via: 'email' | 'phone' = this.isEmail(identifier) ? 'email' : 'phone';
@@ -160,9 +164,10 @@ class CognitoAuthService {
     // Already asking for the code: nothing to choose (only if the backend skipped CHOOSE_DELIVERY).
     const challenge = (started.nextStep as { additionalInfo?: Record<string, string> }).additionalInfo?.challenge;
     if (typeof challenge === 'string' && challenge.startsWith('PROVIDE_')) return started;
+    const sendMetadata = via === 'phone' ? { ...clientMetadata, phoneNumber: identifier } : clientMetadata;
     return confirmSignIn({
       challengeResponse: JSON.stringify({ send: via }),
-      options: { clientMetadata },
+      options: { clientMetadata: sendMetadata },
     });
   }
 
