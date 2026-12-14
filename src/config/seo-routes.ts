@@ -140,7 +140,7 @@ export const ROUTE_SEO: Record<string, RouteSeo> = {
   '/science': {
     title: 'The Science of One — How OneHook Dating Works',
     description:
-      'How OneHook turns attention, timing, profile meaning and what you ask for into considered introductions, while your match chats stay private.',
+      'Try a fictional OneHook shortlist. See how two people’s preferences and readiness shape Best fit in Likes, and what dating research can tell us.',
     image: '/media/og/onehook-og-science.png',
     imageAlt: 'The science of one: considered introductions from OneHook.',
   },
@@ -164,7 +164,7 @@ export const ROUTE_SEO: Record<string, RouteSeo> = {
   '/privacy': {
     title: 'Privacy Policy — OneHook',
     description:
-      'How OneHook protects your data. Your matches and messages are end-to-end encrypted and private. Read how our intentional dating app handles your information.',
+      'How OneHook uses profile details, location and preferences for matching, protects private conversations and lets you control introductions.',
   },
   '/terms': {
     title: 'Terms of Service — OneHook',

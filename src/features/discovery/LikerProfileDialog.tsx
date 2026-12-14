@@ -9,6 +9,7 @@ import { ModalDialog } from '../../components/common/ModalDialog';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { useToast } from '../../components/common/Toast';
 import { ProfileApi } from '../../api/profile';
+import { confirmIntroduction } from '../../lib/confirm-introduction';
 import { MatchingApi } from '../../api/matching';
 import type { LikeTargetType, ReceivedLike } from '../../api/rest';
 import type { CurrentHookAction, MatchingProfile } from '../../types';
@@ -138,16 +139,23 @@ export function LikerProfileDialog({
       likeTargetType: payload.likeTargetType,
       likeTargetRef: payload.likeTargetRef,
       likeKind: payload.likeKind,
+      ...(like.introductionKey ? { introductionKey: like.introductionKey } : {}),
     });
     window.dispatchEvent(new CustomEvent('onehook:likes-updated'));
-    await refreshUserStateInStore();
     onActed?.(like.fromUserId);
     if (res.matched) {
-      showToast(`You matched with ${displayName}!`, 'success');
+      showToast('You both chose each other. Confirming your conversation…', 'info');
       setComposer(null);
       onClose();
-      await onMatched?.(res.matchId);
+      const id = await confirmIntroduction(like.fromUserId);
+      if (id) {
+        showToast(`Your conversation with ${displayName} is ready.`, 'success');
+        await onMatched?.(id);
+      } else {
+        showToast('No confirmed chat yet. Check your conversations for updates.', 'info');
+      }
     } else {
+      await refreshUserStateInStore();
       showToast('Like sent!', 'success');
       setComposer(null);
       onClose();

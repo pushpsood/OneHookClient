@@ -207,6 +207,8 @@ export interface SwipeResult {
 
 /** A single received like as returned by GET /matching/likes (newest first). */
 export interface ReceivedLike {
+  introductionKey?: string;
+  introductionReason?: string;
   fromUserId: string;
   /**
    * Absent when a Super or Infinity sender liked without a comment.
@@ -223,6 +225,7 @@ export interface ReceivedLike {
 }
 
 export interface ReceivedLikesResponse {
+  readyUntil?: string;
   likes: ReceivedLike[];
   /** Pass for the likers' matching profiles; absent when there are no likes. */
   viewPass?: string;
@@ -245,6 +248,7 @@ export const SwipeApi = {
    * can show the message and refrain from advancing the deck.
    */
   like: (input: {
+    introductionKey?: string;
     targetId: string;
     comment: string;
     likeTargetType: LikeTargetType;
@@ -258,6 +262,7 @@ export const SwipeApi = {
         await sdkClient.swipe({
           targetId: input.targetId,
           direction: 'RIGHT',
+          introductionKey: input.introductionKey,
           comment: input.comment,
           likeTargetType: input.likeTargetType,
           likeTargetRef: input.likeTargetRef,

@@ -17,8 +17,8 @@ Zero distractions."** It is meant for people tired of endless swiping, ghosting 
 
 ### Product philosophy
 
-- **Intentional matching over infinite choice.** Each member can hold only a small number of
-  connections ("hooks") at a time, so they engage with fewer, better matches.
+- **Intentional matching over infinite choice.** All tiers start with one active connection (a “hook”).
+  Bonus slots can increase a member’s capacity.
 - **Focused conversation over noise.** There are no feeds, stories or reels. The experience centres on
   private, end-to-end encrypted 1:1 chat and calls.
 - **Matching is optional.** A member can use OneHook for chat only and turn matching on when they want
@@ -28,7 +28,7 @@ Zero distractions."** It is meant for people tired of endless swiping, ghosting 
 
 | Problem with mainstream dating apps | How OneHook addresses it |
 |---|---|
-| Endless swiping, decision fatigue | A hook limit per tier (1 for Must and Super, 3 for Infinity); discovery pauses when a member is at capacity |
+| Endless swiping, decision fatigue | One slot by default on all tiers. Discovery pauses at capacity |
 | Ghosting and low-intent matches | A hook is a deliberate, limited commitment; members can be nudged when a conversation cools |
 | Superficial conversations | No social feeds; the product is built around 1:1 chat, voice notes and voice/video calls |
 | Privacy concerns | Messages, attachments and call signaling are end-to-end encrypted; the backend never sees content |
@@ -53,8 +53,8 @@ new accounts are created in the apps.
 
 ### Hooks
 
-Two members are hooked when they like each other in discovery (a mutual match) or when one sends a hook
-request (for example by username) and the other accepts. Releasing a hook ("unhook") ends the
+A mutual like in discovery or an accepted hook request asks State to create a hook.
+A conversation starts only when State confirms it. Releasing a hook ("unhook") ends the
 connection and deletes that conversation's messages, media and call history. Blocking someone also
 releases any hook between the two members. If a member moves to a tier with fewer hook slots, they choose
 which hooks to keep within 7 days; the others are released.
@@ -68,11 +68,20 @@ discovery and get a discovery deck. Each card says who found it:
 - **Mr OneHook**: the candidate comes from a suggestion the member asked Mr OneHook for, or from an
   inclination OneHook inferred from the member's recent likes.
 
-Free members get one mixed deck (about 70% OneHook Intelligence, 30% Mr OneHook). Super and Infinity
-members can narrow it to one category. Ranking combines desirability, reciprocity, proximity and
-profile-embedding similarity, with a stable-matching (Gale-Shapley) step, plus engagement scores from
-the intelligence engines. Turning matching off erases the member's matching data; their hooks and chats
-stay.
+Free members get a mixed deck. Super and Infinity members can narrow it to one category.
+Discover checks requirements both ways. Proximity, recent activity, popularity, paid boosts,
+profile similarity and other signals can affect the order. Turning matching off starts matching
+data erasure. Existing hooks and chats stay.
+
+### Best fit in Likes
+
+Members with one free slot and no active conversation can opt in for 72 hours at a time.
+Best fit shows incoming likes from people who also opted in and liked the member during their
+current window. It checks both sets of requirements and orders qualifying profiles by how
+well each fits the other’s preferences. Members may add a dating goal and give extra weight
+to up to three eligible saved preferences. Boosts and roses carry no extra weight here.
+The first three choices can be expanded. The member decides whether to like back and can
+stop introductions at any time. There is no prediction of chemistry or guaranteed reply.
 
 ### Chat and calls
 

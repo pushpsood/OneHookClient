@@ -100,6 +100,7 @@ export const MatchingApi = {
    * caller can show the error and NOT advance the deck.
    */
   like: async (input: {
+    introductionKey?: string;
     targetId: string;
     comment: string;
     likeTargetType: LikeTargetType;

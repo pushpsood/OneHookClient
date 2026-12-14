@@ -1,9 +1,11 @@
+import { useEffect } from 'react';
 import { motion, useScroll, useSpring } from 'motion/react';
 import { STORY_PAGE_TITLES, SiteHeader } from '../common/SiteHeader';
 import { SiteFooter } from '../common/SiteFooter';
 import { Seo } from '../common/Seo';
 import { ROUTE_SEO } from '../../config/seo-routes';
 import { BRAND, ENGINE_META, type ChapterDef } from './ScienceUi';
+import { ScienceBestFit, ScienceEvidence } from './ScienceBestFit';
 import { ScienceHero } from './ScienceHero';
 import { ScienceOverview } from './ScienceOverview';
 import { ScienceProcess } from './ScienceProcess';
@@ -11,7 +13,7 @@ import { ScienceProcess } from './ScienceProcess';
 /**
  * /science: one moment moving through the complete OneHook process.
  *
- * The hero introduces the six minds. The overview provides direct chapter links. From "A moment"
+ * The interactive example separates Best fit from regular Discover. The overview provides direct chapter links. From "A moment"
  * onward, one persistent diagram changes emphasis while the six semantic chapter sections scroll
  * beside it. The process stays spatially stable; only its state and annotations change.
  */
@@ -51,6 +53,12 @@ export function ProgressBar({ background }: { background?: string } = {}) {
 }
 
 export function Science() {
+  useEffect(() => {
+    if (window.location.hash !== '#best-fit') return;
+    const frame = requestAnimationFrame(() => scrollToId('best-fit'));
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
   return (
     <div className="min-h-screen" style={{ background: BRAND.paper }}>
       <Seo {...ROUTE_SEO['/science']} path="/science" />
@@ -58,9 +66,11 @@ export function Science() {
       <SiteHeader pageTitle="Science" fitTitles={STORY_PAGE_TITLES} />
 
       <main>
-        <ScienceHero onFollow={() => scrollToId('science-overview')} />
+        <ScienceHero onFollow={() => scrollToId('best-fit')} />
+        <ScienceBestFit />
         <ScienceOverview chapters={CHAPTERS} onSelect={scrollToId} />
         <ScienceProcess chapters={CHAPTERS} />
+        <ScienceEvidence />
       </main>
 
       <SiteFooter />

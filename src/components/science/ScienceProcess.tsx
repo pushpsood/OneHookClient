@@ -37,19 +37,19 @@ const MOMENTS = [
   {
     id: 'view',
     label: 'A lingering look',
-    detail: 'A pause can say more than a fast swipe.',
+    detail: 'Opening a profile tells us you viewed it.',
     Icon: Eye,
   },
   {
     id: 'swipe',
-    label: 'A considered like',
-    detail: 'Taking your time gives the moment more weight.',
+    label: 'A like',
+    detail: 'A like lets someone know you are interested.',
     Icon: Heart,
   },
   {
     id: 'chat',
     label: 'A reply',
-    detail: 'That you came back matters. The words stay private.',
+    detail: 'We can count replies without reading the conversation.',
     Icon: MessageCircle,
   },
 ] as const satisfies readonly { id: SignalKind; label: string; detail: string; Icon: typeof Eye }[];
@@ -66,20 +66,20 @@ const SIGNAL_CHOICES = [
 
 const MIND_COPY: Record<EngineId, { question: string; answer: string }> = {
   engagement: {
-    question: 'Did this moment matter?',
-    answer: 'Notices the difference between a glance and genuine curiosity.',
+    question: 'What did you do?',
+    answer: 'A view and a like are recorded as different actions.',
   },
   rhythm: {
-    question: 'How are you moving?',
-    answer: 'Knows when the pace feels thoughtful, rushed or simply tired.',
+    question: 'When are you active?',
+    answer: 'Activity patterns can describe visits. Only you can tell us you’re ready.',
   },
   meaning: {
     question: 'Who are you in words?',
-    answer: 'Looks for people who sound at home in the same conversations.',
+    answer: 'Discover can compare the meaning of what you write in your profiles.',
   },
   taste: {
     question: 'Who keeps catching your eye?',
-    answer: 'Notices the kinds of people you choose, never the ones you pass.',
+    answer: 'Your choices can shape future suggestions. Skipped profiles may be excluded.',
   },
   wish: {
     question: 'Who did you ask for?',
@@ -87,28 +87,28 @@ const MIND_COPY: Record<EngineId, { question: string; answer: string }> = {
   },
   tradition: {
     question: 'What do the old traditions say?',
-    answer: 'Adds a gentle nudge from the birth details you choose to share.',
+    answer: 'Optional birth details can influence Discover. This is a cultural preference, with no weight in Best fit.',
   },
 };
 
 const PATTERNS = [
   {
     id: 'early',
-    label: 'Just arrived',
-    title: 'One moment',
-    body: 'Too soon to assume. OneHook waits.',
+    label: 'Opt in',
+    title: 'Choose a window',
+    body: 'In Likes, choose Best fit and opt in for up to 72 hours.',
   },
   {
     id: 'steady',
-    label: 'Taking time',
-    title: 'A pattern appears',
-    body: 'Thoughtful moments begin to point in the same direction.',
+    label: 'Receive a like',
+    title: 'Check both sets of limits',
+    body: 'Someone who opted in likes you during their current window. You both meet each other’s requirements.',
   },
   {
     id: 'ready',
-    label: 'Ready to talk',
-    title: 'The timing feels right',
-    body: 'A good introduction can arrive when you are ready for it.',
+    label: 'Like back',
+    title: 'Confirm the conversation',
+    body: 'You make the final choice. We check availability again before opening a conversation.',
   },
 ] as const;
 
@@ -135,9 +135,9 @@ const WISHES = [
 
 const PROMISES = [
   ['Words stay yours', 'Match chats are never read to match you.'],
-  ['Only what is needed', 'Each moment goes only to the minds that need it.'],
-  ['Built to forget', 'Your trail can disappear with you.'],
-  ['A reason, always', 'Every introduction says who found them and why.'],
+  ['Only what is needed', 'Your private goal and priorities stay off the other person’s card.'],
+  ['You can stop', 'Leaving Best fit removes your active window, goal and priority settings.'],
+  ['A reason to look', 'Best fit explains what qualifies someone for your list.'],
 ] as const;
 
 interface ProcessState {
@@ -1036,11 +1036,11 @@ export function ScienceProcess({ chapters }: { chapters: readonly ChapterDef[] }
             eyebrow="A moment"
             title={
               <>
-                You know the feeling: one profile makes you{' '}
+                One profile makes you{' '}
                 <em className="font-serif text-[#1F3A6B]">pause</em>
               </>
             }
-            body="Before you decide, your attention has already said something. OneHook notices the moment, never judges the person."
+            body="Viewing, liking and replying are different actions. Try each one to see what OneHook can learn."
             active={state.active === 'signal'}
             onEnter={setActive}
           >
@@ -1071,7 +1071,7 @@ export function ScienceProcess({ chapters }: { chapters: readonly ChapterDef[] }
                 <em className="font-serif text-[#1F3A6B]">noise</em>
               </>
             }
-            body="Each one is checked, kept in order and heard only by the minds that can use it."
+            body="This illustration groups the ways activity and profile details can be used. Choose an example to follow it."
             active={state.active === 'journey'}
             onEnter={setActive}
           >
@@ -1096,7 +1096,7 @@ export function ScienceProcess({ chapters }: { chapters: readonly ChapterDef[] }
                 No giant algorithm gets to <em className="font-serif text-[#1F3A6B]">define you</em>
               </>
             }
-            body="Six small minds ask six small questions. Together, they make one more considered introduction."
+            body="Explore six parts of OneHook. Regular Discover can also consider distance, recent activity, popularity and paid boosts. Best fit uses its own rules."
             active={state.active === 'minds'}
             onEnter={setActive}
           >
@@ -1118,10 +1118,10 @@ export function ScienceProcess({ chapters }: { chapters: readonly ChapterDef[] }
             eyebrow="Time & intent"
             title={
               <>
-                Readiness has a <em className="font-serif text-[#1F3A6B]">rhythm</em>
+                You decide when you’re <em className="font-serif text-[#1F3A6B]">ready</em>
               </>
             }
-            body="OneHook waits for a pattern before it makes a suggestion, because the right introduction at the wrong time is still wrong."
+            body="In Best fit we ask both people directly. Taking your time on a profile never signs you up."
             active={state.active === 'time'}
             onEnter={setActive}
           >
@@ -1155,7 +1155,7 @@ export function ScienceProcess({ chapters }: { chapters: readonly ChapterDef[] }
                 Say what matters. See <em className="font-serif text-[#1F3A6B]">why they fit</em>
               </>
             }
-            body="Tell Mr OneHook who you hope to meet. He carries the useful part into Discover, leaves sensitive traits out, and explains the introduction."
+            body="Tell Mr OneHook who you hope to meet. He can turn your request into a Discover suggestion. Here are some fictional examples."
             active={state.active === 'mr-onehook'}
             onEnter={setActive}
           >
@@ -1197,7 +1197,7 @@ export function ScienceProcess({ chapters }: { chapters: readonly ChapterDef[] }
                 Intelligence should <em className="font-serif text-[#1F3A6B]">earn your trust</em>
               </>
             }
-            body="The boundaries are part of OneHook itself: your words stay yours, every introduction has a reason, and your trail can disappear with you."
+            body="You control whether you participate in Best fit. Your private match messages stay out of the ranking."
             active={state.active === 'promises'}
             onEnter={setActive}
           >

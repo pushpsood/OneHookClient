@@ -6,6 +6,7 @@ import { SubscriptionTier, UserState } from '../types';
 import { isPaidSubscriptionTier, subscriptionTierDisplayName } from 'onehook-api-client/membership';
 import { isPaidTier, useAppStore } from '../store/app-store';
 import { clearChatActivity, useChatActivityStore } from '../store/archive-store';
+import { confirmIntroduction } from '../lib/confirm-introduction';
 import { setMatchingTabHiddenInStore, useCandidates, useProfile, useSwipe, useUserState } from '../hooks/use-api';
 import { useUserLocation } from '../hooks/use-user-location';
 import { useAppNotifications } from '../hooks/use-app-notifications';
@@ -318,11 +319,14 @@ export function AppContent() {
   ) => {
     const result = await like({ targetId, comment, likeTargetType, likeTargetRef, likeKind });
     if (result.matched) {
-      showToast("It's a match! 🎉", 'success');
-      setActiveMatchId(result.matchId || null);
-      // The chat list comes from the state's hooks; the new hook (and its chat pass) is there now.
-      await refetchUserState();
-      setAppState('MATCHES');
+      showToast('You both chose each other. Confirming your conversation…', 'info');
+      const committed = await confirmIntroduction(targetId);
+      if (committed) {
+        setActiveMatchId(committed);
+        setAppState('MATCHES');
+      } else {
+        showToast('No confirmed chat yet. Check your conversations for updates.', 'info');
+      }
     } else {
       showToast(
         likeKind === 'ROSE'

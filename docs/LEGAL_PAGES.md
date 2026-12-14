@@ -8,7 +8,7 @@ themselves are the published text.
 
 | Route | Component | Stated dates |
 |---|---|---|
-| `/privacy` | `src/components/legal/Privacy.tsx` | Last updated October 27, 2026; effective from May 23, 2026 |
+| `/privacy` | `src/components/legal/Privacy.tsx` | Updated December 14, 2026. Effective from May 23, 2026 |
 | `/terms` | `src/components/legal/Terms.tsx` | Last updated and effective May 23, 2026 |
 | `/contact` | `src/components/legal/Contact.tsx` | none |
 
@@ -28,9 +28,11 @@ Sections, in order:
 
 1. **Introduction.** Data minimisation.
 2. **Information We Collect.** Account information (email, name and date of birth, optional birth
-   time / time zone / birthplace, location area, photos, videos and audio, profile details,
-   preferences, optional sexual orientation), usage information, and communication data.
-3. **How We Use Your Information.** Includes the `#birth-details` block: date of birth is given
+   time / time zone / birthplace, matching coordinates, photos, videos and audio, profile details,
+   preferences, optional sexual orientation), account-linked activity, the public assistant and communication data.
+3. **How We Use Your Information.** The `#matching` section describes Discover, two-way requirements,
+   the Best fit opt-in, goal and priorities, sharing, expiry, withdrawal and message metadata.
+   The `#birth-details` block explains that date of birth is given
    once, shown only as age, correctable by support with proof at most twice; optional birth details
    are used only for traditional-compatibility ordering, birthplace coordinates are rounded to about
    1 km, and birthplace search uses Amazon Location Service.
@@ -46,10 +48,9 @@ Sections, in order:
    preservation); retention (attached chat 180 days after close, case record 365 days).
 6. **Data Security & Encryption.** End-to-end encryption, data at rest, data in transit, access
    controls, audits.
-7. **We Do Not Share Your Data**, with limited exceptions (legal, safety, service providers,
-   consent).
+7. **How We Share Data.** Member visibility, legal disclosures, safety, service providers and consent.
 8. **Data International Transfers.** Data is stored in India.
-9. **Data Retention.**
+9. **Data Retention.** Distinguishes window expiry, matching erasure and account-level redaction.
 10. **Your Privacy Rights.** Requests to `privacy@onehook.club`, answered within 30 days.
 11. **Regulatory Compliance.** GDPR, CCPA, HIPAA & HITECH, SOC 2 Type II, COPPA.
 12. **Security Incident Response.**
@@ -133,20 +134,14 @@ document does not change the pages.
 
 | Page and section | Text | What the code shows |
 |---|---|---|
-| Privacy §2, Communication Data | "Messages are encrypted server-side and we cannot access the content" | Messages are encrypted on the device (`src/lib/chat-encryption.ts`). The same policy says so correctly in §6 |
 | Privacy §6, Data in Transit | "We use PINNING to prevent man-in-the-middle attacks" | The web client does no certificate pinning, and browsers offer no way to do it. Possibly true of the native apps; not verifiable here |
-| Privacy §2 "Anonymized interaction patterns" and §3 "Anonymous analytics ... (no personal data linked)" | Analytics are anonymous | Signals go to `POST /signals` with the member's Cognito JWT, and the server re-stamps identity (`src/lib/analytics/analyticsClient.ts`). They are linked to the account. A denylist strips message content and PII attributes. Analytics are currently off (`enableAnalytics: false`) |
 | Terms §5, Message Privacy | OneHook "cannot and does not access message content for any purpose except in response to law enforcement requests" | With end-to-end encryption OneHook cannot read messages for law enforcement either. It receives plaintext only when a member attaches a chat to a report or confirms Mr OneHook excerpts |
 | Privacy §13 | "Amazon Web Services (AWS) - US-based" | §8 and the infrastructure say data is stored in India; the frontend and Cognito are in `ap-south-1` |
 | Privacy §13 | "Payment Processing: Not yet accepting any payments" | Terms §12 describes paid tiers that renew automatically, and `/pricing` lists prices in rupees. The web has no checkout |
 
 Processing that the Privacy Policy does not mention:
 
-- The public Mr OneHook widget on `/`, `/pricing` and `/science` (`src/components/Chatbot/ChatbotWidget.tsx`)
-  asks for gender and "who you're into" and sends them, with the conversation, to
-  `chatbot.gamma.onehook.club`. The README describes that service as an Azure App Service. The
-  member Mr OneHook chat sends member-confirmed message excerpts to the same service.
-- Google sign-in (Google Identity Services) and the Google Fonts stylesheet loaded by `index.html`.
+- The Google Fonts stylesheet loaded by `index.html`.
 - The mascot video, embedded from `youtube-nocookie.com` on the landing page.
 - Rekognition Face Liveness for profile verification (`src/api/liveness.ts`). Terms §6 asks members
   to allow "facial recognition verification"; Privacy §4 says Admissions Assist uses no face
@@ -158,14 +153,14 @@ lists fixed 7 to 30 day bans and email appeals. Terms §14 applies California la
 arbitration; Privacy says OneHook operates primarily in India.
 
 Claims that cannot be verified from this repository: AES-256 encryption at rest, MFA and audited
-staff access, penetration testing, SOC 2 Type II audits, "Email Service: SNS", IP anonymisation,
+staff access, penetration testing, SOC 2 Type II audits, "Email Service: SNS",
 backup retention (90 days), data-processing agreements, and the 72-hour public incident report.
 
 ## Changing the pages
 
 - Update the dates in both places on a page: the hero ("Last updated") and the footer line at the
   bottom of the content.
-- Keep the `#birth-details`, `#admissions-assist` and `#reporting-safety` ids stable. According to
+- Keep the `#matching`, `#birth-details`, `#admissions-assist` and `#reporting-safety` ids stable. According to
   the code comments, the native app's consent checkbox and report flow link to the last two.
 - If a page's meaning changes, update its `ROUTE_SEO` description, which appears in search results
   and link previews. `seo-routes.test.ts` enforces title and description lengths.

@@ -23,8 +23,8 @@ export const BRAND = {
  * `color` reads on dark surfaces; `deep` is the same hue with enough contrast for light surfaces.
  */
 export const ENGINE_META: Record<EngineId, { name: string; role: string; color: string; deep: string; soft: string }> = {
-  engagement: { name: 'Engagement', role: 'How much a moment meant', color: '#E3A6AE', deep: '#A2525E', soft: 'rgba(227,166,174,0.10)' },
-  rhythm: { name: 'Rhythm', role: 'How you are moving', color: '#D8B77C', deep: '#8A6A2E', soft: 'rgba(216,183,124,0.10)' },
+  engagement: { name: 'Engagement', role: 'Views and actions', color: '#E3A6AE', deep: '#A2525E', soft: 'rgba(227,166,174,0.10)' },
+  rhythm: { name: 'Rhythm', role: 'Patterns of activity', color: '#D8B77C', deep: '#8A6A2E', soft: 'rgba(216,183,124,0.10)' },
   meaning: { name: 'Meaning', role: 'Who you are in words', color: '#9FB1E8', deep: '#1F3A6B', soft: 'rgba(159,177,232,0.10)' },
   taste: { name: 'Taste', role: 'Who you keep liking', color: '#9CCFB6', deep: '#2F6B52', soft: 'rgba(156,207,182,0.10)' },
   wish: { name: 'Wish', role: 'Who you asked for', color: '#C4A8E3', deep: '#5B3F86', soft: 'rgba(196,168,227,0.10)' },
