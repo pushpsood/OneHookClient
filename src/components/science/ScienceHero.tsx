@@ -402,7 +402,7 @@ function HeroText({ boxRef, reduce, titleId }: { boxRef: Ref<HTMLDivElement>; re
         className="mx-auto mt-[clamp(0.5rem,2vh,1.5rem)] max-w-xl font-light leading-relaxed text-white/55"
         style={{ fontSize: 'clamp(0.9rem, 1.9vh, 1.125rem)' }}
       >
-        What OneHook quietly notices, and what it never will.
+        How your preferences and theirs shape a shortlist for one conversation.
       </motion.p>
     </div>
   );

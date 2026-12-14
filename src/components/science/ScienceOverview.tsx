@@ -12,8 +12,8 @@ import {
 const OVERVIEW_DETAILS: Record<ScienceChapterId, { body: string; color: string }> = {
   signal: { body: 'A quiet moment becomes a signal.', color: ENGINE_META.engagement.deep },
   journey: { body: 'It travels only where it belongs.', color: ENGINE_META.rhythm.deep },
-  minds: { body: 'Six small questions listen.', color: ENGINE_META.meaning.deep },
-  time: { body: 'Moments become a pattern.', color: ENGINE_META.rhythm.deep },
+  minds: { body: 'What shapes Discover?', color: ENGINE_META.meaning.deep },
+  time: { body: 'You decide when you’re ready.', color: ENGINE_META.rhythm.deep },
   'mr-onehook': { body: 'A request becomes an introduction.', color: ENGINE_META.wish.deep },
   promises: { body: 'Your boundaries hold around it all.', color: '#5E6670' },
 };
@@ -57,7 +57,7 @@ export function ScienceOverview({
             id="science-overview-title"
             className="mt-4 text-3xl font-light leading-[1.1] tracking-[-0.025em] sm:text-5xl"
           >
-            One moment. One <Accent>continuous story</Accent>
+            How <Accent>Discover</Accent> works
           </h2>
           <p className="mx-auto mt-3 max-w-2xl text-base font-light leading-relaxed text-black/55">
             Start at the beginning, or enter wherever you are curious.

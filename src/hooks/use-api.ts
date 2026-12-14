@@ -440,6 +440,8 @@ export function useSwipe() {
  */
 export function useReceivedLikes(enabled = true, sort?: ReceivedLikesSort) {
   const [likes, setLikes] = useState<ReceivedLike[]>([]);
+  const [readyUntil, setReadyUntil] = useState<string>();
+  const [loadedSort, setLoadedSort] = useState(sort);
   const [count, setCount] = useState(0);
   const [loading, setLoading] = useState(enabled);
   const [error, setError] = useState<ApiError | null>(null);
@@ -453,25 +455,27 @@ export function useReceivedLikes(enabled = true, sort?: ReceivedLikesSort) {
 
   useEffect(() => {
     let active = true;
+    setReadyUntil(undefined);
+    setLikes([]);
+    setCount(0);
+    setError(null);
     // /matching/likes is a Matching route: never called unless the member's matching is ON.
     if (!enabled) {
-      setLikes([]);
-      setCount(0);
       setLoading(false);
       return;
     }
     setLoading(true);
-    setError(null);
     MatchingApi.getReceivedLikes(sort)
       .then((res) => {
         if (!active) return;
+        setLoadedSort(sort);
+        setReadyUntil(res?.readyUntil);
         setLikes(Array.isArray(res?.likes) ? res.likes : []);
         setCount(typeof res?.count === 'number' ? res.count : 0);
       })
       .catch((err) => {
         if (!active) return;
-        setLikes([]);
-        setCount(0);
+        setLoadedSort(sort);
         setError(err instanceof ApiError ? err : new ApiError(err?.message || 'Failed to load likes', err?.status || 500, err?.code));
       })
       .finally(() => {
@@ -484,7 +488,22 @@ export function useReceivedLikes(enabled = true, sort?: ReceivedLikesSort) {
 
   const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
 
-  return { likes, count, loading, error, refresh };
+  useEffect(() => {
+    if (!readyUntil) return;
+    const ms = Date.parse(readyUntil) - Date.now();
+    if (!(ms > 0)) return;
+    const handle = window.setTimeout(refresh, ms + 250);
+    return () => window.clearTimeout(handle);
+  }, [readyUntil, refresh]);
+  const switching = enabled && loadedSort !== sort;
+  return {
+    likes: switching ? [] : likes,
+    count: switching ? 0 : count,
+    readyUntil: switching ? undefined : readyUntil,
+    loading: loading || switching,
+    error: switching ? null : error,
+    refresh,
+  };
 }
 
 /**

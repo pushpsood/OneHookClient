@@ -43,7 +43,7 @@ export function Privacy() {
             Privacy Policy
           </h1>
           <p className="text-lg opacity-60">
-            Last updated: December 11, 2026
+            Last updated: December 14, 2026
             <br />
             Effective from: May 23, 2026
           </p>
@@ -85,10 +85,10 @@ export function Privacy() {
                 Birth time, time zone and birthplace (optional; see{' '}
                 <a href="#birth-details" className="underline" data-track-exempt="duplicate: in-page anchor; the privacy screen view is already tracked">Date of birth and traditional compatibility</a>)
               </li>
-              <li>Location (geographic area only)</li>
+              <li>Location, including coordinates used to calculate distance for matching</li>
               <li>Profile photos, videos, and audio (encrypted storage)</li>
               <li>Profile details, bio, and interests</li>
-              <li>Preferences</li>
+              <li>Preferences, including any dealbreakers, introduction goals and priorities you choose</li>
               <li>Sexual orientation (optional, for matching)</li>
             </ul>
 
@@ -118,10 +118,10 @@ export function Privacy() {
 
             <h3 className="text-2xl font-bold mb-3 mt-6">Usage Information</h3>
             <ul className="list-disc list-inside space-y-2 opacity-70">
-              <li>Anonymized interaction patterns (swiping, messaging frequency)</li>
+              <li>Account-linked activity, including profile views, likes, passes and messaging frequency</li>
               <li>App performance metrics</li>
               <li>Device type and operating system</li>
-              <li>IP address (anonymized for security)</li>
+              <li>IP address for security and abuse prevention</li>
             </ul>
 
             <h3 className="text-2xl font-bold mb-3 mt-6">Communication Data</h3>
@@ -129,8 +129,14 @@ export function Privacy() {
               <li>Messages between matched users (end-to-end encrypted)</li>
               <li>Support inquiries and responses</li>
               <li>
-                <strong>Important:</strong> Messages are encrypted server-side and we cannot access
-                the content
+                Your device encrypts private messages before sending. If you choose to share a
+                copy in a report or send selected excerpts to Mr OneHook, we receive the content
+                you share separately.
+              </li>
+              <li>
+                If you use the public Mr OneHook assistant, we send your conversation and the
+                gender and dating preferences you enter there to the assistant service to answer
+                your questions. Using it does not opt you in to Best fit.
               </li>
             </ul>
           </div>
@@ -154,7 +160,7 @@ export function Privacy() {
               <div>
                 <h4 className="font-bold mb-2">✓ To Enhance the Platform</h4>
                 <p className="opacity-70">
-                  Anonymous analytics, feature improvement, bug fixes (no personal data linked)
+                  Usage and performance analytics, which may be linked to account or conversation IDs, to measure features and fix problems
                 </p>
               </div>
               <div>
@@ -163,6 +169,64 @@ export function Privacy() {
                   Important account notifications, policy updates, security alerts (opt-out
                   available for non-critical)
                 </p>
+              </div>
+              <div id="matching" className="scroll-mt-28">
+                <h4 className="font-bold mb-2">How matching and Best fit use your data</h4>
+                <div className="opacity-70 space-y-3">
+                  <p>
+                    <strong>Finding people.</strong> We compare profiles with preferences in both
+                    directions. We use age, gender preferences, location, visibility, verification,
+                    activity, blocks, passes and previous connections to decide who can appear.
+                    We calculate distance from stored coordinates. Matching cards may show an
+                    approximate distance. We use your settings and the filters available on your plan.
+                  </p>
+                  <p>
+                    <strong>Ordering Discover.</strong> Profile views, likes, recent activity,
+                    distance, popularity, paid boosts and optional traditional compatibility can
+                    influence suggestions. We can convert profile text and requests you give
+                    Mr OneHook into numerical representations to find similar profiles.
+                    A suggestion alone does not mean the other person has liked you.
+                  </p>
+                  <p>
+                    <strong>Choosing Best fit.</strong> Under Likes, select Best fit in the Sort menu
+                    and opt in for up to 72 hours. We store when you joined, the expiry, an identifier
+                    for that window, your availability version, and any optional dating goal and
+                    priorities you select. We associate likes with the window in which you sent them.
+                    A person you like may learn that you both opted in and that you share a profile
+                    interest. We do not show them your private goal, ranked score, priorities or
+                    exact filter settings.
+                  </p>
+                  <p>
+                    <strong>Building your list.</strong> Both people must have opted in. Best fit
+                    considers pending likes sent during the sender’s current window and checks
+                    requirements on both sides. We compare the remaining preferences and goals
+                    in both directions, giving extra weight to up to three priorities per person.
+                    Boosts, roses and traditional compatibility do not improve this ranking.
+                    You choose whether to like back. We check availability again before opening a chat.
+                  </p>
+                  <p>
+                    <strong>Stopping introductions.</strong> Choose Stop introductions in the
+                    same menu’s Best fit view. This deletes your window, goal and priority selections.
+                    Expired windows stop qualifying immediately. An hourly cleanup removes expired
+                    and invalidated records. Leaving matching also removes your window when your
+                    matching data is erased. Opting in again starts a new window. Earlier likes
+                    do not qualify again. Stopping keeps your ordinary likes, preferences and
+                    existing conversations and does not undo a choice you already submitted.
+                  </p>
+                  <p>
+                    <strong>Measuring results.</strong> We can link interaction, account, match,
+                    sender and message identifiers and timestamps to count confirmed conversations
+                    and whether both people sent a message within 72 hours. We keep these records
+                    separately from your introduction window, as described in section 9.
+                    We exclude its deadline and availability
+                    versions from these analytics. We do not use private match chat text to rank
+                    introductions. Reporting a conversation is covered in section 5.
+                  </p>
+                  <a href="/science#best-fit" className="inline-block underline"
+                    data-track-exempt="duplicate: in-page policy reference covered by the privacy screen view">
+                    Try the fictional Best fit example
+                  </a>
+                </div>
               </div>
               <div id="birth-details" className="scroll-mt-28">
                 <h4 className="font-bold mb-2">✓ Date of Birth and Traditional Compatibility</h4>
@@ -201,10 +265,9 @@ export function Privacy() {
               <div>
                 <h4 className="font-bold mb-2">✗ We Do NOT Use Your Data For</h4>
                 <p className="opacity-70">
-                  Marketing to third parties, selling to data brokers, algorithmic profiling,
-                  behavioral manipulation. The one exception to &ldquo;algorithmic profiling&rdquo; is
-                  Admissions Assist, which only runs with your explicit consent when you apply with a
-                  video (see section 4).
+                  Selling your information to data brokers or using your data to market
+                  third-party products. We describe automated recommendations above and the
+                  separate consent for Admissions Assist in section 4.
                 </p>
               </div>
             </div>
@@ -641,7 +704,7 @@ export function Privacy() {
 
           {/* Third-Party Sharing */}
           <div>
-            <h2 className="text-3xl font-serif italic mb-4">7. We Do Not Share Your Data</h2>
+            <h2 className="text-3xl font-serif italic mb-4">7. How We Share Data</h2>
             <div className="bg-red-50 p-6 rounded-lg border border-red-200 mt-4">
               <p className="font-bold text-red-900 mb-4">❌ OneHook Does NOT:</p>
               <ul className="list-disc list-inside space-y-2 text-red-800">
@@ -649,14 +712,14 @@ export function Privacy() {
                 <li>Share data with marketing companies or data brokers</li>
                 <li>Use your data to build profiles for other companies</li>
                 <li>Rent or lease your data</li>
-                <li>Share location data with anyone except security purposes</li>
+                <li>Display your precise matching coordinates on your dating profile</li>
                 <li>Provide access to competitors or dating platforms</li>
               </ul>
             </div>
 
             <h3 className="text-2xl font-bold mb-3 mt-8">Limited Sharing Exceptions</h3>
             <p className="opacity-70 mb-4">
-              We may share data only in these limited circumstances:
+              We show other members profile details and interactions such as likes as part of the service, as described in section 3. Other disclosures are limited to the following circumstances.
             </p>
             <ul className="list-disc list-inside space-y-2 opacity-70">
               <li>
@@ -705,7 +768,20 @@ export function Privacy() {
               <div>
                 <strong>After Deletion:</strong>
                 <p className="opacity-70">
-                  Data deleted within 30 days of account deletion (except where required by law)
+                  We delete account data within 30 days of account deletion. Some
+                  records are redacted or retained as explained below, including records we
+                  must keep by law.
+                </p>
+              </div>
+              <div>
+                <strong>Matching activity and analytics</strong>
+                <p className="opacity-70">
+                  The 72-hour limit in section 3 applies to readiness, your optional goal and
+                  priorities. Turning off matching starts removal of your matching profile and
+                  associated recommendations. Some interaction records and connection history
+                  remain. Account deletion triggers a separate process that removes your usage
+                  reports and replaces account IDs with random tokens in retained analytics
+                  events. These events can retain other identifiers, including conversation IDs.
                 </p>
               </div>
               <div>
@@ -932,7 +1008,7 @@ export function Privacy() {
           {/* Footer */}
           <div className="pt-8 mt-12 border-t border-border">
             <p className="text-sm opacity-50 text-center">
-              © 2026 OneHook. Your privacy is our priority. Last updated December 11, 2026.
+              © 2026 OneHook. Your privacy is our priority. Last updated December 14, 2026.
             </p>
           </div>
         </motion.div>

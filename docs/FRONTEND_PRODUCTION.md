@@ -28,7 +28,7 @@ servers, fixtures and `useMockApi`-style branches in `src/`.
 ## Backend integration
 
 The backend is OneHookBackend (sibling repository). Discovery ranking and scoring run there on AWS;
-the web client only reads the ranked results from `GET /matching/discover`. The interfaces the client
+the web client reads the ranked results from `GET /matching/discover` and `GET /matching/likes?sort=BEST_FIT`. The interfaces the client
 uses are listed under [Backend interfaces](../README.md#backend-interfaces).
 
 ### REST: generated SDK
@@ -114,8 +114,8 @@ until the snapshot loads (see
 | `useProfile()` | Loads `GET /profile` and publishes it as `currentUser` |
 | `useUserState()` | Loads `GET /state/{userId}` and publishes it as `userState` |
 | `useCandidates(coords, { enabled, hooks, onRefused })` | Discover deck with category selection; hydrates each card with `GET /profile/{id}/matching`; runs only while `enabled` |
-| `useSwipe()` | `{ pass, like, loading, error }`; a like always carries a comment and a liked profile element |
-| `useReceivedLikes(enabled)` | "Likes you" from `GET /matching/likes` |
+| `useSwipe()` | `{ pass, like, loading, error }`; a mutual choice awaits a confirmed State hook before navigation |
+| `useReceivedLikes(enabled, sort)` | Incoming likes, the caller’s readiness expiry and a refresh at expiry. Best fit preserves server order and includes the invitation key on like-back |
 | `useChatMessages(matchId, recipientId?)` | Encrypted chat thread over AppSync, including attachments |
 | `usePreferences(userId, enabled)` | Matching preferences (`/matching/{userId}/preferences`); loads only while `enabled` |
 | `usePartnerProfiles(peerIds)` | Chat profiles of hook partners or request senders, read with the State chat pass |

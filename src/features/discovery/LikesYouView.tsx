@@ -24,6 +24,7 @@ import {
   Video,
   Volume2,
 } from 'lucide-react';
+import { BestFitControls } from './BestFitControls';
 import { ReceivedLikesSort } from 'onehook-api-client';
 import { usePhotoLightbox } from '../../components/common/PhotoLightbox';
 import { useReceivedLikes } from '../../hooks/use-api';
@@ -52,6 +53,7 @@ const TYPE_META: Record<
 };
 
 const LIKES_SORT_OPTIONS: ReadonlyArray<{ value: ReceivedLikesSort; label: string }> = [
+  { value: ReceivedLikesSort.BEST_FIT, label: 'Best fit' },
   { value: ReceivedLikesSort.NEWEST, label: 'Most recent' },
   { value: ReceivedLikesSort.OLDEST, label: 'Oldest' },
   { value: ReceivedLikesSort.NEAREST, label: 'Nearest' },
@@ -89,6 +91,7 @@ function sortLikesList(
   profiles: Record<string, LikerEntry>
 ): ReceivedLike[] {
   const list = [...likes];
+  if (sort === ReceivedLikesSort.BEST_FIT) return list;
   const ts = (l: ReceivedLike) => {
     const t = Date.parse(l.createdAt);
     return Number.isNaN(t) ? 0 : t;
@@ -254,6 +257,7 @@ function LikeRow({
           )}
           <span className="text-text-muted text-xs font-normal">{timeAgo(like.createdAt)}</span>
         </p>
+        {like.introductionReason && <p className="text-sm text-text-secondary mt-1">{like.introductionReason}</p>}
         {like.comment && (
           <p className="text-sm text-text truncate mt-0.5 opacity-90">&ldquo;{like.comment}&rdquo;</p>
         )}
@@ -299,7 +303,9 @@ export function LikesYouView({
   onMatched?: (matchId?: string) => Promise<void> | void;
 } = {}) {
   const [sort, setSort] = useState<ReceivedLikesSort>(ReceivedLikesSort.NEWEST);
-  const { likes, count, loading, error, refresh } = useReceivedLikes(true, sort);
+  const { likes, count, readyUntil, loading, error, refresh } = useReceivedLikes(true, sort);
+  const focused = sort === ReceivedLikesSort.BEST_FIT;
+  const [expanded, setExpanded] = useState(false);
   const userState = useAppStore((s) => s.userState);
   const tier = userState?.subscriptionTier;
   const pending = userState?.pending;
@@ -323,7 +329,7 @@ export function LikesYouView({
   }, [embedded, portalNode]);
 
   useEffect(() => {
-    if (!loading) trackLikesYouView({ count });
+    if (!loading && !focused && !error) trackLikesYouView({ count });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading]);
 
@@ -402,7 +408,19 @@ export function LikesYouView({
       <div className="h-full flex items-center justify-center bg-bg text-text p-6">
         <div className="max-w-sm w-full text-center space-y-4">
           <h2 className="text-lg font-semibold text-text">Likes Unavailable</h2>
-          <p className="text-sm text-text-secondary">{error.message}</p>
+          <p className="text-sm text-text-secondary">
+            {focused && error.status === 400 ? 'Best fit is not available here yet.' : error.message}
+          </p>
+          {focused && (
+            <button
+              type="button"
+              onClick={() => setSort(ReceivedLikesSort.NEWEST)}
+              data-track-exempt="disabled: pending telemetry web parity enablement for likes_you.sort_select"
+              className="w-full py-3 border border-border rounded-lg"
+            >
+              Return to Most recent
+            </button>
+          )}
           <button
             onClick={refresh}
             {...trackProps(UiElement.LIKES_YOU_RETRY)}
@@ -524,7 +542,13 @@ export function LikesYouView({
             <span>Sort</span>
             <select
               value={sort}
-              onChange={(e) => setSort(e.target.value as ReceivedLikesSort)}
+              onChange={(e) => {
+                setExpanded(false);
+                setCompareIds([]);
+                setCompareMode(false);
+                setInspectedUserId(null);
+                setSort(e.target.value as ReceivedLikesSort);
+              }}
               aria-label="Sort likes"
               // TODO(telemetry-parity): switch to UiElement.LIKES_YOU_SORT_SELECT once enabled on web.
               data-track-exempt="disabled: pending telemetry web parity enablement for likes_you.sort_select"
@@ -588,21 +612,22 @@ export function LikesYouView({
           </div>
         )}
 
-        {sortedLikes.length === 0 ? (
+        {focused && <BestFitControls readyUntil={readyUntil} refresh={refresh} />}
+        {focused && !readyUntil ? null : sortedLikes.length === 0 ? (
           <div className="py-16 text-center px-4">
             <div className="w-14 h-14 rounded-full border-2 border-border flex items-center justify-center mx-auto mb-3 text-text-muted">
               <Heart className="w-7 h-7" />
             </div>
             <h3 className="text-sm font-semibold text-text mb-1">
-              {totalPendingCount(pending) > 0 ? 'Pending Requests Waiting Above' : 'Activity On Your Profile'}
+              {focused ? 'No current introductions yet' : totalPendingCount(pending) > 0 ? 'Pending Requests Waiting Above' : 'Activity On Your Profile'}
             </h3>
             <p className="text-text-secondary text-xs max-w-xs mx-auto">
-              When someone likes or comments on your profile, you&rsquo;ll see it here.
+              {focused ? 'Check back later or switch to Most recent to see your other likes.' : 'When someone likes or comments on your profile, you’ll see it here.'}
             </p>
           </div>
         ) : isCustomSort ? (
           <div className="divide-y divide-border/40 pb-8">
-            {sortedLikes.map((like, i) => (
+            {(focused && !expanded ? sortedLikes.slice(0, 3) : sortedLikes).map((like, i) => (
               <LikeRow
                 key={`${like.fromUserId}-${like.createdAt}-${i}`}
                 like={like}
@@ -614,6 +639,14 @@ export function LikesYouView({
                 onOpenProfile={() => setInspectedUserId(like.fromUserId)}
               />
             ))}
+            {focused && !expanded && sortedLikes.length > 3 && (
+              <button type="button" className="w-full text-center py-3 font-semibold text-sm"
+                data-track-exempt="disabled: no web telemetry event for this control, viewing a private introduction list"
+                onClick={() => setExpanded(true)}
+              >
+                See all {sortedLikes.length} introductions
+              </button>
+            )}
           </div>
         ) : (
           <div className="pb-8">
