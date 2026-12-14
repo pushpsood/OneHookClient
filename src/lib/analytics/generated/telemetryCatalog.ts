@@ -1,16 +1,16 @@
 // GENERATED FILE - DO NOT EDIT.
-// telemetry-integrity: sha256 b364e41188813b6475abaafdf002c793224bc0cf60fc0a543a7619dc1de19a27
+// telemetry-integrity: sha256 7c592ef744462f252bd5d4364b06ad692a0020a91a48c7df93f7178122b64c59
 // Source of truth: OneHookBackend/packages/telemetry/src/catalog.ts
 // Regenerate: (OneHookBackend) npm run telemetry:generate && npm run telemetry:sync.
 // iOS / Android copies: pulled from onehook-api-client (telemetry/) by OneHookPlatform scripts/sync-api-specs.mjs.
-// Catalog version 1.41.0, hash 09794c6a30ede7e4.
+// Catalog version 1.41.0, hash dede57e44dfe4b18.
 //
 // HARD RULE: every user interaction MUST emit ui_interaction with an id from THIS file, and
 // ids are controlled by the backend. Read TELEMETRY_CONTRACT.txt (printed by every build).
 /* eslint-disable */
 
 export const TELEMETRY_CATALOG_VERSION = "1.41.0";
-export const TELEMETRY_CATALOG_HASH = "09794c6a30ede7e4";
+export const TELEMETRY_CATALOG_HASH = "dede57e44dfe4b18";
 
 /** Every signal type the ingest accepts. */
 export const SignalType = {
@@ -382,6 +382,7 @@ export const UiElement = {
   LIKES_YOU_RETRY: "likes_you.retry",
   LIKES_YOU_CLOSE: "likes_you.close",
   LIKES_YOU_REQUEST_OPEN: "likes_you.request_open",
+  LIKES_YOU_INTRODUCTIONS: "likes_you.introductions",
   LIKES_YOU_SORT_SELECT: "likes_you.sort_select",
   LIKES_YOU_LIKE_BACK: "likes_you.like_back",
   LIKES_YOU_COMPARE_MODE: "likes_you.compare_mode",
@@ -818,8 +819,9 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "likes_you.retry": { screen: "LIKES_YOU", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
   "likes_you.close": { screen: "LIKES_YOU", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["ios", "android"] },
   "likes_you.request_open": { screen: "LIKES_YOU", kind: "list_item", actions: ["tap"], values: ["hook", "unarchive"], platforms: ["ios"] },
-  "likes_you.sort_select": { screen: "LIKES_YOU", kind: "segmented", actions: ["select", "tap", "dismiss"], values: ["newest", "oldest", "nearest", "roses_first", "verified_first", "age_youngest", "age_oldest"], platforms: ["ios"] },
-  "likes_you.like_back": { screen: "LIKES_YOU", kind: "button", actions: ["tap"], values: ["profile", "compare"], platforms: ["ios"] },
+  "likes_you.introductions": { screen: "LIKES_YOU", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
+  "likes_you.sort_select": { screen: "LIKES_YOU", kind: "segmented", actions: ["select", "tap", "dismiss"], values: ["newest", "oldest", "nearest", "roses_first", "verified_first", "age_youngest", "age_oldest", "best_fit"], platforms: ["web", "ios", "android"] },
+  "likes_you.like_back": { screen: "LIKES_YOU", kind: "button", actions: ["tap"], values: ["profile", "compare"], platforms: ["web", "ios", "android"] },
   "likes_you.compare_mode": { screen: "LIKES_YOU", kind: "toggle", actions: ["toggle"], values: ["on", "off"], platforms: ["ios"] },
   "likes_you.compare_select": { screen: "LIKES_YOU", kind: "list_item", actions: ["tap"], values: ["selected", "deselected"], platforms: ["ios"] },
   "likes_you.compare_open": { screen: "LIKES_YOU", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["ios"] },

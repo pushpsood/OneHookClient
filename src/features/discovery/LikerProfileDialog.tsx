@@ -3,6 +3,7 @@
  * and HookFormingGuard confirmation (mirrors iOS `LikeBackFlow.swift` + `ProfileDetailViewController`).
  */
 import { useEffect, useState } from 'react';
+import { trackProps, UiElement } from '../../lib/analytics/analytics';
 import { Heart, MapPin, Sparkles, X } from 'lucide-react';
 import { RoseIcon } from '../../components/ui/RoseIcon';
 import { ModalDialog } from '../../components/common/ModalDialog';
@@ -233,8 +234,7 @@ export function LikerProfileDialog({
                   kind: 'like',
                 })
               }
-              // TODO(telemetry-parity): switch to UiElement.LIKES_YOU_LIKE_BACK once enabled on web.
-              data-track-exempt="disabled: pending telemetry web parity enablement for likes_you.like_back"
+              {...trackProps(UiElement.LIKES_YOU_LIKE_BACK)}
               className="h-8 px-3 rounded-full bg-accent text-bg text-xs font-semibold flex items-center gap-1 hover:opacity-90 cursor-pointer"
             >
               <Heart className={`${ICON_SECTION.toolbar.pillIcon} fill-current`} /> Like back

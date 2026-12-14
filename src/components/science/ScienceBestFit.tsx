@@ -306,6 +306,12 @@ export function ScienceEvidence() {
           fit in one direction cannot hide a weak one in the other. These settings are our starting
           point. We have no evidence yet that this ordering leads to lasting relationships.
         </p>
+        <p className="mt-4 text-[#D3DBEA] max-w-3xl text-sm leading-6">
+          During your 72 hours, Discover also puts people who opted in first. They may still be
+          deciding whether to like you. Only Best fit in Likes starts with people who already did.
+          We measure how often an introduction leads to both people messaging within 72 hours.
+          That tells us a conversation started. Only you can say whether it was worth your time.
+        </p>
         <a
           href="/privacy#matching"
           {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'science_tab' })}

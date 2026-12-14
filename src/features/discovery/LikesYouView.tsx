@@ -415,7 +415,7 @@ export function LikesYouView({
             <button
               type="button"
               onClick={() => setSort(ReceivedLikesSort.NEWEST)}
-              data-track-exempt="disabled: pending telemetry web parity enablement for likes_you.sort_select"
+              {...trackProps(UiElement.LIKES_YOU_SORT_SELECT)}
               className="w-full py-3 border border-border rounded-lg"
             >
               Return to Most recent
@@ -550,8 +550,7 @@ export function LikesYouView({
                 setSort(e.target.value as ReceivedLikesSort);
               }}
               aria-label="Sort likes"
-              // TODO(telemetry-parity): switch to UiElement.LIKES_YOU_SORT_SELECT once enabled on web.
-              data-track-exempt="disabled: pending telemetry web parity enablement for likes_you.sort_select"
+              {...trackProps(UiElement.LIKES_YOU_SORT_SELECT)}
               className="px-2.5 py-1.5 rounded-lg border border-border bg-surface text-xs text-text font-medium outline-none focus:border-accent"
             >
               {LIKES_SORT_OPTIONS.map((opt) => (
