@@ -192,6 +192,8 @@ export function Privacy() {
                     and opt in for up to 72 hours. We store when you joined, the expiry, an identifier
                     for that window, your availability version, and any optional dating goal and
                     priorities you select. We associate likes with the window in which you sent them.
+                    We also store a single-use permission with a random identifier and an expiry.
+                    Opening a Best fit chat requires both permissions to be valid at that moment.
                     A person you like may learn that you both opted in and that you share a profile
                     interest. We do not show them your private goal, ranked score, priorities or
                     exact filter settings.
@@ -203,6 +205,9 @@ export function Privacy() {
                     in both directions, giving extra weight to up to three priorities per person.
                     Boosts, roses and traditional compatibility do not improve this ranking.
                     You choose whether to like back. We check availability again before opening a chat.
+                    During your window, Discover also gives priority to people who opted in and
+                    compares preferences both ways. Discover can still show other eligible people,
+                    including people who haven’t liked you.
                   </p>
                   <p>
                     <strong>Stopping introductions.</strong> Choose Stop introductions in the
@@ -211,15 +216,20 @@ export function Privacy() {
                     and invalidated records. Leaving matching also removes your window when your
                     matching data is erased. Opting in again starts a new window. Earlier likes
                     do not qualify again. Stopping keeps your ordinary likes, preferences and
-                    existing conversations and does not undo a choice you already submitted.
+                    existing conversations. It withdraws permission for a Best fit chat that hasn’t
+                    opened yet, even if you already liked back. An expired permission is unusable
+                    immediately and is removed automatically.
                   </p>
                   <p>
                     <strong>Measuring results.</strong> We can link interaction, account, match,
                     sender and message identifiers and timestamps to count confirmed conversations
                     and whether both people sent a message within 72 hours. We keep these records
                     separately from your introduction window, as described in section 9.
-                    We exclude its deadline and availability
-                    versions from these analytics. We do not use private match chat text to rank
+                    For Best fit and Discover, we record the algorithm version and list sizes.
+                    If you like back in Best fit, we can link both account IDs, a choice identifier
+                    and a broad score range to the outcome. This helps us test how well the ranking
+                    works. Matching data erasure covers these observations for either person.
+                    We exclude permission identifiers, deadlines and availability versions from these analytics. We do not use private match chat text to rank
                     introductions. Reporting a conversation is covered in section 5.
                   </p>
                   <a href="/science#best-fit" className="inline-block underline"

@@ -18,7 +18,7 @@ Versions are the ranges declared in `package.json`.
 - **AWS Amplify 6** (`aws-amplify`, `@aws-amplify/ui-react`, `@aws-amplify/ui-react-liveness`):
   Cognito auth, AppSync GraphQL client and Face Liveness UI
 - **`onehook-api-client`**: Smithy-generated REST SDK for the OneHook backend, installed from the
-  npm registry (`^2.31.0`, pinned in `package-lock.json`)
+  npm registry (`^2.32.0`, pinned in `package-lock.json`)
 - **`onehook-mr-onehook-client`**: Smithy-generated SDK for Mr OneHook product & connection chat and AI session persistence (`^2.0.0`)
 - **`saha-equation-admin-portal-client`**: Smithy-generated SDK for admin portal feature gateways (moderation evidence and admissions) (`^2.0.0`)
 - **`heic2any`** (`0.0.4`, exact): HEIC/HEIF to JPEG in the browser for Mr OneHook files, loaded on
@@ -163,12 +163,14 @@ With matching on, choose **Likes → Sort → Best fit**. Opt in with one free c
 for up to 72 hours. Pick an optional goal and up to three priorities from eligible saved
 preferences. Stop introductions in the same view. This leaves ordinary filters and likes intact.
 
-The 2.31.0 SDK sends a dedicated readiness action via `updatePreferences`. The ordinary
+The 2.32.0 SDK sends a dedicated readiness action via `updatePreferences`. The ordinary
 preference editor omits introduction fields. `getReceivedLikes` with `BEST_FIT` supplies
 the server order, the viewer’s expiry and a short explanation per qualifying like. Show three
 first, then allow expansion. Send the opaque `introductionKey` back with the like. A mutual
 swipe can still be pending. Navigate only to the matching peer’s confirmed Discovery hook
-from State. The usual sorts stay available without joining.
+from State. Stopping before confirmation withdraws the one-time permission. The usual sorts
+stay available without joining. During enrollment Discover prioritizes ready people within
+its eligible pool. Only Best fit requires an incoming like.
 
 The interactive example at [Science](https://onehook.club/science#best-fit) uses fictional profiles and a
 simplified two-way calculation. See [Privacy](https://onehook.club/privacy#matching) for the data and controls.

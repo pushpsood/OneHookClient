@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { trackProps, UiElement } from '../../lib/analytics/analytics';
 import { PreferencesApi } from '../../api/preferences';
 import { isPaidTier, useAppStore } from '../../store/app-store';
 import type { UserPreferences } from '../../types';
@@ -110,7 +111,7 @@ export function BestFitControls({
             <select
               value={goal}
               onChange={(e) => setGoal(e.target.value)}
-              data-track-exempt="disabled: no web telemetry event for this control, private dating goals stay out of interaction analytics"
+              {...trackProps(UiElement.LIKES_YOU_INTRODUCTIONS)}
               className="mt-1 block w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm"
             >
               <option value="">Leave open</option>
@@ -132,7 +133,7 @@ export function BestFitControls({
                       key={key}
                       aria-pressed={active}
                       disabled={!active && priorities.length >= 3}
-                      data-track-exempt="disabled: no web telemetry event for this control, personal matching priorities are private"
+                      {...trackProps(UiElement.LIKES_YOU_INTRODUCTIONS)}
                       onClick={() =>
                         setPriorities((prev) =>
                           active ? prev.filter((k) => k !== key) : [...prev, key]
@@ -164,7 +165,7 @@ export function BestFitControls({
           type="button"
           onClick={toggle}
           disabled={saving}
-          data-track-exempt="disabled: no web telemetry event for this control, opt-in status is kept out of interaction analytics"
+          {...trackProps(UiElement.LIKES_YOU_INTRODUCTIONS)}
           className="mt-3 rounded-full bg-accent text-bg font-semibold px-4 py-2 disabled:opacity-50"
         >
           {saving ? 'Saving…' : ready ? 'Stop introductions' : 'I’m ready for 72 hours'}
