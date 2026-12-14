@@ -1281,7 +1281,7 @@ export function ProfileView({
                       key={g.value}
                       type="button"
                       onClick={() => setGender(g.value)}
-                      {...trackProps(UiElement.PROFILE_EDIT_CHOICE_SELECT, { targetId: g.value })}
+                      {...trackProps(UiElement.PROFILE_EDIT_CHOICE_SELECT)}
                       className={`flex-1 min-w-[5.5rem] whitespace-nowrap py-2 px-3 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${
                         gender === g.value
                           ? 'bg-accent text-bg border-accent shadow-sm'
@@ -1306,7 +1306,7 @@ export function ProfileView({
                         key={g.value}
                         type="button"
                         onClick={() => toggleInterestedIn(g.value)}
-                        {...trackProps(UiElement.PROFILE_EDIT_CHOICE_SELECT, { targetId: g.value })}
+                        {...trackProps(UiElement.PROFILE_EDIT_CHOICE_SELECT)}
                         className={`flex-1 min-w-[5.5rem] whitespace-nowrap py-2 px-3 text-xs font-semibold rounded-xl border transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
                           active
                             ? 'bg-accent text-bg border-accent shadow-sm'
@@ -1499,7 +1499,7 @@ export function ProfileView({
                       key={lang.value}
                       type="button"
                       onClick={() => toggleLanguage(lang.value)}
-                      {...trackProps(UiElement.PROFILE_EDIT_CHOICE_SELECT, { targetId: lang.value })}
+                      {...trackProps(UiElement.PROFILE_EDIT_CHOICE_SELECT)}
                       className={`py-1.5 px-3 text-[10px] font-bold rounded-full border transition-all ${
                         active
                           ? 'bg-accent text-bg border-accent shadow-sm'
@@ -1525,7 +1525,7 @@ export function ProfileView({
                       key={interest}
                       type="button"
                       onClick={() => toggleInterest(interest)}
-                      {...trackProps(UiElement.PROFILE_EDIT_CHOICE_SELECT, { targetId: interest })}
+                      {...trackProps(UiElement.PROFILE_EDIT_CHOICE_SELECT)}
                       className={`py-1.5 px-3 text-[10px] font-bold rounded-full border transition-all ${
                         active
                           ? 'bg-accent text-bg border-accent shadow-sm'
