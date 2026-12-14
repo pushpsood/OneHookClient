@@ -69,7 +69,9 @@ describe('requesting a sign-in code', () => {
     expect(confirmSignIn).toHaveBeenCalledTimes(1);
     expect(confirmSignIn).toHaveBeenCalledWith({
       challengeResponse: JSON.stringify({ send: via }),
-      options: { clientMetadata: { authStrategy: via } },
+      options: {
+        clientMetadata: via === 'phone' ? { authStrategy: 'phone', phoneNumber: identifier } : { authStrategy: 'email' },
+      },
     });
     expect(signIn.mock.invocationCallOrder[0]).toBeLessThan(confirmSignIn.mock.invocationCallOrder[0]);
     // The caller gets the "enter the code" challenge, so the code step is shown.
@@ -88,6 +90,33 @@ describe('requesting a sign-in code', () => {
         challengeResponse: JSON.stringify({ send: 'email' }),
         options: { clientMetadata: { authStrategy: 'email' } },
       });
+    }
+  });
+
+  it('phone resend sends the typed number with the send answer again', async () => {
+    const service = auth();
+    await service.requestOtp('+12025550123');
+    await service.requestOtp('+12025550123');
+
+    expect(signIn).toHaveBeenCalledTimes(2);
+    for (const call of signIn.mock.calls) {
+      expect(call[0].options.clientMetadata).toEqual({ authStrategy: 'phone' });
+    }
+    expect(confirmSignIn).toHaveBeenCalledTimes(2);
+    for (const call of confirmSignIn.mock.calls) {
+      expect(call[0]).toEqual({
+        challengeResponse: JSON.stringify({ send: 'phone' }),
+        options: { clientMetadata: { authStrategy: 'phone', phoneNumber: '+12025550123' } },
+      });
+    }
+  });
+
+  it('email never sends a phoneNumber', async () => {
+    const service = auth();
+    await service.requestOtp('member@example.com');
+    await service.requestOtp('member@example.com');
+    for (const call of [...signIn.mock.calls, ...confirmSignIn.mock.calls]) {
+      expect(call[0].options.clientMetadata).not.toHaveProperty('phoneNumber');
     }
   });
 

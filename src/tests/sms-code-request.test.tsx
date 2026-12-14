@@ -90,6 +90,16 @@ function cases() {
         cognitoError(`CreateAuthChallenge failed with error SMS_TEMPORARILY_UNAVAILABLE:${retryAt}.`),
         SMS_CODE_COPY.temporarilyUnavailableUntil(at(retryAt)),
       ],
+      [
+        'SMS_COUNTRY_NOT_SUPPORTED from VerifyAuthChallengeResponse',
+        cognitoError('VerifyAuthChallengeResponse failed with error SMS_COUNTRY_NOT_SUPPORTED.'),
+        SMS_CODE_COPY.countryNotSupported,
+      ],
+      [
+        'OTP_RATE_LIMITED from VerifyAuthChallengeResponse',
+        cognitoError(`VerifyAuthChallengeResponse failed with error OTP_RATE_LIMITED:${retryAt}.`),
+        SMS_CODE_COPY.rateLimitedUntil(at(retryAt)),
+      ],
       ['WAF ForbiddenException', cognitoError('Request not allowed due to WAF block.', 'ForbiddenException'), SMS_CODE_COPY.blocked],
     ] as [string, Error, string][],
   };
@@ -194,6 +204,14 @@ describe('smsCodeRefusal', () => {
     expect(smsCodeRefusal(cognitoError('DefineAuthChallenge failed with error OTP_RATE_LIMITED.'), { now })?.message).toBe(
       SMS_CODE_COPY.rateLimited
     );
+    expect(
+      smsCodeRefusal(cognitoError('VerifyAuthChallengeResponse failed with error SMS_COUNTRY_NOT_SUPPORTED.'), { now })
+    ).toEqual({ reason: 'country_not_supported', message: SMS_CODE_COPY.countryNotSupported });
+    expect(smsCodeRefusal(cognitoError(`VerifyAuthChallengeResponse failed with error OTP_RATE_LIMITED:${ahead}.`), { now })).toEqual({
+      reason: 'rate_limited',
+      message: SMS_CODE_COPY.rateLimitedUntil(time),
+      retryAt: ahead,
+    });
     const amplify = Object.assign(new Error('Something went wrong'), {
       name: 'AuthError',
       underlyingError: cognitoError(`CreateAuthChallenge failed with error SMS_TEMPORARILY_UNAVAILABLE:${ahead}.`),
