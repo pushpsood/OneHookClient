@@ -290,11 +290,13 @@ export function findCountry(iso2: string): Country | undefined {
   return COUNTRIES.find((country) => country.iso2 === iso2.toUpperCase());
 }
 
-/** The browser's region, so the field opens on the country the user is almost certainly in. */
+/**
+ * India (+91): codes are only sent to Indian numbers for now (lib/sms-code-request.ts), so every phone
+ * field opens there whatever the browser's region. Picking another country is still allowed (a
+ * password or passkey sign-in needs no code) and the field says codes won't reach it.
+ */
 export function defaultCountry(): Country {
-  const locale = typeof navigator !== 'undefined' ? navigator.language : 'en-US';
-  const region = locale?.split('-')[1]?.toUpperCase();
-  return (region ? findCountry(region) : undefined) ?? findCountry('US') ?? COUNTRIES[0];
+  return findCountry('IN') ?? COUNTRIES[0];
 }
 
 /** Alphabetical by localised name, matching the language the names are shown in. */

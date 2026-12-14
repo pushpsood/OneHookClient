@@ -14,6 +14,9 @@ import { SignupInAppNotice } from './SignupInAppNotice';
 import { errorCode, errorMessage } from '../../lib/api-errors';
 import { inviteUnavailableCopy, inviteUnavailableReason } from '../../lib/invitation';
 import { codeRefusal, codeRefusalReason } from '../../lib/registration-code';
+import { lockedLabel, smsCodeRefusal } from '../../lib/sms-code-request';
+import { useSendLock } from '../../hooks/use-send-lock';
+import { PhoneNumberInput } from '../common/PhoneNumberInput';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
 import { getCognitoAuth } from '../../lib/cognito-auth';
 import { StateApi } from '../../api/state';
@@ -64,7 +67,12 @@ function RedeemInviteFlow() {
 
   const [step, setStep] = useState<Step>('invite');
   const [inviteCode, setInviteCode] = useState('');
-  const [phone, setPhone] = useState('');
+  const [phoneDraft, setPhoneDraft] = useState<{ e164: string; isValid: boolean }>({ e164: '', isValid: false });
+  /** The number to send the code to (E.164), once the field holds a complete one. */
+  const phone = phoneDraft.isValid ? phoneDraft.e164 : '';
+  /** Send and Resend stay disabled until the `retryAt` of a refused request (lib/sms-code-request.ts). */
+  const sendLock = useSendLock();
+  const lock = phone ? sendLock.lockFor(phone) : null;
   const [otp, setOtp] = useState('');
   const [loading, setLoading] = useState(false);
   const [resendLoading, setResendLoading] = useState(false);
@@ -120,8 +128,18 @@ function RedeemInviteFlow() {
     }
   };
 
+  /** A failed code request: why it can't be sent (+91 only, limits, pause), else the server's text. */
+  const showCodeRequestFailure = (err: unknown, target: string) => {
+    const refusal = smsCodeRefusal(err);
+    sendLock.lockAfter(refusal, target);
+    const message = refusal?.message ?? errorMessage(err, 'Could not send verification code');
+    setError(message);
+    showToast(message, 'error');
+  };
+
   const handleRequestOtp = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (lock) return;
     setError(null);
     setLoading(true);
     try {
@@ -133,16 +151,14 @@ function RedeemInviteFlow() {
       setStep('otp');
       setResendCooldown(60);
     } catch (err) {
-      const message = errorMessage(err, 'Could not send verification code');
-      setError(message);
-      showToast(message, 'error');
+      showCodeRequestFailure(err, phone.trim());
     } finally {
       setLoading(false);
     }
   };
 
   const handleResendOtp = async () => {
-    if (resendCooldown > 0 || resendLoading || !phone.trim()) return;
+    if (resendCooldown > 0 || resendLoading || !phone.trim() || lock) return;
     setError(null);
     setResendLoading(true);
     try {
@@ -152,9 +168,7 @@ function RedeemInviteFlow() {
       setResendCooldown(60);
       showToast('New verification code sent!', 'info');
     } catch (err) {
-      const message = errorMessage(err, 'Could not send verification code');
-      setError(message);
-      showToast(message, 'error');
+      showCodeRequestFailure(err, phone.trim());
     } finally {
       setResendLoading(false);
     }
@@ -330,25 +344,13 @@ function RedeemInviteFlow() {
             )}
 
             {step === 'phone' && (
-              <>
-                <div className="space-y-2">
-                  <label
-                    htmlFor="phone"
-                    className="block text-center text-xs font-bold uppercase tracking-widest opacity-60"
-                  >
-                    Phone Number
-                  </label>
-                  <input
-                    id="phone"
-                    type="tel"
-                    placeholder="+1234567890"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    disabled={loading}
-                    className="w-full px-4 py-3 border border-border rounded focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent placeholder:opacity-30 disabled:opacity-50 disabled:cursor-not-allowed text-center"
-                  />
-                </div>
-              </>
+              <PhoneNumberInput
+                label="Phone Number"
+                initialE164={phoneDraft.e164 || undefined}
+                onChange={setPhoneDraft}
+                disabled={loading}
+                autoComplete="tel-national"
+              />
             )}
 
             {step === 'otp' && (
@@ -414,7 +416,7 @@ function RedeemInviteFlow() {
                 loading ||
                 resendLoading ||
                 (step === 'invite' && !inviteCode.trim()) ||
-                (step === 'phone' && !phone.trim()) ||
+                (step === 'phone' && (!phone.trim() || Boolean(lock))) ||
                 (step === 'otp' && (!otp.trim() || !agreed))
               }
               {...trackProps(UiElement.REDEEM_INVITE_SUBMIT, {
@@ -447,7 +449,9 @@ function RedeemInviteFlow() {
                   {step === 'invite'
                     ? 'Redeem Invite'
                     : step === 'phone'
-                      ? 'Send Code'
+                      ? lock
+                        ? lockedLabel('Send code', lock)
+                        : 'Send Code'
                       : step === 'welcome'
                         ? 'Continue'
                         : 'Create Account'}
@@ -460,7 +464,7 @@ function RedeemInviteFlow() {
                 type="button"
                 ref={resendRef}
                 onClick={handleResendOtp}
-                disabled={loading || resendLoading || resendCooldown > 0}
+                disabled={loading || resendLoading || resendCooldown > 0 || Boolean(lock)}
                 {...trackProps(UiElement.REDEEM_INVITE_RESEND_CODE)}
                 className={
                   codeRefused === 'resend'
@@ -473,6 +477,8 @@ function RedeemInviteFlow() {
                     <Loader className="w-3 h-3 animate-spin" />
                     <span>Sending new code...</span>
                   </>
+                ) : lock ? (
+                  <span>{lockedLabel('Resend code', lock)}</span>
                 ) : resendCooldown > 0 ? (
                   <span>Resend code in {resendCooldown}s</span>
                 ) : (

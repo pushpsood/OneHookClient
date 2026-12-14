@@ -19,6 +19,7 @@ import {
   validateNational,
   validationMessage,
 } from '../../lib/phone-numbers';
+import { SMS_CODE_COPY, smsCountrySupported } from '../../lib/sms-code-request';
 
 interface Props {
   label?: string;
@@ -42,6 +43,11 @@ interface Props {
   autoComplete?: string;
   /** The number box's form field name. */
   name?: string;
+  /**
+   * Says, as soon as another country is picked, that codes only go to +91 numbers. On by default: every
+   * phone field on the web sends codes. The server's answer stays the source of truth.
+   */
+  smsCountryNote?: boolean;
 }
 
 /**
@@ -62,6 +68,7 @@ export function PhoneNumberInput({
   autoFocus = false,
   autoComplete = 'tel-national',
   name,
+  smsCountryNote = true,
 }: Props) {
   const seeded = useMemo(() => (initialE164 ? splitE164(initialE164) : null), [initialE164]);
   const [country, setCountry] = useState<Country>(seeded?.country ?? defaultCountry());
@@ -226,6 +233,12 @@ export function PhoneNumberInput({
       >
         {showProblem && error ? validationMessage(error, country) : help}
       </p>
+
+      {smsCountryNote && !smsCountrySupported(country.dialCode) && (
+        <p role="status" data-testid="sms-country-note" className="text-xs text-red-600">
+          {SMS_CODE_COPY.countryNotSupported}
+        </p>
+      )}
     </div>
   );
 }

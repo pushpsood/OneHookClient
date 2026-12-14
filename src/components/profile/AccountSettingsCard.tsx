@@ -21,6 +21,9 @@ import { linkGoogleAccount } from '../../lib/social-link';
 import { Screen, UiElement, trackProps } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
 import { useGuardedAction } from '../../hooks/use-guarded-action';
+import { useSendLock } from '../../hooks/use-send-lock';
+import { errorMessage } from '../../lib/api-errors';
+import { emailCodeBlockedMessage, lockedLabel, smsCodeRefusal } from '../../lib/sms-code-request';
 import {
   LINKED_PLACEHOLDER,
   reconcileSocial,
@@ -60,6 +63,11 @@ export function AccountSettingsCard() {
     isValid: false,
   });
   const [phoneOtp, setPhoneOtp] = useState('');
+  /** Why the last code request for the new number failed, shown under the field. */
+  const [phoneRequestError, setPhoneRequestError] = useState<string | null>(null);
+  /** "Send code" stays disabled until a refused request's `retryAt` (lib/sms-code-request.ts). */
+  const phoneSendLock = useSendLock();
+  const phoneLock = phoneDraft.isValid ? phoneSendLock.lockFor(phoneDraft.e164) : null;
   const phoneOtpAbortRef = useRef<AbortController | null>(null);
   const phoneOtpFormRef = useRef<HTMLFormElement | null>(null);
 
@@ -171,7 +179,7 @@ export function AccountSettingsCard() {
         setEmailStep('verify');
         showToast('Verification code sent to email.', 'info');
       } catch (err: any) {
-        showToast(err?.message || 'Could not send verification code.', 'error');
+        showToast(emailCodeBlockedMessage(err) ?? (err?.message || 'Could not send verification code.'), 'error');
       }
     });
 
@@ -273,12 +281,19 @@ export function AccountSettingsCard() {
         showToast('Enter a valid phone number.', 'error');
         return;
       }
+      if (phoneLock) return;
+      setPhoneRequestError(null);
+      const target = phoneDraft.e164;
       try {
-        await IdentityApi.requestPhoneUpdateOtp(phoneDraft.e164);
+        await IdentityApi.requestPhoneUpdateOtp(target);
         setPhoneStep('verify');
         showToast('Verification code sent by SMS.', 'info');
-      } catch (err: any) {
-        showToast(err?.message || 'Could not send verification code.', 'error');
+      } catch (err) {
+        const refusal = smsCodeRefusal(err);
+        phoneSendLock.lockAfter(refusal, target);
+        const message = refusal?.message ?? errorMessage(err, 'Could not send verification code.');
+        setPhoneRequestError(message);
+        showToast(message, 'error');
       }
     });
 
@@ -505,17 +520,24 @@ export function AccountSettingsCard() {
                       onChange={setPhoneDraft}
                       disabled={isBusy('phone_request')}
                     />
+                    {phoneRequestError && (
+                      <p role="alert" data-testid="phone-request-error" className="text-xs text-red-600 max-w-sm">
+                        {phoneRequestError}
+                      </p>
+                    )}
                     <div className="flex flex-wrap gap-2">
                       {/* TODO(telemetry-parity): promote settings.phone_update to include "web" in telemetry catalog */}
                       <button
                         type="button"
                         onClick={handleRequestPhoneUpdateOtp}
-                        disabled={isBusy('phone_request') || !phoneDraft.isValid}
+                        disabled={isBusy('phone_request') || !phoneDraft.isValid || Boolean(phoneLock)}
                         data-track-exempt="disabled: pending telemetry web parity enablement for settings.phone_update"
                         className="py-2 px-4 bg-accent text-bg text-[10px] uppercase tracking-[0.2em] font-black shadow hover:opacity-90 disabled:opacity-50"
                       >
                         {isBusy('phone_request') ? (
                           <Loader className="w-3 h-3 animate-spin" />
+                        ) : phoneLock ? (
+                          lockedLabel('Send code', phoneLock)
                         ) : (
                           'Send code'
                         )}
@@ -527,6 +549,7 @@ export function AccountSettingsCard() {
                             setPhoneEditing(false);
                             setPhoneStep('input');
                             setPhoneOtp('');
+                            setPhoneRequestError(null);
                           }}
                           data-track-exempt="duplicate: cancel dismisses phone editor"
                           className="py-2 px-4 border border-border text-[10px] uppercase tracking-[0.2em] font-bold hover:bg-surface-hover text-text"

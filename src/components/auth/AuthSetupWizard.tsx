@@ -6,6 +6,7 @@ import { getCognitoAuth } from '../../lib/cognito-auth';
 import { IdentityApi } from '../../api/identity';
 import { errorCode, errorMessage } from '../../lib/api-errors';
 import { codeRefusal, codeRefusalReason } from '../../lib/registration-code';
+import { emailCodeBlockedMessage } from '../../lib/sms-code-request';
 import { useToast } from '../common/Toast';
 import { useAppStore } from '../../store/app-store';
 import { UiElement, trackProps, trackUi } from '../../lib/analytics/analytics';
@@ -80,7 +81,7 @@ export function AuthSetupWizard() {
       setStep('EMAIL_VERIFY');
       showToast('Verification code sent to email', 'info');
     } catch (err) {
-      const msg = errorMessage(err, 'Could not send verification code.');
+      const msg = emailCodeBlockedMessage(err) ?? errorMessage(err, 'Could not send verification code.');
       setError(msg);
       showToast(msg, 'error');
     } finally {

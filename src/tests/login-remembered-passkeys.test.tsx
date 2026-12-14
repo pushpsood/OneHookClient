@@ -328,10 +328,11 @@ describe('Use a Passkey with an identifier in the box', () => {
 
   it('a phone number with WEB_AUTHN: first factors, then the passkey sign-in for that number', async () => {
     render(wrap(<Login />));
-    fireEvent.change(screen.getByLabelText('Phone number, without the country code'), { target: { value: '2025550123' } });
+    fireEvent.change(screen.getByLabelText('Phone number, without the country code'), { target: { value: '9876543210' } });
     await usePasskey();
-    expect(auth.getAvailableFirstFactors).toHaveBeenCalledWith('+12025550123');
-    expect(auth.loginWithPasskey).toHaveBeenCalledWith('+12025550123');
+    // The field opens on India (+91): codes only go to Indian numbers.
+    expect(auth.getAvailableFirstFactors).toHaveBeenCalledWith('+919876543210');
+    expect(auth.loginWithPasskey).toHaveBeenCalledWith('+919876543210');
     expect(credentialsGet).not.toHaveBeenCalled();
     expect(useAppStore.getState().isAuthenticated).toBe(true);
   });

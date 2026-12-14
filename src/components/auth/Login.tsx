@@ -50,6 +50,8 @@ import { dialCodeDisplay, groupDigits, splitE164 } from '../../lib/phone-numbers
 import { NEW_PASSWORD_AUTOFILL } from '../../lib/password-autofill';
 import { clearSignedOutNotice, peekSignedOutNotice } from '../../lib/session-ended';
 import { signInRefusalMessage } from '../../lib/existing-account';
+import { SMS_CODE_COPY, lockedLabel, smsCodeRefusal } from '../../lib/sms-code-request';
+import { useSendLock } from '../../hooks/use-send-lock';
 import { AutofillUsernameField } from '../common/AutofillUsernameField';
 import {
   canGetSavedPassword,
@@ -100,6 +102,15 @@ type TypedPasskeyIdentifier =
  */
 export function signInFailureMessage(err: unknown, fallback: string): string {
   return signInRefusalMessage(err) ?? errorMessage(err, fallback);
+}
+
+/**
+ * {@link signInFailureMessage} for a step that may send a code (or a password sign-in, which the same
+ * WAF guards): also why the code can't be sent (+91 only, limits, a pause, a WAF block;
+ * lib/sms-code-request.ts). Google and Apple sign-in keep {@link signInFailureMessage}.
+ */
+export function codeRequestFailureMessage(err: unknown, fallback: string): string {
+  return signInRefusalMessage(err) ?? smsCodeRefusal(err, { cognito: true })?.message ?? errorMessage(err, fallback);
 }
 
 /** A phone number grouped the way it is typed ("+91 81309 28886"); anything else as is. */
@@ -201,6 +212,8 @@ export function Login() {
   const [loading, setLoading] = useState(false);
   const [resendLoading, setResendLoading] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
+  /** Sign in (code) and Resend stay disabled until a refused request's `retryAt` (lib/sms-code-request.ts). */
+  const sendLock = useSendLock();
   const [error, setError] = useState<string | null>(null);
   /** Why this browser was signed out (account being deleted, session revoked; lib/session-ended.ts). */
   const [signedOutNotice] = useState<string | null>(() => peekSignedOutNotice());
@@ -346,6 +359,27 @@ export function Login() {
     navigate('/auth/setup', { replace: true });
   };
 
+  /** What the identifier box holds for the active mode (no validation), to match it against a lock. */
+  const typedTarget = (): string =>
+    identifierMode === 'phone' ? (phone.isValid ? phone.e164 : '') : identifierMode === 'email' ? identifier.trim() : '';
+
+  /**
+   * The lock on sending a code to `target`. A pause for everyone (SMS_TEMPORARILY_UNAVAILABLE) only
+   * holds back numbers: emailed codes still go out.
+   */
+  const codeLockFor = (target: string) => {
+    if (!target) return null;
+    const held = sendLock.lockFor(target);
+    return held && (held.target !== null || target.startsWith('+')) ? held : null;
+  };
+
+  const lockCodeRequests = (err: unknown, target: string) => {
+    if (target) sendLock.lockAfter(smsCodeRefusal(err, { cognito: true }), target);
+  };
+
+  const signInLock = usePassword ? null : codeLockFor(typedTarget());
+  const resendLock = codeLockFor(submittedIdentifier);
+
   const handleIdentifierSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -356,6 +390,10 @@ export function Login() {
     try {
       const submitted = resolveIdentifier();
       if (!submitted) {
+        setLoading(false);
+        return;
+      }
+      if (!usePassword && codeLockFor(submitted)) {
         setLoading(false);
         return;
       }
@@ -414,7 +452,9 @@ export function Login() {
     } catch (err: any) {
       console.error('Login error details:', err, JSON.stringify(err));
       // Map Cognito errors to user-friendly messages
-      let message = signInFailureMessage(err, 'Sign in failed. Please try again.');
+      let message = codeRequestFailureMessage(err, 'Sign in failed. Please try again.');
+      // The box still holds what was submitted (this render's state).
+      if (!usePassword) lockCodeRequests(err, typedTarget());
 
       // Specifically handle UserNotFoundException if needed
       if (
@@ -604,9 +644,13 @@ export function Login() {
     try {
       await getCognitoAuth().requestPasswordReset(target);
       setStep('SET_PASSWORD');
-      showToast(`Verification code sent to your ${identifierLabel}.`, 'info');
+      // Cognito always says the code was sent; a number that can't receive one silently gets nothing.
+      showToast(
+        target.startsWith('+') ? SMS_CODE_COPY.resetMaybeSent : `Verification code sent to your ${identifierLabel}.`,
+        'info'
+      );
     } catch (err) {
-      const message = signInFailureMessage(err, 'Could not send verification code.');
+      const message = codeRequestFailureMessage(err, 'Could not send verification code.');
       setError(message);
       showToast(message, 'error');
     } finally {
@@ -1070,7 +1114,7 @@ export function Login() {
   };
 
   const handleResendOtp = async () => {
-    if (resendCooldown > 0 || resendLoading || !submittedIdentifier) return;
+    if (resendCooldown > 0 || resendLoading || !submittedIdentifier || codeLockFor(submittedIdentifier)) return;
     setError(null);
     setResendLoading(true);
     try {
@@ -1083,7 +1127,8 @@ export function Login() {
       showToast(`Verification code sent to your ${identifierLabel}!`, 'info');
     } catch (err: any) {
       console.error('Resend OTP error details:', err, JSON.stringify(err));
-      const message = signInFailureMessage(err, 'Failed to resend verification code. Please try again.');
+      const message = codeRequestFailureMessage(err, 'Failed to resend verification code. Please try again.');
+      lockCodeRequests(err, submittedIdentifier);
       setError(message);
       showToast(message, 'error');
     } finally {
@@ -1429,7 +1474,8 @@ export function Login() {
                   disabled={
                     loading ||
                     (identifierMode === 'phone' ? !phone.isValid : !identifier.trim()) ||
-                    (usePassword && !password.trim())
+                    (usePassword && !password.trim()) ||
+                    Boolean(signInLock)
                   }
                   {...trackProps(UiElement.LOGIN_SUBMIT, { value: usePassword ? 'password' : 'sign_in' })}
                   className="w-full py-3.5 sm:py-4 px-4 bg-accent text-white text-xs font-black uppercase tracking-[0.2em] sm:tracking-[0.3em] rounded hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
@@ -1439,6 +1485,8 @@ export function Login() {
                       <Loader className="w-4 h-4 animate-spin" />
                       <span>Signing in...</span>
                     </>
+                  ) : signInLock ? (
+                    <span>{lockedLabel('Sign in', signInLock)}</span>
                   ) : (
                     <span>Sign in</span>
                   )}
@@ -1645,7 +1693,7 @@ export function Login() {
                 <button
                   type="button"
                   onClick={handleResendOtp}
-                  disabled={loading || resendLoading || resendCooldown > 0}
+                  disabled={loading || resendLoading || resendCooldown > 0 || Boolean(resendLock)}
                   {...trackProps(UiElement.LOGIN_RESEND_CODE)}
                   className="w-full text-center text-[11px] font-bold uppercase tracking-[0.18em] sm:tracking-[0.25em] opacity-50 hover:opacity-100 transition-opacity disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
@@ -1654,6 +1702,8 @@ export function Login() {
                       <Loader className="w-3 h-3 animate-spin" />
                       <span>Sending new code...</span>
                     </>
+                  ) : resendLock ? (
+                    <span>{lockedLabel('Resend code', resendLock)}</span>
                   ) : resendCooldown > 0 ? (
                     <span>Resend code in {resendCooldown}s</span>
                   ) : (
@@ -1675,6 +1725,16 @@ export function Login() {
               <>
                 {/* The new password is saved to this account. */}
                 <AutofillUsernameField id="reset-username" value={submittedIdentifier} />
+                {/* Says no more than Cognito does: a number that can't receive codes gets nothing. */}
+                {submittedIdentifier.startsWith('+') && (
+                  <div className="text-center space-y-1" data-testid="reset-number">
+                    <p className="text-sm font-bold break-all">{displayIdentifier(submittedIdentifier)}</p>
+                    <p className="text-xs opacity-60">{SMS_CODE_COPY.resetIndiaOnly}</p>
+                    <p role="status" className="text-xs opacity-60">
+                      {SMS_CODE_COPY.resetMaybeSent}
+                    </p>
+                  </div>
+                )}
                 <div className="space-y-2">
                   <label
                     htmlFor="reset-code"
