@@ -5,7 +5,8 @@
  *  - Compare mode (select up to 5 likers for side-by-side comparison on Super/Infinity, or Must teaser)
  *  - Tapping a liker opens `LikerProfileDialog` with Hinge-style Like Back flow
  */
-import { useEffect, useMemo, useState, type ComponentType } from 'react';
+import { observeIntroductions } from '../../api/introduction-outcomes';
+import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { createPortal } from 'react-dom';
 import { RoseIcon } from '../../components/ui/RoseIcon';
 import {
@@ -303,9 +304,27 @@ export function LikesYouView({
   onMatched?: (matchId?: string) => Promise<void> | void;
 } = {}) {
   const [sort, setSort] = useState<ReceivedLikesSort>(ReceivedLikesSort.NEWEST);
-  const { likes, count, readyUntil, loading, error, refresh } = useReceivedLikes(true, sort);
+  const { likes, count, readyUntil, windowGoal, loading, error, refresh } = useReceivedLikes(true, sort);
   const focused = sort === ReceivedLikesSort.BEST_FIT;
   const [expanded, setExpanded] = useState(false);
+  const list = useRef<HTMLDivElement>(null);
+  const viewed = useRef(new Set<string>());
+  useEffect(() => { viewed.current.clear(); }, [readyUntil, sort]);
+  useEffect(() => {
+    if (!focused || !readyUntil || !list.current || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting || entry.intersectionRatio < 0.5 || document.hidden) continue;
+        const position = Number((entry.target as HTMLElement).dataset.rank);
+        const key = likes[position - 1]?.introductionKey;
+        if (!key || viewed.current.has(key)) continue;
+        viewed.current.add(key);
+        observeIntroductions('VISIBLE', position);
+      }
+    }, { threshold: 0.5 });
+    list.current.querySelectorAll('[data-rank]').forEach((row) => observer.observe(row));
+    return () => observer.disconnect();
+  }, [focused, readyUntil, likes, expanded, loading]);
   const userState = useAppStore((s) => s.userState);
   const tier = userState?.subscriptionTier;
   const pending = userState?.pending;
@@ -611,7 +630,7 @@ export function LikesYouView({
           </div>
         )}
 
-        {focused && <BestFitControls readyUntil={readyUntil} refresh={refresh} />}
+        {focused && <BestFitControls windowGoal={windowGoal} readyUntil={readyUntil} refresh={refresh} />}
         {focused && !readyUntil ? null : sortedLikes.length === 0 ? (
           <div className="py-16 text-center px-4">
             <div className="w-14 h-14 rounded-full border-2 border-border flex items-center justify-center mx-auto mb-3 text-text-muted">
@@ -625,10 +644,10 @@ export function LikesYouView({
             </p>
           </div>
         ) : isCustomSort ? (
-          <div className="divide-y divide-border/40 pb-8">
+          <div ref={list} className="divide-y divide-border/40 pb-8">
             {(focused && !expanded ? sortedLikes.slice(0, 3) : sortedLikes).map((like, i) => (
+              <div key={`${like.fromUserId}-${like.createdAt}-${i}`} data-rank={focused ? i + 1 : undefined}>
               <LikeRow
-                key={`${like.fromUserId}-${like.createdAt}-${i}`}
                 like={like}
                 entry={profiles[like.fromUserId]}
                 index={i}
@@ -637,11 +656,12 @@ export function LikesYouView({
                 onToggleCompare={() => toggleCompareId(like.fromUserId)}
                 onOpenProfile={() => setInspectedUserId(like.fromUserId)}
               />
+              </div>
             ))}
             {focused && !expanded && sortedLikes.length > 3 && (
               <button type="button" className="w-full text-center py-3 font-semibold text-sm"
                 data-track-exempt="disabled: no web telemetry event for this control, viewing a private introduction list"
-                onClick={() => setExpanded(true)}
+                onClick={() => { observeIntroductions('EXPANDED'); setExpanded(true); }}
               >
                 See all {sortedLikes.length} introductions
               </button>

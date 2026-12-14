@@ -10,6 +10,7 @@ type Example = {
   distance: number;
   radius: number;
   ready: boolean;
+  goal?: string;
   language: boolean;
   interest: boolean;
   reason: string;
@@ -21,6 +22,7 @@ type Example = {
 const examples: Example[] = [
   {
     name: 'Leela',
+    goal: 'Marriage',
     distance: 12,
     radius: 20,
     ready: true,
@@ -31,6 +33,7 @@ const examples: Example[] = [
   },
   {
     name: 'Sam',
+    goal: 'Partnership',
     distance: 8,
     radius: 18,
     ready: true,
@@ -41,6 +44,7 @@ const examples: Example[] = [
   },
   {
     name: 'Ari',
+    goal: 'Marriage',
     distance: 6,
     radius: 4,
     ready: true,
@@ -61,10 +65,11 @@ const examples: Example[] = [
   },
 ];
 
-export function exampleIntroductions(priority: Priority, radius: number) {
+export function exampleIntroductions(priority: Priority, radius: number, requireMarriage = false) {
   return examples
     .map((person) => {
-      const fits = person.distance <= Math.min(radius, person.radius) && person.ready;
+      const goalFits = !requireMarriage || person.goal === 'Marriage';
+      const fits = person.distance <= Math.min(radius, person.radius) && person.ready && goalFits;
       const myFit =
         (1 + Number(person.language) + Number(person.interest) + Number(person[priority])) / 5;
       const theirFit = (1 + 1) / (2 + 2);
@@ -73,7 +78,9 @@ export function exampleIntroductions(priority: Priority, radius: number) {
         ...person,
         fits,
         score,
-        explanation: person.distance > radius ? 'Outside the distance you chose.' : person.reason,
+        explanation: person.distance > radius ? 'Outside the distance you chose.'
+          : person.ready && !goalFits ? 'A different goal. A shared language can’t override your requirement.'
+          : person.reason,
       };
     })
     .sort((a, b) => Number(b.fits) - Number(a.fits) || (a.fits ? b.score - a.score : 0));
@@ -81,9 +88,10 @@ export function exampleIntroductions(priority: Priority, radius: number) {
 
 export function ScienceBestFit() {
   const [priority, setPriority] = useState<Priority>('interest');
+  const [requireMarriage, setRequireMarriage] = useState(false);
   const [radius, setRadius] = useState(20);
   const reduce = useReducedMotion();
-  const choices = exampleIntroductions(priority, radius);
+  const choices = exampleIntroductions(priority, radius, requireMarriage);
   const eligible = choices.filter((c) => c.fits);
   return (
     <section
@@ -120,7 +128,7 @@ export function ScienceBestFit() {
                 [
                   ArrowLeftRight,
                   'Check both ways',
-                  'We check both people’s requirements, including distance and dealbreakers. Optional goals and shared preferences help order the people who qualify. Boosts and roses carry no extra weight here.',
+                  'Leave your goal open, prefer it, or require the same goal. A requirement from either of you rules out different or missing answers. Boosts and roses carry no extra weight in Best fit.',
                 ],
                 [
                   Check,
@@ -168,6 +176,17 @@ export function ScienceBestFit() {
             onChange={(e) => setRadius(Number(e.target.value))}
             data-track-exempt="continuous: demonstration slider changes continuously"
           />
+          <label className="mt-4 flex gap-3 rounded-2xl bg-white p-4 border border-[#D5DDEB] cursor-pointer">
+            <input className="mt-1 size-4 shrink-0 accent-[#1F3A6B]" type="checkbox"
+              checked={requireMarriage}
+              {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'science_tab' })}
+              onChange={(e) => setRequireMarriage(e.target.checked)} />
+            <span><span className="font-semibold">Require marriage as a shared goal</span>
+              <span className="block text-sm mt-1 leading-5 text-[#4C5871]">
+                In this example Leela chose marriage. Sam chose partnership. See what changes when this is essential.
+              </span>
+            </span>
+          </label>
           <p className="mt-5 font-medium" id="example-priority">
             Which matters more?
           </p>
@@ -195,7 +214,7 @@ export function ScienceBestFit() {
                 ? eligible.length === 1
                   ? 'One person qualifies'
                   : eligible.length + ' people qualify'
-                : 'No one qualifies at this distance'}
+                : requireMarriage ? 'No one meets both limits' : 'No one qualifies at this distance'}
             </p>
             <ol className="space-y-2 mt-3">
               {choices.map((person, index) => (
@@ -307,10 +326,12 @@ export function ScienceEvidence() {
           point. We have no evidence yet that this ordering leads to lasting relationships.
         </p>
         <p className="mt-4 text-[#D3DBEA] max-w-3xl text-sm leading-6">
-          During your 72 hours, Discover also puts people who opted in first. They may still be
+          During your 72 hours, Discover considers a wider set of profiles before building your page.
+          Among those who qualify, people who opted in come first. They may still be
           deciding whether to like you. Only Best fit in Likes starts with people who already did.
           We measure how often an introduction leads to both people messaging within 72 hours.
-          That tells us a conversation started. Only you can say whether it was worth your time.
+          That tells us a conversation started. In chat details you can privately answer whether
+          you would choose to keep talking. Either answer leaves the chat unchanged. You can skip it.
         </p>
         <a
           href="/privacy#matching"
