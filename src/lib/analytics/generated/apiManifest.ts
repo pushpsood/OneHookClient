@@ -80,6 +80,7 @@ export const API_OPERATIONS: readonly ApiOperation[] = [
   { operationId: "Discover", method: "GET", path: "/matching/discover", service: "matching", auth: "cognito" },
   { operationId: "GetPartnerDistance", method: "GET", path: "/matching/distance/{userId}", service: "matching", auth: "cognito" },
   { operationId: "RecordSuggestionInternal", method: "POST", path: "/matching/internal/suggestions", service: "matching", auth: "iam" },
+  { operationId: "RecordIntroductionOutcome", method: "POST", path: "/matching/introductions/outcome", service: "matching", auth: "cognito" },
   { operationId: "GetReceivedLikes", method: "GET", path: "/matching/likes", service: "matching", auth: "cognito" },
   { operationId: "GetPendingLikeCount", method: "GET", path: "/matching/likes/pending-count", service: "matching", auth: "cognito" },
   { operationId: "RemoveLocation", method: "DELETE", path: "/matching/location", service: "matching", auth: "cognito" },

@@ -190,13 +190,16 @@ export function Privacy() {
                   <p>
                     <strong>Choosing Best fit.</strong> Under Likes, select Best fit in the Sort menu
                     and opt in for up to 72 hours. We store when you joined, the expiry, an identifier
-                    for that window, your availability version, and any optional dating goal and
+                    for that window, your availability version, your goal setting, and any dating goal and
                     priorities you select. We associate likes with the window in which you sent them.
                     We also store a single-use permission with a random identifier and an expiry.
                     Opening a Best fit chat requires both permissions to be valid at that moment.
                     A person you like may learn that you both opted in and that you share a profile
                     interest. We do not show them your private goal, ranked score, priorities or
-                    exact filter settings.
+                    exact filter settings. You can leave your goal open, prefer it or require a match.
+                    If either person requires the same goal, both need an active window with the
+                    same specific answer for Discover and Likes. Someone who requires a particular
+                    goal may therefore infer yours from seeing you.
                   </p>
                   <p>
                     <strong>Building your list.</strong> Both people must have opted in. Best fit
@@ -225,12 +228,26 @@ export function Privacy() {
                     sender and message identifiers and timestamps to count confirmed conversations
                     and whether both people sent a message within 72 hours. We keep these records
                     separately from your introduction window, as described in section 9.
-                    For Best fit and Discover, we record the algorithm version and list sizes.
+                    We record when you join, the algorithm version and list sizes for Best fit and Discover.
+                    For Best fit, the apps may also report that you expanded the list or saw a card
+                    at a particular position. Those reports include your account ID and time.
+                    They omit the invitation key and the identity of the person on that card.
                     If you like back in Best fit, we can link both account IDs, a choice identifier
                     and a broad score range to the outcome. This helps us test how well the ranking
                     works. Matching data erasure covers these observations for either person.
                     We exclude permission identifiers, deadlines and availability versions from these analytics. We do not use private match chat text to rank
                     introductions. Reporting a conversation is covered in section 5.
+                  </p>
+                  <p>
+                    <strong>Optional private feedback.</strong> In the first 30 days of an active
+                    discovery chat, you can tell OneHook whether you would choose to keep talking.
+                    Skip the question or update your answer in chat details. We store your yes or no
+                    with your account ID, conversation ID and submission time in Matching. We count
+                    responses and mutual yes answers to evaluate introductions. We never show your
+                    answer to the other person, send it to interaction analytics or use it to change
+                    your chat or ranking. An hourly cleanup removes answers after 30 days from the
+                    first response. Deleting either account or erasing either matching profile also
+                    removes the linked answers.
                   </p>
                   <a href="/science#best-fit" className="inline-block underline"
                     data-track-exempt="duplicate: in-page policy reference covered by the privacy screen view">

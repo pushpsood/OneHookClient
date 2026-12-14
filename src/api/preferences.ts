@@ -10,11 +10,12 @@ import { UserPreferences } from '../types';
  * PREMIUM_REQUIRED to turn it on on another tier and ignores it after a downgrade.
  */
 export const PreferencesApi = {
-  setIntroductions: (userId: string, ready: boolean, goal?: string, priorities?: string[]) =>
+  setIntroductions: (userId: string, ready: boolean, goal?: string, priorities?: string[], required = false) =>
     sdkClient.updatePreferences({
       userId,
       readyForIntroductions: ready,
       datingGoal: ready ? goal : undefined,
+      datingGoalMode: ready ? (!goal || goal === 'EXPLORING' ? 'OPEN' : required ? 'REQUIRED' : 'PREFERRED') : undefined,
       importantPreferences: ready ? priorities : undefined,
     }),
   get: async (userId: string): Promise<UserPreferences> => {
@@ -27,6 +28,7 @@ export const PreferencesApi = {
       currentSuggestion: _readOnly,
       readyUntil: _until,
       datingGoal: _goal,
+      datingGoalMode: _mode,
       importantPreferences: _priorities,
       userId: _ignored,
       ...fields

@@ -14,7 +14,7 @@ The README stays the reference for configuration, auth, E2EE, Mr OneHook, teleme
 - [LOGIN_SETUP.md](./LOGIN_SETUP.md): Sign-in methods (one-time code, password, Google, Apple), sessions and tokens, sign-out, and why invite redemption on the web shows an "install the app" notice.
 - [ONBOARDING_SKIP_LOGOUT.md](./ONBOARDING_SKIP_LOGOUT.md): The onboarding "Skip for now" action, which signs the user out (including E2EE key hygiene) and reopens onboarding on the next sign-in.
 - [LANDING_PAGE.md](./LANDING_PAGE.md): The landing page sections, copy sources, assets, animations, the mascot and the public Mr OneHook widget.
-- [OneHook Science and Best fit in Likes](../README.md#best-fit-in-likes) explains who appears in each list, the 72-hour window, State confirmation, the public science example and the Gamma API check.
+- [OneHook Science and Best fit in Likes](../README.md#best-fit-in-likes) explains candidate retrieval, preferred and required goals during the 72-hour window, State confirmation, rank observations, private feedback and the Gamma API check. See [Science](../src/components/science/ScienceBestFit.tsx) and [Privacy](../src/components/legal/Privacy.tsx) for the public explanation.
 - [LEGAL_PAGES.md](./LEGAL_PAGES.md): What the Privacy Policy, Terms and Contact pages contain, and where their text disagrees with the implementation.
 - [CRUX.md](../CRUX.md): Product and technical overview across all OneHook repositories; also the product context uploaded for Mr OneHook.
 

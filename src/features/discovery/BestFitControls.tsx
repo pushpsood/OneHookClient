@@ -22,9 +22,11 @@ const choices = [
 
 export function BestFitControls({
   readyUntil,
+  windowGoal,
   refresh,
 }: {
   readyUntil?: string;
+  windowGoal?: {goal?: string; mode?: string};
   refresh: () => void;
 }) {
   const member = useAppStore((s) => s.userState);
@@ -32,6 +34,7 @@ export function BestFitControls({
   const [goal, setGoal] = useState('');
   const [prefs, setPrefs] = useState<UserPreferences>();
   const [priorities, setPriorities] = useState<string[]>([]);
+  const [required, requireGoal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const userId = member?.userId;
@@ -75,10 +78,12 @@ export function BestFitControls({
         userId,
         !ready,
         goal || undefined,
-        priorities.filter((key) => selectable.some(([field]) => field === key))
+        priorities.filter((key) => selectable.some(([field]) => field === key)),
+        required
       );
       setPriorities([]);
       setGoal('');
+      requireGoal(false);
       refresh();
     } catch {
       setError(
@@ -104,13 +109,19 @@ export function BestFitControls({
             ? 'Best fit is available with one free conversation slot and no active or reserved conversation.'
             : 'Opt in for 72 hours. We check both sets of requirements and rank recent likes by your shared preferences. You decide whether to like someone back.'}
       </p>
+      {ready && windowGoal?.goal && (
+        <p className="mt-2 font-medium">
+          {windowGoal.mode === 'REQUIRED' ? 'Required' : windowGoal.mode === 'PREFERRED' ? 'Preferred' : 'Open'}
+          {' · '}{windowGoal.goal.toLowerCase()}. Stop and rejoin to change this.
+        </p>
+      )}
       {!ready && !blocked && (
         <>
           <label className="mt-3 block text-xs font-medium">
             What are you looking for? (optional)
             <select
               value={goal}
-              onChange={(e) => setGoal(e.target.value)}
+              onChange={(e) => { setGoal(e.target.value); requireGoal(false); }}
               {...trackProps(UiElement.LIKES_YOU_INTRODUCTIONS)}
               className="mt-1 block w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm"
             >
@@ -121,6 +132,22 @@ export function BestFitControls({
               <option value="EXPLORING">Still exploring</option>
             </select>
           </label>
+          {goal && goal !== 'EXPLORING' && (
+            <label className="mt-3 flex items-start gap-2">
+              <input
+                type="checkbox" className="mt-1 accent-accent" checked={required}
+                {...trackProps(UiElement.LIKES_YOU_INTRODUCTIONS)}
+                onChange={(e) => requireGoal(e.target.checked)}
+              />
+              <span><strong>Require the same goal</strong>
+                <span className="block text-xs text-text-secondary mt-1">
+                  {required
+                    ? 'Only people who are ready and chose the same goal can appear in Discover or Likes. Your list may be empty.'
+                    : 'Prefer this goal. People with a different or unanswered goal can still appear.'}
+                </span>
+              </span>
+            </label>
+          )}
           {selectable.length > 0 && (
             <fieldset className="mt-3">
               <legend className="text-xs">Give up to three saved preferences extra weight</legend>

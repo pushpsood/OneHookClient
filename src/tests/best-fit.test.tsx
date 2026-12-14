@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { ReceivedLikesSort } from 'onehook-api-client';
 import { ToastProvider } from '../components/common/Toast';
 import { exampleIntroductions } from '../components/science/ScienceBestFit';
+import { PrivateIntroductionFeedback } from '../features/chat/ChatContactInfoModal';
 import { BestFitControls } from '../features/discovery/BestFitControls';
 import { LikesYouView } from '../features/discovery/LikesYouView';
 import { confirmIntroduction } from '../lib/confirm-introduction';
@@ -66,7 +67,38 @@ describe('Best fit', () => {
     cleanup();
     vi.useRealTimers();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     useAppStore.setState({ userState: null });
+  });
+
+  it('lets a required goal exclude a stronger soft match in the example', () => {
+    expect(exampleIntroductions('language', 20, true).filter(c => c.fits).map(c => c.name)).toEqual(['Leela']);
+    expect(exampleIntroductions('interest', 9, true).filter(c => c.fits)).toHaveLength(0);
+  });
+
+  it('sends a strict requirement only on explicit opt-in', async () => {
+    vi.spyOn(PreferencesApi, 'get').mockResolvedValue({} as UserPreferences);
+    const send = vi.spyOn(sdkClient, 'updatePreferences').mockResolvedValue({} as never);
+    render(<BestFitControls refresh={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText(/What are you looking for/), { target: { value: 'MARRIAGE' } });
+    fireEvent.click(screen.getByText('Require the same goal'));
+    fireEvent.click(screen.getByText('I’m ready for 72 hours'));
+    await waitFor(() => expect(send).toHaveBeenCalledWith(expect.objectContaining({
+      datingGoalMode: 'REQUIRED', datingGoal: 'MARRIAGE'
+    })));
+  });
+
+  it('only offers private feedback inside a live discovery hook', async () => {
+    const send = vi.spyOn(sdkClient, 'recordIntroductionOutcome').mockResolvedValue({} as never);
+    useAppStore.setState({ userState: member({ hooks: [{
+      matchId: 'hook', peerId: 'a', suspended: false, origin: 'DISCOVERY', hookedAt: Date.now() / 1000,
+    }] }) });
+    const { rerender } = render(<PrivateIntroductionFeedback matchId="fake" />);
+    expect(screen.queryByText('Yes')).toBeNull();
+    rerender(<PrivateIntroductionFeedback matchId="hook" />);
+    fireEvent.click(screen.getByText('No'));
+    await screen.findByText(/Saved privately/);
+    expect(send).toHaveBeenCalledWith({ action: 'FEEDBACK', matchId: 'hook', answer: 'NO' });
   });
 
   it('the science example checks both radii and readiness before ranking', () => {
@@ -106,6 +138,7 @@ describe('Best fit', () => {
       userId: 'viewer',
       readyForIntroductions: true,
       datingGoal: 'PARTNERSHIP',
+      datingGoalMode: 'PREFERRED',
       importantPreferences: ['preferredLanguages', 'interests', 'religion'],
     });
     rerender(<BestFitControls readyUntil={readyUntil} refresh={refresh} />);
@@ -124,6 +157,7 @@ describe('Best fit', () => {
     await PreferencesApi.upsert('viewer', {
       readyUntil,
       datingGoal: 'MARRIAGE',
+      datingGoalMode: 'REQUIRED',
       importantPreferences: ['interests'],
       minAge: 21,
     });
@@ -144,8 +178,38 @@ describe('Best fit', () => {
     expect(screen.getByText('Stop introductions')).toBeTruthy();
   });
 
+  it('reports only a displayed position, once per invitation, even if observation fails', async () => {
+    const send = vi.spyOn(sdkClient, 'recordIntroductionOutcome').mockRejectedValue(new Error('offline'));
+    vi.spyOn(ProfileApi, 'getMatching').mockRejectedValue(new Error('no photo'));
+    vi.spyOn(MatchingApi, 'getReceivedLikes')
+      .mockResolvedValueOnce({ likes: [], count: 0 })
+      .mockResolvedValue({ likes, count: 4, readyUntil });
+    const watched = new Set<Element>();
+    let emit: (ratio: number) => void = () => { throw new Error('missing observer'); };
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: (entries: Partial<IntersectionObserverEntry>[]) => void) {
+        emit = (ratio) => callback([{
+          target: [...watched][1], isIntersecting: true, intersectionRatio: ratio,
+        }]);
+      }
+      observe(el: Element) { watched.add(el); }
+      disconnect() { watched.clear(); }
+    });
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    showLikes();
+    fireEvent.change(await screen.findByLabelText('Sort likes'), { target: { value: 'BEST_FIT' } });
+    await waitFor(() => expect(watched.size).toBe(3));
+    emit(0.49);
+    expect(send).not.toHaveBeenCalled();
+    emit(0.5);
+    emit(1);
+    expect(send).toHaveBeenCalledExactlyOnceWith({ action: 'VISIBLE', position: 2 });
+    expect(screen.getByText('Reason b')).toBeTruthy();
+  });
+
   it('switches from ordinary likes to the first three server-ranked profiles, then expands', async () => {
     vi.spyOn(ProfileApi, 'getMatching').mockRejectedValue(new Error('no photo'));
+    const observe = vi.spyOn(sdkClient, 'recordIntroductionOutcome').mockResolvedValue({} as never);
     const list = vi
       .spyOn(MatchingApi, 'getReceivedLikes')
       .mockResolvedValueOnce({ likes: [], count: 0 })
@@ -163,6 +227,7 @@ describe('Best fit', () => {
     ]);
     fireEvent.click(screen.getByText('See all 4 introductions'));
     expect(screen.getByText('Reason d')).toBeTruthy();
+    expect(observe).toHaveBeenCalledWith({ action: 'EXPANDED', position: undefined });
   });
 
   it('lets members return to ordinary likes if the backend lacks this sort', async () => {

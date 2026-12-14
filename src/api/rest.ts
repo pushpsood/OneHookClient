@@ -225,6 +225,8 @@ export interface ReceivedLike {
 }
 
 export interface ReceivedLikesResponse {
+  datingGoalMode?: string;
+  datingGoal?: string;
   readyUntil?: string;
   likes: ReceivedLike[];
   /** Pass for the likers' matching profiles; absent when there are no likes. */

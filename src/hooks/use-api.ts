@@ -441,6 +441,7 @@ export function useSwipe() {
 export function useReceivedLikes(enabled = true, sort?: ReceivedLikesSort) {
   const [likes, setLikes] = useState<ReceivedLike[]>([]);
   const [readyUntil, setReadyUntil] = useState<string>();
+  const [windowGoal, setWindowGoal] = useState<{goal?: string; mode?: string}>({});
   const [loadedSort, setLoadedSort] = useState(sort);
   const [count, setCount] = useState(0);
   const [loading, setLoading] = useState(enabled);
@@ -456,6 +457,7 @@ export function useReceivedLikes(enabled = true, sort?: ReceivedLikesSort) {
   useEffect(() => {
     let active = true;
     setReadyUntil(undefined);
+    setWindowGoal({});
     setLikes([]);
     setCount(0);
     setError(null);
@@ -470,6 +472,7 @@ export function useReceivedLikes(enabled = true, sort?: ReceivedLikesSort) {
         if (!active) return;
         setLoadedSort(sort);
         setReadyUntil(res?.readyUntil);
+        setWindowGoal({ goal: res?.datingGoal, mode: res?.datingGoalMode });
         setLikes(Array.isArray(res?.likes) ? res.likes : []);
         setCount(typeof res?.count === 'number' ? res.count : 0);
       })
@@ -499,6 +502,7 @@ export function useReceivedLikes(enabled = true, sort?: ReceivedLikesSort) {
   return {
     likes: switching ? [] : likes,
     count: switching ? 0 : count,
+    windowGoal: switching ? {} : windowGoal,
     readyUntil: switching ? undefined : readyUntil,
     loading: loading || switching,
     error: switching ? null : error,

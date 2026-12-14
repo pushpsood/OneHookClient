@@ -6,6 +6,8 @@
  *  - Archive conversation (via `archiveHookAndSync`), Unhook, Block, and Report actions
  */
 import { useMemo, useState } from 'react';
+import { useAppStore } from '../../store/app-store';
+import { answerIntroduction } from '../../api/introduction-outcomes';
 import {
   Archive,
   Ban,
@@ -488,6 +490,7 @@ export function ChatContactInfoModal({
             </div>
 
             {/* Settings, Export, Safety */}
+            <div key={matchId}><PrivateIntroductionFeedback matchId={matchId} /></div>
             <div className="border-t border-border pt-4 space-y-2">
               <button
                 type="button"
@@ -617,5 +620,39 @@ export function ChatContactInfoModal({
 
       {lightbox}
     </>
+  );
+}
+
+export function PrivateIntroductionFeedback({ matchId }: { matchId: string }) {
+  const hook = useAppStore((s) => s.userState?.hooks?.find((h) => h.matchId === matchId));
+  const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  if (!hook || hook.origin !== 'DISCOVERY' || hook.suspended || Date.now() / 1000 - hook.hookedAt >= 30 * 86400) return null;
+  async function answer(value: 'YES' | 'NO') {
+    setStatus('saving');
+    try {
+      await answerIntroduction(matchId, value);
+      setStatus('saved');
+    } catch {
+      setStatus('error');
+    }
+  }
+  return (
+    <section className="border-t border-border py-4" aria-label="Private introduction feedback">
+      <p className="text-xs text-text-secondary">OneHook Science · Optional</p>
+      <h3 className="font-semibold mt-1">Would you choose to keep talking?</h3>
+      <p className="text-sm text-text-secondary mt-1">Only OneHook receives this answer. It helps evaluate introductions and has no effect on your chat.</p>
+      <div className="flex gap-2 mt-3">
+        {(['YES', 'NO'] as const).map((value) => (
+          <button type="button" key={value} disabled={status === 'saving'}
+            data-track-exempt="disabled: private feedback must stay out of interaction analytics"
+            className="px-5 py-2 border border-border rounded-full text-sm"
+            onClick={() => void answer(value)}>{value === 'YES' ? 'Yes' : 'No'}</button>
+        ))}
+      </div>
+      <p role="status" className="text-sm mt-2">
+        {status === 'saved' ? 'Saved privately. You can update your answer here.' :
+          status === 'error' ? 'Couldn’t save. Check this conversation is still active and try again.' : ''}
+      </p>
+    </section>
   );
 }
