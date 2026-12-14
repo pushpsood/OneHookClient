@@ -159,22 +159,15 @@ in Settings), Chat, Profile and Settings, and nothing that calls `/matching/*` i
 
 ### Best fit in Likes
 
-With matching on, choose **Likes → Sort → Best fit**. Opt in with one free conversation slot
-for up to 72 hours. Pick an optional goal and up to three priorities from eligible saved
-preferences. Stop introductions in the same view. This leaves ordinary filters and likes intact.
+[OneHook Science](https://github.com/pushpsood/OneHookBackend/blob/main/packages/matching/README.md) uses two kinds of lists. In a window, **Discover** puts ready members first within its eligible pool, even if they have never liked the viewer. Discover on the web requires Infinity. **Best fit** in Likes requires a pending like sent during the sender's current window, two active windows and eligibility in both directions.
 
-The 2.32.0 SDK sends a dedicated readiness action via `updatePreferences`. The ordinary
-preference editor omits introduction fields. `getReceivedLikes` with `BEST_FIT` supplies
-the server order, the viewer’s expiry and a short explanation per qualifying like. Show three
-first, then allow expansion. Send the opaque `introductionKey` back with the like. A mutual
-swipe can still be pending. Navigate only to the matching peer’s confirmed Discovery hook
-from State. Stopping before confirmation withdraws the one-time permission. The usual sorts
-stay available without joining. During enrollment Discover prioritizes ready people within
-its eligible pool. Only Best fit requires an incoming like.
+1. With matching enabled and a free conversation slot, open **Likes → Sort → Best fit**. Join for up to 72 hours. Choose an optional goal. Paid members can give extra weight to up to three saved soft preferences.
+2. [BestFitControls](src/features/discovery/BestFitControls.tsx) sends a dedicated readiness action via `updatePreferences` in SDK `2.32.0`. Ordinary filter edits omit those fields. Stop and rejoin to change window choices. Switching sorts alone leaves the window open.
+3. [LikesYouView](src/features/discovery/LikesYouView.tsx) uses `getReceivedLikes` with `BEST_FIT`. Keep the server's order, reason and `readyUntil`. Show up to three cards first and offer expansion. An empty list can coexist with ordinary likes.
+4. [LikerProfileDialog](src/features/discovery/LikerProfileDialog.tsx) sends the selected `introductionKey` with the like-back. Refresh State for an unsuspended `DISCOVERY` hook with that peer before opening chat. A mutual response alone can still be pending. Refresh an expired invitation without silently retrying as an ordinary like.
+5. Stop introductions to withdraw the unused permission. Ordinary filters and likes remain. Ending a confirmed conversation is a separate action.
 
-The interactive example at [Science](https://onehook.club/science#best-fit) uses fictional profiles and a
-simplified two-way calculation. See [Privacy](https://onehook.club/privacy#matching) for the data and controls.
-Run `npx vitest run src/tests/best-fit.test.tsx` and check both routes with `npm run dev`.
+[Science](https://onehook.club/science#best-fit) uses fictional profiles to explain the two-way calculation. [Privacy](https://onehook.club/privacy#matching) describes the controls. Run `npx vitest run src/tests/best-fit.test.tsx` and check both routes with `npm run dev`. The [Gamma API check](https://github.com/pushpsood/OneHookBackend/blob/main/packages/matching/README.md#gamma-verification) and [proposed ranking experiments](https://github.com/pushpsood/OneHookBackend/blob/main/docs/onehook-science-experiments.md) cover different questions about functionality and outcomes.
 
 ### Backend interfaces
 
