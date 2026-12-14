@@ -1,16 +1,16 @@
 // GENERATED FILE - DO NOT EDIT.
-// telemetry-integrity: sha256 7c592ef744462f252bd5d4364b06ad692a0020a91a48c7df93f7178122b64c59
+// telemetry-integrity: sha256 ea9fffe6e8dc41a05d84ec05aa14e4a774746483d772a5908e37b50175f5b61b
 // Source of truth: OneHookBackend/packages/telemetry/src/catalog.ts
 // Regenerate: (OneHookBackend) npm run telemetry:generate && npm run telemetry:sync.
 // iOS / Android copies: pulled from onehook-api-client (telemetry/) by OneHookPlatform scripts/sync-api-specs.mjs.
-// Catalog version 1.41.0, hash dede57e44dfe4b18.
+// Catalog version 1.42.0, hash 172bf23127f79845.
 //
 // HARD RULE: every user interaction MUST emit ui_interaction with an id from THIS file, and
 // ids are controlled by the backend. Read TELEMETRY_CONTRACT.txt (printed by every build).
 /* eslint-disable */
 
-export const TELEMETRY_CATALOG_VERSION = "1.41.0";
-export const TELEMETRY_CATALOG_HASH = "dede57e44dfe4b18";
+export const TELEMETRY_CATALOG_VERSION = "1.42.0";
+export const TELEMETRY_CATALOG_HASH = "172bf23127f79845";
 
 /** Every signal type the ingest accepts. */
 export const SignalType = {
