@@ -293,8 +293,9 @@ describe('E2E Verification of all 4 user goals', () => {
     useAppStore.setState({ currentUser: null, userState: null });
   });
 
-  it('Goal 1: MUST & SUPER users never see Discovery or fetch candidates, while Infinity sees Discovery, and MUST/SUPER retain Likes, Hook Requests & Archive Requests', async () => {
+  it('Goal 1: MUST & SUPER users see Discovery sneak peek (clicking anything shows Upgrade to Infinity on web) without fetching candidates, while Infinity uses live Discovery and MUST/SUPER retain Likes, Hook Requests & Archive Requests', async () => {
     const discoverSpy = vi.spyOn(MatchingApi, 'discover');
+    const rosesSpy = vi.spyOn(MatchingApi, 'rosesRemaining');
 
     for (const tier of [SubscriptionTier.MUST, SubscriptionTier.SUPER]) {
       const state = makeState({
@@ -308,14 +309,43 @@ describe('E2E Verification of all 4 user goals', () => {
 
       render(wrap(<AppContent />));
 
-      // Opens on Chat (never Discovery) and never fetches discovery candidates.
+      // Opens on Chat by default and never fetches live discovery candidates.
       await screen.findByPlaceholderText('Encrypted message');
       expect(discoverSpy).not.toHaveBeenCalled();
 
-      // Discovery nav item & Search are absent in both desktop sidebar and mobile bottom bar.
-      expect(screen.queryByRole('button', { name: 'Discover' })).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Home' })).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Reels' })).toBeNull();
+      // Discover tab IS shown (for the sneak peek) on Desktop & Mobile without fetching live candidates.
+      const discoverBtns = screen.getAllByRole('button', { name: 'Discover' });
+      expect(discoverBtns.length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByRole('button', { name: 'Home' }).length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByRole('button', { name: 'Reels' }).length).toBeGreaterThanOrEqual(1);
+
+      // Opening Discover renders the Discovery sneak peek with zero /matching/discover calls.
+      fireEvent.click(discoverBtns[0]);
+      await screen.findByTestId('discovery-sneak-peek');
+      expect(screen.getByText('Discovery sneak peek')).toBeTruthy();
+      expect(screen.getByText('Ananya')).toBeTruthy();
+      expect(discoverSpy).not.toHaveBeenCalled();
+
+      // Clicking controls/card inside Discovery sneak peek displays Upgrade to Infinity on web.
+      const sneakPeekTargets = [
+        () => screen.getByRole('button', { name: 'Discovery preferences' }),
+        () => screen.getByRole('button', { name: 'Boost profile' }),
+        () => screen.getByRole('tab', { name: /Mr\. OneHook picks/i }),
+        () => screen.getByText('Pass'),
+        () => screen.getByTestId('discovery-sneak-peek-card'),
+      ];
+      for (const getTarget of sneakPeekTargets) {
+        fireEvent.click(getTarget());
+        expect(await screen.findByRole('heading', { name: /Upgrade to Infinity to use discovery on the web/i })).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+        expect(screen.queryByRole('heading', { name: /Upgrade to Infinity to use discovery on the web/i })).toBeNull();
+      }
+
+      // Clicking Compare plans inside the upgrade prompt opens MembershipCompareModal.
+      fireEvent.click(screen.getByRole('button', { name: 'Upgrade' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Compare plans' }));
+      expect(await screen.findByRole('heading', { name: /OneHook Plans/i })).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Close membership comparison' }));
 
       // Likes nav is visible on web (desktop & mobile) and renders LikesYouView.
       const likesButtons = screen.getAllByRole('button', { name: /^Likes/i });
@@ -340,7 +370,7 @@ describe('E2E Verification of all 4 user goals', () => {
       cleanup();
     }
 
-    // MUST/SUPER with matching OFF also never sees MATCHING_INTRO / Discovery.
+    // MUST/SUPER with matching OFF also gets the Discover sneak-peek tab (without Enable matching or live API calls).
     const mustOffState = makeState({
       subscriptionTier: SubscriptionTier.MUST,
       matching: { status: MatchingMode.OFF, generation: 1 },
@@ -350,9 +380,14 @@ describe('E2E Verification of all 4 user goals', () => {
     useAppStore.setState({ userState: mustOffState, currentUser: makeUser({ matchingStatus: undefined }) });
     render(wrap(<AppContent />));
     await screen.findByRole('button', { name: /Mr\.OneHook.*Open conversation picker/i });
-    expect(screen.queryByRole('button', { name: 'Discover' })).toBeNull();
+    const offDiscoverBtn = screen.getAllByRole('button', { name: 'Discover' })[0];
+    fireEvent.click(offDiscoverBtn);
+    await screen.findByTestId('discovery-sneak-peek');
+    fireEvent.click(screen.getByTestId('discovery-sneak-peek-card'));
+    expect(await screen.findByRole('heading', { name: /Upgrade to Infinity to use discovery on the web/i })).toBeTruthy();
     expect(screen.queryByText(/Enable matching/i)).toBeNull();
     expect(discoverSpy).not.toHaveBeenCalled();
+    expect(rosesSpy).not.toHaveBeenCalled();
     cleanup();
 
     // Infinity tier DOES see Discovery and fetches candidates.
@@ -369,7 +404,9 @@ describe('E2E Verification of all 4 user goals', () => {
     expect(await screen.findByText(/Kabir/i)).toBeTruthy();
   });
 
-  it('Goal 1 defense-in-depth: direct DiscoveryView render gates SUPER/MUST behind Infinity upgrade notice', () => {
+  it('Goal 1 defense-in-depth: direct DiscoveryView render shows sneak peek for MUST/SUPER with zero live calls and upgrade-on-click', async () => {
+    const rosesSpy = vi.spyOn(MatchingApi, 'rosesRemaining');
+    const pendingSpy = vi.spyOn(MatchingApi, 'pendingLikeCount');
     useAppStore.setState({ userState: makeState({ subscriptionTier: SubscriptionTier.MUST }) });
     render(
       wrap(
@@ -384,8 +421,11 @@ describe('E2E Verification of all 4 user goals', () => {
       )
     );
     expect(screen.queryByText('Hidden')).toBeNull();
-    expect(screen.getByText(/Discovery is exclusive to/i)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'View Likes' })).toBeTruthy();
+    expect(screen.getByTestId('discovery-sneak-peek')).toBeTruthy();
+    expect(rosesSpy).not.toHaveBeenCalled();
+    expect(pendingSpy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('discovery-sneak-peek-card'));
+    expect(await screen.findByRole('heading', { name: /Upgrade to Infinity to use discovery on the web/i })).toBeTruthy();
   });
 
   it('Goal 2a: All opened dashboard modals/sheets (HookRequestsSheet, ConversationPickerModal, AddByUsernameModal, MatchPreferencesDialog, CommentComposer, Share sheets) use centered flex positioning', () => {

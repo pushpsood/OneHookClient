@@ -66,7 +66,7 @@ export function EmojiReactionPickerDialog({
           <X className={ICON_SECTION.modalHeader.icon} />
         </button>
       </div>
-      <div className="p-4 space-y-3">
+      <div className="p-4 space-y-3 flex-1 min-h-0 overflow-y-auto">
         <search>
           <label htmlFor="reaction-search" className="sr-only">
             Search emoji
@@ -193,7 +193,7 @@ export function ReactionDetailsDialog({
           <X className={ICON_SECTION.modalHeader.icon} />
         </button>
       </div>
-      <div className="p-4 space-y-3">
+      <div className="p-4 space-y-3 flex-1 min-h-0 overflow-y-auto">
         <div role="tablist" aria-label="Reaction filter" className="flex gap-1.5 overflow-x-auto pb-1">
           <button
             type="button"
@@ -295,7 +295,7 @@ export function MessageInfoDialog({
           <X className={ICON_SECTION.modalHeader.icon} />
         </button>
       </div>
-      <div className="p-4 space-y-3 text-xs">
+      <div className="p-4 space-y-3 text-xs flex-1 min-h-0 overflow-y-auto">
         <div className="space-y-2 rounded-xl bg-surface border border-border p-3">
           <div className="flex justify-between gap-3">
             <span className="text-text-secondary">Sent</span>
@@ -412,7 +412,7 @@ export function ChatIntroStoriesDialog({
 
   return (
     <ModalDialog open={open} onClose={onClose} labelledBy="chat-intro-title" className="max-w-md">
-      <div className="p-5 space-y-5 bg-surface-card text-text">
+      <div className="p-5 space-y-5 bg-surface-card text-text flex-1 min-h-0 overflow-y-auto">
         <div className="flex items-center gap-1.5" aria-label="Story progress">
           {CHAT_INTRO_STORIES.map((_, i) => (
             <div
@@ -462,7 +462,7 @@ export function ChatIntroStoriesDialog({
           <p className="text-sm text-text-secondary leading-relaxed">{card.body}</p>
         </div>
 
-        <div className="flex items-center justify-between gap-2 pt-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
           <button
             type="button"
             disabled={index === 0}
@@ -482,7 +482,7 @@ export function ChatIntroStoriesDialog({
               Next
             </button>
           ) : (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => {

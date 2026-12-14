@@ -512,7 +512,7 @@ export function OnboardingWizard() {
   const stepIndex = Math.max(0, steps.indexOf(step));
 
   return (
-    <div className="min-h-screen bg-[#F7F7F7] flex items-center justify-center p-6 sm:p-12">
+    <div className="min-h-dvh bg-[#F7F7F7] flex items-center justify-center p-3 sm:p-12">
       <input
         type="file"
         ref={fileInputRef}
@@ -522,14 +522,14 @@ export function OnboardingWizard() {
         aria-label="Choose a profile photo"
       />
 
-      <motion.div initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="max-w-2xl w-full bg-white border border-border p-8 sm:p-12 space-y-10 shadow-sm">
+      <motion.div initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="max-w-2xl w-full bg-white border border-border p-5 sm:p-12 space-y-8 sm:space-y-10 shadow-sm">
         <div className="space-y-4">
-          <div className="flex items-start justify-between">
-            <div className="space-y-4 flex-1">
+          <div className="flex items-start justify-between gap-3">
+            <div className="space-y-4 flex-1 min-w-0">
               <span className="text-[11px] uppercase tracking-[0.4em] font-black text-accent">
                 Step {stepIndex + 1} of {steps.length}
               </span>
-              <h1 className="text-4xl sm:text-5xl font-serif italic tracking-tighter uppercase">
+              <h1 className="text-3xl sm:text-5xl font-serif italic tracking-tighter uppercase">
                 {STEP_TITLES[step]}
               </h1>
               <div
@@ -559,7 +559,7 @@ export function OnboardingWizard() {
               onClick={handleSkipAndLogout}
               disabled={loggingOut}
               {...trackProps(UiElement.ONBOARDING_SKIP_SIGN_OUT)}
-              className="flex items-center gap-2 px-4 py-2 text-xs text-muted-foreground hover:text-foreground border border-border hover:border-accent transition-all disabled:opacity-40"
+              className="flex items-center gap-2 px-3 sm:px-4 py-2 text-xs text-muted-foreground hover:text-foreground border border-border hover:border-accent transition-all disabled:opacity-40 shrink-0"
               title="Sign out and continue later"
             >
               <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
@@ -571,7 +571,7 @@ export function OnboardingWizard() {
         {/* ── STEP 1: NAME AND DATE OF BIRTH ── */}
         {step === 'basics' && (
           <div className="space-y-6">
-            <div className="grid sm:grid-cols-[1.5fr_1fr] gap-6">
+            <div className="grid grid-cols-1 sm:grid-cols-[1.5fr_1fr] gap-6">
               <Field label="Display Name *" htmlFor="onboarding-display-name">
                 <input
                   id="onboarding-display-name"
@@ -618,7 +618,7 @@ export function OnboardingWizard() {
             <p className="text-sm text-muted-foreground leading-relaxed">
               Optional. Your photo is checked before anyone else sees it.
             </p>
-            <div className="flex items-center gap-6">
+            <div className="flex flex-wrap items-center gap-4 sm:gap-6">
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
@@ -657,7 +657,7 @@ export function OnboardingWizard() {
 
             {confirmRemove && (
               <div
-                className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center p-6"
+                className="fixed inset-0 z-[80] bg-black/50 flex items-center justify-center p-4 sm:p-6"
                 onClick={() => setConfirmRemove(false)}
                 data-track-exempt="backdrop: click-away that cancels the remove-photo dialog."
               >
@@ -665,7 +665,7 @@ export function OnboardingWizard() {
                   role="alertdialog"
                   aria-modal="true"
                   aria-labelledby="remove-photo-title"
-                  className="max-w-sm w-full bg-white border border-border p-6 space-y-4 shadow-2xl rounded-lg"
+                  className="max-w-sm w-full max-h-[90dvh] overflow-y-auto bg-white border border-border p-5 sm:p-6 space-y-4 shadow-2xl rounded-lg"
                   onClick={(e) => e.stopPropagation()}
                   data-track-exempt="backdrop: modal container; stops backdrop dismissal, not an interactive control."
                 >
@@ -943,13 +943,13 @@ function StepNav({
   nextType?: 'button' | 'submit';
 }) {
   return (
-    <div className="flex gap-4 pt-4">
+    <div className="flex flex-wrap sm:flex-nowrap gap-2.5 sm:gap-4 pt-4">
       <button
         type="button"
         onClick={onBack}
         disabled={busy}
         {...trackProps(UiElement.ONBOARDING_BACK)}
-        className="py-4 px-6 border border-border text-xs font-bold uppercase tracking-[0.2em] hover:bg-bg transition-all disabled:opacity-40"
+        className="py-3.5 sm:py-4 px-4 sm:px-6 border border-border text-xs font-bold uppercase tracking-[0.2em] hover:bg-bg transition-all disabled:opacity-40"
       >
         Back
       </button>
@@ -959,7 +959,7 @@ function StepNav({
           onClick={onSkip}
           disabled={busy}
           {...trackProps(UiElement.ONBOARDING_STEP_SKIP, { value: skipValue })}
-          className="py-4 px-6 border border-border text-xs font-bold uppercase tracking-[0.2em] hover:bg-bg transition-all disabled:opacity-40"
+          className="py-3.5 sm:py-4 px-4 sm:px-6 border border-border text-xs font-bold uppercase tracking-[0.2em] hover:bg-bg transition-all disabled:opacity-40"
         >
           Skip
         </button>
@@ -970,7 +970,7 @@ function StepNav({
         onClick={onNext}
         disabled={disabled}
         {...trackProps(UiElement.ONBOARDING_NEXT, { value: nextValue })}
-        className="flex-1 py-4 bg-accent text-white text-xs font-bold uppercase tracking-[0.3em] hover:bg-accent/90 disabled:opacity-40 transition-all shadow-md flex items-center justify-center gap-2"
+        className="flex-1 min-w-[9rem] py-3.5 sm:py-4 px-4 bg-accent text-white text-xs font-bold uppercase tracking-[0.2em] sm:tracking-[0.3em] hover:bg-accent/90 disabled:opacity-40 transition-all shadow-md flex items-center justify-center gap-2"
       >
         {busy && <Loader className="w-4 h-4 animate-spin" aria-hidden="true" />}
         {nextLabel}
@@ -981,7 +981,7 @@ function StepNav({
 
 function Field({ label, htmlFor, children }: { label: string; htmlFor?: string; children: React.ReactNode }) {
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-1.5 min-w-0">
       <label htmlFor={htmlFor} className="text-[10px] uppercase tracking-[0.3em] font-black opacity-50 block">
         {label}
       </label>

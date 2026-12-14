@@ -148,11 +148,11 @@ export function AuthSetupWizard() {
   };
 
   return (
-    <div className="min-h-screen bg-bg flex items-center justify-center p-8">
+    <div className="min-h-dvh bg-bg flex items-center justify-center p-4 sm:p-8">
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
-        className="w-full max-w-md bg-white border border-border p-10 shadow-sm relative overflow-hidden"
+        className="w-full max-w-md bg-white border border-border p-6 sm:p-10 shadow-sm relative overflow-hidden"
       >
         <AnimatePresence mode="wait">
           {step === 'CHECKING' && (
@@ -173,7 +173,7 @@ export function AuthSetupWizard() {
                 <div className="w-16 h-16 bg-accent/10 rounded-full flex items-center justify-center border border-accent/20 mx-auto">
                   <Mail className="w-8 h-8 text-accent" />
                 </div>
-                <h2 className="text-3xl font-serif italic uppercase tracking-tighter">
+                <h2 className="text-2xl sm:text-3xl font-serif italic uppercase tracking-tighter">
                   Keep Your Account Safe
                 </h2>
                 <p className="text-xs opacity-60 leading-relaxed italic">
@@ -199,20 +199,20 @@ export function AuthSetupWizard() {
                   />
                 </div>
 
-                <div className="flex gap-4 pt-4">
+                <div className="flex gap-3 sm:gap-4 pt-4">
                   <button
                     type="button"
                     onClick={handleSkipToWebAuthn}
                     disabled={loading}
                     {...trackProps(UiElement.LOGIN_PASSKEY_SETUP, { value: 'skip_to_passkey' })}
-                    className="flex-1 py-4 border border-border text-[10px] font-bold uppercase tracking-[0.3em] hover:bg-bg transition-colors"
+                    className="flex-1 py-3.5 sm:py-4 px-3 border border-border text-[10px] font-bold uppercase tracking-[0.2em] sm:tracking-[0.3em] hover:bg-bg transition-colors"
                   >
                     Skip
                   </button>
                   <button
                     type="submit"
                     disabled={loading || !email.trim()}
-                    className="flex-1 py-4 bg-accent text-white text-[10px] font-black uppercase tracking-[0.3em] hover:opacity-90 flex items-center justify-center gap-2"
+                    className="flex-1 py-3.5 sm:py-4 px-3 bg-accent text-white text-[10px] font-black uppercase tracking-[0.2em] sm:tracking-[0.3em] hover:opacity-90 flex items-center justify-center gap-2"
                   >
                     {loading ? <Loader className="w-4 h-4 animate-spin" /> : 'Continue'}
                   </button>
@@ -233,7 +233,7 @@ export function AuthSetupWizard() {
                 <div className="w-16 h-16 bg-accent/10 rounded-full flex items-center justify-center border border-accent/20 mx-auto">
                   <ShieldCheck className="w-8 h-8 text-accent" />
                 </div>
-                <h2 className="text-3xl font-serif italic uppercase tracking-tighter">
+                <h2 className="text-2xl sm:text-3xl font-serif italic uppercase tracking-tighter">
                   Verify Your Email
                 </h2>
                 <p className="text-xs opacity-60 leading-relaxed italic">
@@ -258,7 +258,7 @@ export function AuthSetupWizard() {
                   />
                 </div>
 
-                <div className="flex gap-4 pt-4">
+                <div className="flex gap-3 sm:gap-4 pt-4">
                   <button
                     type="button"
                     onClick={() => {
@@ -267,14 +267,14 @@ export function AuthSetupWizard() {
                     }}
                     disabled={loading}
                     {...trackProps(UiElement.LOGIN_PASSKEY_SETUP, { value: 'change_email' })}
-                    className="flex-1 py-4 border border-border text-[10px] font-bold uppercase tracking-[0.3em] hover:bg-bg transition-colors"
+                    className="flex-1 py-3.5 sm:py-4 px-3 border border-border text-[10px] font-bold uppercase tracking-[0.2em] sm:tracking-[0.3em] hover:bg-bg transition-colors"
                   >
                     Back
                   </button>
                   <button
                     type="submit"
                     disabled={loading || !code.trim()}
-                    className="flex-1 py-4 bg-accent text-white text-[10px] font-black uppercase tracking-[0.3em] hover:opacity-90 flex items-center justify-center gap-2"
+                    className="flex-1 py-3.5 sm:py-4 px-3 bg-accent text-white text-[10px] font-black uppercase tracking-[0.2em] sm:tracking-[0.3em] hover:opacity-90 flex items-center justify-center gap-2"
                   >
                     {loading ? <Loader className="w-4 h-4 animate-spin" /> : 'Verify'}
                   </button>
@@ -295,7 +295,7 @@ export function AuthSetupWizard() {
                 <div className="w-16 h-16 bg-accent/10 rounded-full flex items-center justify-center border border-accent/20 mx-auto">
                   <Fingerprint className="w-8 h-8 text-accent" />
                 </div>
-                <h2 className="text-3xl font-serif italic uppercase tracking-tighter">
+                <h2 className="text-2xl sm:text-3xl font-serif italic uppercase tracking-tighter">
                   Fast Sign-In
                 </h2>
                 <p className="text-xs opacity-60 leading-relaxed italic">

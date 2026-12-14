@@ -265,7 +265,7 @@ export function LocationCard({ location }: { location: LocationContent }) {
   const title = location.name ?? 'Location';
   const target: MapTarget = { lat: location.lat, lon: location.lon, name: location.name };
   return (
-    <div className="space-y-3 min-w-[14rem]">
+    <div className="space-y-3 w-full min-w-[min(14rem,100%)]">
       <div className="flex items-start gap-3">
         <PinTile expanded={expanded} onToggle={() => setExpanded((v) => !v)} label={title} />
         <div className="min-w-0 flex-1">
@@ -317,7 +317,7 @@ function LiveLocationCard({
   if (view.status === 'ended') {
     // The share is over: its live position is gone, so the card shows no coordinates or map links.
     return (
-      <div className="flex items-center gap-3 min-w-[14rem]">
+      <div className="flex items-center gap-3 w-full min-w-[min(14rem,100%)]">
         <div className="w-12 h-12 shrink-0 rounded-xl border border-current/20 flex items-center justify-center opacity-60" aria-hidden="true">
           <MapPin className="w-6 h-6" />
         </div>
@@ -342,7 +342,7 @@ function LiveLocationCard({
   }
 
   return (
-    <div className="space-y-3 min-w-[14rem]">
+    <div className="space-y-3 w-full min-w-[min(14rem,100%)]">
       <div className="flex items-start gap-3">
         <PinTile expanded={expanded} onToggle={() => setExpanded((v) => !v)} live label={subject} />
         <div className="min-w-0 flex-1">
@@ -423,7 +423,7 @@ function downloadVCard(contact: ContactContent): void {
 
 export function ContactCard({ contact }: { contact: ContactContent }) {
   return (
-    <div className="space-y-3 min-w-[14rem]">
+    <div className="space-y-3 w-full min-w-[min(14rem,100%)]">
       <div className="flex items-center gap-3">
         {contact.thumbnailBase64 ? (
           <img

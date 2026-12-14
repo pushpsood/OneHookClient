@@ -905,9 +905,13 @@ export function InCallScreen({
 
   // ── Window sizes: each video whole, in a window of its own shape ────────────────────────────────
   const widgetMaxWidth = typeof window !== 'undefined' && window.innerWidth >= 640 ? 288 : WIDGET_MIN_WIDTH;
+  const widgetMaxHeight =
+    typeof window !== 'undefined' && window.innerHeight > 0
+      ? Math.max(88, Math.min(WIDGET_VIDEO_MAX_HEIGHT, window.innerHeight - 230))
+      : WIDGET_VIDEO_MAX_HEIGHT;
   // Minimized, the primary box's video part at its default size; it can be made bigger (round 4,
   // §2) while it shows a video or a shared screen. The controls under it keep their size.
-  const widgetVideoBase = fitRect(mainAspect ?? 16 / 9, widgetMaxWidth, WIDGET_VIDEO_MAX_HEIGHT);
+  const widgetVideoBase = fitRect(mainAspect ?? 16 / 9, widgetMaxWidth, widgetMaxHeight);
   const primaryResizable = minimized && isVideo && mainShowsMedia;
   const primaryChrome = useRef<Size>({ width: 0, height: 0 });
   const primaryScale = mainShowsMedia ? clampToWidget(scaleOf('min:peer'), widgetVideoBase, primaryChrome.current) : 1;
@@ -1525,7 +1529,7 @@ export function InCallScreen({
             role="status"
             aria-live="polite"
             data-call-no-toggle=""
-            className="pointer-events-auto flex max-w-full items-center gap-3 rounded-full bg-black/75 py-1.5 ps-4 pe-1.5 text-sm text-white shadow"
+            className="pointer-events-auto flex max-w-[min(100%,calc(100vw-7.5rem))] sm:max-w-full items-center gap-3 rounded-full bg-black/75 py-1.5 ps-4 pe-1.5 text-sm text-white shadow"
           >
             <span className="min-w-0 truncate py-1 pe-2.5">{shareBanner}</span>
             {screenShareState === 'requesting' && onCancelScreenShare && (

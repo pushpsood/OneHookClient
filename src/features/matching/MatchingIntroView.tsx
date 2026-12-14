@@ -76,7 +76,7 @@ export function MatchingIntroView({
   const locked = () => showToast(MATCHING_INTRO_COPY.locked, 'info');
 
   return (
-    <section aria-labelledby="matching-intro-title" className="h-full" data-testid="matching-intro">
+    <section aria-labelledby="matching-intro-title" className="h-full overflow-y-auto" data-testid="matching-intro">
       <DiscoveryEmptyState
         titleId="matching-intro-title"
         chips={<LockedDiscoverChips onLocked={locked} />}
@@ -127,7 +127,7 @@ export function MatchingIntroView({
             role="dialog"
             aria-modal="true"
             aria-labelledby="matching-guide-title"
-            className="max-w-sm w-full bg-surface-card text-text border border-border p-6 space-y-4 shadow-2xl rounded-2xl"
+            className="max-w-sm w-full max-h-[90dvh] overflow-y-auto bg-surface-card text-text border border-border p-5 sm:p-6 space-y-4 shadow-2xl rounded-2xl"
             onClick={(e) => e.stopPropagation()}
             data-track-exempt="backdrop: modal container; stops backdrop dismissal, not an interactive control."
           >

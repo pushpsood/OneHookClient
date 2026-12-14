@@ -52,7 +52,7 @@ export function BottomTabBar({
         onClick={() => onTabChange('MATCHING_INTRO')}
         aria-label="Home"
         {...trackProps(UiElement.NAV_TAB_SELECT, { value: APP_TAB_SCREEN.MATCHING_INTRO })}
-        className={`relative flex items-center justify-center p-3 flex-1 min-h-[48px] transition-colors cursor-pointer ${
+        className={`relative flex items-center justify-center px-1 py-3 flex-1 min-w-0 min-h-[48px] transition-colors cursor-pointer ${
           activeTab === 'MATCHING_INTRO' ? 'text-text' : 'text-text-muted hover:text-text'
         }`}
       >
@@ -75,7 +75,7 @@ export function BottomTabBar({
         onClick={() => onTabChange('DISCOVERY')}
         aria-label="Home"
         {...trackProps(UiElement.NAV_TAB_SELECT, { value: APP_TAB_SCREEN.DISCOVERY })}
-        className={`relative flex items-center justify-center p-3 flex-1 min-h-[48px] transition-colors cursor-pointer ${
+        className={`relative flex items-center justify-center px-1 py-3 flex-1 min-w-0 min-h-[48px] transition-colors cursor-pointer ${
           activeTab === 'DISCOVERY' ? 'text-text' : 'text-text-muted hover:text-text'
         }`}
       >
@@ -104,7 +104,7 @@ export function BottomTabBar({
         }}
         aria-label="Search"
         {...trackProps(UiElement.NAV_SEARCH_OPEN)}
-        className="relative flex items-center justify-center p-3 flex-1 min-h-[48px] text-text-muted hover:text-text transition-colors cursor-pointer"
+        className="relative flex items-center justify-center px-1 py-3 flex-1 min-w-0 min-h-[48px] text-text-muted hover:text-text transition-colors cursor-pointer"
       >
         <Search className={ICON_SECTION.nav.icon} strokeWidth={ICON_SECTION.nav.inactiveStrokeWidth} />
       </button>
@@ -117,7 +117,7 @@ export function BottomTabBar({
         onClick={() => onTabChange('DISCOVERY')}
         aria-label="Reels"
         {...trackProps(UiElement.NAV_TAB_SELECT, { value: APP_TAB_SCREEN.DISCOVERY })}
-        className="relative flex items-center justify-center p-3 flex-1 min-h-[48px] text-text-muted hover:text-text transition-colors cursor-pointer"
+        className="relative flex items-center justify-center px-1 py-3 flex-1 min-w-0 min-h-[48px] text-text-muted hover:text-text transition-colors cursor-pointer"
       >
         <Clapperboard className={ICON_SECTION.nav.icon} strokeWidth={ICON_SECTION.nav.inactiveStrokeWidth} />
       </button>
@@ -129,24 +129,26 @@ export function BottomTabBar({
         onClick={() => onTabChange('MATCHES')}
         aria-label="Messages"
         {...trackProps(UiElement.NAV_TAB_SELECT, { value: APP_TAB_SCREEN.MATCHES })}
-        className={`relative flex items-center justify-center p-3 flex-1 min-h-[48px] transition-colors cursor-pointer ${
+        className={`relative flex items-center justify-center px-1 py-3 flex-1 min-w-0 min-h-[48px] transition-colors cursor-pointer ${
           activeTab === 'MATCHES' ? 'text-text' : 'text-text-muted hover:text-text'
         }`}
       >
-        <MessageCircle
-          className={ICON_SECTION.nav.icon}
-          strokeWidth={
-            activeTab === 'MATCHES'
-              ? ICON_SECTION.nav.activeStrokeWidth
-              : ICON_SECTION.nav.inactiveStrokeWidth
-          }
-          fill="none"
-        />
-        {unreadCount > 0 && (
-          <span className="absolute top-2 right-4 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center leading-none">
-            {unreadCount > 99 ? '99+' : unreadCount}
-          </span>
-        )}
+        <span className="relative inline-flex items-center justify-center">
+          <MessageCircle
+            className={ICON_SECTION.nav.icon}
+            strokeWidth={
+              activeTab === 'MATCHES'
+                ? ICON_SECTION.nav.activeStrokeWidth
+                : ICON_SECTION.nav.inactiveStrokeWidth
+            }
+            fill="none"
+          />
+          {unreadCount > 0 && (
+            <span className="absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center leading-none">
+              {unreadCount > 99 ? '99+' : unreadCount}
+            </span>
+          )}
+        </span>
       </button>
 
       {/* Likes */}
@@ -156,23 +158,25 @@ export function BottomTabBar({
           onClick={() => onTabChange('LIKES')}
           aria-label="Likes"
           {...trackProps(UiElement.NAV_TAB_SELECT, { value: APP_TAB_SCREEN.LIKES })}
-          className={`relative flex items-center justify-center p-3 flex-1 min-h-[48px] transition-colors cursor-pointer ${
+          className={`relative flex items-center justify-center px-1 py-3 flex-1 min-w-0 min-h-[48px] transition-colors cursor-pointer ${
             activeTab === 'LIKES' ? 'text-text' : 'text-text-muted hover:text-text'
           }`}
         >
-          <Heart
-            className={ICON_SECTION.nav.icon}
-            strokeWidth={
-              activeTab === 'LIKES'
-                ? ICON_SECTION.nav.activeStrokeWidth
-                : ICON_SECTION.nav.inactiveStrokeWidth
-            }
-          />
-          {likesCount > 0 && (
-            <span className="absolute top-2 right-4 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center leading-none">
-              {likesCount > 99 ? '99+' : likesCount}
-            </span>
-          )}
+          <span className="relative inline-flex items-center justify-center">
+            <Heart
+              className={ICON_SECTION.nav.icon}
+              strokeWidth={
+                activeTab === 'LIKES'
+                  ? ICON_SECTION.nav.activeStrokeWidth
+                  : ICON_SECTION.nav.inactiveStrokeWidth
+              }
+            />
+            {likesCount > 0 && (
+              <span className="absolute -top-1.5 -right-2 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center leading-none">
+                {likesCount > 99 ? '99+' : likesCount}
+              </span>
+            )}
+          </span>
         </button>
       )}
 
@@ -182,7 +186,7 @@ export function BottomTabBar({
         onClick={() => onTabChange('PROFILE')}
         aria-label="Profile"
         {...trackProps(UiElement.NAV_TAB_SELECT, { value: APP_TAB_SCREEN.PROFILE })}
-        className="relative flex items-center justify-center p-3 flex-1 min-h-[48px] cursor-pointer"
+        className="relative flex items-center justify-center px-1 py-3 flex-1 min-w-0 min-h-[48px] cursor-pointer"
       >
         <div
           className={`w-6 h-6 rounded-full overflow-hidden border ${
@@ -209,7 +213,7 @@ export function BottomTabBar({
         onClick={() => onTabChange('SETTINGS')}
         aria-label="Settings"
         {...trackProps(UiElement.PROFILE_SETTINGS_OPEN)}
-        className={`relative flex items-center justify-center p-3 flex-1 min-h-[48px] transition-colors cursor-pointer ${
+        className={`relative flex items-center justify-center px-1 py-3 flex-1 min-w-0 min-h-[48px] transition-colors cursor-pointer ${
           activeTab === 'SETTINGS' ? 'text-text' : 'text-text-muted hover:text-text'
         }`}
       >

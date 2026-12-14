@@ -89,7 +89,7 @@ export function CallButtons({
       {locked && (
         <p
           role="status"
-          className={`text-[10px] leading-tight max-w-[200px] text-right ${
+          className={`text-[10px] leading-tight max-w-[min(200px,calc(100vw-3rem))] text-right ${
             explain ? 'text-accent' : 'text-text-muted'
           }`}
         >

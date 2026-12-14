@@ -843,9 +843,9 @@ export function ChatView({
       {/* ── CHAT CONTROLS in Main Header Center (or local fallback) ── */}
       {portalNode ? (
         createPortal(
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            {pickerTrigger('center', 'max-w-[80px] xs:max-w-[120px] sm:max-w-[160px]')}
-            <div className="h-4 w-[1px] bg-border/60 mx-0.5 hidden xs:block" />
+          <div className="flex items-center gap-1 sm:gap-2 min-w-0 max-w-full">
+            {pickerTrigger('center', 'max-w-[92px] xs:max-w-[128px] sm:max-w-[160px]')}
+            <div className="h-4 w-[1px] bg-border/60 mx-0.5 hidden xs:block shrink-0" />
             {renderHeaderActions(true)}
           </div>,
           portalNode
@@ -1136,30 +1136,32 @@ export function Composer({
   const canSend = sendEnabled ?? (!disabled && !readOnlyReason && Boolean(value.trim()));
   return (
     // data-call-widget-floor: a minimized call widget stays above the composer (InCallScreen).
-    <div className="p-4 md:p-6 border-t border-border bg-surface-card shrink-0" data-call-widget-floor="">
+    <div className="p-3 sm:p-4 md:p-6 border-t border-border bg-surface-card shrink-0" data-call-widget-floor="">
       {above}
-      <div className="relative flex items-center">
-        {leading}
-        <input
-          value={readOnlyReason ? '' : value}
-          onChange={(e) => onChange(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && !readOnlyReason && onSend()}
-          type="text"
-          disabled={Boolean(readOnlyReason)}
-          aria-label={readOnlyReason ?? 'Message'}
-          placeholder={readOnlyReason || placeholder || 'Encrypted message'}
-          className={`w-full py-3 ${sendLabel ? 'pr-40' : 'pr-20'} pl-0 border-b border-border focus:border-accent transition-all outline-none text-sm bg-transparent placeholder:text-text-muted text-text disabled:cursor-not-allowed`}
-        />
-        <button
-          onClick={onSend}
-          disabled={!canSend}
-          {...(sendUpsell
-            ? trackProps(UiElement.CHAT_MR_ONEHOOK_GET_PRO, { value: sendUpsell })
-            : trackProps(UiElement.CHAT_SEND_BUTTON))}
-          className="absolute right-0 bottom-3 text-xs font-semibold text-ig-blue hover:opacity-80 transition-opacity disabled:opacity-30 flex items-center gap-1 cursor-pointer"
-        >
-          {sendLabel ?? 'Send'}
-        </button>
+      <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+        {leading && <div className="flex items-center gap-1 shrink-0 max-w-full">{leading}</div>}
+        <div className="flex flex-1 min-w-[9rem] items-center gap-2 border-b border-border focus-within:border-accent transition-colors">
+          <input
+            value={readOnlyReason ? '' : value}
+            onChange={(e) => onChange(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && !readOnlyReason && onSend()}
+            type="text"
+            disabled={Boolean(readOnlyReason)}
+            aria-label={readOnlyReason ?? 'Message'}
+            placeholder={readOnlyReason || placeholder || 'Encrypted message'}
+            className="flex-1 min-w-0 w-full py-2.5 sm:py-3 px-0 outline-none text-sm bg-transparent placeholder:text-text-muted text-text disabled:cursor-not-allowed"
+          />
+          <button
+            onClick={onSend}
+            disabled={!canSend}
+            {...(sendUpsell
+              ? trackProps(UiElement.CHAT_MR_ONEHOOK_GET_PRO, { value: sendUpsell })
+              : trackProps(UiElement.CHAT_SEND_BUTTON))}
+            className="shrink-0 py-2 text-xs font-semibold text-ig-blue hover:opacity-80 transition-opacity disabled:opacity-30 flex items-center gap-1 cursor-pointer whitespace-nowrap"
+          >
+            {sendLabel ?? 'Send'}
+          </button>
+        </div>
       </div>
       {footerRight && (
         <div className="mt-2 flex items-center justify-end text-[10px] text-text-muted font-mono">
@@ -1318,7 +1320,7 @@ function MatchMessageBody({
     }
     return (
       <>
-        {decoded.text}
+        <span className="break-words [overflow-wrap:anywhere]">{decoded.text}</span>
         {message.status === 'FAILED' && (
           <div className="mt-2 text-[10px] text-red-300 flex items-center gap-1">
             <span>Didn&rsquo;t send</span>
@@ -2211,17 +2213,19 @@ export function MatchConversation({
         </div>
       )}
 
-      <div className="shrink-0 h-10 px-4 flex items-center justify-between gap-2 border-b border-border/60 bg-surface-card/60">
-        <div className="flex items-center gap-3 min-w-0">
+      <div className="shrink-0 min-h-10 py-1.5 px-3 sm:px-4 flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-surface-card/60">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
           {(candidates.size > 0 || (!historyAllowed && timeline.length > 0)) && !askMode && (
             <button
               type="button"
               onClick={() => setAskMode(true)}
               {...trackProps(UiElement.CHAT_SELECT_OPEN, { value: 'header' })}
-              className="flex items-center gap-1.5 text-xs font-semibold text-accent hover:opacity-80 cursor-pointer shrink-0"
+              className="flex items-center gap-1.5 min-w-0 text-xs font-semibold text-accent hover:opacity-80 cursor-pointer"
             >
-              <Sparkles className={ICON_SECTION.toolbar.pillIcon} aria-hidden="true" />{' '}
-              {askFilesOffered ? 'Ask Mr OneHook about messages and files' : 'Ask Mr OneHook about messages'}
+              <Sparkles className={`${ICON_SECTION.toolbar.pillIcon} shrink-0`} aria-hidden="true" />{' '}
+              <span className="truncate">
+                {askFilesOffered ? 'Ask Mr OneHook about messages and files' : 'Ask Mr OneHook about messages'}
+              </span>
             </button>
           )}
           {presenceText && (
@@ -2306,7 +2310,7 @@ export function MatchConversation({
                 setSearchIdx(0);
               }}
               placeholder="Search messages…"
-              className="flex-1 px-3 py-1.5 rounded-lg border border-border bg-surface text-xs text-text outline-none focus:border-accent"
+              className="flex-1 min-w-0 w-full px-3 py-1.5 rounded-lg border border-border bg-surface text-xs text-text outline-none focus:border-accent"
             />
             {searchHits.length > 0 && (
               <span className="text-[11px] text-text-secondary tabular-nums shrink-0">
@@ -2414,7 +2418,7 @@ export function MatchConversation({
         <div
           ref={scrollContainerRef}
           onScroll={handleTimelineScroll}
-          className="relative h-full p-6 md:p-8 space-y-2 overflow-y-auto min-h-0 z-[1]"
+          className="relative h-full p-4 sm:p-6 md:p-8 space-y-2 overflow-y-auto min-h-0 z-[1]"
         >
           {/*
             A horizon means the account was reset, so those messages can never be opened again and
@@ -2427,15 +2431,15 @@ export function MatchConversation({
               <HistoryLockedBanner onRestore={() => setRecoveryOpen(true)} />
             ))}
           {loading ? (
-            <div className="flex items-center justify-center h-full">
+            <div className="flex items-center justify-center min-h-full py-6">
               <LoadingSpinner size="md" />
             </div>
           ) : error ? (
-            <div className="flex items-center justify-center h-full text-center p-8">
+            <div className="flex items-center justify-center min-h-full text-center p-6 sm:p-8">
               <p className="text-xs text-red-500 italic">{error.message}</p>
             </div>
           ) : timeline.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-full text-center space-y-3 opacity-70">
+            <div className="flex flex-col items-center justify-center min-h-full py-6 text-center space-y-3 opacity-70">
               <p className="text-xs italic font-serif">
                 No messages yet. Say hello to {peerName} whenever you&rsquo;re ready.
               </p>
@@ -2519,6 +2523,8 @@ export function MatchConversation({
                       setMenuMessageId((prev) => (prev === m.messageId ? null : m.messageId));
                     }}
                     className={`group/msg max-w-md relative transition-all ${mine ? 'ml-auto' : ''} ${
+                      askMode && candidates.has(m.messageId) ? (mine ? 'pl-8' : 'pr-8') : ''
+                    } ${
                       askMode && askSelected.includes(m.messageId) ? 'ring-2 ring-accent rounded-2xl' : ''
                     } ${isSearchHit ? 'ring-2 ring-amber-400 rounded-2xl' : ''}`}
                   >
@@ -2533,7 +2539,7 @@ export function MatchConversation({
                           value: askSelected.includes(m.messageId) ? 'deselected' : 'selected',
                         })}
                         className={`absolute top-6 z-10 w-6 h-6 rounded-full border-2 flex items-center justify-center cursor-pointer ${
-                          mine ? '-left-8' : '-right-8'
+                          mine ? 'left-0' : 'right-0'
                         } ${askSelected.includes(m.messageId) ? 'bg-accent border-accent text-bg' : 'bg-surface border-border'}`}
                       >
                         {askSelected.includes(m.messageId) && <Check className="w-3.5 h-3.5" />}
@@ -2613,14 +2619,14 @@ export function MatchConversation({
 
                       {/* Accessible keyboard / hover message actions trigger */}
                       {!askMode && !m.undecryptable && (
-                        <div className="relative opacity-0 group-hover/msg:opacity-100 focus-within:opacity-100 transition-opacity shrink-0 flex items-center gap-0.5">
+                        <div className="relative opacity-65 sm:opacity-0 sm:group-hover/msg:opacity-100 focus-within:opacity-100 transition-opacity shrink-0 flex items-center gap-0.5">
                           <button
                             type="button"
                             onClick={() => handleReplyMessage(m)}
                             aria-label="Reply to message"
                             // TODO(telemetry-parity): switch to UiElement.CHAT_MESSAGE_REPLY once enabled on web.
                             data-track-exempt="disabled: pending telemetry web parity enablement for chat.message_reply"
-                            className="p-1 rounded-lg hover:bg-surface-hover text-text-muted hover:text-text cursor-pointer"
+                            className="p-1.5 rounded-lg hover:bg-surface-hover text-text-muted hover:text-text cursor-pointer"
                           >
                             <CornerUpLeft className={ICON_SECTION.composer.inlineActionIcon} />
                           </button>
@@ -2634,7 +2640,7 @@ export function MatchConversation({
                             aria-expanded={menuMessageId === m.messageId}
                             // TODO(telemetry-parity): switch to UiElement.CHAT_MESSAGE_MENU_OPEN once enabled on web.
                             data-track-exempt="disabled: pending telemetry web parity enablement for chat.message_menu_open"
-                            className="p-1 rounded-lg hover:bg-surface-hover text-text-muted hover:text-text cursor-pointer"
+                            className="p-1.5 rounded-lg hover:bg-surface-hover text-text-muted hover:text-text cursor-pointer"
                           >
                             <MoreHorizontal className={ICON_SECTION.composer.inlineActionIcon} />
                           </button>
@@ -2964,7 +2970,7 @@ export function MatchConversation({
                   aria-label="Cancel reply"
                   // TODO(telemetry-parity): switch to UiElement.CHAT_REPLY_CANCEL once enabled on web.
                   data-track-exempt="disabled: pending telemetry web parity enablement for chat.reply_cancel"
-                  className="p-0.5 text-text-muted hover:text-text cursor-pointer"
+                  className="p-1.5 text-text-muted hover:text-text cursor-pointer shrink-0"
                 >
                   <X className={ICON_SECTION.composer.inlineActionIcon} />
                 </button>
@@ -3523,16 +3529,16 @@ export function MrOneHookChatBody({
             {evictionNotice && (
               <div
                 role="status"
-                className="mx-auto w-fit flex items-center gap-2 rounded-full bg-surface/95 border border-border px-3 py-1 text-xs text-text shadow-sm"
+                className="mx-auto max-w-full w-fit flex items-center gap-2 rounded-full bg-surface/95 border border-border px-3 py-1 text-xs text-text shadow-sm"
                 data-testid="mr-onehook-eviction-notice"
               >
-                <span>{evictionNotice}</span>
+                <span className="min-w-0 truncate">{evictionNotice}</span>
                 <button
                   type="button"
                   onClick={dismissEvictionNotice}
                   {...trackProps(UiElement.CHAT_MR_ONEHOOK_SESSION_LIMIT, { action: 'dismiss' })}
                   aria-label="Dismiss"
-                  className="w-4 h-4 flex items-center justify-center text-text/50 hover:text-text cursor-pointer"
+                  className="w-6 h-6 shrink-0 flex items-center justify-center text-text/50 hover:text-text cursor-pointer"
                 >
                   <X className="w-3 h-3" />
                 </button>
@@ -3590,9 +3596,9 @@ export function MrOneHookChatBody({
             }}
           />
         )}
-        <div className="relative h-full px-6 md:px-8 pb-6 md:pb-8 pt-20 space-y-6 overflow-y-auto min-h-0">
+        <div className="relative h-full px-4 sm:px-6 md:px-8 pb-6 md:pb-8 pt-20 space-y-6 overflow-y-auto min-h-0">
           {messages.length === 0 && !loading ? (
-            <div className="flex flex-col items-center justify-center h-full text-center space-y-4">
+            <div className="flex flex-col items-center justify-center min-h-full py-4 text-center space-y-4">
               <div className="space-y-2 opacity-80">
                 <Mascot mood="Happy" className="w-16 h-16 mx-auto" />
                 <p className="text-xs italic font-serif max-w-xs">
@@ -3640,7 +3646,7 @@ export function MrOneHookChatBody({
                   {m.role === 'user' ? 'You' : 'Mr.OneHook'}
                 </div>
                 <div
-                  className={`p-4 md:p-5 rounded-2xl text-sm leading-relaxed ${
+                  className={`p-4 md:p-5 rounded-2xl text-sm leading-relaxed break-words [overflow-wrap:anywhere] ${
                     m.role === 'user'
                       ? 'bg-ig-blue text-white shadow-sm rounded-br-sm'
                       : m.isError
@@ -3840,8 +3846,8 @@ function EmptyState({
   onAddByUsername: () => void;
 }) {
   return (
-    <div className="flex-1 flex flex-col items-center justify-center p-8 md:p-12 text-center bg-bg text-text">
-      <div className="max-w-md w-full bg-surface-card border border-border p-8 md:p-12 space-y-6 shadow-sm rounded-2xl">
+    <div className="flex-1 flex flex-col items-center justify-center p-4 sm:p-8 md:p-12 overflow-y-auto text-center bg-bg text-text">
+      <div className="max-w-md w-full bg-surface-card border border-border p-5 sm:p-8 md:p-12 space-y-6 shadow-sm rounded-2xl">
         <h3 className="text-xl font-bold text-text">Pick a conversation</h3>
         <p className="text-xs text-text-secondary leading-relaxed">
           Open the picker to chat with a connection or with Mr.OneHook, or add someone you know by
@@ -3985,7 +3991,7 @@ function ConversationPickerModal({
             exit={{ opacity: 0, y: 12 }}
             role="dialog"
             aria-label="Conversations"
-            className="w-full max-w-md bg-surface-card text-text border border-border shadow-2xl max-h-[80vh] flex flex-col rounded-2xl overflow-hidden"
+            className="w-full max-w-md bg-surface-card text-text border border-border shadow-2xl max-h-[85dvh] flex flex-col rounded-2xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
             data-track-exempt="backdrop: modal container; stops backdrop dismissal, not an interactive control."
           >
@@ -4226,12 +4232,12 @@ function AddByUsernameModal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex items-center justify-center p-6"
+          className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6"
           onClick={onClose}
           data-track-exempt="backdrop: click-away that closes the add-by-username dialog; the explicit close control (chat.add_hook_open dismiss) is tracked."
         >
           <div
-            className="max-w-md w-full bg-surface-card text-text border border-border p-8 space-y-6 shadow-2xl rounded-2xl"
+            className="max-w-md w-full max-h-[90dvh] overflow-y-auto bg-surface-card text-text border border-border p-5 sm:p-8 space-y-6 shadow-2xl rounded-2xl"
             onClick={(e) => e.stopPropagation()}
             data-track-exempt="backdrop: modal container; stops backdrop dismissal, not an interactive control."
           >
@@ -4307,12 +4313,12 @@ function WallpaperPickerModal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex items-center justify-center p-6"
+          className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6"
           onClick={onClose}
           data-track-exempt="backdrop: click-away that closes the wallpaper picker; the explicit close control (chat.wallpaper_open dismiss) is tracked."
         >
           <div
-            className="max-w-md w-full bg-surface-card text-text border border-border p-8 space-y-6 shadow-2xl rounded-2xl"
+            className="max-w-md w-full max-h-[90dvh] overflow-y-auto bg-surface-card text-text border border-border p-5 sm:p-8 space-y-6 shadow-2xl rounded-2xl"
             onClick={(e) => e.stopPropagation()}
             data-track-exempt="backdrop: modal container; stops backdrop dismissal, not an interactive control."
           >
@@ -4366,12 +4372,12 @@ function ProfileInspectorModal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex items-center justify-center p-6"
+          className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6"
           onClick={onClose}
           data-track-exempt="backdrop: click-away that closes the peer profile sheet; the explicit close control (chat.profile_open dismiss) is tracked."
         >
           <div
-            className="max-w-md w-full bg-surface-card text-text border border-border p-8 space-y-5 shadow-2xl max-h-[85vh] overflow-y-auto rounded-2xl"
+            className="max-w-md w-full bg-surface-card text-text border border-border p-5 sm:p-8 space-y-5 shadow-2xl max-h-[85dvh] overflow-y-auto rounded-2xl"
             onClick={(e) => e.stopPropagation()}
             data-track-exempt="backdrop: modal container; stops backdrop dismissal, not an interactive control."
           >
@@ -4470,16 +4476,16 @@ function ReportBlockModal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[75] bg-black/50 backdrop-blur-sm flex items-center justify-center p-6"
+          className="fixed inset-0 z-[75] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6"
         >
           <div
             role="alertdialog"
             aria-modal="true"
             aria-labelledby="block-dialog-title"
-            className="max-w-md w-full bg-surface-card text-text border border-border p-8 space-y-6 shadow-2xl rounded-2xl"
+            className="max-w-md w-full max-h-[90dvh] overflow-y-auto bg-surface-card text-text border border-border p-5 sm:p-8 space-y-6 shadow-2xl rounded-2xl"
           >
             <div className="flex items-center gap-3 text-red-500">
-              <AlertTriangle className="w-6 h-6" aria-hidden="true" />
+              <AlertTriangle className="w-6 h-6 shrink-0" aria-hidden="true" />
               <h3 id="block-dialog-title" className="text-xl font-bold text-text">Block {peerName}?</h3>
             </div>
             <p className="text-xs text-text-secondary leading-relaxed">

@@ -61,7 +61,7 @@ export function SiteFooter({ compact = false, inApp = false }: { compact?: boole
         className={
           inApp
             ? 'shrink-0 py-3 px-4 sm:px-6 border-t border-border bg-surface-card text-text'
-            : 'sticky bottom-0 z-40 py-6 px-6 border-t border-border bg-white'
+            : 'sm:sticky sm:bottom-0 z-40 py-5 sm:py-6 px-4 sm:px-6 border-t border-border bg-white'
         }
       >
         {/* In the app it lines up with the header: edge to edge, the same side padding as the logo. */}
@@ -102,7 +102,7 @@ export function SiteFooter({ compact = false, inApp = false }: { compact?: boole
   }
 
   return (
-    <footer className="py-12 px-6 bg-white border-t border-border">
+    <footer className="py-12 px-4 sm:px-6 bg-white border-t border-border" data-mr-onehook-hide="">
       <div className="max-w-6xl mx-auto flex flex-col md:flex-row justify-between items-center gap-8 text-sm opacity-60">
         <div className="text-center md:text-left">
           <BrandWordmark className="font-bold uppercase tracking-widest mb-2 text-sm" />
@@ -117,7 +117,7 @@ export function SiteFooter({ compact = false, inApp = false }: { compact?: boole
           {/* two groups that never split: a group that doesn't fit moves to the next line whole.
               The divider only shows where both groups sit on one line. */}
           <div className="flex flex-wrap justify-center items-center gap-x-10 gap-y-3 xl:gap-x-8">
-            <span className="inline-flex flex-nowrap items-center gap-x-6 whitespace-nowrap md:gap-x-8">
+            <span className="inline-flex flex-wrap justify-center items-center gap-x-6 gap-y-2 md:gap-x-8">
               <Link to="/science"
                 {...trackProps(UiElement.LANDING_NAV_LINK, { value: 'science' })}
                 className="hover:opacity-100 transition-opacity"
@@ -132,7 +132,7 @@ export function SiteFooter({ compact = false, inApp = false }: { compact?: boole
               </Link>
             </span>
             <span aria-hidden="true" className="hidden h-4 w-px bg-current opacity-30 xl:block" />
-            <span className="inline-flex flex-nowrap items-center gap-x-6 whitespace-nowrap md:gap-x-8">
+            <span className="inline-flex flex-wrap justify-center items-center gap-x-6 gap-y-2 md:gap-x-8">
               <button onClick={() => goToSection('philosophy')} {...trackProps(UiElement.LANDING_NAV_LINK, { value: 'philosophy' })} className="hover:opacity-100 transition-opacity">
                 Philosophy
               </button>
@@ -185,24 +185,24 @@ export function SiteFooter({ compact = false, inApp = false }: { compact?: boole
       </div>
 
       {/* Its own row: "Get the app" in the centre, the social icons split evenly either side */}
-      <div className="max-w-6xl mx-auto mt-10 flex items-center justify-center gap-3 sm:gap-6">
-        <div className="flex flex-1 items-center justify-end gap-3 sm:gap-5">
+      <div className="max-w-6xl mx-auto mt-10 flex flex-wrap sm:flex-nowrap items-center justify-center gap-x-4 gap-y-4 sm:gap-6">
+        <div className="flex sm:flex-1 items-center justify-center sm:justify-end gap-3 sm:gap-5 order-2 sm:order-1">
           {SOCIALS.slice(0, Math.ceil(SOCIALS.length / 2)).map(renderSocial)}
         </div>
         <button
           onClick={() => goToSection('get-app')}
           {...trackProps(UiElement.LANDING_OPEN_IN_APP)}
-          className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap px-4 py-2.5 bg-accent text-white rounded-full text-[10px] sm:text-[11px] font-black uppercase tracking-[0.16em] sm:tracking-[0.2em] hover:opacity-90 transition-opacity"
+          className="order-1 sm:order-2 w-full sm:w-auto justify-center inline-flex shrink-0 items-center gap-2 whitespace-nowrap px-4 py-2.5 bg-accent text-white rounded-full text-[10px] sm:text-[11px] font-black uppercase tracking-[0.16em] sm:tracking-[0.2em] hover:opacity-90 transition-opacity"
         >
           <Smartphone className="w-3.5 h-3.5" /> Get the app
         </button>
-        <div className="flex flex-1 items-center justify-start gap-3 sm:gap-5">
+        <div className="flex sm:flex-1 items-center justify-center sm:justify-start gap-3 sm:gap-5 order-3">
           {SOCIALS.slice(Math.ceil(SOCIALS.length / 2)).map(renderSocial)}
         </div>
       </div>
 
       <div className="max-w-6xl mx-auto mt-10 pt-8 border-t border-border flex items-center justify-center">
-        <p className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold uppercase tracking-[0.3em] opacity-70">
+        <p className="inline-flex flex-wrap items-center justify-center text-center gap-x-2 gap-y-1 text-xs sm:text-sm font-bold uppercase tracking-[0.18em] sm:tracking-[0.3em] opacity-70">
           Made in India
           <span aria-hidden="true" className="text-sm sm:text-base leading-none">🇮🇳</span>
           for the world

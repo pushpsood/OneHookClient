@@ -2026,7 +2026,7 @@ function LanguageRail({ handoff }: { handoff: boolean }) {
   return (
     <motion.div
       aria-hidden="true"
-      className="pointer-events-none absolute inset-y-0 right-0 z-[5] flex w-[42%] max-w-[320px] flex-col border-l border-black/[0.06] bg-[#FAFAF8]/85 backdrop-blur-md sm:w-[30%]"
+      className="pointer-events-none absolute inset-y-0 right-0 z-[5] hidden [@media(min-width:640px)_and_(min-height:500px)]:flex sm:w-[30%] max-w-[320px] flex-col border-l border-black/[0.06] bg-[#FAFAF8]/85 backdrop-blur-md"
       style={{
         WebkitMaskImage: 'linear-gradient(to bottom, #000 0, #000 calc(100% - 300px), rgba(0,0,0,0.28) calc(100% - 220px), rgba(0,0,0,0.28) 100%)',
         maskImage: 'linear-gradient(to bottom, #000 0, #000 calc(100% - 300px), rgba(0,0,0,0.28) calc(100% - 220px), rgba(0,0,0,0.28) 100%)',
@@ -2717,7 +2717,12 @@ function FitBox({ children }: { children: ReactNode }) {
     if (!outer || !inner) return;
     const fit = () => {
       const h = inner.offsetHeight;
-      const next = h > 0 ? Math.min(1, outer.clientHeight / h) : 1;
+      const w = inner.scrollWidth;
+      const next = Math.min(
+        1,
+        h > 0 ? outer.clientHeight / h : 1,
+        w > 0 && outer.clientWidth > 0 ? outer.clientWidth / w : 1
+      );
       setScale((prev) => (Math.abs(prev - next) < 0.005 ? prev : next));
     };
     fit();
@@ -2837,7 +2842,7 @@ function SceneProgress({ index }: { index: number }) {
 
 /** The stage's layout: illustration (flex-1), words, buttons, with room for a collapsed phone toolbar. */
 const STAGE_LAYOUT =
-  'flex flex-col items-center overflow-hidden px-4 pb-[calc(100lvh-100svh+12px)] pt-1 sm:px-6 sm:pb-[calc(100lvh-100svh+32px)] sm:pt-6';
+  'flex flex-col items-center overflow-hidden px-4 pb-[calc(100lvh-100svh+12px)] pt-1 [@media(min-width:640px)_and_(min-height:600px)]:px-6 [@media(min-width:640px)_and_(min-height:600px)]:pb-[calc(100lvh-100svh+32px)] [@media(min-width:640px)_and_(min-height:600px)]:pt-6';
 
 /**
  * One loaded screen as a page: the same layout as the stage, in its finished state, placed at
@@ -2875,31 +2880,31 @@ function StorySlide({ i, pos, buttons }: { i: number; pos: MotionValue<number>; 
           </div>
         )}
       </div>
-      <div className="relative z-10 mt-1 flex min-h-[78px] w-full max-w-3xl shrink-0 items-start justify-center text-center sm:mt-5 sm:min-h-[120px]">
+      <div className="relative z-10 mt-1 flex min-h-[78px] w-full max-w-3xl shrink-0 items-start justify-center text-center [@media(min-width:640px)_and_(min-height:600px)]:mt-5 [@media(min-width:640px)_and_(min-height:600px)]:min-h-[120px]">
         {!finale && (
           <div>
             <p className="font-mono text-[11px] text-black/30">
               {String(i + 1).padStart(2, '0')} / {String(n).padStart(2, '0')}
             </p>
             <SceneProgress index={i} />
-            <p className="mt-1.5 text-2xl font-light leading-[1.08] tracking-[-0.02em] sm:mt-2 sm:text-5xl">{scene.title}</p>
-            <p className="mt-2 text-sm font-light text-black/55 sm:mt-3 sm:text-lg">{scene.line}</p>
+            <p className="mt-1.5 text-2xl font-light leading-[1.08] tracking-[-0.02em] [@media(min-width:640px)_and_(min-height:600px)]:mt-2 [@media(min-width:640px)_and_(min-height:600px)]:text-5xl">{scene.title}</p>
+            <p className="mt-2 text-sm font-light text-black/55 [@media(min-width:640px)_and_(min-height:600px)]:mt-3 [@media(min-width:640px)_and_(min-height:600px)]:text-lg">{scene.line}</p>
           </div>
         )}
       </div>
       {finale && (
         <div
           className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center justify-center px-6 text-center"
-          style={{ bottom: 'clamp(84px, 14vh, 130px)' }}
+          style={{ bottom: 'clamp(76px, 14vh, 130px)' }}
         >
           <p className="font-mono text-xs text-black/30 sm:text-sm">
             {String(n).padStart(2, '0')} / {String(n).padStart(2, '0')}
           </p>
           <SceneProgress index={i} />
-          <p className="mt-4 max-w-[16ch] font-light leading-[0.98] tracking-[-0.03em]" style={{ fontSize: 'clamp(3rem, 9vw, 8.5rem)' }}>
+          <p className="mt-4 max-w-[16ch] font-light leading-[0.98] tracking-[-0.03em]" style={{ fontSize: 'clamp(2.25rem, min(9vw, 12dvh), 8.5rem)' }}>
             {scene.title}
           </p>
-          <p className="mt-6 text-base font-light text-black/55 sm:text-2xl">{scene.line}</p>
+          <p className="mt-4 sm:mt-6 text-base font-light text-black/55 [@media(min-width:640px)_and_(min-height:600px)]:text-2xl">{scene.line}</p>
         </div>
       )}
       <div className="invisible" inert>
@@ -3224,7 +3229,7 @@ export function Messenger() {
             {/* 2 — a few words below it */}
             <div
               aria-hidden="true"
-              className="relative z-10 mt-1 flex min-h-[78px] w-full max-w-3xl shrink-0 items-start justify-center text-center sm:mt-5 sm:min-h-[120px]"
+              className="relative z-10 mt-1 flex min-h-[78px] w-full max-w-3xl shrink-0 items-start justify-center text-center [@media(min-width:640px)_and_(min-height:600px)]:mt-5 [@media(min-width:640px)_and_(min-height:600px)]:min-h-[120px]"
               style={{ visibility: hideStage }}
             >
               {/* `custom` = "is the next screen the finale?" — when it is, the outgoing words rise and
@@ -3252,8 +3257,8 @@ export function Messenger() {
                     {String(index + 1).padStart(2, '0')} / {String(n).padStart(2, '0')}
                   </p>
                   <SceneProgress index={index} />
-                  <p className="mt-1.5 text-2xl font-light leading-[1.08] tracking-[-0.02em] sm:mt-2 sm:text-5xl">{scene.title}</p>
-                  <p className="mt-2 text-sm font-light text-black/55 sm:mt-3 sm:text-lg">{scene.line}</p>
+                  <p className="mt-1.5 text-2xl font-light leading-[1.08] tracking-[-0.02em] [@media(min-width:640px)_and_(min-height:600px)]:mt-2 [@media(min-width:640px)_and_(min-height:600px)]:text-5xl">{scene.title}</p>
+                  <p className="mt-2 text-sm font-light text-black/55 [@media(min-width:640px)_and_(min-height:600px)]:mt-3 [@media(min-width:640px)_and_(min-height:600px)]:text-lg">{scene.line}</p>
                 </motion.div>
                 )}
               </AnimatePresence>
@@ -3267,7 +3272,7 @@ export function Messenger() {
                   key="finale-words"
                   aria-hidden="true"
                   className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center justify-center px-6 text-center"
-                  style={{ bottom: 'clamp(84px, 14vh, 130px)' }}
+                  style={{ bottom: 'clamp(76px, 14vh, 130px)' }}
                   // rises from where the caption sat (below) into the centre, growing into focus — it
                   // starts while screen 7's words are still dissolving upward, so the two blend
                   initial={reduce ? { opacity: 0 } : lite ? { opacity: 0, y: '24vh', scale: 0.55 } : { opacity: 0, y: '24vh', scale: 0.55, filter: 'blur(6px)' }}
@@ -3279,10 +3284,10 @@ export function Messenger() {
                     {String(n).padStart(2, '0')} / {String(n).padStart(2, '0')}
                   </p>
                   <SceneProgress index={index} />
-                  <p className="mt-4 max-w-[16ch] font-light leading-[0.98] tracking-[-0.03em]" style={{ fontSize: 'clamp(3rem, 9vw, 8.5rem)' }}>
+                  <p className="mt-4 max-w-[16ch] font-light leading-[0.98] tracking-[-0.03em]" style={{ fontSize: 'clamp(2.25rem, min(9vw, 12dvh), 8.5rem)' }}>
                     {scene.title}
                   </p>
-                  <p className="mt-6 text-base font-light text-black/55 sm:text-2xl">{scene.line}</p>
+                  <p className="mt-4 sm:mt-6 text-base font-light text-black/55 [@media(min-width:640px)_and_(min-height:600px)]:text-2xl">{scene.line}</p>
                 </motion.div>
               )}
             </AnimatePresence>

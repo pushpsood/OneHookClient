@@ -59,20 +59,20 @@ export function MatchHighlightCards({ highlights }: { highlights?: MatchHighligh
           {highlights.map((h, i) => (
             <article
               key={`${h.source}-${i}`}
-              className="snap-start shrink-0 w-full px-4 py-3"
+              className={`snap-start shrink-0 w-full py-3 ${highlights.length > 1 ? 'px-9 sm:px-8' : 'px-4'}`}
               aria-roledescription="slide"
               aria-label={`${h.label}: ${h.reason}`}
               data-source={h.source}
             >
-              <div className="flex items-center gap-2 mb-1">
+              <div className="flex flex-wrap items-center gap-2 mb-1">
                 {h.verdict === 'EXCELLENT' ? (
-                  <Star className="w-3.5 h-3.5 text-amber-500" aria-hidden />
+                  <Star className="w-3.5 h-3.5 text-amber-500 shrink-0" aria-hidden />
                 ) : (
-                  <Sparkles className="w-3.5 h-3.5 text-ig-blue" aria-hidden />
+                  <Sparkles className="w-3.5 h-3.5 text-ig-blue shrink-0" aria-hidden />
                 )}
-                <span className="text-xs font-semibold">{h.label}</span>
+                <span className="text-xs font-semibold min-w-0 break-words">{h.label}</span>
                 <span
-                  className={`text-[9px] uppercase tracking-wider font-black px-1.5 py-0.5 rounded ${
+                  className={`shrink-0 text-[9px] uppercase tracking-wider font-black px-1.5 py-0.5 rounded ${
                     h.verdict === 'EXCELLENT'
                       ? 'bg-amber-100 text-amber-800'
                       : 'bg-ig-blue/10 text-ig-blue'
@@ -81,7 +81,7 @@ export function MatchHighlightCards({ highlights }: { highlights?: MatchHighligh
                   {h.verdict === 'EXCELLENT' ? 'Excellent match' : 'Good match'}
                 </span>
               </div>
-              <p className="text-[12px] leading-relaxed text-text-secondary">{h.reason}</p>
+              <p className="text-[12px] leading-relaxed text-text-secondary break-words">{h.reason}</p>
             </article>
           ))}
         </div>
@@ -91,7 +91,7 @@ export function MatchHighlightCards({ highlights }: { highlights?: MatchHighligh
               <button
                 type="button"
                 aria-label="Previous reason"
-                className="absolute left-0 top-1/2 -translate-y-1/2 p-1 opacity-60 hover:opacity-100"
+                className="absolute left-0.5 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-full opacity-70 hover:opacity-100 hover:bg-bg/40 cursor-pointer"
                 data-track-exempt="duplicate: the scroll handler emits discover.highlight_swipe"
                 onClick={() => go(index - 1)}
               >
@@ -102,7 +102,7 @@ export function MatchHighlightCards({ highlights }: { highlights?: MatchHighligh
               <button
                 type="button"
                 aria-label="Next reason"
-                className="absolute right-0 top-1/2 -translate-y-1/2 p-1 opacity-60 hover:opacity-100"
+                className="absolute right-0.5 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-full opacity-70 hover:opacity-100 hover:bg-bg/40 cursor-pointer"
                 data-track-exempt="duplicate: the scroll handler emits discover.highlight_swipe"
                 onClick={() => go(index + 1)}
               >

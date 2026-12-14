@@ -354,11 +354,11 @@ export function AccountSettingsCard() {
     });
 
   return (
-    <div className="border border-border p-8 space-y-8 bg-surface-card text-text">
-      <div className="flex items-center gap-3">
-        <Settings className={`${ICON_SECTION.section.headingIcon} text-accent`} />
-        <div>
-          <div className="text-[10px] uppercase tracking-[0.3em] font-black text-accent">
+    <div className="border border-border p-4 sm:p-8 space-y-8 bg-surface-card text-text">
+      <div className="flex items-start sm:items-center gap-3 min-w-0">
+        <Settings className={`${ICON_SECTION.section.headingIcon} text-accent shrink-0`} />
+        <div className="min-w-0">
+          <div className="text-[10px] uppercase tracking-[0.25em] sm:tracking-[0.3em] font-black text-accent">
             Account Connections
           </div>
           <p className="mt-1 text-xs opacity-50 leading-relaxed">
@@ -367,9 +367,9 @@ export function AccountSettingsCard() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-10 pt-4 border-t border-border">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-8 md:gap-10 pt-4 border-t border-border">
         {/* Left Column */}
-        <div className="space-y-10">
+        <div className="space-y-10 min-w-0">
           {/* Email Section */}
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2">
@@ -397,8 +397,8 @@ export function AccountSettingsCard() {
               )}
             </div>
             {currentEmail && !emailEditing ? (
-              <div className="text-sm font-medium p-3 bg-surface border border-border inline-block">
-                {currentEmail} <span className="text-green-600 text-xs ml-2">✓ Verified</span>
+              <div className="text-sm font-medium p-3 bg-surface border border-border inline-flex flex-wrap items-center gap-x-2 gap-y-1 max-w-full break-all">
+                <span>{currentEmail}</span> <span className="text-green-600 text-xs">✓ Verified</span>
               </div>
             ) : (
               <div className="space-y-4">
@@ -426,13 +426,13 @@ export function AccountSettingsCard() {
                     </button>
                   </div>
                 ) : (
-                  <div className="flex gap-2 w-full max-w-sm">
+                  <div className="flex flex-wrap gap-2 w-full max-w-sm">
                     <input
                       value={emailOtp}
                       onChange={(e) => setEmailOtp(e.target.value)}
                       placeholder="000000"
                       inputMode="numeric"
-                      className="field-input flex-1 min-w-0 tracking-widest"
+                      className="field-input flex-1 min-w-[8rem] tracking-widest"
                     />
                     <button
                       onClick={handleAddEmailVerify}
@@ -485,8 +485,8 @@ export function AccountSettingsCard() {
             </div>
 
             {currentPhone && !phoneEditing ? (
-              <div className="text-sm font-medium p-3 bg-surface border border-border inline-block">
-                {currentPhone} <span className="text-green-600 text-xs ml-2">✓ Verified</span>
+              <div className="text-sm font-medium p-3 bg-surface border border-border inline-flex flex-wrap items-center gap-x-2 gap-y-1 max-w-full break-all">
+                <span>{currentPhone}</span> <span className="text-green-600 text-xs">✓ Verified</span>
               </div>
             ) : (
               <div className="space-y-3">
@@ -505,7 +505,7 @@ export function AccountSettingsCard() {
                       onChange={setPhoneDraft}
                       disabled={isBusy('phone_request')}
                     />
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                       {/* TODO(telemetry-parity): promote settings.phone_update to include "web" in telemetry catalog */}
                       <button
                         type="button"
@@ -547,7 +547,7 @@ export function AccountSettingsCard() {
                     <p id="settings-phone-otp-hint" className="text-xs opacity-60">
                       Enter the 6-digit code sent to {phoneDraft.e164}.
                     </p>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                       <input
                         id="settings-phone-otp"
                         name="otp"
@@ -561,7 +561,7 @@ export function AccountSettingsCard() {
                         value={phoneOtp}
                         onChange={(e) => setPhoneOtp(e.target.value)}
                         placeholder="000000"
-                        className="field-input flex-1 min-w-0 font-mono tracking-widest"
+                        className="field-input flex-1 min-w-[8rem] font-mono tracking-widest"
                       />
                       {/* TODO(telemetry-parity): promote settings.verify_code_submit to include "web" in telemetry catalog */}
                       <button
@@ -604,9 +604,9 @@ export function AccountSettingsCard() {
                 {...trackProps(UiElement.SETTINGS_GOOGLE_LINK, {
                   value: googleLinked ? 'unlink' : 'link',
                 })}
-                className="py-3 px-6 border border-border bg-surface hover:bg-surface-hover text-text hover:border-accent transition-colors text-[10px] uppercase tracking-[0.2em] font-black disabled:opacity-50 inline-flex items-center justify-center gap-2 flex-1"
+                className="py-3 px-4 sm:px-6 border border-border bg-surface hover:bg-surface-hover text-text hover:border-accent transition-colors text-[10px] uppercase tracking-[0.18em] sm:tracking-[0.2em] font-black disabled:opacity-50 inline-flex items-center justify-center gap-2 flex-1 min-w-0 max-w-full break-all text-center"
               >
-                {isBusy('google') ? <Loader className="w-4 h-4 animate-spin" /> : <Chrome className="w-4 h-4" />}
+                {isBusy('google') ? <Loader className="w-4 h-4 animate-spin shrink-0" /> : <Chrome className="w-4 h-4 shrink-0" />}
                 {googleLinked
                   ? `Unlink Google${socialState.googleEmail ? ` (${socialState.googleEmail})` : ''}`
                   : 'Link Google'}
@@ -618,9 +618,9 @@ export function AccountSettingsCard() {
                 {...trackProps(UiElement.SETTINGS_APPLE_LINK, {
                   value: appleLinked ? 'unlink' : 'link',
                 })}
-                className="py-3 px-6 border border-border bg-black text-white dark:bg-white dark:text-black hover:opacity-90 transition-opacity text-[10px] uppercase tracking-[0.2em] font-black disabled:opacity-50 inline-flex items-center justify-center gap-2 flex-1"
+                className="py-3 px-4 sm:px-6 border border-border bg-black text-white dark:bg-white dark:text-black hover:opacity-90 transition-opacity text-[10px] uppercase tracking-[0.18em] sm:tracking-[0.2em] font-black disabled:opacity-50 inline-flex items-center justify-center gap-2 flex-1 min-w-0 max-w-full break-all text-center"
               >
-                {isBusy('apple') ? <Loader className="w-4 h-4 animate-spin" /> : <Apple className="w-4 h-4" />}
+                {isBusy('apple') ? <Loader className="w-4 h-4 animate-spin shrink-0" /> : <Apple className="w-4 h-4 shrink-0" />}
                 {appleLinked
                   ? `Unlink Apple${socialState.appleEmail ? ` (${socialState.appleEmail})` : ''}`
                   : 'Link Apple'}
@@ -630,17 +630,17 @@ export function AccountSettingsCard() {
         </div>
 
         {/* Right Column */}
-        <div className="space-y-10">
+        <div className="space-y-10 min-w-0">
           <PasskeysSection userId={currentUser?.id} />
         </div>
       </div>
 
       {/* Danger Zone - Start over with new encryption keys, Delete Profile */}
       <div className="pt-8 border-t border-destructive/20 space-y-4">
-        <div className="flex items-center gap-3">
-          <History className={`${ICON_SECTION.section.headingIcon} text-destructive`} />
-          <div>
-            <div className="text-[10px] uppercase tracking-[0.3em] font-black text-destructive">
+        <div className="flex items-start sm:items-center gap-3 min-w-0">
+          <History className={`${ICON_SECTION.section.headingIcon} text-destructive shrink-0`} />
+          <div className="min-w-0">
+            <div className="text-[10px] uppercase tracking-[0.25em] sm:tracking-[0.3em] font-black text-destructive">
               Start over with new encryption keys
             </div>
             <p className="mt-1 text-xs opacity-50 leading-relaxed">
@@ -662,10 +662,10 @@ export function AccountSettingsCard() {
       </div>
 
       <div className="pt-8 border-t border-destructive/20 space-y-4">
-        <div className="flex items-center gap-3">
-          <AlertTriangle className={`${ICON_SECTION.section.headingIcon} text-destructive`} />
-          <div>
-            <div className="text-[10px] uppercase tracking-[0.3em] font-black text-destructive">
+        <div className="flex items-start sm:items-center gap-3 min-w-0">
+          <AlertTriangle className={`${ICON_SECTION.section.headingIcon} text-destructive shrink-0`} />
+          <div className="min-w-0">
+            <div className="text-[10px] uppercase tracking-[0.25em] sm:tracking-[0.3em] font-black text-destructive">
               Danger Zone
             </div>
             <p className="mt-1 text-xs opacity-50 leading-relaxed">
@@ -684,17 +684,17 @@ export function AccountSettingsCard() {
             Delete Profile
           </button>
         ) : (
-          <div className="space-y-4 p-6 border-2 border-destructive/30 bg-destructive/5">
+          <div className="space-y-4 p-4 sm:p-6 border-2 border-destructive/30 bg-destructive/5">
             <p className="text-sm font-medium text-destructive">
               ⚠️ This will permanently delete your account, profile, photos, messages, and all data.
             </p>
             <p className="text-xs opacity-70">Type <span className="font-mono font-bold">DELETE</span> to confirm:</p>
-            <div className="flex gap-2 max-w-md">
+            <div className="flex flex-wrap gap-2 max-w-md">
               <input
                 value={deleteConfirmText}
                 onChange={(e) => setDeleteConfirmText(e.target.value)}
                 placeholder="DELETE"
-                className="field-input flex-1 min-w-0 font-mono"
+                className="field-input flex-1 min-w-[8rem] font-mono"
                 autoFocus
               />
               <button
@@ -731,7 +731,7 @@ export function AccountSettingsCard() {
         open={Boolean(pendingUnlink)}
         onClose={() => !(googleBusy || appleBusy) && setPendingUnlink(null)}
         labelledBy="unlink-social-title"
-        className="w-full max-w-sm rounded-2xl bg-surface-card border border-border p-6 space-y-4 shadow-2xl"
+        className="max-w-sm max-h-[90dvh] overflow-y-auto rounded-2xl bg-surface-card border border-border p-5 sm:p-6 space-y-4 shadow-2xl"
       >
         <h3 id="unlink-social-title" className="text-sm font-semibold text-text">
           Unlink {pendingUnlink === 'GOOGLE' ? 'Google' : 'Apple'}?
@@ -740,7 +740,7 @@ export function AccountSettingsCard() {
           You&rsquo;ll no longer be able to sign in with {pendingUnlink === 'GOOGLE' ? 'Google' : 'Apple'}
           . Make sure you still have a phone number, email, or passkey on your account.
         </p>
-        <div className="flex justify-end gap-2 pt-2">
+        <div className="flex flex-wrap justify-end gap-2 pt-2">
           <button
             type="button"
             onClick={() => setPendingUnlink(null)}

@@ -79,9 +79,9 @@ export function SignupInAppNotice() {
       : inviteUnavailableCopy(check, 'link', from);
 
   const primaryClass =
-    'w-full py-4 bg-accent text-white text-xs font-black uppercase tracking-[0.3em] rounded hover:opacity-90 transition-opacity flex items-center justify-center gap-2';
+    'w-full py-3.5 sm:py-4 px-4 bg-accent text-white text-xs font-black uppercase tracking-[0.18em] sm:tracking-[0.3em] rounded hover:opacity-90 transition-opacity flex items-center justify-center gap-2 text-center';
   const secondaryClass =
-    'w-full py-3 border border-border text-xs font-bold uppercase tracking-[0.3em] rounded hover:bg-bg transition-colors flex items-center justify-center gap-2';
+    'w-full py-3 px-4 border border-border text-xs font-bold uppercase tracking-[0.18em] sm:tracking-[0.3em] rounded hover:bg-bg transition-colors flex items-center justify-center gap-2 text-center';
 
   // A store link is null until that listing is published: show "coming soon" instead of a store 404.
   const iosLink = APP_STORE_LINKS.ios ? (
@@ -115,9 +115,9 @@ export function SignupInAppNotice() {
   );
 
   return (
-    <div className="min-h-screen bg-bg flex flex-col">
+    <div className="min-h-dvh bg-bg flex flex-col">
       <SiteHeader />
-      <main className="flex-1 flex items-center justify-center p-8">
+      <main className="flex-1 flex items-center justify-center p-4 sm:p-8">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
@@ -126,7 +126,7 @@ export function SignupInAppNotice() {
           {code && unavailable ? (
             <section
               aria-labelledby="invitation-title"
-              className="mb-8 rounded-3xl p-8 text-center space-y-5 border"
+              className="mb-8 rounded-3xl p-5 sm:p-8 text-center space-y-5 border"
               style={{ background: '#0e0b10', borderColor: 'rgba(250,242,230,0.18)', color: '#faf2e6' }}
             >
               <p className="text-[10px] font-black uppercase tracking-[0.3em] opacity-60">
@@ -152,13 +152,13 @@ export function SignupInAppNotice() {
           ) : code ? (
             <section
               aria-labelledby="invitation-title"
-              className="mb-8 rounded-3xl p-8 text-center space-y-5 border"
+              className="mb-8 rounded-3xl p-5 sm:p-8 text-center space-y-5 border"
               style={{ background: '#0e0b10', borderColor: 'rgba(232,199,122,0.55)', color: '#faf2e6' }}
             >
-              <p className="text-[10px] font-black uppercase tracking-[0.3em]" style={{ color: '#e8c77a' }}>
+              <p className="text-[10px] font-black uppercase tracking-[0.25em] sm:tracking-[0.3em]" style={{ color: '#e8c77a' }}>
                 <Gift className="inline w-3.5 h-3.5 mr-1 -mt-0.5" aria-hidden="true" /> Private invitation
               </p>
-              <h1 id="invitation-title" className="text-4xl font-serif font-bold">
+              <h1 id="invitation-title" className="text-3xl sm:text-4xl font-serif font-bold">
                 You&rsquo;re invited.
               </h1>
               <p className="font-serif italic" style={{ color: '#e8c77a' }}>
@@ -209,7 +209,7 @@ export function SignupInAppNotice() {
                 <a
                   href={appRedeemLink(code)}
                   {...trackProps(UiElement.LANDING_OPEN_IN_APP)}
-                  className="block w-full py-4 rounded-xl text-xs font-black uppercase tracking-[0.3em] hover:opacity-90 transition-opacity"
+                  className="block w-full py-3.5 sm:py-4 px-4 rounded-xl text-xs font-black uppercase tracking-[0.18em] sm:tracking-[0.3em] hover:opacity-90 transition-opacity"
                   style={{ background: 'linear-gradient(135deg,#e8c77a,#b88a3b)', color: '#0e0b10' }}
                 >
                   Claim my place in the app
@@ -228,7 +228,7 @@ export function SignupInAppNotice() {
             </div>
           )}
 
-          <div className="space-y-6 bg-white border border-border p-10 shadow-sm">
+          <div className="space-y-6 bg-white border border-border p-5 sm:p-10 shadow-sm">
             <div className="flex items-start gap-3 p-4 border border-border bg-bg/40 rounded">
               <ShieldCheck className="w-5 h-5 text-accent flex-shrink-0 mt-0.5" aria-hidden="true" />
               <p className="text-xs opacity-60 leading-relaxed">

@@ -70,8 +70,8 @@ export function LetHookGoDialog({
 
   return (
     <ModalDialog open={open} onClose={onClose} labelledBy="let-hook-go-title" className="max-w-sm">
-      <div className="px-5 py-4 border-b border-border flex items-center justify-between gap-3">
-        <h1 id="let-hook-go-title" className="text-base font-bold text-text">
+      <div className="px-5 py-4 border-b border-border flex items-center justify-between gap-3 shrink-0">
+        <h1 id="let-hook-go-title" className="text-base font-bold text-text min-w-0 truncate">
           Let {partnerName} go?
         </h1>
         <button
@@ -85,7 +85,7 @@ export function LetHookGoDialog({
           <X className={ICON_SECTION.modalHeader.icon} />
         </button>
       </div>
-      <div className="p-5 space-y-4">
+      <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
         <p className="text-xs text-text-secondary leading-relaxed">
           {matchingOn
             ? 'Archive this conversation to keep a read-only copy you can ask to continue later, or delete it permanently to free your hook slot.'
@@ -165,8 +165,8 @@ export function HookFormingGuardDialog({
 
   return (
     <ModalDialog open={Boolean(prompt)} onClose={onCancel} labelledBy="hook-forming-guard-title" className="max-w-sm">
-      <div className="px-5 py-4 border-b border-border flex items-center justify-between gap-3">
-        <h1 id="hook-forming-guard-title" className="text-base font-bold text-text">
+      <div className="px-5 py-4 border-b border-border flex items-center justify-between gap-3 shrink-0">
+        <h1 id="hook-forming-guard-title" className="text-base font-bold text-text min-w-0 truncate">
           {prompt.title}
         </h1>
         <button
@@ -180,7 +180,7 @@ export function HookFormingGuardDialog({
           <X className={ICON_SECTION.modalHeader.icon} />
         </button>
       </div>
-      <div className="p-5 space-y-4">
+      <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
         <p className="text-xs text-text-secondary leading-relaxed">{prompt.message}</p>
         <div className="space-y-2">
           {prompt.requiresArchiveOrDeleteChoice ? (

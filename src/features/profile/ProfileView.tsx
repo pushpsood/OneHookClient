@@ -977,9 +977,9 @@ export function ProfileView({
         </section>
 
         {/* Photos Card */}
-        <section className="bg-surface-card border border-border rounded-2xl p-6 space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <div>
+        <section className="bg-surface-card border border-border rounded-2xl p-4 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
               <h3 className="text-sm font-bold text-text flex items-center gap-2">
                 <ImageIcon className={`${ICON_SECTION.section.headingIcon} text-accent`} aria-hidden="true" />
                 Photos ({photos.length}/6)
@@ -991,7 +991,7 @@ export function ProfileView({
               onClick={() => fileInputRef.current?.click()}
               disabled={uploadingPhoto || photos.length >= 6}
               {...trackProps(UiElement.PROFILE_EDIT_PHOTO_ADD)}
-              className="py-2 px-3.5 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
+              className="py-2 px-3.5 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity flex items-center gap-1.5 disabled:opacity-40 cursor-pointer shrink-0 whitespace-nowrap"
             >
               {uploadingPhoto ? <LoadingSpinner /> : <Plus className={ICON_SECTION.section.actionIcon} />} Add photo
             </button>
@@ -1026,13 +1026,13 @@ export function ProfileView({
                   type="button"
                   onClick={() => handleRemovePhoto(index)}
                   {...trackProps(UiElement.PROFILE_EDIT_PHOTO_REMOVE)}
-                  className="absolute top-2 right-2 p-1.5 rounded-lg bg-black/70 hover:bg-red-600 text-white opacity-0 group-hover:opacity-100 transition-all shadow z-10 cursor-pointer"
+                  className="absolute top-2 right-2 p-1.5 rounded-lg bg-black/70 hover:bg-red-600 text-white opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100 transition-all shadow z-10 cursor-pointer"
                   title="Remove Photo"
                 >
                   <Trash2 className={ICON_SECTION.section.rowIcon} />
                 </button>
                 {index === 0 && (
-                  <div className="absolute bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-accent text-bg text-[10px] font-bold shadow z-10 whitespace-nowrap">
+                  <div className="absolute bottom-2 left-2 px-2 py-0.5 rounded-full bg-accent text-bg text-[10px] font-bold shadow z-10 whitespace-nowrap">
                     Main photo
                   </div>
                 )}
@@ -1041,7 +1041,7 @@ export function ProfileView({
                     type="button"
                     onClick={() => setPrimaryPhoto(index)}
                     {...trackProps(UiElement.PROFILE_EDIT_PHOTO_SET_PRIMARY)}
-                    className="absolute bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-black/75 hover:bg-accent hover:text-bg text-white text-[10px] font-semibold opacity-0 group-hover:opacity-100 transition-all shadow z-10 whitespace-nowrap cursor-pointer"
+                    className="absolute bottom-2 left-2 px-2 py-0.5 rounded-full bg-black/75 hover:bg-accent hover:text-bg text-white text-[10px] font-semibold opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100 transition-all shadow z-10 whitespace-nowrap cursor-pointer"
                   >
                     Set as main
                   </button>
@@ -1131,13 +1131,13 @@ export function ProfileView({
                   value={newPromptAnswer}
                   onChange={(e) => setNewPromptAnswer(e.target.value)}
                   placeholder="Write your answer..."
-                  className="field-input flex-1"
+                  className="field-input flex-1 min-w-0"
                 />
                 <button
                   type="button"
                   onClick={addPrompt}
                   {...trackProps(UiElement.PROFILE_EDIT_PROMPT_ADD)}
-                  className="py-2 px-4 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity cursor-pointer"
+                  className="py-2 px-4 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity cursor-pointer shrink-0"
                 >
                   Add
                 </button>
@@ -1146,8 +1146,8 @@ export function ProfileView({
           </div>
 
           <div className="pt-5 border-t border-border space-y-4">
-            <div className="flex items-center justify-between gap-3">
-              <div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
                 <h3 className="text-sm font-bold text-text flex items-center gap-2">
                   <Mic className={`${ICON_SECTION.section.headingIcon} text-accent`} aria-hidden="true" />
                   Voice Note
@@ -1159,7 +1159,7 @@ export function ProfileView({
                   type="button"
                   onClick={() => setShowAudioRecorder(true)}
                   {...trackProps(UiElement.PROFILE_EDIT_VOICE_ADD)}
-                  className="py-2 px-3.5 rounded-xl border border-border hover:bg-surface-hover text-xs font-semibold text-text transition-colors flex items-center gap-1.5 cursor-pointer"
+                  className="py-2 px-3.5 rounded-xl border border-border hover:bg-surface-hover text-xs font-semibold text-text transition-colors flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
                 >
                   <Mic className={ICON_SECTION.section.actionIcon} /> Record voice note
                 </button>
@@ -1180,8 +1180,8 @@ export function ProfileView({
             )}
 
             {audioPromptKey && !uploadingAudio && (
-              <div className="p-4 rounded-xl border border-border bg-surface flex items-center justify-between gap-4">
-                <div className="flex items-center gap-4 flex-1">
+              <div className="p-3.5 sm:p-4 rounded-xl border border-border bg-surface flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 sm:gap-4">
+                <div className="flex items-center gap-3 sm:gap-4 flex-1 min-w-0">
                   <button
                     type="button"
                     onClick={togglePlayAudio}
@@ -1190,8 +1190,8 @@ export function ProfileView({
                   >
                     {isPlayingAudio ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-1" />}
                   </button>
-                  <div className="flex-1 space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
+                  <div className="flex-1 min-w-0 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-accent flex items-center gap-1.5">
                         <Volume2 className="w-3.5 h-3.5" /> Voice Note
                         <ModerationBadge
@@ -1241,9 +1241,9 @@ export function ProfileView({
         </section>
 
         {/* Basics & Lifestyle Card (no discovery/match preferences here) */}
-        <section className="bg-surface-card border border-border rounded-2xl p-6 space-y-8">
+        <section className="bg-surface-card border border-border rounded-2xl p-4 sm:p-6 space-y-8">
           <div className="grid lg:grid-cols-2 gap-8">
-            <section className="space-y-5">
+            <section className="space-y-5 min-w-0">
               <div>
                 <h3 className="text-sm font-bold text-text flex items-center gap-2">
                   <User className={`${ICON_SECTION.section.headingIcon} text-accent`} aria-hidden="true" />
@@ -1254,7 +1254,7 @@ export function ProfileView({
                 </p>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Field label="Age">
                   <div className="field-input opacity-80" aria-readonly>
                     {displayAge ?? '—'}
@@ -1266,7 +1266,7 @@ export function ProfileView({
                     type="number"
                     placeholder="e.g. 178"
                     onChange={(e) => setBasic((prev) => ({ ...prev, height: e.target.value }))}
-                    className="field-input"
+                    className="field-input min-w-0"
                   />
                 </Field>
               </div>
@@ -1275,14 +1275,14 @@ export function ProfileView({
                 <span className="text-xs font-semibold text-text-secondary block">
                   Your Gender *
                 </span>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="flex flex-wrap gap-2">
                   {GENDER_OPTIONS.map((g) => (
                     <button
                       key={g.value}
                       type="button"
                       onClick={() => setGender(g.value)}
                       {...trackProps(UiElement.PROFILE_EDIT_CHOICE_SELECT, { targetId: g.value })}
-                      className={`py-2 px-3 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${
+                      className={`flex-1 min-w-[5.5rem] whitespace-nowrap py-2 px-3 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${
                         gender === g.value
                           ? 'bg-accent text-bg border-accent shadow-sm'
                           : 'border-border bg-surface text-text hover:border-accent/40 hover:bg-surface-hover'
@@ -1298,7 +1298,7 @@ export function ProfileView({
                 <span className="text-xs font-semibold text-text-secondary block">
                   Who you&apos;d like to meet *
                 </span>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="flex flex-wrap gap-2">
                   {GENDER_OPTIONS.map((g) => {
                     const active = interestedInGenders.includes(g.value);
                     return (
@@ -1307,7 +1307,7 @@ export function ProfileView({
                         type="button"
                         onClick={() => toggleInterestedIn(g.value)}
                         {...trackProps(UiElement.PROFILE_EDIT_CHOICE_SELECT, { targetId: g.value })}
-                        className={`py-2 px-3 text-xs font-semibold rounded-xl border transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                        className={`flex-1 min-w-[5.5rem] whitespace-nowrap py-2 px-3 text-xs font-semibold rounded-xl border transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
                           active
                             ? 'bg-accent text-bg border-accent shadow-sm'
                             : 'border-border bg-surface text-text hover:border-accent/40 hover:bg-surface-hover'
@@ -1333,7 +1333,7 @@ export function ProfileView({
                 />
               </Field>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Field
                   label="Work / Job"
                   badge={<ModerationBadge status={fieldStatus.work || (user.moderationStatus === 'APPROVED' ? 'APPROVED' : undefined)} showLabel />}
@@ -1342,7 +1342,7 @@ export function ProfileView({
                     value={basic.work}
                     onChange={(e) => setBasic((prev) => ({ ...prev, work: e.target.value }))}
                     placeholder="e.g. Architect, Founder"
-                    className="field-input"
+                    className="field-input min-w-0"
                   />
                 </Field>
                 <Field
@@ -1353,12 +1353,12 @@ export function ProfileView({
                     value={basic.education}
                     onChange={(e) => setBasic((prev) => ({ ...prev, education: e.target.value }))}
                     placeholder="e.g. Pratt Institute"
-                    className="field-input"
+                    className="field-input min-w-0"
                   />
                 </Field>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Field
                   label="Hometown"
                   badge={<ModerationBadge status={fieldStatus.hometown || (user.moderationStatus === 'APPROVED' ? 'APPROVED' : undefined)} showLabel />}
@@ -1367,7 +1367,7 @@ export function ProfileView({
                     value={basic.hometown}
                     onChange={(e) => setBasic((prev) => ({ ...prev, hometown: e.target.value }))}
                     placeholder="e.g. Mumbai, New York"
-                    className="field-input"
+                    className="field-input min-w-0"
                   />
                 </Field>
                 <Field
@@ -1378,13 +1378,13 @@ export function ProfileView({
                     value={basic.currentLocation}
                     onChange={(e) => setBasic((prev) => ({ ...prev, currentLocation: e.target.value }))}
                     placeholder="e.g. Bandra West, Mumbai"
-                    className="field-input"
+                    className="field-input min-w-0"
                   />
                 </Field>
               </div>
             </section>
 
-            <section className="space-y-5">
+            <section className="space-y-5 min-w-0">
               <div>
                 <h3 className="text-sm font-bold text-text flex items-center gap-2">
                   <Sparkles className={`${ICON_SECTION.section.headingIcon} text-accent`} aria-hidden="true" />
@@ -1395,14 +1395,14 @@ export function ProfileView({
                 </p>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Field label="Relationship Goal">
                   <select
                     value={optional.relationshipType}
                     onChange={(e) =>
                       setOptional((prev) => ({ ...prev, relationshipType: e.target.value }))
                     }
-                    className="field-input"
+                    className="field-input min-w-0"
                   >
                   {RELATIONSHIP_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -1416,7 +1416,7 @@ export function ProfileView({
                 <select
                   value={optional.wantsKids}
                   onChange={(e) => setOptional((prev) => ({ ...prev, wantsKids: e.target.value }))}
-                  className="field-input"
+                  className="field-input min-w-0"
                 >
                   {WANTS_KIDS_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -1427,12 +1427,12 @@ export function ProfileView({
               </Field>
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Field label="Smoking">
                 <select
                   value={optional.smoking}
                   onChange={(e) => setOptional((prev) => ({ ...prev, smoking: e.target.value }))}
-                  className="field-input"
+                  className="field-input min-w-0"
                 >
                   {SMOKING_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -1446,7 +1446,7 @@ export function ProfileView({
                 <select
                   value={optional.drinking}
                   onChange={(e) => setOptional((prev) => ({ ...prev, drinking: e.target.value }))}
-                  className="field-input"
+                  className="field-input min-w-0"
                 >
                   {DRINKING_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -1457,12 +1457,12 @@ export function ProfileView({
               </Field>
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Field label="Religion / Philosophy">
                 <select
                   value={optional.religion}
                   onChange={(e) => setOptional((prev) => ({ ...prev, religion: e.target.value }))}
-                  className="field-input"
+                  className="field-input min-w-0"
                 >
                   {RELIGION_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -1476,7 +1476,7 @@ export function ProfileView({
                 <select
                   value={optional.starSign}
                   onChange={(e) => setOptional((prev) => ({ ...prev, starSign: e.target.value }))}
-                  className="field-input"
+                  className="field-input min-w-0"
                 >
                   {STAR_SIGNS.map((s) => (
                     <option key={s.value} value={s.value}>
@@ -1699,8 +1699,8 @@ function MatchingStatusCard({
 
 function Field({ label, badge, children }: { label: string; badge?: ReactNode; children: ReactNode }) {
   return (
-    <label className="block space-y-1.5">
-      <div className="flex items-center justify-between gap-2">
+    <label className="block space-y-1.5 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-semibold text-text-secondary">{label}</span>
         {badge}
       </div>

@@ -252,7 +252,7 @@ const uppercase = { letterSpacing: '0.12em' } as const;
 /** Stacked layout: the sticky diagram takes the drawing's natural height plus its caption, capped
  * so the step text below always keeps more than half of the screen. */
 const SCENE_VARS = {
-  '--scene-h': `min(44svh, calc((100vw - 2.5rem) * ${VIEW_H / VIEW_W} + 3rem))`,
+  '--scene-h': `min(44svh, calc((100vw - 2rem) * ${VIEW_H / VIEW_W} + 4rem))`,
 } as CSSProperties;
 
 /** One persistent diagram. Scrolling changes emphasis; it never remounts into another card. */
@@ -832,7 +832,7 @@ function ProcessScene({
                 }
               : undefined
           }
-          className="pointer-events-none flex min-h-[2.75rem] w-full items-start justify-center px-2 pb-2 pt-1 text-center text-[10px] font-semibold uppercase leading-relaxed tracking-[0.24em] text-black/40"
+          className="pointer-events-none flex h-[3.5rem] w-full items-center justify-center px-2 pb-2 pt-1 text-center text-[10px] font-semibold uppercase leading-relaxed tracking-[0.2em] sm:tracking-[0.24em] text-black/40"
         >
           {active === 'signal' && 'It begins with one moment · tap any node to explore'}
           {active === 'journey' && 'Only the right minds listen'}
@@ -924,7 +924,7 @@ function ProcessStep({
       id={chapter.id}
       data-chapter={chapter.id}
       aria-labelledby={`${chapter.id}-title`}
-      className="relative flex min-h-[100svh] scroll-mt-[69px] items-start pb-16 pt-[calc(var(--scene-h)+2.5rem)] split:min-h-[82vh] split:scroll-mt-24 split:items-center split:py-24"
+      className="relative flex min-h-[100svh] scroll-mt-[69px] items-start pb-16 pt-[calc(var(--scene-h)+2.5rem)] split:min-h-[82dvh] split:scroll-mt-24 split:items-center split:py-24"
     >
       <motion.div
         className="w-full"
@@ -941,7 +941,7 @@ function ProcessStep({
         </div>
         <h2
           id={`${chapter.id}-title`}
-          className="mt-7 max-w-xl text-4xl font-light leading-[1.05] tracking-[-0.035em] sm:text-5xl"
+          className="mt-7 max-w-xl text-3xl font-light leading-[1.05] tracking-[-0.035em] sm:text-5xl"
         >
           {title}
         </h2>
@@ -1024,7 +1024,7 @@ export function ScienceProcess({ chapters }: { chapters: readonly ChapterDef[] }
       <div
         {...hideMrOneHook}
         style={SCENE_VARS}
-        className="relative mx-auto max-w-[1380px] overflow-x-clip px-5 sm:px-8 split:grid split:grid-cols-[minmax(0,1.25fr)_minmax(280px,0.75fr)] split:gap-12 lg:gap-24 lg:px-12"
+        className="relative mx-auto max-w-[1380px] overflow-x-clip px-4 sm:px-8 split:grid split:grid-cols-[minmax(0,1.25fr)_minmax(280px,0.75fr)] split:gap-12 lg:gap-24 lg:px-12"
       >
         <div className="sticky top-[69px] z-20 flex h-[var(--scene-h)] flex-col border-b border-black/[0.06] bg-[#EEF0F3] split:top-20 split:h-[calc(100svh-6rem)] split:border-b-0 split:bg-transparent split:py-4">
           <ProcessScene {...state} reduce={reduce} onJump={jump} onMind={focusMind} />

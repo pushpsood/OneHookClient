@@ -45,7 +45,7 @@ function HeartLoader({ px }: { px: number }) {
 export function LoadingSpinner({ size = 'md', fullScreen = false }: LoadingSpinnerProps) {
   if (fullScreen) {
     return (
-      <div className="min-h-screen bg-bg flex items-center justify-center">
+      <div className="min-h-dvh bg-bg flex items-center justify-center">
         <HeartLoader px={FULLSCREEN_PX} />
       </div>
     );

@@ -66,11 +66,11 @@ export function MatchingSettingsCard({
   }, [confirmOpen]);
 
   return (
-    <div className="bg-surface-card border border-border p-6 rounded-2xl space-y-4" data-testid="matching-settings">
-      <div className="flex items-start justify-between gap-4">
-        <div className="space-y-1">
+    <div className="bg-surface-card border border-border p-4 sm:p-6 rounded-2xl space-y-4" data-testid="matching-settings">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="space-y-1 min-w-0 flex-1">
           <h3 className="text-base font-bold text-text flex items-center gap-2">
-            <Heart className={`${ICON_SECTION.section.headingIcon} text-accent`} aria-hidden="true" />
+            <Heart className={`${ICON_SECTION.section.headingIcon} text-accent shrink-0`} aria-hidden="true" />
             {status === 'ON' ? MATCHING_COPY.onTitle : status === 'ERASING' ? MATCHING_COPY.erasingTitle : MATCHING_COPY.offTitle}
           </h3>
           <p className="text-xs text-text-secondary leading-relaxed max-w-md">
@@ -205,7 +205,7 @@ export function MatchingSettingsCard({
 
       {confirmOpen && (
         <div
-          className="fixed inset-0 z-[80] bg-black/50 backdrop-blur-sm flex items-center justify-center p-6"
+          className="fixed inset-0 z-[80] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6"
           onClick={() => setConfirmOpen(false)}
           data-track-exempt="backdrop: click-away that cancels the turn-off dialog; the Cancel control (settings.matching_disable_confirm dismiss) is tracked."
         >
@@ -214,12 +214,12 @@ export function MatchingSettingsCard({
             aria-modal="true"
             aria-labelledby="matching-off-title"
             aria-describedby="matching-off-body"
-            className="max-w-md w-full bg-surface-card text-text border border-border p-8 space-y-5 shadow-2xl rounded-2xl"
+            className="max-w-md w-full max-h-[90dvh] overflow-y-auto bg-surface-card text-text border border-border p-5 sm:p-8 space-y-5 shadow-2xl rounded-2xl"
             onClick={(e) => e.stopPropagation()}
             data-track-exempt="backdrop: modal container; stops backdrop dismissal, not an interactive control."
           >
             <div className="flex items-center gap-3 text-red-500">
-              <AlertTriangle className="w-6 h-6" aria-hidden="true" />
+              <AlertTriangle className="w-6 h-6 shrink-0" aria-hidden="true" />
               <h3 id="matching-off-title" className="text-xl font-bold text-text">
                 {status === 'ON' ? MATCHING_COPY.disableDialogTitle : 'Delete your matching draft?'}
               </h3>

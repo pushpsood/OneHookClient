@@ -89,11 +89,11 @@ export function SecondPasskeyNudge({ userId }: { userId?: string }) {
   };
 
   return (
-    <div className="border border-border p-6 bg-surface text-text space-y-4">
+    <div className="border border-border p-4 sm:p-6 bg-surface text-text space-y-4">
       <div className="flex items-start justify-between gap-4">
         <div className="flex items-start gap-3 min-w-0">
-          <KeyRound className={`${ICON_SECTION.section.headingIcon} mt-0.5 text-accent`} aria-hidden="true" />
-          <div className="space-y-1">
+          <KeyRound className={`${ICON_SECTION.section.headingIcon} mt-0.5 text-accent shrink-0`} aria-hidden="true" />
+          <div className="space-y-1 min-w-0">
             <span className="text-[10px] uppercase tracking-[0.3em] font-black text-accent block">
               {PASSKEY_NUDGE_COPY.title}
             </span>

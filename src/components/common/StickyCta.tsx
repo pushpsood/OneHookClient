@@ -41,6 +41,10 @@ export function StickyCta({ onGetApp, onRedeem }: { onGetApp: () => void; onRede
     };
   }, []);
 
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('stickyCtaToggle', { detail: show }));
+  }, [show]);
+
   const [hideRedeem, setHideRedeem] = useState(false);
   const appTextRef = useRef<HTMLSpanElement>(null);
   const mirrorRef = useRef<HTMLDivElement>(null);

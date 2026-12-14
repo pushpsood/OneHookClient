@@ -76,7 +76,7 @@ export function LogoutConfirmDialog({ open, onStay, onConfirm }: LogoutConfirmDi
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
           // Dim + blur the whole app so focus lands on the prompt.
-          className="fixed inset-0 z-[80] flex items-center justify-center p-6 bg-black/60 backdrop-blur-sm"
+          className="fixed inset-0 z-[80] flex items-center justify-center p-4 sm:p-6 bg-black/60 backdrop-blur-sm"
           data-track-exempt="backdrop: click-away that keeps the member signed in; the explicit control (settings.sign_out dismiss) is tracked."
           onMouseDown={(e) => {
             // A click on the backdrop (not the card) keeps the member signed in.
@@ -92,7 +92,7 @@ export function LogoutConfirmDialog({ open, onStay, onConfirm }: LogoutConfirmDi
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.98, y: 8 }}
             transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            className="w-full max-w-md rounded-2xl bg-surface-card text-text border border-border shadow-2xl p-6 sm:p-7"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-surface-card text-text border border-border shadow-2xl p-5 sm:p-7"
           >
             <div className="flex flex-col items-center text-center">
               <div className="w-14 h-14 rounded-full border-2 border-accent flex items-center justify-center">

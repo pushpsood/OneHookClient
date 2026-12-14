@@ -674,7 +674,7 @@ function HeroHeadline({ onLine2Width }: { onLine2Width?: (px: number) => void } 
     <h1
       ref={headingRef}
       className="relative font-light tracking-[-0.03em] leading-[1.03] text-white mb-6 drop-shadow-lg"
-      style={{ fontSize: 'clamp(2.75rem, 8vw, 5.5rem)' }}
+      style={{ fontSize: 'clamp(2rem, 7.6vw, 5.5rem)' }}
     >
       <span className="sr-only">
         OneHook — an intentional dating app for one meaningful connection at a time. One
@@ -1332,7 +1332,7 @@ function RelationshipToggle({
         <div
           role="tablist"
           aria-label="Choose your relationship status"
-          className={`relative inline-flex items-center rounded-full border bg-white p-1 transition-[border-color,box-shadow] duration-500 ${
+          className={`relative inline-flex items-center max-w-full rounded-full border bg-white p-1 transition-[border-color,box-shadow] duration-500 ${
             calling ? 'border-[#ff8fc7] shadow-[0_10px_30px_-12px_rgba(255,105,180,0.6)]' : 'border-border'
           }`}
         >
@@ -1349,7 +1349,7 @@ function RelationshipToggle({
                   onChange(option.key);
                 }}
                 {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'relationship_mode' })}
-                className={`relative rounded-full px-6 py-2.5 text-xs font-black uppercase tracking-[0.2em] transition-all ${
+                className={`relative rounded-full px-4 sm:px-6 py-2 sm:py-2.5 text-[11px] sm:text-xs font-black uppercase tracking-[0.14em] sm:tracking-[0.2em] transition-all whitespace-nowrap ${
                   isActive ? 'bg-accent text-white shadow-sm' : 'text-text/55 hover:text-text/85'
                 }`}
               >
@@ -1913,11 +1913,11 @@ export function Landing() {
 
       {/* Navigation */}
       <nav className="fixed top-0 left-0 right-0 z-50 bg-white/80 backdrop-blur-md border-b border-border">
-        <div ref={navRowRef} className="relative w-full px-4 sm:px-6 py-4 flex items-center justify-between gap-4">
+        <div ref={navRowRef} className="relative w-full px-3 sm:px-6 py-3 sm:py-4 flex items-center justify-between gap-2 sm:gap-4">
           <BrandWordmark
             className="font-bold tracking-tighter uppercase shrink-0"
-            imageClassName="h-10 w-auto sm:h-10"
-            textClassName="hidden sm:inline text-2xl"
+            imageClassName="h-9 w-auto sm:h-10"
+            textClassName="hidden md:inline text-xl lg:text-2xl"
           />
           {/* Primary nav — centred between the logo and the actions (in-flow, so it can never
               overlap the side buttons) */}
@@ -2014,7 +2014,7 @@ export function Landing() {
                 </button>
                 {exploreOpen && (
                   <div className="absolute left-1/2 top-full z-50 w-52 -translate-x-1/2 pt-3">
-                    <div className="border border-border bg-white shadow-lg">
+                    <div className="border border-border bg-white shadow-lg max-h-[calc(100dvh-5.5rem)] overflow-y-auto">
                       {navLevel === 2 && (
                         <>
                           <Link to="/science" {...trackProps(UiElement.LANDING_NAV_LINK, { value: 'science' })} className={mobNav('science', false)}>
@@ -2063,12 +2063,12 @@ export function Landing() {
               </>
             )}
           </div>
-          <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
             <div className="relative md:hidden">
               <button
                 onClick={() => setIsMobileNavOpen((prev) => !prev)}
                 {...trackProps(UiElement.LANDING_MOBILE_MENU_TOGGLE, { value: isMobileNavOpen ? 'closed' : 'open' })}
-                className="inline-flex items-center gap-1 px-3 py-2 border border-border text-[10px] font-black uppercase tracking-[0.2em]"
+                className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-2 border border-border text-[10px] font-black uppercase tracking-[0.12em] sm:tracking-[0.2em]"
                 aria-expanded={isMobileNavOpen}
                 aria-label="Toggle navigation menu"
               >
@@ -2079,7 +2079,7 @@ export function Landing() {
               </button>
 
               {isMobileNavOpen && (
-                <div className="absolute left-1/2 -translate-x-1/2 mt-2 w-48 border border-border bg-white shadow-lg">
+                <div className="absolute right-0 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 mt-2 w-48 max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-5.5rem)] overflow-y-auto border border-border bg-white shadow-lg">
                   {/* same order as the full desktop header */}
                   <Link to="/science" {...trackProps(UiElement.LANDING_NAV_LINK, { value: 'science' })} className={mobNav('science', false)}>
                     <span className="flex flex-col leading-none"><span className="text-[8px] font-semibold tracking-[0.2em] opacity-60">Dating</span><span className="mt-1">Science</span></span>
@@ -2134,7 +2134,7 @@ export function Landing() {
             <button
               onClick={() => navigate(isAuthenticated ? '/app' : '/login')}
               {...trackProps(UiElement.LANDING_LOGIN)}
-              className="md:hidden px-4 sm:px-6 py-2 bg-accent text-white text-[10px] sm:text-xs font-bold uppercase tracking-[0.22em] sm:tracking-[0.3em] hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
+              className="md:hidden px-2.5 sm:px-6 py-2 bg-accent text-white text-[10px] sm:text-xs font-bold uppercase tracking-[0.12em] sm:tracking-[0.3em] hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
             >
               {isAuthenticated ? 'Dashboard' : 'Sign in'}
             </button>
@@ -2142,14 +2142,14 @@ export function Landing() {
             {isAuthenticated ? (
               <button
                 onClick={handleLogout} {...trackProps(UiElement.SETTINGS_SIGN_OUT)}
-                className="px-4 sm:px-6 py-2 bg-accent text-white text-[10px] sm:text-xs font-bold uppercase tracking-[0.22em] sm:tracking-[0.3em] hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
+                className="px-2.5 sm:px-6 py-2 bg-accent text-white text-[10px] sm:text-xs font-bold uppercase tracking-[0.12em] sm:tracking-[0.3em] hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
               >
                 Logout
               </button>
             ) : (
               <button
                 onClick={goRedeemInvite} {...trackProps(UiElement.LANDING_GET_STARTED)}
-                className="px-4 sm:px-6 py-2 bg-accent text-white text-[10px] sm:text-xs font-bold uppercase tracking-[0.22em] sm:tracking-[0.3em] hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
+                className="px-2.5 sm:px-6 py-2 bg-accent text-white text-[10px] sm:text-xs font-bold uppercase tracking-[0.12em] sm:tracking-[0.3em] hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
               >
                 <span className="sm:hidden">Sign up</span>
                 <span className="hidden sm:inline">Redeem Invite</span>
@@ -2160,7 +2160,7 @@ export function Landing() {
       </nav>
 
       {/* Hero Section */}
-      <section {...hideMrOneHook} className="min-h-[calc(100lvh-72px)] flex flex-col items-center justify-start md:justify-center px-6 mt-[72px] pt-0 pb-[calc(100lvh-100svh)] relative bg-black overflow-hidden z-40">
+      <section {...hideMrOneHook} className="min-h-[calc(100lvh-64px)] sm:min-h-[calc(100lvh-72px)] flex flex-col items-center justify-start md:justify-center [@media(min-width:640px)_and_(max-height:500px)]:justify-center px-4 sm:px-6 mt-[64px] sm:mt-[72px] pt-0 pb-[calc(100lvh-100svh)] [@media(min-width:640px)_and_(max-height:500px)]:py-6 relative bg-black overflow-hidden z-40">
         {/* Mobile: a full-width video rectangle pinned to the top (sides preserved) that fades
             into black. Desktop (md+): full-cover background as before. */}
         <video
@@ -2172,14 +2172,14 @@ export function Landing() {
           preload="metadata"
           poster={heroVideoPoster}
           crossOrigin="anonymous"
-          className="absolute inset-x-0 top-0 z-0 h-[44vh] w-full object-cover object-top md:inset-0 md:h-full md:translate-x-[22%] md:[mask-image:linear-gradient(to_right,transparent_0%,black_22%)] md:[-webkit-mask-image:linear-gradient(to_right,transparent_0%,black_22%)]"
+          className="absolute inset-x-0 top-0 z-0 h-[44dvh] w-full object-cover object-top md:inset-0 md:h-full [@media(min-width:640px)_and_(max-height:500px)]:inset-0 [@media(min-width:640px)_and_(max-height:500px)]:h-full md:translate-x-[22%] md:[mask-image:linear-gradient(to_right,transparent_0%,black_22%)] md:[-webkit-mask-image:linear-gradient(to_right,transparent_0%,black_22%)]"
         >
           <source src={heroVideoSource} type="video/mp4" />
         </video>
 
         {/* Mobile: fade the bottom of the video rectangle into solid black so the text below sits
             on pure black for maximum legibility. */}
-        <div className="absolute inset-x-0 top-0 z-[1] h-[44vh] bg-gradient-to-b from-black/25 via-black/5 to-black md:hidden" />
+        <div className="absolute inset-x-0 top-0 z-[1] h-[44dvh] bg-gradient-to-b from-black/25 via-black/5 to-black md:hidden [@media(min-width:640px)_and_(max-height:500px)]:inset-0 [@media(min-width:640px)_and_(max-height:500px)]:h-full" />
 
         {/* Desktop/landscape: the video is nudged right (right edge cropped); fade from black on the
             LEFT into the video so the left-sitting hero text stays legible. */}
@@ -2211,7 +2211,7 @@ export function Landing() {
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.8 }}
-          className="text-center max-w-4xl relative w-full z-10 mt-[40vh] md:mt-0 md:max-w-2xl lg:max-w-[52rem] md:self-start md:ml-[6%] lg:ml-[9%]"
+          className="text-center max-w-4xl relative w-full z-10 mt-[40dvh] md:mt-0 [@media(min-width:640px)_and_(max-height:500px)]:mt-0 md:max-w-2xl lg:max-w-[52rem] md:self-start md:ml-[6%] lg:ml-[9%]"
         >
           <div className="mb-8 text-white/75">
             <Kicker className="text-white/75">
@@ -2408,7 +2408,7 @@ export function Landing() {
       </section>
 
       {/* Philosophy Section */}
-      <section id="philosophy" className="pt-28 pb-24 lg:pb-32 px-6 bg-white relative">
+      <section id="philosophy" className="pt-20 sm:pt-28 pb-20 sm:pb-24 lg:pb-32 px-4 sm:px-6 bg-white relative scroll-mt-24">
         <div className="max-w-6xl mx-auto relative z-10">
           {/* Header */}
           <motion.div
@@ -2588,7 +2588,7 @@ export function Landing() {
       {/* A soft brushed-silver ground (the header pill's chrome tone) rising on a curved edge, so How it
           works reads as a new chapter instead of a continuation of Philosophy's white page. The curve
           echoes the other chapter edges (the stories' convex bottom, Mr.OneHook's arched top). */}
-      <section id="features" className="pt-20 pb-0 px-6 bg-[#EEF0F3] relative">
+      <section id="features" className="pt-20 pb-0 px-4 sm:px-6 bg-[#EEF0F3] relative scroll-mt-24">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 top-0 h-12 -translate-y-full bg-[#EEF0F3] sm:h-16 lg:h-20"
@@ -3015,7 +3015,7 @@ export function Landing() {
       <section
         id="get-app"
         ref={getAppRef}
-        className="py-24 px-6 bg-accent text-white relative overflow-hidden"
+        className="py-16 sm:py-24 px-4 sm:px-6 bg-accent text-white relative overflow-hidden scroll-mt-24"
       >
         <div className="absolute -top-24 -right-24 w-72 h-72 rounded-full bg-white/5 blur-3xl" />
         <div className="absolute -bottom-24 -left-24 w-72 h-72 rounded-full bg-white/5 blur-3xl" />

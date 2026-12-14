@@ -76,6 +76,7 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({ isVisible = true }
   const [hasError, setHasError] = useState(false);
   const [isOverDark, setIsOverDark] = useState(false);
   const [isInPageMascotVisible, setIsInPageMascotVisible] = useState(false);
+  const [isStickyCtaVisible, setIsStickyCtaVisible] = useState(false);
 
   const chatEndRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -161,6 +162,19 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({ isVisible = true }
       }
     }
   }, [isFullScreen]);
+
+  useEffect(() => {
+    const syncSticky = () => {
+      setIsStickyCtaVisible(!!document.getElementById('sticky-cta'));
+    };
+    const handleStickyToggle = (e: Event) => {
+      const detail = (e as CustomEvent<boolean>).detail;
+      setIsStickyCtaVisible(Boolean(detail));
+    };
+    syncSticky();
+    window.addEventListener('stickyCtaToggle', handleStickyToggle);
+    return () => window.removeEventListener('stickyCtaToggle', handleStickyToggle);
+  }, []);
 
   useEffect(() => {
     const handleScroll = () => {
@@ -250,6 +264,7 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({ isVisible = true }
   return (
     <div
       ref={containerRef}
+      style={!isOpen && isStickyCtaVisible ? { bottom: 'calc(5rem + env(safe-area-inset-bottom))' } : undefined}
       className={`chatbot-widget-container ${isOpen ? 'open' : 'closed'} ${isHovered ? 'hovered' : ''} ${isFullScreen ? 'fullscreen' : ''} transition-all duration-500 ${shown ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10 pointer-events-none'}`}
       aria-hidden={shown ? undefined : true}
       onMouseEnter={() => setIsHovered(true)}
@@ -257,13 +272,13 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({ isVisible = true }
     >
       {!isOpen && (
         <div className="chatbot-trigger" onClick={() => setIsOpen(true)} {...trackProps(UiElement.LANDING_CHATBOT_WIDGET, { value: 'open' })}>
-          <div className="interactive-text bg-white text-black text-xs font-bold px-3 py-1 rounded-full shadow-lg absolute -top-4 left-1/2 whitespace-nowrap animate-float-thought pointer-events-none z-10">
+          <div className="interactive-text bg-white text-black text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-1 rounded-full shadow-lg absolute -top-4 right-0 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 whitespace-nowrap animate-float-thought pointer-events-none z-10">
             {isInPageMascotVisible ? 'Say hi to Mr.OneHook' : 'Talk to Mr.OneHook!'}
           </div>
           <div
             className={`transition-all duration-300 ${isOverDark ? 'drop-shadow-[0_15px_15px_rgba(255,255,255,0.4)]' : 'drop-shadow-2xl'}`}
           >
-            <Mascot mood={mood} lookingUpLeft={isInPageMascotVisible} className="w-24 h-24" />
+            <Mascot mood={mood} lookingUpLeft={isInPageMascotVisible} className="w-20 h-20 sm:w-24 sm:h-24" />
           </div>
         </div>
       )}
@@ -271,27 +286,27 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({ isVisible = true }
       {isOpen && (
         <div className="chatbot-window bg-white/95 backdrop-blur-md shadow-2xl rounded-2xl overflow-hidden flex flex-row w-full h-full">
           {/* Chat Side */}
-          <div className={`flex flex-col ${isFullScreen ? 'w-full' : 'w-[350px]'}`}>
-            <div className="bg-pink-600 text-white p-3 flex justify-between items-center">
-              <div className="flex items-center gap-2">
-                <div className="relative">
+          <div className="flex flex-col w-full min-w-0">
+            <div className="bg-pink-600 text-white p-3 flex justify-between items-center gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="relative shrink-0">
                   <Mascot mood={mood} className="w-8 h-8" />
                   <div
                     className={`absolute -bottom-1 -right-1 w-3 h-3 rounded-full border-2 border-pink-600 ${hasError ? 'bg-orange-500' : 'bg-green-500'}`}
                   ></div>
                 </div>
-                <span className="font-bold">Mr. OneHook</span>
+                <span className="font-bold text-sm sm:text-base truncate">Mr. OneHook</span>
                 <a
                   href="https://onehook.club/app"
                   target="_blank"
                   rel="noreferrer"
                   {...trackProps(UiElement.LANDING_OPEN_IN_APP)}
-                  className="ml-2 px-2 py-1 bg-white text-pink-600 text-[10px] font-bold rounded-md hover:bg-pink-50 transition-colors uppercase tracking-wider"
+                  className="ml-1 sm:ml-2 px-1.5 sm:px-2 py-0.5 sm:py-1 bg-white text-pink-600 text-[9px] sm:text-[10px] font-bold rounded-md hover:bg-pink-50 transition-colors uppercase tracking-wider shrink-0 whitespace-nowrap"
                 >
                   Download App
                 </a>
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2 sm:gap-3 shrink-0">
                 <button
                   onClick={() => setIsFullScreen(!isFullScreen)}
                   {...trackProps(UiElement.LANDING_CHATBOT_WIDGET, { value: 'fullscreen' })}
@@ -372,7 +387,7 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({ isVisible = true }
               <div className="p-3 border-t bg-gray-50 flex gap-2">
                 <input
                   type="text"
-                  className="flex-1 border rounded-full px-3 py-1 text-[16px] md:text-sm outline-none focus:border-pink-400"
+                  className="flex-1 min-w-0 border rounded-full px-3 py-1 text-[16px] md:text-sm outline-none focus:border-pink-400"
                   placeholder="Say something…"
                   value={input}
                   onChange={(e) => setInput(e.target.value)}

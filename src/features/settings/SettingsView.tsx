@@ -130,13 +130,13 @@ export function SettingsView({
                 aria-controls={`settings-panel-${tab.id}`}
                 onClick={() => setActiveSection(tab.id)}
                 data-track-exempt="disabled: local client settings section selector tab (no web catalog element)"
-                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                className={`flex items-center justify-center gap-1.5 sm:gap-2 py-2.5 px-1.5 sm:px-3 rounded-xl text-[11px] sm:text-sm font-semibold transition-all cursor-pointer min-w-0 ${
                   selected
                     ? 'bg-accent text-bg shadow-sm'
                     : 'text-text-secondary hover:text-text hover:bg-surface-hover'
                 }`}
               >
-                <Icon className={ICON_SECTION.section.actionIcon} aria-hidden="true" />
+                <Icon className={`${ICON_SECTION.section.actionIcon} shrink-0`} aria-hidden="true" />
                 <span className="truncate">{tab.label}</span>
               </button>
             );
@@ -167,10 +167,10 @@ export function SettingsView({
             onOpenMatchingProfile={onOpenMatchingProfile}
           />
           <InviteFriendCard userId={user.id} inviterName={user.displayName || user.name || ''} />
-          <div className="bg-surface-card border border-border rounded-2xl p-6 flex items-center justify-between gap-4">
-            <div className="flex items-start gap-3">
+          <div className="bg-surface-card border border-border rounded-2xl p-4 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-start gap-3 min-w-0 flex-1">
               <HelpCircle className={`${ICON_SECTION.section.rowIcon} text-accent mt-0.5 shrink-0`} aria-hidden="true" />
-              <div>
+              <div className="min-w-0">
                 <div className="text-sm font-medium text-text">How OneHook works</div>
                 <p className="text-xs text-text-secondary mt-0.5">
                   Revisit the walkthrough on one connection at a time, encryption, and requests.
@@ -212,15 +212,15 @@ export function SettingsView({
           description="Membership, sign-in methods, security, devices, and verification."
         >
         {/* Membership */}
-        <div className="bg-surface-card border border-border p-6 rounded-2xl space-y-4">
-          <div className="flex items-center justify-between gap-4">
-            <div className="space-y-1">
+        <div className="bg-surface-card border border-border p-4 sm:p-6 rounded-2xl space-y-4">
+          <div className="flex items-start justify-between gap-4">
+            <div className="space-y-1 min-w-0">
               <h3 className="text-base font-bold text-text">Membership</h3>
               <p className="text-xs text-text-secondary">
                 Your current plan determines connections, read receipts, and more.
               </p>
             </div>
-            <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-surface border border-border text-text-secondary">
+            <span className="shrink-0 text-xs font-semibold px-2.5 py-1 rounded-full bg-surface border border-border text-text-secondary">
               {tierLabel}
             </span>
           </div>
@@ -229,7 +229,7 @@ export function SettingsView({
               onClick={onUpgrade}
               disabled={upgrading}
               {...trackProps(UiElement.PROFILE_UPGRADE_OPEN)}
-              className="w-full py-4 bg-accent text-bg text-[11px] font-black uppercase tracking-[0.4em] hover:scale-[1.01] transition-all disabled:opacity-40 rounded-xl"
+              className="w-full py-4 bg-accent text-bg text-[11px] font-black uppercase tracking-[0.2em] sm:tracking-[0.4em] hover:scale-[1.01] transition-all disabled:opacity-40 rounded-xl"
             >
               {upgrading ? 'Upgrading…' : `Upgrade to ${MOST_POPULAR_TIER.displayName}`}
             </button>
@@ -257,10 +257,10 @@ export function SettingsView({
         )}
 
         {/* Safety & Blocked Accounts */}
-        <div className="bg-surface-card border border-border p-6 rounded-2xl flex items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <ShieldBan className={`${ICON_SECTION.section.rowIcon} text-text-secondary mt-0.5`} />
-            <div>
+        <div className="bg-surface-card border border-border p-4 sm:p-6 rounded-2xl flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-start gap-3 min-w-0 flex-1">
+            <ShieldBan className={`${ICON_SECTION.section.rowIcon} text-text-secondary mt-0.5 shrink-0`} />
+            <div className="min-w-0">
               <div className="text-sm font-medium text-text">Blocked accounts</div>
               <p className="text-xs text-text-secondary mt-0.5">
                 Review people you&rsquo;ve blocked and unblock them if you change your mind.
@@ -338,10 +338,10 @@ function SettingsSection({
   return (
     <section id={panelId} role="tabpanel" aria-labelledby={labelledBy} className="space-y-4">
       <div className="flex items-center gap-3 px-1">
-        <span className="w-8 h-8 rounded-xl bg-surface border border-border flex items-center justify-center text-accent">
+        <span className="w-8 h-8 rounded-xl bg-surface border border-border flex items-center justify-center text-accent shrink-0">
           {icon}
         </span>
-        <div>
+        <div className="min-w-0">
           <h2 className="text-[11px] uppercase tracking-[0.3em] font-black text-accent">{title}</h2>
           {description && <p className="mt-0.5 text-xs text-text-secondary">{description}</p>}
         </div>

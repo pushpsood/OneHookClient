@@ -128,12 +128,14 @@ export function SiteHeader({
         )}
 
         {mobile ? (
-          <div ref={actionsRef} className="flex shrink-0 items-center gap-3">
+          <div ref={actionsRef} className="flex shrink-0 items-center gap-2 sm:gap-3">
             {/* Mobile menu: Open-in-app (store when live, else the homepage get-app section) */}
             <GetAppLink
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-accent text-white text-[10px] font-black uppercase tracking-[0.2em] rounded-full hover:opacity-90 transition-opacity"
+              className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 bg-accent text-white text-[10px] font-black uppercase tracking-[0.2em] rounded-full hover:opacity-90 transition-opacity whitespace-nowrap"
             >
-              <Smartphone className={ICON_SECTION.header.pillIcon} /> <span className="max-[359px]:hidden">Open in app</span><span className="hidden max-[359px]:inline">App</span>
+              <Smartphone className={ICON_SECTION.header.pillIcon} />{' '}
+              <span className={pageTitle && compact ? 'max-[430px]:hidden' : 'max-[359px]:hidden'}>Open in app</span>
+              <span className={pageTitle && compact ? 'hidden max-[430px]:inline' : 'hidden max-[359px]:inline'}>App</span>
             </GetAppLink>
             {/* once the name has collapsed to the logo, also offer a plain way back home */}
             {compact && (

@@ -41,7 +41,7 @@ export function ProfilePreviewModal({
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
           {/* Backdrop */}
           <motion.div
             initial={{ opacity: 0 }}
@@ -59,16 +59,16 @@ export function ProfilePreviewModal({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 16 }}
             transition={{ type: 'spring', duration: 0.35, bounce: 0.05 }}
-            className="relative w-full max-w-[460px] max-h-[92vh] z-10 flex flex-col bg-surface-card text-text border border-border shadow-2xl overflow-hidden"
+            className="relative w-full max-w-[460px] max-h-[92dvh] z-10 flex flex-col bg-surface-card text-text border border-border shadow-2xl overflow-hidden"
           >
             {/* Sleek integrated header */}
-            <div className="bg-accent text-bg px-5 py-3 flex items-center justify-between shrink-0 select-none">
-              <div className="flex items-center gap-2">
-                <Eye className={`${ICON_SECTION.modalHeader.icon} text-green-400`} />
-                <span className="text-[10px] uppercase font-black tracking-[0.25em]">
+            <div className="bg-accent text-bg px-4 sm:px-5 py-3 flex items-center justify-between gap-2 shrink-0 select-none">
+              <div className="flex items-center gap-2 min-w-0">
+                <Eye className={`${ICON_SECTION.modalHeader.icon} text-green-400 shrink-0`} />
+                <span className="text-[10px] uppercase font-black tracking-[0.2em] sm:tracking-[0.25em] truncate">
                   Discovery Feed Preview
                 </span>
-                <span className="text-[8px] font-mono px-1.5 py-0.5 bg-bg/20 rounded text-bg tracking-normal">
+                <span className="text-[8px] font-mono px-1.5 py-0.5 bg-bg/20 rounded text-bg tracking-normal shrink-0">
                   Live
                 </span>
               </div>

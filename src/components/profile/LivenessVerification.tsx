@@ -220,11 +220,11 @@ export function LivenessVerification({
     !effectiveVerified && (status === 'NONE' || status === null || failed) && phase === 'idle';
 
   return (
-    <div className="border border-border p-8 space-y-5 bg-surface-card text-text">
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <ShieldCheck className={`${ICON_SECTION.section.headingIcon} text-accent`} />
-          <div>
+    <div className="border border-border p-5 sm:p-8 space-y-5 bg-surface-card text-text">
+      <div className="flex flex-wrap items-start justify-between gap-3 sm:gap-4">
+        <div className="flex items-start sm:items-center gap-3 min-w-0">
+          <ShieldCheck className={`${ICON_SECTION.section.headingIcon} text-accent shrink-0`} />
+          <div className="min-w-0">
             <div className="text-[10px] uppercase tracking-[0.3em] font-black text-accent">
               Identity Verification
             </div>
@@ -263,7 +263,7 @@ export function LivenessVerification({
       {underReview && phase !== 'streaming' && phase !== 'preparing' && phase !== 'submitting' && (
         <div className="text-center py-6 space-y-4">
           <Clock className="w-10 h-10 text-accent mx-auto" />
-          <p className="text-2xl font-serif italic">Verification under review</p>
+          <p className="text-xl sm:text-2xl font-serif italic">Verification under review</p>
           <p className="text-sm opacity-60 leading-relaxed max-w-sm mx-auto">
             Thanks! We&rsquo;re reviewing your scan — this can take a little while. Your result will
             appear here automatically; you don&rsquo;t need to do anything.
@@ -287,7 +287,7 @@ export function LivenessVerification({
         <button
           onClick={start}
           {...trackProps(UiElement.LIVENESS_BEGIN)}
-          className="w-full py-4 bg-accent text-bg text-[10px] uppercase tracking-[0.3em] font-black hover:opacity-90 transition-opacity inline-flex items-center justify-center gap-2"
+          className="w-full py-3.5 sm:py-4 px-4 bg-accent text-bg text-[10px] uppercase tracking-[0.2em] sm:tracking-[0.3em] font-black hover:opacity-90 transition-opacity inline-flex items-center justify-center gap-2"
         >
           <Camera className="w-4 h-4" /> {failed ? 'Try again' : 'Verify with a selfie'}
         </button>

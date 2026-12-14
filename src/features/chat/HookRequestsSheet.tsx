@@ -284,22 +284,22 @@ export function HookRequestsSheet({
               role="dialog"
               aria-modal="true"
               aria-labelledby="hook-requests-title"
-              className="w-full max-w-md bg-surface-card text-text border border-border shadow-2xl max-h-[80vh] flex flex-col rounded-2xl overflow-hidden"
+              className="w-full max-w-md bg-surface-card text-text border border-border shadow-2xl max-h-[85dvh] flex flex-col rounded-2xl overflow-hidden"
               onClick={(e) => e.stopPropagation()}
               data-track-exempt="backdrop: modal container; stops backdrop dismissal, not an interactive control."
             >
-              <div className="px-5 py-4 border-b border-border flex items-center justify-between shrink-0 gap-2">
-                <h2 id="hook-requests-title" className="text-lg font-bold">
+              <div className="px-4 sm:px-5 py-4 border-b border-border flex items-center justify-between shrink-0 gap-2">
+                <h2 id="hook-requests-title" className="text-lg font-bold min-w-0 truncate">
                   Requests
                 </h2>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 min-w-0">
                   <select
                     value={sort}
                     onChange={(e) => setSort(e.target.value as RequestSort)}
                     aria-label="Sort requests"
                     // TODO(telemetry-parity): add hook_requests.sort_select when backend parity enables it.
                     data-track-exempt="disabled: pending telemetry web parity enablement for hook_requests.sort_select"
-                    className="px-2 py-1 rounded-lg border border-border bg-surface text-xs text-text"
+                    className="min-w-0 max-w-[8.5rem] sm:max-w-none px-2 py-1 rounded-lg border border-border bg-surface text-xs text-text"
                   >
                     {SORT_LABELS.map((s) => (
                       <option key={s.value} value={s.value}>

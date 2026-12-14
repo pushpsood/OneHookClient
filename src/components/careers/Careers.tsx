@@ -276,19 +276,19 @@ export function Careers() {
       <SiteHeader pageTitle="Careers" onApply={scrollToForm} />
 
       {/* Hero */}
-      <section className="relative overflow-hidden py-24 px-6 bg-gradient-to-b from-bg to-white">
+      <section className="relative overflow-hidden py-16 sm:py-24 px-4 sm:px-6 bg-gradient-to-b from-bg to-white">
         <motion.div
           initial={{ opacity: 0, y: 24 }}
           animate={{ opacity: 1, y: 0 }}
           className="max-w-4xl mx-auto text-center"
         >
-          <div className="inline-flex items-center gap-2 px-4 py-1.5 mb-8 border border-border rounded-full text-[10px] font-black uppercase tracking-[0.3em] opacity-60">
+          <div className="inline-flex items-center gap-2 px-4 py-1.5 mb-8 border border-border rounded-full text-[10px] font-black uppercase tracking-[0.25em] sm:tracking-[0.3em] opacity-60">
             <Sparkles className="w-3.5 h-3.5 text-accent" /> We&rsquo;re hiring
           </div>
-          <h1 className="text-5xl md:text-7xl font-serif italic tracking-tight mb-6">
+          <h1 className="text-4xl sm:text-5xl md:text-7xl font-serif italic tracking-tight mb-6">
             Build the anti-swipe.
           </h1>
-          <p className="text-xl opacity-60 italic max-w-2xl mx-auto">
+          <p className="text-lg sm:text-xl opacity-60 italic max-w-2xl mx-auto">
             We&rsquo;re a small team betting that one real connection beats a thousand maybes. Help us
             build a dating platform with intention, privacy, and taste.
           </p>
@@ -305,8 +305,8 @@ export function Careers() {
       </section>
 
       {/* Perks */}
-      <section className="py-12 px-6">
-        <div className="max-w-6xl mx-auto grid grid-cols-2 md:grid-cols-4 gap-6">
+      <section className="py-12 px-4 sm:px-6">
+        <div className="max-w-6xl mx-auto grid grid-cols-1 min-[420px]:grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6">
           {PERKS.map((perk, idx) => (
             <motion.div
               key={perk.title}
@@ -314,7 +314,7 @@ export function Careers() {
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
               transition={{ delay: idx * 0.08 }}
-              className="p-6 border border-border rounded-lg text-center hover:shadow-lg transition-shadow"
+              className="p-5 sm:p-6 border border-border rounded-lg text-center hover:shadow-lg transition-shadow"
             >
               <perk.icon className="w-6 h-6 text-accent mx-auto mb-3" />
               <h3 className="text-sm font-bold uppercase tracking-widest mb-1">{perk.title}</h3>
@@ -325,16 +325,16 @@ export function Careers() {
       </section>
 
       {/* Open roles */}
-      <section className="py-20 px-6">
+      <section className="py-14 sm:py-20 px-4 sm:px-6">
         <div className="max-w-6xl mx-auto">
-          <div className="text-center mb-16">
-            <h2 className="text-4xl md:text-5xl font-serif italic tracking-tight mb-4">
+          <div className="text-center mb-12 sm:mb-16">
+            <h2 className="text-3xl sm:text-4xl md:text-5xl font-serif italic tracking-tight mb-4">
               Open Roles
             </h2>
             <p className="opacity-60 italic">Ten ways to shape what comes next.</p>
           </div>
 
-          <div className="grid md:grid-cols-2 gap-8">
+          <div className="grid md:grid-cols-2 gap-6 sm:gap-8">
             {ROLES.map((role, idx) => (
               <motion.div
                 key={role.id}
@@ -342,9 +342,9 @@ export function Careers() {
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
                 transition={{ delay: idx * 0.1 }}
-                className="group relative flex flex-col p-8 border border-border rounded-xl hover:border-accent hover:shadow-xl transition-all"
+                className="group relative flex flex-col p-6 sm:p-8 border border-border rounded-xl hover:border-accent hover:shadow-xl transition-all"
               >
-                <div className="flex items-start justify-between mb-6">
+                <div className="flex flex-wrap items-start justify-between gap-3 mb-6">
                   <div className="w-14 h-14 rounded-full bg-accent/5 border border-border flex items-center justify-center group-hover:bg-accent group-hover:text-white transition-colors">
                     <role.icon className="w-6 h-6" />
                   </div>
@@ -382,10 +382,10 @@ export function Careers() {
       </section>
 
       {/* Application form */}
-      <section id="apply" className="py-24 px-6 bg-gradient-to-b from-white to-bg">
+      <section id="apply" className="py-16 sm:py-24 px-4 sm:px-6 bg-gradient-to-b from-white to-bg scroll-mt-24">
         <div className="max-w-3xl mx-auto">
-          <div className="text-center mb-12">
-            <h2 className="text-4xl md:text-5xl font-serif italic tracking-tight mb-4">
+          <div className="text-center mb-10 sm:mb-12">
+            <h2 className="text-3xl sm:text-4xl md:text-5xl font-serif italic tracking-tight mb-4">
               Apply
             </h2>
             <p className="opacity-60 italic">
@@ -398,7 +398,7 @@ export function Careers() {
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true }}
             onSubmit={handleSubmit}
-            className="bg-white p-8 md:p-12 rounded-xl border border-border shadow-sm"
+            className="bg-white p-5 sm:p-8 md:p-12 rounded-xl border border-border shadow-sm"
           >
             {submitted && (
               <motion.div

@@ -201,7 +201,7 @@ export function AttachmentBubble({
         />
       )}
 
-      {envelope.caption && <p className="text-sm leading-relaxed">{envelope.caption}</p>}
+      {envelope.caption && <p className="text-sm leading-relaxed break-words [overflow-wrap:anywhere]">{envelope.caption}</p>}
 
       {blurByDefault && revealed && !canSaveMedia && (
         <span className="block text-[10px] opacity-60">Saving disabled by sender</span>
@@ -287,7 +287,7 @@ function LoadError({ message, onRetry }: { message?: string; onRetry: () => void
   return (
     <div className="flex items-center gap-2 text-xs text-red-500">
       <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-      <span className="flex-1">{message || 'This attachment could not be opened.'}</span>
+      <span className="flex-1 min-w-0 break-words">{message || 'This attachment could not be opened.'}</span>
       <button type="button" onClick={onRetry} {...trackProps(UiElement.CHAT_ATTACHMENT_RETRY, { value: 'download' })} className="underline font-black hover:opacity-70">
         Retry
       </button>
@@ -343,7 +343,7 @@ function ImageAttachment({
   if (status === 'error') return <LoadError message={error} onRetry={onRetryLoad} />;
   if (!url) {
     return thumb ? (
-      <img src={thumb} alt={label} className="max-w-[16rem] rounded blur-sm" />
+      <img src={thumb} alt={label} className="w-full max-w-[16rem] rounded blur-sm" />
     ) : (
       <DownloadProgress progress={progress} label={`Loading image ${label}`} />
     );
@@ -381,7 +381,7 @@ function ChatImageFullscreen({ url, label }: { url: string; label: string }) {
         {...trackProps(UiElement.CHAT_MEDIA_OPEN)}
         className="block cursor-zoom-in focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent rounded"
       >
-        <img src={url} alt={label} className="max-w-[16rem] max-h-80 rounded object-contain" />
+        <img src={url} alt={label} className="w-full max-w-[16rem] max-h-80 rounded object-contain" />
       </button>
       {lightbox}
     </>
@@ -424,7 +424,7 @@ function VideoAttachment({
         controlsList={canSaveMedia ? undefined : 'nodownload'}
         preload="metadata"
         aria-label={label}
-        className="max-w-[18rem] max-h-80 rounded"
+        className="w-full max-w-[18rem] max-h-80 rounded"
       />
       {canSaveMedia && (
         <a
@@ -449,7 +449,7 @@ function RevealCover({ envelope, onReveal }: { envelope: AttachmentEnvelope; onR
       type="button"
       onClick={onReveal}
       {...trackProps(UiElement.CHAT_SENSITIVE_REVEAL_CONFIRM)}
-      className="relative block w-64 h-40 rounded overflow-hidden group"
+      className="relative block w-full max-w-[16rem] h-40 rounded overflow-hidden group"
       aria-label={`Hidden ${envelope.kind}. ${envelope.caption ? `${envelope.caption}. ` : ''}Click to reveal.`}
     >
       {thumb ? (
@@ -522,7 +522,7 @@ function AudioAttachment({
   }
 
   return (
-    <div className="flex items-center gap-2.5 min-w-[14rem]">
+    <div className="flex items-center gap-2.5 w-full min-w-[min(14rem,100%)]">
       {url && (
         <audio
           ref={audioRef}
@@ -635,7 +635,7 @@ function FileAttachment({
   }, [pendingClick, url]);
 
   return (
-    <div className="flex items-center gap-3 min-w-[14rem]">
+    <div className="flex items-center gap-3 w-full min-w-[min(14rem,100%)]">
       <FileText className="w-8 h-8 shrink-0 opacity-70" aria-hidden="true" />
       <div className="min-w-0 flex-1">
         <p className="text-xs truncate" title={envelope.name}>

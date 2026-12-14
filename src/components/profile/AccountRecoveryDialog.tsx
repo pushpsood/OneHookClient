@@ -89,7 +89,7 @@ export function AccountRecoveryDialog({
 
   return (
     <div
-      className="fixed inset-0 z-[80] bg-black/50 backdrop-blur-sm flex items-center justify-center p-6"
+      className="fixed inset-0 z-[80] bg-black/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
       onClick={onClose}
       data-track-exempt="backdrop: click-away that closes account recovery; the Close control (profile.recovery_open dismiss) is tracked."
     >
@@ -97,12 +97,12 @@ export function AccountRecoveryDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="account-recovery-title"
-        className="max-w-2xl w-full max-h-[90vh] overflow-y-auto bg-surface-card text-text border border-border shadow-2xl rounded-2xl"
+        className="max-w-2xl w-full max-h-[90dvh] overflow-y-auto bg-surface-card text-text border border-border shadow-2xl rounded-2xl"
         onClick={(e) => e.stopPropagation()}
         data-track-exempt="backdrop: modal container; stops backdrop dismissal, not an interactive control."
       >
-        <div className="flex items-start justify-between gap-4 p-6 border-b border-border">
-          <div className="space-y-1">
+        <div className="flex items-start justify-between gap-4 p-4 sm:p-6 border-b border-border">
+          <div className="space-y-1 min-w-0">
             <h2 id="account-recovery-title" className="text-lg font-bold">
               Account recovery
             </h2>
@@ -116,13 +116,13 @@ export function AccountRecoveryDialog({
             onClick={onClose}
             aria-label="Close"
             {...trackProps(UiElement.PROFILE_RECOVERY_OPEN, { action: 'dismiss' })}
-            className={ICON_SECTION.modalHeader.button}
+            className={`${ICON_SECTION.modalHeader.button} shrink-0`}
           >
             <X className={ICON_SECTION.modalHeader.icon} />
           </button>
         </div>
 
-        <div className="p-6 space-y-6">
+        <div className="p-4 sm:p-6 space-y-6">
           <p
             className={`text-sm flex items-center gap-2 ${finished ? 'text-green-600' : ''}`}
             role="status"

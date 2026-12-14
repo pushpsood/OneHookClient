@@ -59,19 +59,19 @@ export function Contact() {
           animate={{ opacity: 1, y: 0 }}
           className="max-w-4xl mx-auto text-center"
         >
-          <h1 className="text-5xl md:text-6xl font-serif italic tracking-tight mb-6">
+          <h1 className="text-4xl sm:text-5xl md:text-6xl font-serif italic tracking-tight mb-6">
             Get in Touch
           </h1>
-          <p className="text-xl opacity-60 italic">
+          <p className="text-lg sm:text-xl opacity-60 italic">
             Have questions? We'd love to hear from you. Get in touch with our team.
           </p>
         </motion.div>
       </section>
 
       {/* Contact Methods */}
-      <section className="py-24 px-6">
+      <section className="py-14 sm:py-24 px-4 sm:px-6">
         <div className="max-w-6xl mx-auto">
-          <div className="grid md:grid-cols-3 gap-12 mb-24">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8 lg:gap-12 mb-16 sm:mb-24">
             {[
               {
                 icon: Mail,
@@ -98,14 +98,14 @@ export function Contact() {
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
                 transition={{ delay: idx * 0.1 }}
-                className="text-center p-8 border border-border rounded-lg hover:shadow-lg transition-shadow"
+                className="text-center p-6 sm:p-8 border border-border rounded-lg hover:shadow-lg transition-shadow min-w-0"
               >
                 <method.icon className="w-8 h-8 text-accent mx-auto mb-4" />
                 <h3 className="text-xl font-bold mb-2">{method.title}</h3>
                 <a
                   href={`mailto:${method.value}`}
                   {...trackProps(UiElement.LANDING_EMAIL_LINK, { value: mailboxValue(method.value) })}
-                  className="text-accent font-mono text-sm hover:opacity-70 transition-opacity block mb-3"
+                  className="text-accent font-mono text-sm hover:opacity-70 transition-opacity block mb-3 break-all"
                 >
                   {method.value}
                 </a>
@@ -120,9 +120,9 @@ export function Contact() {
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true }}
             onSubmit={handleSubmit}
-            className="max-w-2xl mx-auto bg-bg p-12 rounded-lg border border-border"
+            className="max-w-2xl mx-auto bg-bg p-6 sm:p-10 md:p-12 rounded-lg border border-border"
           >
-            <h2 className="text-3xl font-serif italic mb-8">Send us a Message</h2>
+            <h2 className="text-2xl sm:text-3xl font-serif italic mb-6 sm:mb-8">Send us a Message</h2>
 
             {submitted && (
               <motion.div

@@ -89,12 +89,16 @@ export function DesktopSidebar({
       onScroll={handleWheel}
     >
       <aside
-        className={`flex flex-col justify-center h-[calc(100dvh-3.5rem)] fixed top-14 left-0 bg-surface-card border-r border-border py-4 px-2.5 z-30 transition-all duration-250 ease-out select-none ${
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') setIsHovered(false);
+        }}
+        data-track-exempt="gesture: Escape key collapses the hover-expanded sidebar without triggering a navigation action"
+        className={`flex flex-col h-[calc(100dvh-3.5rem)] max-h-[calc(100dvh-3.5rem)] overflow-y-auto no-scrollbar fixed top-14 left-0 bg-surface-card border-r border-border py-4 pb-12 px-2.5 z-30 transition-all duration-250 ease-out select-none ${
           isHovered ? 'w-60 shadow-2xl' : 'w-18'
         }`}
       >
-        {/* Navigation items: Discover, Messages, Likes, Profile + Three-Line Menu (vertically centered) */}
-        <div className="flex flex-col justify-center gap-2 my-auto w-full">
+        {/* Navigation items: Discover, Messages, Likes, Profile + Log out (vertically centered when space allows) */}
+        <div className="flex flex-col justify-center gap-2 my-auto w-full shrink-0">
           <nav className="flex flex-col gap-1.5" aria-label="Main Navigation">
             {navItems.map((item, idx) => {
               const isActive = activeTab === item.id;

@@ -153,12 +153,12 @@ export function CommentComposer({
         initial={{ y: 24, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         exit={{ y: 24, opacity: 0 }}
-        className="w-full max-w-[460px] bg-white border border-border shadow-2xl"
+        className="w-full max-w-[460px] max-h-[90dvh] flex flex-col overflow-hidden bg-white border border-border shadow-2xl"
         onClick={(e) => e.stopPropagation()}
         data-track-exempt="backdrop: modal container; stops backdrop dismissal, not an interactive control."
       >
         {/* Header: what is being commented on */}
-        <div className="flex items-start justify-between gap-4 p-5 border-b border-border">
+        <div className="flex items-start justify-between gap-4 p-4 sm:p-5 border-b border-border shrink-0">
           <div className="space-y-1.5 min-w-0">
             <span className="text-[9px] font-black uppercase tracking-[0.2em] text-accent flex items-center gap-1.5">
               <Icon className="w-3.5 h-3.5" /> {meta.label}
@@ -185,7 +185,7 @@ export function CommentComposer({
         </div>
 
         {/* Composer */}
-        <div className="p-5 space-y-3">
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-3">
           <textarea
             ref={textareaRef}
             value={comment}
@@ -262,13 +262,13 @@ export function CommentComposer({
             </button>
           )}
 
-          <div className="flex gap-3 pt-1">
+          <div className="flex flex-col-reverse min-[400px]:flex-row gap-2.5 sm:gap-3 pt-1">
             <button
               type="button"
               onClick={onCancel}
               disabled={submitting}
               {...trackProps(UiElement.LIKE_COMPOSER_CANCEL)}
-              className="flex-1 py-3.5 border border-border text-[10px] font-bold uppercase tracking-[0.3em] hover:bg-bg transition-colors disabled:opacity-40 cursor-pointer"
+              className="flex-1 py-3.5 border border-border text-[10px] font-bold uppercase tracking-[0.2em] sm:tracking-[0.3em] hover:bg-bg transition-colors disabled:opacity-40 cursor-pointer"
             >
               Cancel
             </button>
@@ -277,7 +277,7 @@ export function CommentComposer({
               onClick={handleSubmit}
               disabled={!canSubmit}
               {...trackProps(UiElement.LIKE_COMPOSER_SEND)}
-              className="flex-1 py-3.5 bg-accent text-white text-[10px] font-bold uppercase tracking-[0.3em] hover:opacity-90 transition-opacity flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow"
+              className="flex-1 py-3.5 bg-accent text-white text-[10px] font-bold uppercase tracking-[0.2em] sm:tracking-[0.3em] hover:opacity-90 transition-opacity flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow"
             >
               {isRose ? <RoseIcon className={ICON_SECTION.composer.inlineActionIcon} /> : <Send className="w-3.5 h-3.5" />} {submitting ? 'Sending…' : isRose ? 'Send Rose' : 'Send Like'}
             </button>

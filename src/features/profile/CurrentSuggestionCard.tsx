@@ -56,9 +56,9 @@ export function CurrentSuggestionCard({
       <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-text-secondary">
         <Sparkles className={ICON_SECTION.section.headingIcon} /> {title}
       </div>
-      <p className="text-sm text-text italic">{suggestion.reasoning}</p>
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-[11px] text-text-secondary">
+      <p className="text-sm text-text italic break-words">{suggestion.reasoning}</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span className="text-[11px] text-text-secondary min-w-0">
           {since ? `Since ${since}. ` : ''}
           {hint}
         </span>
@@ -129,8 +129,8 @@ export function OwnSuggestionForm({ onSaved, replacing }: { onSaved: () => void;
         className="field-input w-full"
         aria-label="Short note"
       />
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-[11px] text-text-secondary">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span className="text-[11px] text-text-secondary min-w-0">
           {replacing ? 'Saving replaces your current one.' : 'People like this will appear in Discover.'}
         </span>
         <button

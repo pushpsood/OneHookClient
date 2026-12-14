@@ -297,7 +297,7 @@ export function ReportFlowDialog({
           role="dialog"
           aria-modal="true"
           aria-label={S.dialogTitle}
-          className="w-full max-w-md bg-surface-card text-text border border-border shadow-2xl max-h-[88vh] flex flex-col rounded-2xl overflow-hidden"
+          className="w-full max-w-md bg-surface-card text-text border border-border shadow-2xl max-h-[88dvh] flex flex-col rounded-2xl overflow-hidden"
           onClick={(e) => e.stopPropagation()}
           data-track-exempt="backdrop: modal container; stops backdrop dismissal, not an interactive control."
         >

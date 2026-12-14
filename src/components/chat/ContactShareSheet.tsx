@@ -240,7 +240,7 @@ export function ContactShareSheetView({
         role="dialog"
         aria-modal="true"
         aria-labelledby="contact-share-title"
-        className="w-full max-w-sm bg-surface-card text-text border border-border shadow-2xl rounded-2xl overflow-hidden max-h-[85vh] flex flex-col"
+        className="w-full max-w-sm bg-surface-card text-text border border-border shadow-2xl rounded-2xl overflow-hidden max-h-[90dvh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
         data-track-exempt="backdrop: dialog container; only stops clicks inside the sheet from closing it."
       >

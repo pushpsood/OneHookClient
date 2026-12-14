@@ -44,15 +44,15 @@ export function AppearanceCard() {
   ];
 
   return (
-    <div className="bg-surface-card border border-border p-6 rounded-2xl space-y-5 select-none transition-colors">
-      <div className="flex items-center justify-between">
-        <div className="space-y-1">
+    <div className="bg-surface-card border border-border p-4 sm:p-6 rounded-2xl space-y-5 select-none transition-colors">
+      <div className="flex flex-wrap items-start sm:items-center justify-between gap-3">
+        <div className="space-y-1 min-w-0">
           <h3 className="text-base font-bold text-text">Display & Appearance</h3>
           <p className="text-xs text-text-secondary">
             Switch between light and dark themes for the app. The main website remains in standard light mode.
           </p>
         </div>
-        <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-surface border border-border text-text-secondary capitalize">
+        <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-surface border border-border text-text-secondary capitalize shrink-0 whitespace-nowrap">
           {resolvedTheme} Mode
         </span>
       </div>

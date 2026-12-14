@@ -48,14 +48,14 @@ describe('shell by matching mode & tier (Infinity-only matching/discovery on web
     expect(defaultTabFor(mode('ON'))).toBe('DISCOVERY');
   });
 
-  it('MUST and SUPER users never get Discovery or Matching intro on web, even with matching ON (Likes remains visible)', () => {
+  it('MUST and SUPER users get Discovery as a sneak-peek tab without live discovery access (Likes remains visible)', () => {
     for (const tier of [SubscriptionTier.MUST, SubscriptionTier.SUPER]) {
       expect(hasDiscoveryAccess({ subscriptionTier: tier })).toBe(false);
-      expect(appTabsFor(mode('ON', tier))).toEqual(['LIKES', 'MATCHES', 'PROFILE', 'SETTINGS']);
-      expect(appTabsFor(mode('ON', tier))).not.toContain('DISCOVERY');
+      expect(appTabsFor(mode('ON', tier))).toEqual(['DISCOVERY', 'LIKES', 'MATCHES', 'PROFILE', 'SETTINGS']);
       expect(defaultTabFor(mode('ON', tier))).toBe('MATCHES');
-      expect(resolveTab('DISCOVERY', mode('ON', tier))).toBe('MATCHES');
-      expect(appTabsFor(mode('OFF', tier))).toEqual(['MATCHES', 'PROFILE', 'SETTINGS']);
+      expect(resolveTab('DISCOVERY', mode('ON', tier))).toBe('DISCOVERY');
+      expect(appTabsFor(mode('OFF', tier))).toEqual(['DISCOVERY', 'MATCHES', 'PROFILE', 'SETTINGS']);
+      expect(showsMatchingTab(mode('OFF', tier))).toBe(false);
     }
     expect(hasDiscoveryAccess({ subscriptionTier: SubscriptionTier.INFINITY })).toBe(true);
   });

@@ -61,9 +61,9 @@ export function TopBar({
 
   return (
     <header className="sticky top-0 z-40 w-full bg-surface-card/95 backdrop-blur-md border-b border-border shrink-0 select-none">
-      <div className="relative flex items-center justify-between h-14 px-4 sm:px-6 w-full">
+      <div className="relative flex items-center justify-between gap-1.5 sm:gap-2 h-14 px-2.5 sm:px-6 w-full">
         {/* Left side: Back button (if present) + OneHook Logo */}
-        <div className="flex items-center gap-2 min-w-0 z-10 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 z-10 shrink-0">
           {onBack ? (
             <div className="relative group/back flex items-center">
               <button
@@ -82,17 +82,25 @@ export function TopBar({
             </div>
           ) : null}
 
-          <div className="relative group/logo flex items-center">
+          <div className="relative group/logo flex items-center min-w-0">
             <div
-              className="flex items-center gap-2 cursor-pointer"
+              className="flex items-center gap-1.5 sm:gap-2 cursor-pointer min-w-0"
               onClick={() => onNavigateToDiscovery?.()}
               title="OneHook Home"
               aria-label="OneHook Home"
               {...trackProps(UiElement.NAV_HOME_LOGO)}
             >
-              <BrandWordmark className="text-xl sm:text-2xl font-bold tracking-tight text-text group-hover/logo:opacity-85 transition-opacity" text="OneHook" />
+              <BrandWordmark
+                className="text-lg sm:text-2xl font-bold tracking-tight text-text group-hover/logo:opacity-85 transition-opacity"
+                text="OneHook"
+                textClassName={centerContent ? 'hidden sm:inline' : ''}
+              />
               {paidTierName && (
-                <span className="text-[9px] px-1.5 py-0.5 bg-accent text-bg rounded-full tracking-widest font-bold leading-none uppercase">
+                <span
+                  className={`text-[9px] px-1.5 py-0.5 bg-accent text-bg rounded-full tracking-widest font-bold leading-none uppercase shrink-0 ${
+                    centerContent ? 'hidden sm:inline-flex' : 'inline-flex'
+                  }`}
+                >
                   {paidTierName}
                 </span>
               )}
@@ -103,13 +111,10 @@ export function TopBar({
           </div>
         </div>
 
-        {/* Center: Controls from the second header */}
+        {/* Center: Controls from the active view — flex-centered inline below lg so it never overlaps logo/theme controls */}
         <div
           id="topbar-center-slot"
-          // Center within the CONTENT AREA (right of the desktop nav rail), not the whole window. The
-          // rail (DesktopSidebar) is w-18 (4.5rem) and only present at md+, so shift the center point
-          // right by half the rail (2.25rem) from md up; on mobile (no rail) it stays window-centered.
-          className="absolute left-1/2 md:left-[calc(50%+2.25rem)] -translate-x-1/2 flex items-center justify-center z-10 max-w-[65%]"
+          className="relative flex-1 min-w-0 flex items-center justify-center z-10 lg:flex-none lg:absolute lg:left-[calc(50%+2.25rem)] lg:-translate-x-1/2 lg:max-w-[55%]"
         >
           {centerContent}
         </div>

@@ -296,7 +296,7 @@ function VoiceRecorderButton({
 
     return (
       <div
-        className="flex items-center gap-2 rounded-full border border-border bg-surface px-2.5 py-1"
+        className="flex flex-wrap items-center gap-1.5 sm:gap-2 max-w-full rounded-2xl sm:rounded-full border border-border bg-surface px-2.5 py-1"
         role="group"
         aria-label="Preview recorded voice note"
       >
@@ -335,7 +335,7 @@ function VoiceRecorderButton({
             <Play className={ICON_SECTION.composer.inlineActionIcon} />
           )}
         </button>
-        <div className="flex items-end gap-0.5 h-5 w-20" aria-hidden="true">
+        <div className="flex items-end gap-0.5 h-5 w-14 sm:w-20" aria-hidden="true">
           {bars.slice(0, 24).map((amp, i) => (
             <span
               key={i}

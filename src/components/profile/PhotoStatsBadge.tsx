@@ -38,7 +38,7 @@ export function PhotoStatsBadge({ stats }: { stats?: PhotoStats }) {
     `more than 100 times by ${s.viewersMoreThan100}. Only you can see this.`;
   return (
     <div
-      className="absolute bottom-2 right-2 z-10 flex items-center gap-2 px-2 py-1 rounded bg-black/70 text-white text-[10px] font-semibold shadow"
+      className="absolute bottom-2 right-2 z-10 flex items-center gap-1.5 sm:gap-2 px-1.5 sm:px-2 py-0.5 sm:py-1 rounded bg-black/70 text-white text-[10px] font-semibold shadow max-w-[calc(100%-1rem)]"
       title={detail}
       aria-label={detail}
       role="note"

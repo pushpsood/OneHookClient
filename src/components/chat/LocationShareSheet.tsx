@@ -168,11 +168,11 @@ export function LocationShareSheetView({
         role="dialog"
         aria-modal="true"
         aria-labelledby="location-share-title"
-        className="w-full max-w-sm bg-surface-card text-text border border-border shadow-2xl rounded-2xl overflow-hidden"
+        className="w-full max-w-sm max-h-[90dvh] bg-surface-card text-text border border-border shadow-2xl rounded-2xl overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
         data-track-exempt="backdrop: dialog container; only stops clicks inside the sheet from closing it."
       >
-        <div className="px-5 py-4 border-b border-border flex items-center justify-between">
+        <div className="px-5 py-4 border-b border-border flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
             {step === 'duration' && (
               <button
@@ -202,7 +202,7 @@ export function LocationShareSheetView({
           </button>
         </div>
 
-        <div className="p-5 space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
           <LocationPreview phase={phase} onRetry={onRetry} />
 
           {step === 'main' ? (

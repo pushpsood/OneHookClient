@@ -170,7 +170,7 @@ export function PendingAttachmentChips({
               onClick={() => onRemove(item.localId)}
               {...trackProps(UiElement.CHAT_MR_ONEHOOK_ATTACHMENT_REMOVE)}
               aria-label={`Remove ${item.name}`}
-              className="w-4 h-4 rounded-full flex items-center justify-center text-text/50 hover:text-text cursor-pointer"
+              className="w-6 h-6 shrink-0 rounded-full flex items-center justify-center text-text/50 hover:text-text cursor-pointer"
             >
               <X className="w-3 h-3" />
             </button>
@@ -301,7 +301,8 @@ export function AskMrOneHookConfirm({
       aria-labelledby="ask-mr-onehook-confirm-title"
       data-testid="ask-mr-onehook-confirm"
     >
-      <div className="w-full max-w-md rounded-2xl border border-accent/40 bg-surface-card p-5 space-y-3 shadow-xl">
+      <div className="w-full max-w-md max-h-[90dvh] flex flex-col overflow-hidden rounded-2xl border border-accent/40 bg-surface-card shadow-xl">
+        <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-3">
         <div className="flex items-center gap-2">
           <Sparkles className="w-4 h-4 text-accent shrink-0" aria-hidden="true" />
           <h2 id="ask-mr-onehook-confirm-title" className="text-sm font-semibold text-text">
@@ -364,12 +365,13 @@ export function AskMrOneHookConfirm({
             </li>
           ))}
         </ul>
-        <div className="flex items-center gap-3 pt-1">
+        </div>
+        <div className="flex flex-wrap items-center gap-3 px-5 py-3.5 border-t border-border/60 shrink-0">
           <button
             type="button"
             onClick={onCancel}
             {...trackProps(UiElement.CHAT_SELECT_CANCEL)}
-            className="flex-1 py-2 border border-border text-xs font-semibold rounded-xl hover:bg-surface-hover transition-colors text-text cursor-pointer"
+            className="flex-1 min-w-[7rem] py-2 border border-border text-xs font-semibold rounded-xl hover:bg-surface-hover transition-colors text-text cursor-pointer"
           >
             Don&rsquo;t share
           </button>
@@ -377,7 +379,7 @@ export function AskMrOneHookConfirm({
             type="button"
             onClick={onConfirm}
             {...trackProps(UiElement.CHAT_MR_ONEHOOK_CONTEXT_SHARE)}
-            className="flex-1 py-2 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity cursor-pointer"
+            className="flex-1 min-w-[7rem] py-2 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity cursor-pointer"
           >
             Share &amp; ask
           </button>
@@ -479,7 +481,7 @@ export function AskingAboutBar({
         onClick={onRemove}
         {...trackProps(UiElement.CHAT_MR_ONEHOOK_CONTEXT_SHARE, { action: 'dismiss' })}
         aria-label={excerpts.length === 1 ? 'Remove the shared message' : 'Remove the shared messages'}
-        className="w-5 h-5 shrink-0 rounded-full flex items-center justify-center text-text/50 hover:text-text cursor-pointer"
+        className="w-7 h-7 shrink-0 rounded-full flex items-center justify-center text-text/50 hover:text-text cursor-pointer"
       >
         <X className={ICON_SECTION.composer.inlineActionIcon} />
       </button>

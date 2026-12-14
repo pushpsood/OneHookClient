@@ -1126,21 +1126,21 @@ export function Login() {
   };
 
   return (
-    <div className="min-h-screen bg-bg flex flex-col">
+    <div className="min-h-dvh bg-bg flex flex-col">
       <Seo {...ROUTE_SEO['/login']} path="/login" />
       <SiteHeader />
-      <main className="flex-1 flex items-center justify-center p-8">
+      <main className="flex-1 flex items-center justify-center p-4 sm:p-8">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           className="w-full max-w-md"
         >
-          <div className="text-center mb-12 space-y-4">
+          <div className="text-center mb-8 sm:mb-12 space-y-4">
             {/* The first step has no visible heading by design; this names the page for screen
                 readers and search engines without changing the layout. */}
             {step === 'IDENTIFIER' && <h1 className="sr-only">Sign in to OneHook</h1>}
             {step !== 'IDENTIFIER' && (
-              <h1 className="text-4xl font-serif italic uppercase tracking-tighter">
+              <h1 className="text-3xl sm:text-4xl font-serif italic uppercase tracking-tighter">
                 {step === 'SET_PASSWORD'
                   ? 'Set a Password'
                   : codeAcceptsPassword
@@ -1171,7 +1171,7 @@ export function Login() {
                   ? handleCodeSubmit
                   : handleSetPassword
             }
-            className="space-y-6 bg-white border border-border p-10 shadow-sm"
+            className="space-y-6 bg-white border border-border p-5 sm:p-10 shadow-sm"
           >
             {signedOutNotice && step === 'IDENTIFIER' && (
               <p
@@ -1264,9 +1264,9 @@ export function Login() {
                         )}
                       </>
                     )}
-                    <div className="flex items-center gap-4">
+                    <div className="flex items-center gap-3 sm:gap-4">
                       <div className="flex-1 border-t border-border" />
-                      <span className="text-xs opacity-30 font-mono">OR SIGN IN ANOTHER WAY</span>
+                      <span className="text-[11px] sm:text-xs opacity-30 font-mono text-center">OR SIGN IN ANOTHER WAY</span>
                       <div className="flex-1 border-t border-border" />
                     </div>
                   </div>
@@ -1375,7 +1375,7 @@ export function Login() {
                   </div>
                 )}
 
-                <div className="flex items-center justify-center gap-2" role="group" aria-label="Sign in with">
+                <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2" role="group" aria-label="Sign in with">
                   {IDENTIFIER_MODES.map(({ mode, label }) => (
                     <button
                       key={mode}
@@ -1391,7 +1391,7 @@ export function Login() {
                       disabled={identifierMode === mode}
                       aria-pressed={identifierMode === mode}
                       {...trackProps(UiElement.LOGIN_IDENTIFIER_MODE, { value: mode })}
-                      className={`px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.2em] rounded border transition-opacity ${
+                      className={`px-2.5 sm:px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.15em] sm:tracking-[0.2em] rounded border transition-opacity ${
                         identifierMode === mode
                           ? 'border-accent text-accent'
                           : 'border-transparent opacity-50 hover:opacity-100'
@@ -1432,7 +1432,7 @@ export function Login() {
                     (usePassword && !password.trim())
                   }
                   {...trackProps(UiElement.LOGIN_SUBMIT, { value: usePassword ? 'password' : 'sign_in' })}
-                  className="w-full py-4 bg-accent text-white text-xs font-black uppercase tracking-[0.3em] rounded hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                  className="w-full py-3.5 sm:py-4 px-4 bg-accent text-white text-xs font-black uppercase tracking-[0.2em] sm:tracking-[0.3em] rounded hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
                   {loading ? (
                     <>
@@ -1449,7 +1449,7 @@ export function Login() {
                   onClick={handleForgotPassword}
                   disabled={loading}
                   {...trackProps(UiElement.LOGIN_FORGOT_PASSWORD)}
-                  className="w-full text-center text-[11px] font-bold uppercase tracking-[0.25em] opacity-50 hover:opacity-100 transition-opacity"
+                  className="w-full text-center text-[11px] font-bold uppercase tracking-[0.16em] sm:tracking-[0.25em] opacity-50 hover:opacity-100 transition-opacity"
                 >
                   Forgot your password, or need to set one?
                 </button>
@@ -1464,7 +1464,7 @@ export function Login() {
                   type="button"
                   onClick={() => navigate('/redeem')}
                   {...trackProps(UiElement.LOGIN_REDEEM_INVITE)}
-                  className="w-full py-3 border border-border text-xs font-bold uppercase tracking-[0.3em] rounded hover:bg-bg transition-colors"
+                  className="w-full py-3 px-4 border border-border text-xs font-bold uppercase tracking-[0.2em] sm:tracking-[0.3em] rounded hover:bg-bg transition-colors"
                 >
                   Redeem Invite Code
                 </button>
@@ -1474,17 +1474,17 @@ export function Login() {
                   onClick={handleGoogleSignIn}
                   disabled={loading}
                   {...trackProps(UiElement.LOGIN_GOOGLE)}
-                  className="w-full py-3 border border-blue-500 text-blue-500 text-xs font-bold uppercase tracking-[0.3em] rounded hover:bg-blue-50 transition-colors flex items-center justify-center gap-2"
+                  className="w-full py-3 px-4 border border-blue-500 text-blue-500 text-xs font-bold uppercase tracking-[0.2em] sm:tracking-[0.3em] rounded hover:bg-blue-50 transition-colors flex items-center justify-center gap-2"
                 >
-                  <GoogleIcon className="w-4 h-4" /> Sign in with Google
+                  <GoogleIcon className="w-4 h-4 shrink-0" /> Sign in with Google
                 </button>
 
                 {localDev ? (
                   <LocalUnavailableButton
                     feature="apple"
-                    className="w-full py-3 border border-black text-black text-xs font-bold uppercase tracking-[0.3em] rounded flex items-center justify-center gap-2"
+                    className="w-full py-3 px-4 border border-black text-black text-xs font-bold uppercase tracking-[0.2em] sm:tracking-[0.3em] rounded flex items-center justify-center gap-2"
                   >
-                    <AppleIcon className="w-4 h-4" /> Sign in with Apple
+                    <AppleIcon className="w-4 h-4 shrink-0" /> Sign in with Apple
                   </LocalUnavailableButton>
                 ) : (
                   <button
@@ -1492,18 +1492,18 @@ export function Login() {
                     onClick={handleAppleSignIn}
                     disabled={loading}
                     {...trackProps(UiElement.LOGIN_APPLE)}
-                    className="w-full py-3 border border-black text-black text-xs font-bold uppercase tracking-[0.3em] rounded hover:bg-gray-100 transition-colors flex items-center justify-center gap-2"
+                    className="w-full py-3 px-4 border border-black text-black text-xs font-bold uppercase tracking-[0.2em] sm:tracking-[0.3em] rounded hover:bg-gray-100 transition-colors flex items-center justify-center gap-2"
                   >
-                    <AppleIcon className="w-4 h-4" /> Sign in with Apple
+                    <AppleIcon className="w-4 h-4 shrink-0" /> Sign in with Apple
                   </button>
                 )}
 
                 {localDev ? (
                   <LocalUnavailableButton
                     feature="passkey"
-                    className="w-full py-3 border border-border text-text text-xs font-bold uppercase tracking-[0.3em] rounded flex items-center justify-center gap-2"
+                    className="w-full py-3 px-4 border border-border text-text text-xs font-bold uppercase tracking-[0.2em] sm:tracking-[0.3em] rounded flex items-center justify-center gap-2"
                   >
-                    <Fingerprint className="w-4 h-4 text-accent" /> Use a Passkey
+                    <Fingerprint className="w-4 h-4 text-accent shrink-0" /> Use a Passkey
                   </LocalUnavailableButton>
                 ) : (
                   <div className="space-y-1">
@@ -1515,9 +1515,9 @@ export function Login() {
                       {...trackProps(UiElement.LOGIN_PASSKEY, {
                         value: typedPasskeyIdentifier().kind === 'empty' ? 'discoverable' : 'identifier',
                       })}
-                      className="w-full py-3 border border-border text-text text-xs font-bold uppercase tracking-[0.3em] rounded hover:bg-surface-hover transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                      className="w-full py-3 px-4 border border-border text-text text-xs font-bold uppercase tracking-[0.2em] sm:tracking-[0.3em] rounded hover:bg-surface-hover transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
                     >
-                      <Fingerprint className="w-4 h-4 text-accent" /> Use a Passkey
+                      <Fingerprint className="w-4 h-4 text-accent shrink-0" /> Use a Passkey
                     </button>
                     {passkeyFor && (
                       <p id="passkey-for" data-testid="passkey-for" className="text-center text-[11px] opacity-60 break-all">
@@ -1530,9 +1530,9 @@ export function Login() {
                 {localDev ? (
                   <LocalUnavailableButton
                     feature="passkey"
-                    className="w-full py-3 border border-border text-text text-xs font-bold uppercase tracking-[0.3em] rounded flex items-center justify-center gap-2"
+                    className="w-full py-3 px-4 border border-border text-text text-xs font-bold uppercase tracking-[0.2em] sm:tracking-[0.3em] rounded flex items-center justify-center gap-2"
                   >
-                    <Fingerprint className="w-4 h-4 text-accent" /> Use a different passkey
+                    <Fingerprint className="w-4 h-4 text-accent shrink-0" /> Use a different passkey
                   </LocalUnavailableButton>
                 ) : (
                   <div className="space-y-1">
@@ -1542,9 +1542,9 @@ export function Login() {
                       disabled={loading}
                       aria-describedby="different-passkey-hint"
                       {...trackProps(UiElement.LOGIN_PASSKEY, { value: 'discoverable' })}
-                      className="w-full py-3 border border-border text-text text-xs font-bold uppercase tracking-[0.3em] rounded hover:bg-surface-hover transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                      className="w-full py-3 px-4 border border-border text-text text-xs font-bold uppercase tracking-[0.2em] sm:tracking-[0.3em] rounded hover:bg-surface-hover transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
                     >
-                      <Fingerprint className="w-4 h-4 text-accent" /> Use a different passkey
+                      <Fingerprint className="w-4 h-4 text-accent shrink-0" /> Use a different passkey
                     </button>
                     <p id="different-passkey-hint" className="text-center text-[11px] opacity-50">
                       {PASSKEY_SIGN_IN_COPY.twoPrompts}
@@ -1559,8 +1559,8 @@ export function Login() {
                   <AutofillUsernameField id="code-username" value={submittedIdentifier} />
                 )}
                 {codeAcceptsPassword && (
-                  <div className="flex items-baseline justify-center gap-3" data-testid="sent-to-row">
-                    <span className="text-sm font-bold">{SIGN_IN_COPY.sentTo(submittedIdentifier)}</span>
+                  <div className="flex flex-wrap items-baseline justify-center gap-x-3 gap-y-1 text-center" data-testid="sent-to-row">
+                    <span className="text-sm font-bold break-all">{SIGN_IN_COPY.sentTo(submittedIdentifier)}</span>
                     <button
                       type="button"
                       onClick={() => void editIdentifier()}
@@ -1615,9 +1615,9 @@ export function Login() {
                     onClick={() => void handleUseSavedPassword()}
                     disabled={loading || resendLoading}
                     {...trackProps(UiElement.LOGIN_SAVED_PASSWORD)}
-                    className="w-full text-center text-[11px] font-bold uppercase tracking-[0.25em] opacity-50 hover:opacity-100 transition-opacity disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                    className="w-full text-center text-[11px] font-bold uppercase tracking-[0.18em] sm:tracking-[0.25em] opacity-50 hover:opacity-100 transition-opacity disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                   >
-                    <KeyRound className="w-3 h-3" aria-hidden="true" />
+                    <KeyRound className="w-3 h-3 shrink-0" aria-hidden="true" />
                     <span>{SIGN_IN_COPY.useSavedPassword}</span>
                   </button>
                 )}
@@ -1630,7 +1630,7 @@ export function Login() {
                     value:
                       codeAcceptsPassword && classifySignInSecret(code).kind === 'password' ? 'password' : 'verify_otp',
                   })}
-                  className="w-full py-4 bg-accent text-white text-xs font-black uppercase tracking-[0.3em] rounded hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                  className="w-full py-3.5 sm:py-4 px-4 bg-accent text-white text-xs font-black uppercase tracking-[0.2em] sm:tracking-[0.3em] rounded hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
                   {loading ? (
                     <>
@@ -1647,7 +1647,7 @@ export function Login() {
                   onClick={handleResendOtp}
                   disabled={loading || resendLoading || resendCooldown > 0}
                   {...trackProps(UiElement.LOGIN_RESEND_CODE)}
-                  className="w-full text-center text-[11px] font-bold uppercase tracking-[0.25em] opacity-50 hover:opacity-100 transition-opacity disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                  className="w-full text-center text-[11px] font-bold uppercase tracking-[0.18em] sm:tracking-[0.25em] opacity-50 hover:opacity-100 transition-opacity disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
                   {resendLoading ? (
                     <>
@@ -1666,7 +1666,7 @@ export function Login() {
                   onClick={resetToIdentifier}
                   disabled={loading || resendLoading}
                   {...trackProps(UiElement.LOGIN_CLOSE)}
-                  className="w-full py-3 border border-border text-xs font-bold uppercase tracking-[0.3em] rounded hover:bg-bg transition-colors disabled:opacity-50"
+                  className="w-full py-3 px-4 border border-border text-xs font-bold uppercase tracking-[0.18em] sm:tracking-[0.3em] rounded hover:bg-bg transition-colors disabled:opacity-50"
                 >
                   Use a different account
                 </button>
@@ -1738,7 +1738,7 @@ export function Login() {
                   type="submit"
                   disabled={loading || !code.trim() || !password.trim() || !confirmPassword.trim()}
                   {...trackProps(UiElement.LOGIN_SUBMIT, { value: 'reset_password' })}
-                  className="w-full py-4 bg-accent text-white text-xs font-black uppercase tracking-[0.3em] rounded hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                  className="w-full py-3.5 sm:py-4 px-4 bg-accent text-white text-xs font-black uppercase tracking-[0.2em] sm:tracking-[0.3em] rounded hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
                   {loading ? (
                     <>
@@ -1754,7 +1754,7 @@ export function Login() {
                   type="button"
                   onClick={resetToIdentifier}
                   {...trackProps(UiElement.LOGIN_CLOSE)}
-                  className="w-full py-3 border border-border text-xs font-bold uppercase tracking-[0.3em] rounded hover:bg-bg transition-colors"
+                  className="w-full py-3 px-4 border border-border text-xs font-bold uppercase tracking-[0.2em] sm:tracking-[0.3em] rounded hover:bg-bg transition-colors"
                 >
                   Back to sign in
                 </button>

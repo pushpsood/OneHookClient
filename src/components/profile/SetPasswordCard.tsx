@@ -32,10 +32,10 @@ export function SetPasswordCard() {
   };
 
   return (
-    <div className="border border-border p-8 space-y-5 bg-surface-card text-text">
-      <div className="flex items-center gap-3">
-        <KeyRound className={`${ICON_SECTION.section.headingIcon} text-accent`} />
-        <div>
+    <div className="border border-border p-5 sm:p-8 space-y-5 bg-surface-card text-text">
+      <div className="flex items-start sm:items-center gap-3 min-w-0">
+        <KeyRound className={`${ICON_SECTION.section.headingIcon} text-accent shrink-0`} />
+        <div className="min-w-0">
           <div className="text-[10px] uppercase tracking-[0.3em] font-black text-accent">
             Account Password
           </div>
@@ -54,7 +54,7 @@ export function SetPasswordCard() {
         <button
           onClick={handleSignOutToSetPassword}
           {...trackProps(UiElement.SETTINGS_PASSWORD_SET)}
-          className="w-full py-4 bg-accent text-bg text-[10px] uppercase tracking-[0.3em] font-black hover:opacity-90 transition-opacity"
+          className="w-full py-3.5 sm:py-4 px-4 bg-accent text-bg text-[10px] uppercase tracking-[0.2em] sm:tracking-[0.3em] font-black hover:opacity-90 transition-opacity"
         >
           Sign Out & Set Password
         </button>

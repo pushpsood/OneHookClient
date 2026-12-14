@@ -217,8 +217,8 @@ export function ChatContactInfoModal({
 
   return (
     <>
-      <ModalDialog open={open} onClose={onClose} label={`Contact info for ${peerName}`} className="max-w-lg w-full">
-        <div className="flex flex-col max-h-[85vh]">
+      <ModalDialog open={open} onClose={onClose} label={`Contact info for ${peerName}`} className="max-w-lg">
+        <div className="flex flex-col flex-1 min-h-0">
           <div className="px-5 py-4 border-b border-border flex items-center justify-between shrink-0">
             <h2 className="text-base font-serif italic font-bold text-text">Contact info</h2>
             <button
@@ -232,7 +232,7 @@ export function ChatContactInfoModal({
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-5 space-y-6">
+          <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-6">
             {/* Hero */}
             <div className="flex flex-col items-center text-center space-y-2">
               <div className="w-20 h-20 rounded-full overflow-hidden border border-border bg-surface">
@@ -244,7 +244,7 @@ export function ChatContactInfoModal({
               </div>
 
               {/* Quick actions */}
-              <div className="grid grid-cols-4 gap-2 w-full pt-2">
+              <div className="grid grid-cols-4 gap-1.5 sm:gap-2 w-full pt-2">
                 <button
                   type="button"
                   disabled={!onStartCall}
@@ -253,10 +253,10 @@ export function ChatContactInfoModal({
                     onStartCall?.('AUDIO');
                   }}
                   {...trackProps(UiElement.CHAT_CALL)}
-                  className="flex flex-col items-center gap-1 p-2.5 rounded-xl border border-border bg-surface hover:bg-surface-hover disabled:opacity-40 text-xs cursor-pointer"
+                  className="flex flex-col items-center gap-1 px-1.5 py-2.5 sm:p-2.5 rounded-xl border border-border bg-surface hover:bg-surface-hover disabled:opacity-40 text-[11px] sm:text-xs cursor-pointer min-w-0"
                 >
                   <Phone className={`${ICON_SECTION.section.rowIcon} text-accent`} />
-                  <span>Audio</span>
+                  <span className="truncate">Audio</span>
                 </button>
                 <button
                   type="button"
@@ -266,10 +266,10 @@ export function ChatContactInfoModal({
                     onStartCall?.('VIDEO');
                   }}
                   {...trackProps(UiElement.CHAT_VIDEO_CALL)}
-                  className="flex flex-col items-center gap-1 p-2.5 rounded-xl border border-border bg-surface hover:bg-surface-hover disabled:opacity-40 text-xs cursor-pointer"
+                  className="flex flex-col items-center gap-1 px-1.5 py-2.5 sm:p-2.5 rounded-xl border border-border bg-surface hover:bg-surface-hover disabled:opacity-40 text-[11px] sm:text-xs cursor-pointer min-w-0"
                 >
                   <Video className={`${ICON_SECTION.section.rowIcon} text-accent`} />
-                  <span>Video</span>
+                  <span className="truncate">Video</span>
                 </button>
                 <button
                   type="button"
@@ -279,10 +279,10 @@ export function ChatContactInfoModal({
                   }}
                   // TODO(telemetry-parity): switch to UiElement.CHAT_SEARCH_OPEN once enabled on web.
                   data-track-exempt="disabled: pending telemetry web parity enablement for chat.search_open"
-                  className="flex flex-col items-center gap-1 p-2.5 rounded-xl border border-border bg-surface hover:bg-surface-hover text-xs cursor-pointer"
+                  className="flex flex-col items-center gap-1 px-1.5 py-2.5 sm:p-2.5 rounded-xl border border-border bg-surface hover:bg-surface-hover text-[11px] sm:text-xs cursor-pointer min-w-0"
                 >
                   <Search className={`${ICON_SECTION.section.rowIcon} text-accent`} />
-                  <span>Search</span>
+                  <span className="truncate">Search</span>
                 </button>
                 <button
                   type="button"
@@ -291,10 +291,10 @@ export function ChatContactInfoModal({
                     onViewProfile();
                   }}
                   {...trackProps(UiElement.CHAT_PROFILE_OPEN)}
-                  className="flex flex-col items-center gap-1 p-2.5 rounded-xl border border-border bg-surface hover:bg-surface-hover text-xs cursor-pointer"
+                  className="flex flex-col items-center gap-1 px-1.5 py-2.5 sm:p-2.5 rounded-xl border border-border bg-surface hover:bg-surface-hover text-[11px] sm:text-xs cursor-pointer min-w-0"
                 >
                   <UserCheck className={`${ICON_SECTION.section.rowIcon} text-accent`} />
-                  <span>Profile</span>
+                  <span className="truncate">Profile</span>
                 </button>
               </div>
             </div>
@@ -323,7 +323,7 @@ export function ChatContactInfoModal({
               <div
                 role="tablist"
                 aria-label="Shared items"
-                className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-surface border border-border"
+                className="flex overflow-x-auto no-scrollbar sm:grid sm:grid-cols-4 gap-1 p-1 rounded-xl bg-surface border border-border"
               >
                 {tabs.map((t) => (
                   <button
@@ -334,7 +334,7 @@ export function ChatContactInfoModal({
                     onClick={() => setTab(t.id)}
                     // TODO(telemetry-parity): switch to UiElement.CHAT_MEDIA_LIBRARY_TAB once enabled on web.
                     data-track-exempt="disabled: pending telemetry web parity enablement for chat.media_library_tab"
-                    className={`py-1.5 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    className={`shrink-0 sm:min-w-0 py-1.5 px-2.5 sm:px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap sm:truncate ${
                       tab === t.id ? 'bg-accent text-bg' : 'text-text-secondary hover:text-text'
                     }`}
                   >

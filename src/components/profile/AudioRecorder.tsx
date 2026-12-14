@@ -216,7 +216,7 @@ export function AudioRecorder({ onSave, onCancel, context }: AudioRecorderProps)
             )}
           </div>
 
-          <div className="flex items-center justify-center gap-4">
+          <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4">
             {!isRecording ? (
               <button
                 onClick={startRecording}
@@ -254,8 +254,8 @@ export function AudioRecorder({ onSave, onCancel, context }: AudioRecorderProps)
               {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-1" />}
             </button>
             
-            <div className="flex-1 flex flex-col gap-1.5">
-              <div className="flex justify-between items-center">
+            <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+              <div className="flex flex-wrap justify-between items-center gap-2">
                 <span className="text-xs font-bold text-text opacity-70">
                   Preview Voice Note
                 </span>
@@ -280,7 +280,7 @@ export function AudioRecorder({ onSave, onCancel, context }: AudioRecorderProps)
               controls={false}
             />
           </div>
-          <div className="flex items-center gap-2 mt-2">
+          <div className="flex flex-wrap items-center gap-2 mt-2">
             <button
               onClick={handleSave}
               {...trackProps(UiElement.SHARED_VOICE_RECORDER, { value: 'save', context: recorderContext })}

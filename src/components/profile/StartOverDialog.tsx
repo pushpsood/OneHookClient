@@ -114,7 +114,7 @@ export function StartOverDialog({
       open={open}
       onClose={() => !busy && onClose()}
       labelledBy="start-over-title"
-      className="w-full max-w-md rounded-2xl bg-surface-card border border-border p-6 space-y-4 shadow-2xl text-text"
+      className="max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-surface-card border border-border p-5 sm:p-6 space-y-4 shadow-2xl text-text"
     >
       <h3 id="start-over-title" className="text-sm font-semibold flex items-center gap-2">
         <AlertTriangle className="w-4 h-4 text-destructive" aria-hidden="true" />
@@ -175,7 +175,7 @@ export function StartOverDialog({
               {error}
             </p>
           )}
-          <div className="flex justify-end gap-2 pt-2">
+          <div className="flex flex-wrap justify-end gap-2 pt-2">
             <button
               type="button"
               onClick={onClose}

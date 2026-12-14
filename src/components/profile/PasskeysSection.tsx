@@ -233,7 +233,7 @@ export function PasskeysSection({ userId }: { userId?: string }) {
             return (
               <li
                 key={row.id}
-                className="flex items-center justify-between gap-3 p-3 border border-border bg-surface"
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 border border-border bg-surface"
               >
                 <div className="min-w-0 space-y-0.5">
                   <div className="text-sm font-medium truncate">{row.name}</div>
@@ -261,7 +261,7 @@ export function PasskeysSection({ userId }: { userId?: string }) {
                     </button>
                   )}
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   {(action === 'fix' || action === 'update') && (
                     <button
                       type="button"
@@ -334,7 +334,7 @@ export function PasskeysSection({ userId }: { userId?: string }) {
         open={Boolean(pendingRemove)}
         onClose={() => setPendingRemove(null)}
         labelledBy="remove-passkey-title"
-        className="w-full max-w-sm rounded-2xl bg-surface-card border border-border p-6 space-y-4 shadow-2xl"
+        className="max-w-sm max-h-[90dvh] overflow-y-auto rounded-2xl bg-surface-card border border-border p-5 sm:p-6 space-y-4 shadow-2xl"
       >
         <h3 id="remove-passkey-title" className="text-sm font-semibold text-text">
           Remove {pendingRemove?.name ?? 'passkey'}?
@@ -349,7 +349,7 @@ export function PasskeysSection({ userId }: { userId?: string }) {
             {lastRestoring && ` ${PASSKEY_COPY.removeLastRestoring}`}
           </p>
         )}
-        <div className="flex justify-end gap-2 pt-2">
+        <div className="flex flex-wrap justify-end gap-2 pt-2">
           {/* TODO(telemetry-parity): no backend id for the passkey removal dialog yet (settings.passkey_remove_confirm) */}
           <button
             type="button"

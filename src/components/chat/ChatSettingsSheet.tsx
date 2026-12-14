@@ -189,7 +189,7 @@ export function ChatSettingsSheet({
             exit={{ opacity: 0, y: 12 }}
             role="dialog"
             aria-label="Chat settings"
-            className="w-full max-w-md bg-surface-card text-text border border-border shadow-2xl max-h-[85vh] flex flex-col rounded-2xl overflow-hidden"
+            className="w-full max-w-md bg-surface-card text-text border border-border shadow-2xl max-h-[90dvh] flex flex-col rounded-2xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
             data-track-exempt="backdrop: modal container; stops backdrop dismissal, not an interactive control."
           >

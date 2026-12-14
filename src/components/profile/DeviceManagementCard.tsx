@@ -123,10 +123,10 @@ export function DeviceManagementCard() {
   const canRestoreHistory = overview != null && overview.historyStatus !== 'holding';
 
   return (
-    <div className="border border-border p-8 space-y-8 bg-surface-card text-text">
-      <div className="flex items-center gap-3">
-        <MonitorSmartphone className={`${ICON_SECTION.section.headingIcon} text-accent`} />
-        <div>
+    <div className="border border-border p-5 sm:p-8 space-y-8 bg-surface-card text-text">
+      <div className="flex items-start sm:items-center gap-3 min-w-0">
+        <MonitorSmartphone className={`${ICON_SECTION.section.headingIcon} text-accent shrink-0`} />
+        <div className="min-w-0">
           <div className="text-[10px] uppercase tracking-[0.3em] font-black text-accent">
             Chat Devices
           </div>
@@ -137,9 +137,9 @@ export function DeviceManagementCard() {
       </div>
 
       {/* History key status */}
-      <div className="flex items-start gap-3 pt-4 border-t border-border">
-        <History className={`${ICON_SECTION.section.rowIcon} mt-0.5 text-text-muted`} />
-        <div className="space-y-2">
+      <div className="flex items-start gap-3 pt-4 border-t border-border min-w-0">
+        <History className={`${ICON_SECTION.section.rowIcon} mt-0.5 text-text-muted shrink-0`} />
+        <div className="space-y-2 min-w-0">
           <span className="text-[9px] uppercase tracking-[0.25em] font-black opacity-60 block">
             History Recovery Key
           </span>
@@ -205,7 +205,7 @@ export function DeviceManagementCard() {
             {overview.devices.map((device) => (
               <li
                 key={device.deviceId}
-                className="flex items-center justify-between gap-4 p-4 border border-border bg-surface"
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 p-3.5 sm:p-4 border border-border bg-surface"
               >
                 <div className="min-w-0 space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
@@ -237,7 +237,7 @@ export function DeviceManagementCard() {
                     }
                     disabled={revoking === device.deviceId}
                     {...trackProps(UiElement.SETTINGS_DEVICE_REVOKE, { targetId: device.deviceId })}
-                    className="py-2 px-4 border border-border text-text hover:bg-surface-hover text-[10px] uppercase tracking-[0.2em] font-bold hover:border-red-500 hover:text-red-500 transition-colors disabled:opacity-50 inline-flex items-center gap-2 shrink-0"
+                    className="self-start sm:self-auto py-2 px-4 border border-border text-text hover:bg-surface-hover text-[10px] uppercase tracking-[0.2em] font-bold hover:border-red-500 hover:text-red-500 transition-colors disabled:opacity-50 inline-flex items-center gap-2 shrink-0"
                   >
                     {revoking === device.deviceId ? (
                       <Loader className={`${ICON_SECTION.section.actionIcon} animate-spin`} />
@@ -272,7 +272,7 @@ export function DeviceManagementCard() {
         open={Boolean(confirmRevoke)}
         onClose={() => setConfirmRevoke(null)}
         labelledBy="revoke-device-title"
-        className="w-full max-w-sm rounded-2xl bg-surface-card border border-border p-6 space-y-4 shadow-2xl"
+        className="max-w-sm max-h-[90dvh] overflow-y-auto rounded-2xl bg-surface-card border border-border p-5 sm:p-6 space-y-4 shadow-2xl"
       >
         <h3 id="revoke-device-title" className="text-sm font-semibold text-text">
           Remove {confirmRevoke?.label ?? 'device'}?

@@ -112,10 +112,11 @@ export function BoostDialog({
   };
 
   return (
-    <ModalDialog open={open} onClose={onClose} labelledBy="boost-dialog-title" className="max-w-md w-full">
-      <div className="px-5 py-4 border-b border-border flex items-center justify-between">
-        <h2 id="boost-dialog-title" className="text-base font-serif italic font-bold text-text flex items-center gap-2">
-          <Zap className={`${ICON_SECTION.modalHeader.icon} text-accent`} aria-hidden="true" /> Boost your visibility
+    <ModalDialog open={open} onClose={onClose} labelledBy="boost-dialog-title" className="max-w-md">
+      <div className="px-5 py-4 border-b border-border flex items-center justify-between shrink-0">
+        <h2 id="boost-dialog-title" className="text-base font-serif italic font-bold text-text flex items-center gap-2 min-w-0">
+          <Zap className={`${ICON_SECTION.modalHeader.icon} text-accent shrink-0`} aria-hidden="true" />{' '}
+          <span className="truncate">Boost your visibility</span>
         </h2>
         <button
           type="button"
@@ -128,7 +129,7 @@ export function BoostDialog({
         </button>
       </div>
 
-      <div className="p-5 space-y-4">
+      <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
         {loading && !wallet ? (
           <div className="py-8 flex justify-center">
             <LoadingSpinner size="md" />
@@ -204,7 +205,7 @@ export function BoostDialog({
               ) : (
                 <div className="space-y-2.5 pt-1">
                   {boostProducts.length > 0 && (
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 min-[360px]:grid-cols-3 gap-2">
                       {boostProducts.map((p) => (
                         <div key={p.productId} className="p-2.5 rounded-xl border border-border bg-bg text-center">
                           <p className="text-sm font-bold text-text">{p.quantity}</p>
@@ -264,8 +265,8 @@ export function WalletSheet({
 
   return (
     <>
-      <ModalDialog open={open} onClose={onClose} labelledBy="wallet-dialog-title" className="max-w-md w-full">
-        <div className="px-5 py-4 border-b border-border flex items-center justify-between">
+      <ModalDialog open={open} onClose={onClose} labelledBy="wallet-dialog-title" className="max-w-md">
+        <div className="px-5 py-4 border-b border-border flex items-center justify-between shrink-0">
           <h2 id="wallet-dialog-title" className="text-base font-serif italic font-bold text-text">
             Wallet &amp; Credits
           </h2>
@@ -280,8 +281,8 @@ export function WalletSheet({
           </button>
         </div>
 
-        <div className="p-5 space-y-4">
-          <div role="tablist" aria-label="Wallet credits" className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-surface border border-border">
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4">
+          <div role="tablist" aria-label="Wallet credits" className="flex overflow-x-auto no-scrollbar xs:grid xs:grid-cols-3 gap-1.5 p-1 rounded-xl bg-surface border border-border">
             <button
               type="button"
               role="tab"
@@ -381,7 +382,7 @@ export function WalletSheet({
               {products.length > 0 && (
                 <div className="space-y-2">
                   <p className="text-[11px] uppercase tracking-widest font-bold text-text-muted">Available packs</p>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 min-[360px]:grid-cols-3 gap-2">
                     {products.map((p) => (
                       <div key={p.productId} className="p-3 rounded-xl border border-border bg-surface text-center">
                         <p className="text-base font-bold text-text">{p.quantity}</p>
@@ -418,10 +419,11 @@ export function PendingNoticeDialog({
   const count = totalPendingCount(pending);
 
   return (
-    <ModalDialog open={open} onClose={onClose} labelledBy="pending-notice-title" className="max-w-md w-full">
-      <div className="px-5 py-4 border-b border-border flex items-center justify-between">
-        <h2 id="pending-notice-title" className="text-base font-serif italic font-bold text-text flex items-center gap-2">
-          <BellRing className={`${ICON_SECTION.modalHeader.icon} text-accent`} aria-hidden="true" /> Pending activity ({count})
+    <ModalDialog open={open} onClose={onClose} labelledBy="pending-notice-title" className="max-w-md">
+      <div className="px-5 py-4 border-b border-border flex items-center justify-between shrink-0">
+        <h2 id="pending-notice-title" className="text-base font-serif italic font-bold text-text flex items-center gap-2 min-w-0">
+          <BellRing className={`${ICON_SECTION.modalHeader.icon} text-accent shrink-0`} aria-hidden="true" />{' '}
+          <span className="truncate">Pending activity ({count})</span>
         </h2>
         <button
           type="button"
@@ -434,7 +436,7 @@ export function PendingNoticeDialog({
         </button>
       </div>
 
-      <div className="p-5 space-y-4 text-xs">
+      <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4 text-xs">
         <p className="text-text-secondary leading-relaxed">
           You have requests waiting while you review your next connection. Resolving held requests keeps your inbox clear.
         </p>
@@ -460,7 +462,7 @@ export function PendingNoticeDialog({
           </ul>
         )}
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => {

@@ -212,7 +212,7 @@ const STACK_VISIBLE_DEPTH = 3;
 /** How much smaller each step back is. */
 const STACK_SHRINK = 0.07;
 /** The front card's width: room left for the cards peeking out at both sides. */
-const STACK_CARD_WIDTH = `min(300px, calc(100% - ${2 * STACK_VISIBLE_DEPTH * STACK_PEEK_PX}px))`;
+const STACK_CARD_WIDTH = `min(300px, max(200px, calc(100% - ${2 * STACK_VISIBLE_DEPTH * STACK_PEEK_PX}px)))`;
 
 /**
  * Where a card `depth` steps from the front sits: smaller, its outer edge pushed out by the peek.
@@ -449,7 +449,7 @@ export function InviteFriendCard({ userId, inviterName = '' }: { userId: string;
             </span>
           </div>
           {shareable ? (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-center gap-2">
               <button
                 type="button"
                 onClick={() => void copy(inv.inviteCode)}
@@ -728,8 +728,8 @@ export function ProfileMrOneHookTabCard({
         )}
       </div>
 
-      <ModalDialog open={tourOpen} onClose={() => setTourOpen(false)} label="How Mr.OneHook works" className="max-w-md w-full">
-        <div className="p-5 space-y-4">
+      <ModalDialog open={tourOpen} onClose={() => setTourOpen(false)} label="How Mr.OneHook works" className="max-w-md">
+        <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
           <div className="flex items-center justify-between">
             <h3 className="text-base font-serif italic font-bold text-text flex items-center gap-2">
               <Sparkles className={`${ICON_SECTION.modalHeader.icon} text-accent`} /> How Mr.OneHook works

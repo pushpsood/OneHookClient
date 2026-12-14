@@ -66,10 +66,11 @@ export function SafetyBlockedDialog({
 
   return (
     <>
-      <ModalDialog open={open} onClose={onClose} labelledBy="safety-blocked-title" className="max-w-md w-full">
-        <div className="px-5 py-4 border-b border-border flex items-center justify-between gap-2">
-          <h2 id="safety-blocked-title" className="text-base font-bold text-text flex items-center gap-2">
-            <ShieldOff className={`${ICON_SECTION.modalHeader.icon} text-accent`} aria-hidden="true" /> Blocked accounts
+      <ModalDialog open={open} onClose={onClose} labelledBy="safety-blocked-title" className="max-w-md">
+        <div className="px-5 py-4 border-b border-border flex items-center justify-between gap-2 shrink-0">
+          <h2 id="safety-blocked-title" className="text-base font-bold text-text flex items-center gap-2 min-w-0">
+            <ShieldOff className={`${ICON_SECTION.modalHeader.icon} text-accent shrink-0`} aria-hidden="true" />{' '}
+            <span className="truncate">Blocked accounts</span>
           </h2>
           <button
             type="button"
@@ -82,7 +83,7 @@ export function SafetyBlockedDialog({
           </button>
         </div>
 
-        <div className="p-5 space-y-4 max-h-[70vh] overflow-y-auto">
+        <div className="flex-1 min-h-0 p-5 space-y-4 overflow-y-auto">
           {loading ? (
             <div className="py-10 flex justify-center">
               <LoadingSpinner size="md" />
@@ -155,7 +156,7 @@ export function SafetyBlockedDialog({
         label="Unblock user?"
         className="max-w-sm"
       >
-        <div className="p-5 space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
           <h3 className="text-base font-bold text-text">
             Unblock{' '}
             {confirmUnblock

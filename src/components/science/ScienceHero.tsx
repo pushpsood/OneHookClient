@@ -56,7 +56,7 @@ function useHeaderOffset(): number {
 
 /** The site pill, made compact on phones so three fit side by side in one row. */
 const heroPill = (variant: 'solid-light' | 'ghost-light') =>
-  `${pillClass(variant).replace('px-6 ', '').replace('tracking-[0.28em] ', '')} whitespace-nowrap px-3 tracking-[0.12em] sm:px-6 sm:tracking-[0.28em]`;
+  `${pillClass(variant).replace('px-6 ', '').replace('tracking-[0.28em] ', '')} whitespace-nowrap px-2.5 sm:px-6 tracking-[0.1em] sm:tracking-[0.28em]`;
 
 /** Where each mind's label sits on the orbit plane, clockwise from top-left (a flat-topped hexagon,
  *  so the widest labels get the horizontal room beside the logo). */
@@ -413,7 +413,7 @@ function HeroActions({ boxRef, reduce, onFollow }: { boxRef: Ref<HTMLDivElement>
   const navigate = useNavigate();
   return (
     <div ref={boxRef} className="relative z-10 mx-auto min-w-0 w-full max-w-4xl shrink-0 pb-[clamp(1rem,4vh,2.5rem)]">
-      <div className="flex items-center justify-center gap-2 sm:gap-3">
+      <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3">
         <button
           type="button"
           onClick={() => navigate('/#get-app')}
@@ -598,9 +598,9 @@ export function useScienceHeroDisc() {
       aria-hidden="true"
       inert
       className="pointer-events-none invisible fixed inset-x-0 top-0 -z-50 overflow-hidden"
-      style={{ height: `calc(100svh - ${SCIENCE_HEADER_H}px)`, minHeight: 560 }}
+      style={{ height: `calc(100svh - ${SCIENCE_HEADER_H}px)`, minHeight: 300 }}
     >
-      <section ref={sectionRef} className="relative flex h-full flex-col overflow-hidden px-6">
+      <section ref={sectionRef} className="relative flex h-full flex-col overflow-hidden px-4 sm:px-6">
         <HeroText boxRef={topRef} reduce />
         <div className="min-h-0 flex-1" />
         <ul ref={legendRef} className="absolute inset-0">
@@ -776,8 +776,8 @@ export function ScienceHero({ onFollow }: { onFollow: () => void }) {
       data-chapter=""
       {...hideMrOneHook}
       aria-labelledby="science-title"
-      className="relative flex cursor-crosshair touch-manipulation select-none flex-col overflow-hidden px-6 text-white"
-      style={{ background: BRAND.ink, height: `calc(100svh - ${headerH}px)`, minHeight: 560 }}
+      className="relative flex cursor-crosshair touch-manipulation select-none flex-col overflow-hidden px-4 sm:px-6 text-white"
+      style={{ background: BRAND.ink, height: `calc(100svh - ${headerH}px)`, minHeight: 300 }}
       onPointerMove={onPointerMove}
       onPointerLeave={onPointerLeave}
       onPointerDown={onPointerDown}

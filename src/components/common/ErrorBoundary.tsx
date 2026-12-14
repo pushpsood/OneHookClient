@@ -75,14 +75,14 @@ export class ErrorBoundary extends React.Component<Props, State> {
       }
 
       return (
-        <div className="min-h-screen bg-bg flex items-center justify-center p-8">
-          <div className="max-w-md w-full bg-white border border-border p-12 text-center space-y-8">
+        <div className="min-h-dvh bg-bg flex items-center justify-center p-4 sm:p-8">
+          <div className="max-w-md w-full bg-white border border-border p-6 sm:p-12 text-center space-y-6 sm:space-y-8">
             <div className="w-16 h-16 border-2 border-accent rounded-full flex items-center justify-center mx-auto">
               <AlertTriangle className="w-6 h-6 text-accent" />
             </div>
 
             <div className="space-y-4">
-              <h2 className="text-4xl font-serif italic uppercase tracking-tighter">
+              <h2 className="text-2xl sm:text-4xl font-serif italic uppercase tracking-tighter">
                 Something Went Wrong
               </h2>
               <p className="text-xs opacity-60 leading-relaxed italic">
@@ -105,18 +105,18 @@ export class ErrorBoundary extends React.Component<Props, State> {
                 </div>
               )}
 
-            <div className="flex gap-4">
+            <div className="flex flex-col sm:flex-row gap-3 sm:gap-4">
               <button
                 onClick={this.handleReset}
                 {...trackProps(UiElement.SHARED_ERROR_RECOVER, { value: 'retry', context: hostScreen() })}
-                className="flex-1 py-4 border border-border text-[10px] font-bold uppercase tracking-[0.3em] hover:bg-bg transition-colors"
+                className="flex-1 py-4 border border-border text-[10px] font-bold uppercase tracking-[0.2em] sm:tracking-[0.3em] hover:bg-bg transition-colors"
               >
                 Try Again
               </button>
               <button
                 onClick={this.handleGoHome}
                 {...trackProps(UiElement.SHARED_ERROR_RECOVER, { value: 'home', context: hostScreen() })}
-                className="flex-1 py-4 bg-accent text-white text-[10px] font-bold uppercase tracking-[0.3em] hover:opacity-90 transition-opacity"
+                className="flex-1 py-4 bg-accent text-white text-[10px] font-bold uppercase tracking-[0.2em] sm:tracking-[0.3em] hover:opacity-90 transition-opacity"
               >
                 Back to Home
               </button>

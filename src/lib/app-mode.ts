@@ -11,7 +11,7 @@
  */
 import { SubscriptionTier, type Hook, type UserStateSnapshot } from '../types';
 
-/** Web shell tabs. LIKES requires matching ON; DISCOVERY & MATCHING_INTRO are restricted to the highest tier. */
+/** Web shell tabs. DISCOVERY shows live feed for Infinity and a locked sneak peek for other tiers; LIKES requires matching ON. */
 export type AppTab = 'DISCOVERY' | 'MATCHES' | 'LIKES' | 'PROFILE' | 'SETTINGS' | 'MATCHING_INTRO';
 
 type ModeInput =
@@ -38,19 +38,23 @@ export function showsMatchingTab(state: ModeInput): boolean {
 }
 
 const MATCHING_TABS: readonly AppTab[] = ['DISCOVERY', 'LIKES', 'MATCHES', 'PROFILE', 'SETTINGS'];
-const MATCHING_NO_DISCOVERY_TABS: readonly AppTab[] = ['LIKES', 'MATCHES', 'PROFILE', 'SETTINGS'];
 const CHAT_ONLY_TABS: readonly AppTab[] = ['MATCHING_INTRO', 'MATCHES', 'PROFILE', 'SETTINGS'];
+const SNEAK_PEEK_TABS: readonly AppTab[] = ['DISCOVERY', 'MATCHES', 'PROFILE', 'SETTINGS'];
 const CHAT_ONLY_HIDDEN_TABS: readonly AppTab[] = ['MATCHES', 'PROFILE', 'SETTINGS'];
 
-/** The tabs the shell shows. Unknown or lower-tier states fail closed against Discovery. */
+/** The tabs the shell shows. Unknown states fail closed; non-Infinity tiers get Discovery as a sneak peek. */
 export function appTabsFor(state: ModeInput): readonly AppTab[] {
+  if (!state) return CHAT_ONLY_HIDDEN_TABS;
   if (isMatchingOn(state)) {
-    return hasDiscoveryAccess(state) ? MATCHING_TABS : MATCHING_NO_DISCOVERY_TABS;
+    return MATCHING_TABS;
   }
-  return showsMatchingTab(state) ? CHAT_ONLY_TABS : CHAT_ONLY_HIDDEN_TABS;
+  if (hasDiscoveryAccess(state)) {
+    return showsMatchingTab(state) ? CHAT_ONLY_TABS : CHAT_ONLY_HIDDEN_TABS;
+  }
+  return state.matchingTabHidden ? CHAT_ONLY_HIDDEN_TABS : SNEAK_PEEK_TABS;
 }
 
-/** Where the app opens: Discover when eligible & matching on, otherwise Chat. */
+/** Where the app opens: live Discover when eligible & matching on, otherwise Chat. */
 export function defaultTabFor(state: ModeInput): AppTab {
   return isMatchingOn(state) && hasDiscoveryAccess(state) ? 'DISCOVERY' : 'MATCHES';
 }

@@ -258,16 +258,16 @@ function RedeemInviteFlow() {
   return (
     <div className="min-h-screen bg-bg flex flex-col">
       <SiteHeader />
-      <main className="flex-1 flex items-center justify-center p-8">
+      <main className="flex-1 flex items-center justify-center p-4 sm:p-8">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           className="w-full max-w-md"
         >
-          <div className="text-center mb-12 space-y-4">
+          <div className="text-center mb-8 sm:mb-12 space-y-4">
             {step === 'invite' && <h1 className="sr-only">Redeem your OneHook invite</h1>}
             {step !== 'invite' && (
-              <h1 className="text-4xl font-serif italic uppercase tracking-tighter">
+              <h1 className="text-3xl sm:text-4xl font-serif italic uppercase tracking-tighter">
                 {titles[step]}
               </h1>
             )}
@@ -276,7 +276,7 @@ function RedeemInviteFlow() {
 
           <form
             onSubmit={onSubmit}
-            className="space-y-6 bg-white border border-border p-10 shadow-sm"
+            className="space-y-6 bg-white border border-border p-5 sm:p-10 shadow-sm"
           >
             {error && (
               <motion.div
@@ -294,7 +294,7 @@ function RedeemInviteFlow() {
                 type="button"
                 onClick={() => navigate('/login', { state: { identifier: phone.trim() } })}
                 {...trackProps(UiElement.REDEEM_INVITE_LOGIN)}
-                className="w-full py-3 border border-border text-xs font-bold uppercase tracking-[0.3em] rounded hover:bg-bg transition-colors"
+                className="w-full py-3 px-4 border border-border text-xs font-bold uppercase tracking-[0.18em] sm:tracking-[0.3em] rounded hover:bg-bg transition-colors"
               >
                 Sign in with your number
               </button>
@@ -427,7 +427,7 @@ function RedeemInviteFlow() {
                         ? 'verify_sign_in_otp'
                         : 'create_account',
               })}
-              className="w-full py-4 bg-accent text-white text-xs font-black uppercase tracking-[0.3em] rounded hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+              className="w-full py-3.5 sm:py-4 px-4 bg-accent text-white text-xs font-black uppercase tracking-[0.2em] sm:tracking-[0.3em] rounded hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
             >
               {loading ? (
                 <>
@@ -464,8 +464,8 @@ function RedeemInviteFlow() {
                 {...trackProps(UiElement.REDEEM_INVITE_RESEND_CODE)}
                 className={
                   codeRefused === 'resend'
-                    ? 'w-full py-3 border border-accent text-accent text-xs font-bold uppercase tracking-[0.3em] rounded hover:bg-bg transition-colors disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center gap-2'
-                    : 'w-full text-center text-[11px] font-bold uppercase tracking-[0.25em] opacity-50 hover:opacity-100 transition-opacity disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center gap-2'
+                    ? 'w-full py-3 px-4 border border-accent text-accent text-xs font-bold uppercase tracking-[0.18em] sm:tracking-[0.3em] rounded hover:bg-bg transition-colors disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center gap-2'
+                    : 'w-full text-center text-[11px] font-bold uppercase tracking-[0.18em] sm:tracking-[0.25em] opacity-50 hover:opacity-100 transition-opacity disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center gap-2'
                 }
               >
                 {resendLoading ? (
@@ -506,7 +506,7 @@ function RedeemInviteFlow() {
                 type="button"
                 onClick={() => navigate('/login')}
                 {...trackProps(UiElement.REDEEM_INVITE_LOGIN)}
-                className="w-full py-3 border border-border bg-white text-xs font-bold uppercase tracking-[0.3em] rounded hover:bg-bg transition-colors"
+                className="w-full py-3 px-4 border border-border bg-white text-xs font-bold uppercase tracking-[0.18em] sm:tracking-[0.3em] rounded hover:bg-bg transition-colors"
               >
                 Already a member? Sign in
               </button>

@@ -103,8 +103,8 @@ export function MembershipCompareModal({
   };
 
   return (
-    <ModalDialog open={open} onClose={onClose} labelledBy="membership-compare-title" className="max-w-3xl w-full">
-      <div className="px-5 py-4 border-b border-border flex items-center justify-between gap-2 shrink-0">
+    <ModalDialog open={open} onClose={onClose} labelledBy="membership-compare-title" className="max-w-3xl">
+      <div className="px-4 sm:px-5 py-4 border-b border-border flex items-center justify-between gap-2 shrink-0">
         <div>
           <h2 id="membership-compare-title" className="text-lg font-serif italic font-bold text-text">
             OneHook Plans
@@ -124,14 +124,14 @@ export function MembershipCompareModal({
         </button>
       </div>
 
-      <div className="p-5 space-y-6 max-h-[82vh] overflow-y-auto">
+      <div className="p-4 sm:p-5 space-y-6 flex-1 min-h-0 overflow-y-auto">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <BillingPeriodSwitch
             value={period}
             onChange={setPeriod}
             saveLabel={maxSaving > 0 ? `SAVE ${maxSaving}%` : undefined}
           />
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {proVisible && (
               <button
                 type="button"
@@ -213,13 +213,13 @@ export function MembershipCompareModal({
         </div>
 
         {/* Comparison Table */}
-        <div className="border border-border rounded-2xl overflow-hidden bg-surface">
-          <table className="w-full text-left border-collapse text-xs">
+        <div className="border border-border rounded-2xl overflow-x-auto bg-surface">
+          <table className="w-full min-w-[440px] text-left border-collapse text-xs">
             <thead>
               <tr className="border-b border-border bg-bg/60">
-                <th className="p-3 font-semibold text-text-secondary">Feature</th>
+                <th className="p-2.5 sm:p-3 font-semibold text-text-secondary">Feature</th>
                 {MEMBERSHIP_TIERS.map((t) => (
-                  <th key={t.wire} className="p-3 font-bold text-text text-center">
+                  <th key={t.wire} className="p-2.5 sm:p-3 font-bold text-text text-center whitespace-nowrap">
                     {t.displayName}
                   </th>
                 ))}
@@ -231,18 +231,18 @@ export function MembershipCompareModal({
                   <tr className="bg-bg/40">
                     <td
                       colSpan={4}
-                      className="px-3 py-2 text-[10px] uppercase tracking-widest font-bold text-accent"
+                      className="px-2.5 sm:px-3 py-2 text-[10px] uppercase tracking-widest font-bold text-accent"
                     >
                       {group.title}
                     </td>
                   </tr>
                   {group.rows.map((row) => (
                     <tr key={row.label}>
-                      <td className="p-3 text-text">{row.label}</td>
+                      <td className="p-2.5 sm:p-3 text-text">{row.label}</td>
                       {MEMBERSHIP_TIERS.map((t) => {
                         const val = row.values[t.wire];
                         return (
-                          <td key={t.wire} className="p-3 text-center text-text-secondary font-medium">
+                          <td key={t.wire} className="p-2.5 sm:p-3 text-center text-text-secondary font-medium">
                             {val === true ? (
                               <Check className="w-4 h-4 text-accent mx-auto" aria-label="Included" />
                             ) : val === false ? (

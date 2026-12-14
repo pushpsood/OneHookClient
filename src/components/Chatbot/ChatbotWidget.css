@@ -1,9 +1,16 @@
 .chatbot-widget-container {
   position: fixed;
-  bottom: 2rem;
-  right: 2rem;
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  right: max(1rem, env(safe-area-inset-right));
   z-index: 60;
   transition: all 0.3s ease-in-out;
+}
+
+@media (min-width: 640px) {
+  .chatbot-widget-container {
+    bottom: 2rem;
+    right: 2rem;
+  }
 }
 
 .chatbot-widget-container.closed {
@@ -15,9 +22,10 @@
 }
 
 .chatbot-widget-container.open {
-  height: 50vh;
+  width: min(350px, calc(100vw - 2rem));
+  height: clamp(280px, 50dvh, 500px);
   /* Up to the belly button area */
-  max-height: 500px; 
+  max-height: calc(100dvh - 2rem);
 }
 
 .chatbot-window {
@@ -38,19 +46,19 @@
 @keyframes floatUpThought {
   0% {
     opacity: 0;
-    transform: translate(-50%, 0px) scale(0.9);
+    transform: translateY(0px) scale(0.9);
   }
   20% {
     opacity: 1;
-    transform: translate(-50%, -10px) scale(1);
+    transform: translateY(-10px) scale(1);
   }
   80% {
     opacity: 1;
-    transform: translate(-50%, -20px) scale(1);
+    transform: translateY(-20px) scale(1);
   }
   100% {
     opacity: 0;
-    transform: translate(-50%, -30px) scale(0.9);
+    transform: translateY(-30px) scale(0.9);
   }
 }
 

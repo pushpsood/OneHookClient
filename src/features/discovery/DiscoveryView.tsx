@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { BellRing, Crown, Heart, RotateCcw, SlidersHorizontal, Sparkles } from 'lucide-react';
-import { subscriptionTierDisplayName } from 'onehook-api-client/membership';
+import { BellRing, Heart, RotateCcw, SlidersHorizontal, Sparkles } from 'lucide-react';
 import { SubscriptionTier, type DiscoveryCandidate, type UserProfile } from '../../types';
 import { hasDiscoveryAccess } from '../../lib/app-mode';
 import type { ApiError } from '../../lib/api-client';
@@ -25,7 +24,7 @@ import { DiscoveryCard } from './DiscoveryCard';
 import { CommentComposer } from './CommentComposer';
 import { LikesYouView } from './LikesYouView';
 import { MatchPreferencesDialog } from './MatchPreferencesDialog';
-import { MembershipCompareModal } from '../profile/MembershipCompareModal';
+import { DiscoverySneakPeek } from './DiscoverySneakPeek';
 import { BoostDialog, BoostHeaderPill, PendingNoticeDialog } from './WalletDialogs';
 import type { LikeTarget } from './like-target';
 import { trackCardImpression, trackCardSwipe, UiElement, trackProps } from '../../lib/analytics/analytics';
@@ -87,14 +86,12 @@ export function DiscoveryView({
   const allowance = useArchiveStore((s) => s.list?.allowance);
   const tier = userState?.subscriptionTier ?? SubscriptionTier.MUST;
   const discoveryEligible = hasDiscoveryAccess(userState);
-  const infinityTierName = subscriptionTierDisplayName(SubscriptionTier.INFINITY);
   const [mode, setMode] = useState<'matches' | 'likes'>('matches');
   const [pendingLikesCount, setPendingLikesCount] = useState(0);
   const [boostOpen, setBoostOpen] = useState(false);
   const [pendingNoticeOpen, setPendingNoticeOpen] = useState(false);
   const [undoUpgradeOpen, setUndoUpgradeOpen] = useState(false);
   const [prefsOpen, setPrefsOpen] = useState(false);
-  const [compareOpen, setCompareOpen] = useState(false);
   const [guardPrompt, setGuardPrompt] = useState<HookFormingPromptSpec | null>(null);
   const [pendingComment, setPendingComment] = useState<string | null>(null);
 
@@ -115,8 +112,9 @@ export function DiscoveryView({
   const currentCandidate = visibleCandidates[0] || null;
   const pendingTotal = totalPendingCount(userState?.pending);
 
-  // Remaining daily roses + pending received likes count (best-effort).
+  // Remaining daily roses + pending received likes count (best-effort; skipped in sneak-peek tiers).
   useEffect(() => {
+    if (!discoveryEligible) return;
     let active = true;
     MatchingApi.rosesRemaining()
       .then((r) => active && setRosesRemaining(r.remaining))
@@ -134,7 +132,7 @@ export function DiscoveryView({
       active = false;
       window.removeEventListener('onehook:likes-updated', onLikesUpdated);
     };
-  }, []);
+  }, [discoveryEligible]);
 
   // Impression for the currently shown profile, emitted with its dwell (time on screen) when the
   // card is replaced or the view unmounts — this `durationMs` drives GCP's dwell-velocity scoring.
@@ -328,9 +326,12 @@ export function DiscoveryView({
         userId={currentUser?.id ?? userState?.userId}
         onSaved={() => onRetry()}
       />
-      <MembershipCompareModal open={compareOpen} onClose={() => setCompareOpen(false)} />
     </>
   );
+
+  if (!discoveryEligible) {
+    return <DiscoverySneakPeek />;
+  }
 
   if (mode === 'likes') {
     return (
@@ -344,46 +345,6 @@ export function DiscoveryView({
             onOpenUpgrade={onNavigateToProfile}
             onMatched={onMatched}
           />
-        </div>
-        {sharedDialogs}
-      </div>
-    );
-  }
-
-  if (!discoveryEligible) {
-    return (
-      <div className="h-full flex flex-col bg-bg text-text overflow-y-auto">
-        {headerBar}
-        <div className="flex-1 flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-surface-card border border-border rounded-2xl p-8 text-center space-y-5 shadow-lg">
-            <div className="w-12 h-12 mx-auto rounded-full bg-accent/10 text-accent flex items-center justify-center">
-              <Crown className={ICON_SECTION.section.headingIcon} aria-hidden="true" />
-            </div>
-            <div className="space-y-2">
-              <h2 className="text-xl font-bold tracking-tight">Discovery is exclusive to {infinityTierName}</h2>
-              <p className="text-xs text-text-secondary leading-relaxed">
-                On web, only {infinityTierName} members can browse Discovery. You can still review your Likes, Hook requests, and Archive requests right here.
-              </p>
-            </div>
-            <div className="flex flex-col sm:flex-row gap-2.5 justify-center pt-1">
-              <button
-                type="button"
-                onClick={() => setCompareOpen(true)}
-                {...trackProps(UiElement.DISCOVER_UPGRADE_OPEN)}
-                className="px-5 py-2.5 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity cursor-pointer"
-              >
-                Upgrade to {infinityTierName}
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode('likes')}
-                data-track-exempt="disabled: pending telemetry web parity enablement for discover.mode_select"
-                className="px-5 py-2.5 border border-border text-text text-xs font-semibold rounded-xl hover:bg-surface-hover transition-colors cursor-pointer"
-              >
-                View Likes
-              </button>
-            </div>
-          </div>
         </div>
         {sharedDialogs}
       </div>

@@ -135,13 +135,13 @@ export function ProfileAccountRows({
             className={rowClass}
           >
             <span className="flex items-center gap-3 min-w-0">
-              <Heart className={`${ICON_SECTION.section.rowIcon} text-accent`} aria-hidden="true" />
+              <Heart className={`${ICON_SECTION.section.rowIcon} text-accent shrink-0`} aria-hidden="true" />
               <span className="min-w-0">
                 <span className="block text-sm font-semibold">{MATCHING_INTRO_COPY.turnOn}</span>
                 {erasing && <span className="block text-xs text-text-secondary">{MATCHING_INTRO_COPY.erasing}</span>}
               </span>
             </span>
-            <ChevronRight className={`${ICON_SECTION.section.rowIcon} opacity-40`} aria-hidden="true" />
+            <ChevronRight className={`${ICON_SECTION.section.rowIcon} opacity-40 shrink-0`} aria-hidden="true" />
           </button>
         )}
         <RecoveryRowButton

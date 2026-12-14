@@ -50,7 +50,7 @@ export function MrOneHookTabs({
 
   return (
     <div className="flex items-center gap-2 w-full" data-testid="mr-onehook-tabs" role="tablist" aria-label="Mr. OneHook chats">
-      <div className={`flex-1 flex items-center p-1 h-11 min-w-0 ${track}`}>
+      <div className={`flex-1 flex items-center p-1 h-11 min-w-0 overflow-x-auto no-scrollbar ${track}`}>
         {tabs.map((tab) => {
           const active = tab.sessionId === activeId || (!tab.sessionId && !activeId);
           const leaving = tab.sessionId !== undefined && tab.sessionId === leavingId;
@@ -58,7 +58,7 @@ export function MrOneHookTabs({
           return (
             <div
               key={tab.sessionId ?? 'new'}
-              className={`relative flex-1 min-w-0 h-full flex items-center justify-center rounded-full
+              className={`relative flex-1 min-w-[5.25rem] sm:min-w-0 h-full flex items-center justify-center rounded-full
                 transition-all duration-300 ease-out motion-reduce:transition-none
                 ${active ? 'bg-white dark:bg-[#343436] shadow-[0_2px_6px_rgba(0,0,0,0.10)]' : ''}
                 ${leaving ? 'scale-90 opacity-0' : ''}

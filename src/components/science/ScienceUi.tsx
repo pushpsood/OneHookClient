@@ -48,10 +48,10 @@ export interface ChapterDef {
 /** Small-caps label flanked by symmetric hairlines. */
 export function Kicker({ children, dark = false }: { children: ReactNode; dark?: boolean }) {
   return (
-    <p className={`flex items-center justify-center gap-4 text-[10px] font-semibold uppercase tracking-[0.42em] ${dark ? 'text-white/45' : 'text-black/40'}`}>
-      <span aria-hidden="true" className={`h-px w-12 ${dark ? 'bg-white/20' : 'bg-black/15'}`} />
-      {children}
-      <span aria-hidden="true" className={`h-px w-12 ${dark ? 'bg-white/20' : 'bg-black/15'}`} />
+    <p className={`flex items-center justify-center gap-2.5 sm:gap-4 text-[10px] font-semibold uppercase tracking-[0.26em] sm:tracking-[0.42em] ${dark ? 'text-white/45' : 'text-black/40'}`}>
+      <span aria-hidden="true" className={`h-px w-6 sm:w-12 shrink-0 ${dark ? 'bg-white/20' : 'bg-black/15'}`} />
+      <span>{children}</span>
+      <span aria-hidden="true" className={`h-px w-6 sm:w-12 shrink-0 ${dark ? 'bg-white/20' : 'bg-black/15'}`} />
     </p>
   );
 }

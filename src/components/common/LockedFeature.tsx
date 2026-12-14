@@ -22,6 +22,9 @@ export function UpgradeDialog({
   element,
   onClose,
   tierName = UNLOCK_TIER_NAME,
+  title,
+  seePlansLabel = 'See plans',
+  onSeePlans,
 }: {
   /** e.g. "Mr. OneHook picks". */
   feature: string;
@@ -31,6 +34,12 @@ export function UpgradeDialog({
   onClose: () => void;
   /** The lowest tier that unlocks this feature; Super unless the feature needs a higher one. */
   tierName?: string;
+  /** Optional full heading override (for customized tier upgrade messaging). */
+  title?: string;
+  /** Optional custom CTA label (defaults to "See plans"). */
+  seePlansLabel?: string;
+  /** Optional custom CTA handler (defaults to navigating to /pricing). */
+  onSeePlans?: () => void;
 }) {
   const navigate = useNavigate();
   useEffect(() => {
@@ -39,9 +48,11 @@ export function UpgradeDialog({
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  const article = /^[aeiou]/i.test(tierName.trim()) ? 'an' : 'a';
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      className="fixed inset-0 z-[75] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
       role="presentation"
       data-track-exempt="backdrop: closing is tracked by the Not now button"
       onClick={onClose}
@@ -50,18 +61,18 @@ export function UpgradeDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="upgrade-dialog-title"
-        className="w-full max-w-sm rounded-2xl bg-surface border border-border p-5 space-y-3 text-text"
+        className="w-full max-w-sm rounded-2xl bg-surface-card border border-border p-5 space-y-3 text-text shadow-2xl"
         onClick={(e) => e.stopPropagation()}
         data-track-exempt="backdrop: only stops clicks inside the dialog from closing it"
         data-testid="upgrade-dialog"
       >
         <div className="flex items-center gap-2">
-          <LockIcon className="w-4 h-4" />
+          <LockIcon className="w-4 h-4 shrink-0" />
           <h2 id="upgrade-dialog-title" className="text-sm font-black">
-            {feature} is a {tierName} feature
+            {title ?? `${feature} is ${article} ${tierName} feature`}
           </h2>
         </div>
-        <p className="text-xs text-text-secondary">
+        <p className="text-xs text-text-secondary leading-relaxed">
           {detail ?? `Upgrade to ${tierName} or above to unlock it.`}
         </p>
         <div className="flex justify-end gap-2 pt-1">
@@ -69,20 +80,24 @@ export function UpgradeDialog({
             type="button"
             onClick={onClose}
             {...trackProps(element, { action: 'dismiss' })}
-            className="px-3 py-1.5 rounded-lg border border-border text-xs font-semibold cursor-pointer"
+            className="px-3 py-1.5 rounded-lg border border-border text-xs font-semibold cursor-pointer hover:bg-surface-hover transition-colors"
           >
             Not now
           </button>
           <button
             type="button"
             onClick={() => {
-              onClose();
-              navigate('/pricing');
+              if (onSeePlans) {
+                onSeePlans();
+              } else {
+                onClose();
+                navigate('/pricing');
+              }
             }}
             {...trackProps(element)}
-            className="px-3 py-1.5 rounded-lg bg-ig-blue text-white text-xs font-semibold cursor-pointer"
+            className="px-3 py-1.5 rounded-lg bg-accent text-bg text-xs font-semibold cursor-pointer hover:opacity-90 transition-opacity"
           >
-            See plans
+            {seePlansLabel}
           </button>
         </div>
       </div>

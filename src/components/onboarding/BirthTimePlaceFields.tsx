@@ -131,7 +131,7 @@ export function BirthTimePlaceFields({ value, onChange, surface = 'onboarding' }
         >
           <Clock className="w-3 h-3" aria-hidden /> Birth time
         </label>
-        <div className="flex gap-2 items-center">
+        <div className="flex flex-wrap gap-2 items-center">
           <input
             id="birth-time"
             type="time"
@@ -143,12 +143,12 @@ export function BirthTimePlaceFields({ value, onChange, surface = 'onboarding' }
                 timeZone: value.timeZone ?? browserZone,
               })
             }
-            className="field-input"
+            className="field-input flex-1 min-w-0"
           />
           {value.time && (
             <button
               type="button"
-              className="text-xs underline"
+              className="text-xs underline shrink-0 py-1 px-2"
               {...trackProps(element)}
               onClick={() => onChange({ ...value, time: undefined })}
             >
@@ -171,7 +171,7 @@ export function BirthTimePlaceFields({ value, onChange, surface = 'onboarding' }
             value={query}
             placeholder="Start typing a city or town"
             onChange={(e) => setQuery(e.target.value)}
-            className="field-input"
+            className="field-input flex-1 min-w-0"
             autoComplete="off"
             role="combobox"
             aria-expanded={results.length > 0}
@@ -181,6 +181,7 @@ export function BirthTimePlaceFields({ value, onChange, surface = 'onboarding' }
             <button
               type="button"
               aria-label="Clear birthplace"
+              className="w-9 h-9 flex items-center justify-center border border-border hover:bg-surface-hover shrink-0"
               {...trackProps(element)}
               onClick={clearPlace}
             >
@@ -194,7 +195,7 @@ export function BirthTimePlaceFields({ value, onChange, surface = 'onboarding' }
           <ul
             id="birth-place-results"
             role="listbox"
-            className="absolute z-20 left-0 right-0 bg-white border border-border shadow-md max-h-60 overflow-auto"
+            className="absolute z-20 left-0 right-0 bg-white border border-border shadow-md max-h-[min(15rem,40dvh)] overflow-auto"
           >
             {results.map((r) => (
               <li key={r.placeId}>
@@ -230,7 +231,7 @@ export function BirthTimePlaceFields({ value, onChange, surface = 'onboarding' }
           id="birth-zone"
           value={zone ?? ''}
           onChange={(e) => onChange({ ...value, timeZone: e.target.value || undefined })}
-          className="field-input"
+          className="field-input w-full min-w-0"
         >
           <option value="">Not set</option>
           {zones.map((z) => (

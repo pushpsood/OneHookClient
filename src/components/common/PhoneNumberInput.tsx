@@ -154,7 +154,7 @@ export function PhoneNumberInput({
           </button>
 
           {pickerOpen && (
-            <div className="absolute z-20 mt-1 w-72 max-h-80 overflow-auto bg-white border border-border shadow-lg">
+            <div className="absolute z-20 mt-1 w-[min(18rem,calc(100vw-2rem))] max-h-[min(20rem,45dvh)] overflow-auto bg-white border border-border shadow-lg">
               <div className="sticky top-0 bg-white border-b border-border p-2 flex items-center gap-2">
                 <Search className="w-3.5 h-3.5 opacity-40" aria-hidden="true" />
                 <input
@@ -215,7 +215,7 @@ export function PhoneNumberInput({
           aria-label="Phone number, without the country code"
           aria-invalid={showProblem}
           aria-describedby="phone-help"
-          className="flex-1 px-3 py-3 focus:outline-none placeholder:opacity-30 disabled:opacity-50 min-h-[44px]"
+          className="flex-1 min-w-0 w-full px-3 py-3 focus:outline-none placeholder:opacity-30 disabled:opacity-50 min-h-[44px]"
         />
       </div>
 

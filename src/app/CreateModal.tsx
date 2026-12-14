@@ -24,9 +24,9 @@ export function CreateModal({
         data-track-exempt="backdrop: click-away that closes the create menu; create.close tracks the explicit control."
       />
 
-      <div className="relative w-full max-w-lg bg-surface-card border border-border rounded-2xl shadow-2xl overflow-hidden z-10 animate-in zoom-in-95 duration-200">
+      <div className="relative w-full max-w-lg max-h-[90dvh] bg-surface-card border border-border rounded-2xl shadow-2xl overflow-hidden flex flex-col z-10 animate-in zoom-in-95 duration-200">
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3.5 border-b border-border">
+        <div className="flex items-center justify-between px-4 py-3.5 border-b border-border shrink-0">
           <div className="w-8" />
           <h3 className="text-base font-semibold text-text">Create new post</h3>
           <button
@@ -40,7 +40,7 @@ export function CreateModal({
         </div>
 
         {/* Content body */}
-        <div className="p-8 flex flex-col items-center justify-center text-center space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-8 flex flex-col items-center justify-center text-center space-y-4">
           <div className="w-20 h-20 rounded-full bg-surface flex items-center justify-center text-text-secondary">
             <Image className="w-10 h-10 stroke-[1.5]" />
           </div>
@@ -67,7 +67,7 @@ export function CreateModal({
             </button>
           </div>
 
-          <div className="w-full pt-4 border-t border-border grid grid-cols-2 gap-3 text-left">
+          <div className="w-full pt-4 border-t border-border grid grid-cols-1 min-[400px]:grid-cols-2 gap-3 text-left">
             <button
               type="button"
               onClick={() => {

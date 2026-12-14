@@ -65,7 +65,7 @@ export function ScienceOverview({
         </div>
 
         <div className="relative mt-10">
-          <ol className="relative mx-auto grid max-w-4xl grid-cols-3 gap-y-2 py-2">
+          <ol className="relative mx-auto grid max-w-4xl grid-cols-2 sm:grid-cols-3 gap-y-2 py-2">
             {chapters.map((chapter) => {
               const details = OVERVIEW_DETAILS[chapter.id];
               return (

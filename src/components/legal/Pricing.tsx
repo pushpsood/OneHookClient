@@ -76,7 +76,7 @@ function DownloadCta({ tier, className = '' }: { tier: MembershipTier; className
   const primary = tier.mostPopular;
   return (
     <GetAppLink
-      className={`inline-flex items-center justify-center gap-2 w-full px-5 py-3 rounded-full text-[11px] font-black uppercase tracking-[0.2em] transition-opacity hover:opacity-90 ${
+      className={`inline-flex items-center justify-center gap-2 w-full px-5 py-3 rounded-full text-[11px] font-black uppercase tracking-[0.18em] sm:tracking-[0.2em] transition-opacity hover:opacity-90 ${
         primary
           ? 'border border-accent bg-accent text-white'
           : 'border border-border bg-white text-text'
@@ -90,14 +90,14 @@ function DownloadCta({ tier, className = '' }: { tier: MembershipTier; className
 function TierCard({ tier, period }: { key?: string; tier: MembershipTier; period: BillingPeriod }) {
   return (
     <div
-      // On sm+ each card is a subgrid spanning the parent's 8 shared rows, so the title, tagline,
+      // On lg+ each card is a subgrid spanning the parent's 8 shared rows, so the title, tagline,
       // price, headline, list and button sit at exactly the same height in all three cards.
-      className={`relative flex flex-col rounded-2xl border p-6 bg-white sm:grid sm:row-span-8 sm:grid-rows-subgrid ${
+      className={`relative flex flex-col rounded-2xl border p-6 bg-white lg:grid lg:row-span-8 lg:grid-rows-subgrid ${
         tier.mostPopular ? 'border-accent shadow-lg' : 'border-border'
       }`}
     >
       {tier.mostPopular && (
-        <span className="absolute -top-3 left-1/2 -translate-x-1/2 inline-flex items-center gap-1 px-3 py-1 rounded-full bg-accent text-white text-[10px] font-black uppercase tracking-[0.2em]">
+        <span className="absolute -top-3 left-1/2 -translate-x-1/2 inline-flex items-center gap-1 px-3 py-1 rounded-full bg-accent text-white text-[10px] font-black uppercase tracking-[0.2em] whitespace-nowrap">
           <Sparkles className="w-3 h-3" /> Most popular
         </span>
       )}
@@ -194,13 +194,13 @@ export function Pricing() {
       <SiteHeader pageTitle="Pricing" />
 
       {/* Hero */}
-      <section {...hideMrOneHook} className="py-16 px-6 bg-gradient-to-b from-bg to-white">
+      <section {...hideMrOneHook} className="py-12 sm:py-16 px-4 sm:px-6 bg-gradient-to-b from-bg to-white">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           className="max-w-4xl mx-auto text-center"
         >
-          <h1 className="text-5xl md:text-6xl font-serif italic tracking-tight mb-6">
+          <h1 className="text-4xl sm:text-5xl md:text-6xl font-serif italic tracking-tight mb-6">
             Memberships
           </h1>
           <div className="mx-auto mt-6 max-w-xl rounded-2xl border border-accent/25 bg-accent/5 px-5 py-3 text-sm text-accent">
@@ -234,8 +234,8 @@ export function Pricing() {
       </section>
 
       {/* Tier cards */}
-      <section className="px-6 pb-4">
-        <div className="max-w-5xl mx-auto grid gap-6 sm:grid-cols-3 sm:gap-y-0">
+      <section className="px-4 sm:px-6 pb-4">
+        <div className="max-w-5xl mx-auto grid gap-6 lg:grid-cols-3 lg:gap-y-0">
           {MEMBERSHIP_TIERS.map((tier) => (
             <TierCard key={tier.wire} tier={tier} period={period} />
           ))}
@@ -243,11 +243,11 @@ export function Pricing() {
       </section>
 
       {/* Comparison table (desktop / tablet) */}
-      <section className="px-6 py-16 hidden sm:block">
+      <section className="px-4 sm:px-6 py-12 sm:py-16 hidden sm:block">
         <div className="max-w-5xl mx-auto">
           <h2 className="text-3xl font-serif italic mb-8 text-center">Compare every feature</h2>
           <div className="overflow-x-auto">
-            <table className="w-full border-collapse">
+            <table className="w-full min-w-[560px] border-collapse">
               <thead>
                 <tr className="border-b border-border">
                   <th className="text-left py-4 pr-4 text-sm font-bold uppercase tracking-[0.15em] opacity-60">

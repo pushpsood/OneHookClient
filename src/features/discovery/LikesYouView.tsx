@@ -234,11 +234,11 @@ function LikeRow({
         className="flex-1 min-w-0 text-left cursor-pointer"
       >
         <p className="text-sm text-text leading-snug flex items-center gap-1 flex-wrap">
-          <span className="font-semibold text-text">
+          <span className="font-semibold text-text max-w-full break-words">
             {name}
             {age ? `, ${age}` : ''}
           </span>
-          {isVerified && <CheckCircle2 className={`${ICON_SECTION.section.actionIcon} text-ig-blue`} />}
+          {isVerified && <CheckCircle2 className={`${ICON_SECTION.section.actionIcon} text-ig-blue shrink-0`} />}
           {isRose && (
             <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full bg-rose-500/15 text-rose-500 text-[10px] font-bold">
               <RoseIcon className={ICON_SECTION.section.badgeIcon} /> Rose
@@ -476,10 +476,10 @@ export function LikesYouView({
               title="Refresh notifications"
               aria-label="Refresh notifications"
               {...trackProps(UiElement.LIKES_YOU_REFRESH)}
-              className="h-9 px-3 flex items-center gap-2 rounded-xl text-text hover:bg-surface-hover transition-colors cursor-pointer text-sm font-semibold"
+              className="h-9 px-2.5 sm:px-3 flex items-center gap-2 rounded-xl text-text hover:bg-surface-hover transition-colors cursor-pointer text-sm font-semibold"
             >
               <RefreshCw className={`${ICON_SECTION.header.icon} ${loading ? 'animate-spin' : ''}`} />
-              <span>Refresh</span>
+              <span className="hidden sm:inline">Refresh</span>
             </button>
             <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-full mt-1.5 px-2 py-0.5 bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 text-[11px] font-medium rounded-md whitespace-nowrap opacity-0 group-hover/refresh:opacity-100 transition-all duration-150 shadow-md z-50">
               Refresh notifications
@@ -571,7 +571,7 @@ export function LikesYouView({
         </div>
 
         {compareMode && (
-          <div className="mx-4 p-3 rounded-xl border border-accent/40 bg-accent/5 flex items-center justify-between gap-2 text-xs">
+          <div className="mx-4 p-3 rounded-xl border border-accent/40 bg-accent/5 flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="text-text-secondary">
               Select up to 5 likes ({compareIds.length}/5 selected)
             </span>
@@ -581,7 +581,7 @@ export function LikesYouView({
               onClick={() => setCompareOpen(true)}
               // TODO(telemetry-parity): switch to UiElement.LIKES_YOU_COMPARE_OPEN once enabled on web.
               data-track-exempt="disabled: pending telemetry web parity enablement for likes_you.compare_open"
-              className="px-3 py-1.5 rounded-lg bg-accent text-bg font-semibold disabled:opacity-40 cursor-pointer"
+              className="shrink-0 whitespace-nowrap px-3 py-1.5 rounded-lg bg-accent text-bg font-semibold disabled:opacity-40 cursor-pointer"
             >
               Compare ({compareIds.length})
             </button>

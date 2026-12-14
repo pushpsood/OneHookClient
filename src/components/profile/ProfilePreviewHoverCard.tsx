@@ -22,7 +22,7 @@ export function ProfilePreviewHoverCard({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 8, scale: 0.96 }}
           transition={{ duration: 0.2, ease: 'easeOut' }}
-          className="absolute left-0 top-full mt-3 z-40 w-[360px] sm:w-[400px] pointer-events-auto"
+          className="absolute left-0 top-full mt-3 z-40 w-[min(360px,calc(100vw-2rem))] sm:w-[min(400px,calc(100vw-2rem))] pointer-events-auto"
         >
           <div className="bg-surface-card text-text border-2 border-accent shadow-2xl overflow-hidden">
             {/* Header / Click to expand cue */}
@@ -40,7 +40,7 @@ export function ProfilePreviewHoverCard({
             </div>
 
             {/* Compact DiscoveryCard Container */}
-            <div className="max-h-[460px] overflow-y-auto">
+            <div className="max-h-[min(460px,65dvh)] overflow-y-auto">
               <DiscoveryCard candidate={profileData} isPreview={false} />
             </div>
           </div>

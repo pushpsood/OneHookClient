@@ -38,7 +38,7 @@ export function CategoryChips({
   const open = new Set<DiscoveryCategory>(available.length ? available : ['ALL']);
   const options = [...ALL_CATEGORIES, ...available.filter((c) => !ALL_CATEGORIES.includes(c))];
   return (
-    <div role="tablist" aria-label="Discovery category" className="flex gap-2 overflow-x-auto no-scrollbar">
+    <div role="tablist" aria-label="Discovery category" className="flex gap-2 overflow-x-auto no-scrollbar max-w-full">
       {options.map((option) => {
         const isOpen = open.has(option);
         const trackAttrs = trackAttrsFor(option, isOpen);

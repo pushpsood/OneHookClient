@@ -85,10 +85,10 @@ export function DateOfBirthField({ value, onChange, confirmed, onConfirmedChange
 /** Read-only display of a stored date of birth (profile screens). */
 export function LockedDateOfBirth({ isoDate, hint }: { isoDate: string; hint: string }) {
   return (
-    <div className="space-y-1">
-      <div className="field-input flex items-center justify-between opacity-80" aria-readonly>
-        <span>{formatDob(isoDate)}</span>
-        <Lock className="w-4 h-4" aria-label="Locked" />
+    <div className="space-y-1 min-w-0">
+      <div className="field-input flex items-center justify-between gap-2 opacity-80" aria-readonly>
+        <span className="truncate">{formatDob(isoDate)}</span>
+        <Lock className="w-4 h-4 shrink-0" aria-label="Locked" />
       </div>
       <p className="text-xs opacity-60">{hint}</p>
     </div>

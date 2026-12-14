@@ -37,9 +37,9 @@ export function LikesCompareDialog({
   const shown = entries.slice(0, 5);
 
   return (
-    <ModalDialog open={open} onClose={onClose} labelledBy="compare-likes-title" className="max-w-4xl w-full">
-      <div className="px-5 py-4 border-b border-border flex items-center justify-between gap-2">
-        <h2 id="compare-likes-title" className="text-base font-serif italic font-bold text-text">
+    <ModalDialog open={open} onClose={onClose} labelledBy="compare-likes-title" className="max-w-4xl">
+      <div className="px-5 py-4 border-b border-border flex items-center justify-between gap-2 shrink-0">
+        <h2 id="compare-likes-title" className="text-base font-serif italic font-bold text-text min-w-0 truncate">
           Compare likes ({shown.length})
         </h2>
         <button
@@ -54,7 +54,7 @@ export function LikesCompareDialog({
       </div>
 
       {locked ? (
-        <div className="p-8 text-center space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-8 text-center space-y-4">
           <div className="w-12 h-12 rounded-2xl bg-accent/10 text-accent mx-auto flex items-center justify-center">
             <Sparkles className="w-6 h-6" aria-hidden="true" />
           </div>
@@ -82,7 +82,7 @@ export function LikesCompareDialog({
           Select at least 2 likes to compare them side by side.
         </div>
       ) : (
-        <div className="p-5 overflow-x-auto">
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto p-4 sm:p-5">
           <div className="grid gap-4" style={{ gridTemplateColumns: `repeat(${shown.length}, minmax(200px, 1fr))` }}>
             {shown.map(({ like, profile }) => {
               const name = profile?.displayName || like.fromUserId;
@@ -122,12 +122,12 @@ export function LikesCompareDialog({
                           {profile?.age ? `, ${profile.age}` : ''}
                         </h3>
                         {profile?.verified && (
-                          <CheckCircle2 className={`${ICON_SECTION.section.actionIcon} text-ig-blue`} />
+                          <CheckCircle2 className={`${ICON_SECTION.section.actionIcon} text-ig-blue shrink-0`} />
                         )}
                       </div>
                       {like.distanceKm != null && (
                         <p className="text-[11px] text-text-secondary flex items-center gap-1 mt-0.5">
-                          <MapPin className={ICON_SECTION.section.badgeIcon} /> {like.distanceKm} km away
+                          <MapPin className={`${ICON_SECTION.section.badgeIcon} shrink-0`} /> {like.distanceKm} km away
                         </p>
                       )}
                     </div>

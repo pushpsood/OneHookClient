@@ -23,6 +23,7 @@ import { LoadingSpinner } from '../components/common/LoadingSpinner';
 import { Seo } from '../components/common/Seo';
 import { useToast } from '../../src/components/common/Toast';
 import { DiscoveryView } from '../features/discovery/DiscoveryView';
+import { DiscoverySneakPeek } from '../features/discovery/DiscoverySneakPeek';
 import { LikesYouView } from '../features/discovery/LikesYouView';
 import type { LikeTargetType } from '../api/rest';
 import { ChatView } from '../features/chat/ChatView';
@@ -382,7 +383,7 @@ export function AppContent() {
   if (!currentUser) {
     if (profileError) {
       return (
-        <div className="min-h-screen bg-bg text-text flex items-center justify-center p-6">
+        <div className="min-h-dvh bg-bg text-text flex items-center justify-center p-4 sm:p-6">
           <div className="max-w-sm w-full text-center space-y-6">
             <h2 className="text-xl font-semibold">
               We Couldn&rsquo;t Load Your Profile
@@ -552,6 +553,18 @@ export function AppContent() {
                     setAppState('MATCHES');
                   }}
                 />
+              </motion.div>
+            )}
+            {appState === 'DISCOVERY' && !hasDiscoveryAccess(userState) && (
+              <motion.div
+                key="discovery-sneak-peek"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.15 }}
+                className="h-full"
+              >
+                <DiscoverySneakPeek />
               </motion.div>
             )}
             {appState === 'LIKES' && matchingOn && (

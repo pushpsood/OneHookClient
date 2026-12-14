@@ -25,7 +25,7 @@ export default function FaceLivenessInner({
   onUserCancel,
 }: FaceLivenessInnerProps) {
   return (
-    <div className="rounded-xl overflow-hidden border border-border">
+    <div className="rounded-xl overflow-x-auto overflow-y-hidden border border-border max-w-full">
       <ThemeProvider>
         <FaceLivenessDetector
           sessionId={sessionId}

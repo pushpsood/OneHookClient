@@ -57,10 +57,10 @@ export function SignOutOthersCard() {
   };
 
   return (
-    <div className="bg-surface-card border border-border p-6 rounded-2xl flex items-center justify-between gap-4">
-      <div className="flex items-start gap-3">
-        <MonitorSmartphone className={`${ICON_SECTION.section.rowIcon} text-text-secondary mt-0.5`} />
-        <div>
+    <div className="bg-surface-card border border-border p-4 sm:p-6 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex items-start gap-3 min-w-0">
+        <MonitorSmartphone className={`${ICON_SECTION.section.rowIcon} text-text-secondary mt-0.5 shrink-0`} />
+        <div className="min-w-0">
           <div className="text-sm font-medium text-text">Other devices</div>
           <p className="text-xs text-text-secondary mt-0.5">
             Signed in somewhere you no longer use? Sign out everywhere else and stay signed in here.
@@ -72,7 +72,7 @@ export function SignOutOthersCard() {
         onClick={() => setConfirmOpen(true)}
         disabled={busy}
         {...trackProps(UiElement.SETTINGS_SIGN_OUT_OTHERS)}
-        className="px-4 py-2 border border-border rounded-xl text-xs font-medium text-text hover:bg-surface-hover shrink-0 disabled:opacity-50"
+        className="self-start sm:self-auto px-4 py-2 border border-border rounded-xl text-xs font-medium text-text hover:bg-surface-hover shrink-0 disabled:opacity-50"
       >
         {SIGN_OUT_OTHERS_COPY.button}
       </button>
@@ -81,13 +81,13 @@ export function SignOutOthersCard() {
         open={confirmOpen}
         onClose={() => !busy && setConfirmOpen(false)}
         labelledBy="sign-out-others-title"
-        className="w-full max-w-sm rounded-2xl bg-surface-card border border-border p-6 space-y-4 shadow-2xl"
+        className="max-w-sm max-h-[90dvh] overflow-y-auto rounded-2xl bg-surface-card border border-border p-5 sm:p-6 space-y-4 shadow-2xl"
       >
         <h3 id="sign-out-others-title" className="text-sm font-semibold text-text">
           {SIGN_OUT_OTHERS_COPY.title}
         </h3>
         <p className="text-xs text-text-secondary leading-relaxed">{SIGN_OUT_OTHERS_COPY.message}</p>
-        <div className="flex justify-end gap-2 pt-2">
+        <div className="flex flex-wrap justify-end gap-2 pt-2">
           <button
             type="button"
             onClick={() => setConfirmOpen(false)}

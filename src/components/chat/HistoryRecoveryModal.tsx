@@ -86,13 +86,13 @@ export function HistoryRecoveryModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-labelledby="history-recovery-title"
     >
-      <div className="bg-surface-card text-text border border-border w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl shadow-2xl">
-        <div className="flex items-start justify-between gap-4 p-8 border-b border-border">
+      <div className="bg-surface-card text-text border border-border w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl shadow-2xl">
+        <div className="flex items-start justify-between gap-4 p-5 sm:p-8 border-b border-border">
           <div className="flex items-start gap-3">
             <History className={`${ICON_SECTION.modalHeader.icon} mt-1 text-accent`} aria-hidden="true" />
             <div>

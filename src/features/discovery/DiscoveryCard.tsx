@@ -281,7 +281,7 @@ function PromptBlock({
   return (
     <div ref={ref}>
       <ElementCard title={prompt.promptId}>
-        <p className="text-sm text-text leading-snug font-medium">{prompt.answer}</p>
+        <p className="text-sm text-text leading-snug font-medium break-words">{prompt.answer}</p>
         <CommentButton
           onComment={onComment}
           displayName={displayName}
@@ -417,7 +417,7 @@ export function DiscoveryCard({
   const chipRow = (items: string[]) => (
     <div className="flex flex-wrap gap-1.5">
       {items.map((c, i) => (
-        <span key={i} className="px-2.5 py-1 bg-surface-card border border-border rounded-full text-xs font-medium text-text-secondary">
+        <span key={i} className="max-w-full break-words px-2.5 py-1 bg-surface-card border border-border rounded-full text-xs font-medium text-text-secondary">
           {c}
         </span>
       ))}
@@ -428,14 +428,14 @@ export function DiscoveryCard({
 
   const bioEl = candidate.bio ? (
     <ElementCard title="Bio">
-      <p className="text-sm text-text leading-relaxed">{candidate.bio}</p>
+      <p className="text-sm text-text leading-relaxed break-words">{candidate.bio}</p>
       <CommentButton onComment={onComment} displayName={displayName} label="Comment on bio" target={{ type: 'BIO', label: 'Bio', preview: candidate.bio }} />
     </ElementCard>
   ) : null;
 
   const voiceEl = audioKey ? (
     <ElementCard>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
         <button
           type="button"
           onClick={togglePlayAudio}
@@ -445,12 +445,12 @@ export function DiscoveryCard({
         >
           {isPlayingAudio ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
         </button>
-        <div className="flex-1 space-y-1">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold text-text flex items-center gap-1.5">
-              <Volume2 className="w-3.5 h-3.5" /> Voice Note
+        <div className="flex-1 min-w-0 space-y-1">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-text flex items-center gap-1.5 min-w-0 truncate">
+              <Volume2 className="w-3.5 h-3.5 shrink-0" /> <span className="truncate">Voice Note</span>
             </span>
-            <span className="text-text-secondary font-mono text-[11px]">
+            <span className="text-text-secondary font-mono text-[11px] shrink-0">
               {formatAudioTime(playbackProgress)} / {formatAudioTime(audioDuration)}
             </span>
           </div>
@@ -458,7 +458,7 @@ export function DiscoveryCard({
             <div className="h-full bg-ig-blue transition-all duration-100 ease-linear" style={{ width: `${audioDuration > 0 ? (playbackProgress / audioDuration) * 100 : 0}%` }} />
           </div>
         </div>
-        <CommentButton onComment={onComment} displayName={displayName} label="Reply" target={{ type: 'VOICE', ref: audioKey, label: 'Voice note' }} className="!text-[11px] !py-1 !px-2.5" />
+        <CommentButton onComment={onComment} displayName={displayName} label="Reply" target={{ type: 'VOICE', ref: audioKey, label: 'Voice note' }} className="!text-[11px] !py-1 !px-2.5 shrink-0" />
       </div>
       <audio
         ref={audioRef}
@@ -610,14 +610,15 @@ export function DiscoveryCard({
       <div className="flex items-center justify-between gap-3 px-4 pt-4 pb-3 border-b border-border">
         <div className="min-w-0 flex-1">
           <h2 className="text-xl font-semibold text-text truncate">{displayName}</h2>
-          <div className="text-xs text-text-secondary flex items-center gap-1.5 mt-0.5">
-            {age && age > 0 ? <span>{age}</span> : null}
+          <div className="text-xs text-text-secondary flex items-center gap-1.5 mt-0.5 min-w-0">
+            {age && age > 0 ? <span className="shrink-0">{age}</span> : null}
             {location && (
-              <span className="flex items-center gap-1 truncate">
-                <MapPin className={ICON_SECTION.section.badgeIcon} /> {location}
+              <span className="flex items-center gap-1 min-w-0">
+                <MapPin className={`${ICON_SECTION.section.badgeIcon} shrink-0`} />{' '}
+                <span className="truncate">{location}</span>
               </span>
             )}
-            {candidate.verified && <CheckCircle2 className={`${ICON_SECTION.section.actionIcon} text-ig-blue`} />}
+            {candidate.verified && <CheckCircle2 className={`${ICON_SECTION.section.actionIcon} text-ig-blue shrink-0`} />}
           </div>
         </div>
         {onRose && (
@@ -669,7 +670,7 @@ export function DiscoveryCard({
             <p className="pt-3 text-center text-[11px] text-text-muted">To like, comment on something above</p>
           </div>
         ) : isPreview ? (
-          <div className="pt-3 border-t border-border flex items-center justify-between text-[11px] font-semibold text-text-secondary">
+          <div className="pt-3 border-t border-border flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-text-secondary">
             <span className="flex items-center gap-1.5">
               <Heart className="w-3.5 h-3.5 text-red-500" /> Ready for matching
             </span>

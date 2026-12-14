@@ -61,7 +61,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={{ showToast }}>
       {children}
-      <div className="fixed bottom-8 right-8 space-y-4" style={{ zIndex: 100 }}>
+      <div className="fixed bottom-20 left-4 right-4 sm:left-auto sm:bottom-8 sm:right-8 space-y-3 pointer-events-none" style={{ zIndex: 100 }}>
         <AnimatePresence>
           {toasts.map((toast) => (
             <motion.div
@@ -69,23 +69,23 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               initial={{ opacity: 0, y: 20, scale: 0.95 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white border border-border shadow-xl p-6 max-w-md flex items-start gap-4"
-              style={{ minWidth: 300 }}
+              className="pointer-events-auto bg-white border border-border shadow-xl p-4 sm:p-6 w-full sm:w-auto sm:min-w-[300px] max-w-md flex items-start gap-3 sm:gap-4"
               role="status"
               aria-live="polite"
             >
               {toast.type === 'success' && (
-                <CheckCircle className={`${ICON_SECTION.header.icon} text-green-600`} />
+                <CheckCircle className={`${ICON_SECTION.header.icon} text-green-600 shrink-0`} />
               )}
-              {toast.type === 'error' && <AlertCircle className={`${ICON_SECTION.header.icon} text-red-600`} />}
-              {toast.type === 'info' && <Info className={`${ICON_SECTION.header.icon} text-accent`} />}
+              {toast.type === 'error' && <AlertCircle className={`${ICON_SECTION.header.icon} text-red-600 shrink-0`} />}
+              {toast.type === 'info' && <Info className={`${ICON_SECTION.header.icon} text-accent shrink-0`} />}
 
-              <p className="text-sm flex-1">{toast.message}</p>
+              <p className="text-sm flex-1 min-w-0 break-words">{toast.message}</p>
 
               <button
                 onClick={() => removeToast(toast.id)}
+                aria-label="Dismiss notification"
                 {...trackProps(UiElement.SHARED_ALERT_DISMISS, { context: hostScreen() })}
-                className="text-border hover:text-accent transition-colors"
+                className="text-border hover:text-accent transition-colors shrink-0"
               >
                 <X className={ICON_SECTION.modalHeader.icon} />
               </button>

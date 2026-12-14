@@ -104,8 +104,9 @@ export function SearchDrawer({
               <button
                 type="button"
                 onClick={() => setQuery('')}
+                aria-label="Clear search"
                 {...trackProps(UiElement.SEARCH_QUERY_CLEAR)}
-                className="absolute right-3 w-4 h-4 rounded-full bg-surface-hover text-text-muted hover:text-text flex items-center justify-center text-xs cursor-pointer"
+                className="absolute right-2 w-7 h-7 rounded-full bg-surface-hover text-text-muted hover:text-text flex items-center justify-center text-xs cursor-pointer"
               >
                 ✕
               </button>

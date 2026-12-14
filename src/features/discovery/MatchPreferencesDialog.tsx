@@ -88,11 +88,11 @@ export function MatchPreferencesDialog({
             role="dialog"
             aria-modal="true"
             aria-labelledby="match-preferences-title"
-            className="w-full max-w-lg bg-surface-card text-text border border-border shadow-2xl max-h-[85vh] flex flex-col rounded-2xl overflow-hidden"
+            className="w-full max-w-lg bg-surface-card text-text border border-border shadow-2xl max-h-[90dvh] flex flex-col rounded-2xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
             data-track-exempt="backdrop: modal container; stops backdrop dismissal, not an interactive control."
           >
-            <div className="p-5 sm:p-6 border-b border-border flex items-center justify-between gap-3">
+            <div className="p-4 sm:p-6 border-b border-border flex items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
                 <SlidersHorizontal className={`${ICON_SECTION.section.headingIcon} text-accent shrink-0`} aria-hidden="true" />
                 <div className="min-w-0">
@@ -113,12 +113,12 @@ export function MatchPreferencesDialog({
               </button>
             </div>
 
-            <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
+            <form onSubmit={handleSave} className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-5">
               {loading ? (
                 <p className="text-xs text-text-secondary py-6 text-center">Loading preferences…</p>
               ) : (
                 <>
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 xs:grid-cols-3 gap-3">
                     <label className="block space-y-1.5">
                       <span className="text-[11px] font-semibold text-text-secondary block">Distance (km)</span>
                       <input

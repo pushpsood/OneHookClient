@@ -659,9 +659,9 @@ function ArchivedReadOnlyThread({
                         }}
                       />
                     ) : decoded?.type === 'text' ? (
-                      <span>{decoded.text}</span>
+                      <span className="break-words [overflow-wrap:anywhere]">{decoded.text}</span>
                     ) : (
-                      <span>{m.ciphertext}</span>
+                      <span className="break-words [overflow-wrap:anywhere]">{m.ciphertext}</span>
                     )}
                     <span className={`block text-[10px] mt-1 ${mine ? 'text-white/70' : 'text-text-muted'}`}>
                       {formatMessageTime(m.timestamp)}
@@ -677,7 +677,7 @@ function ArchivedReadOnlyThread({
       {/* ArchivedChatBar above read-only composer footer */}
       <div className="p-4 border-t border-border bg-surface space-y-2.5 shrink-0">
         {item.requestState === UnarchiveRequestState.RECEIVED && (
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-medium text-text">
               {peerName} asked to continue this chat
             </span>

@@ -199,20 +199,20 @@ export function LikerProfileDialog({
 
   return (
     <>
-      <ModalDialog open={open} onClose={onClose} labelledBy="liker-profile-title" className="max-w-lg w-full">
-        <div className="px-5 py-3.5 border-b border-border flex items-center justify-between gap-2 shrink-0">
+      <ModalDialog open={open} onClose={onClose} labelledBy="liker-profile-title" className="max-w-lg">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-border flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
-            <h2 id="liker-profile-title" className="text-base font-bold text-text truncate flex items-center gap-1.5">
-              {displayName}
+            <h2 id="liker-profile-title" className="text-base font-bold text-text flex items-center gap-1.5 min-w-0">
+              <span className="truncate min-w-0">{displayName}</span>
               {isRose && (
-                <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-500 text-[10px] font-bold">
+                <span className="shrink-0 inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-500 text-[10px] font-bold">
                   <RoseIcon className={ICON_SECTION.section.badgeIcon} /> Rose
                 </span>
               )}
             </h2>
             {like.distanceKm != null && (
               <p className="text-xs text-text-secondary flex items-center gap-1">
-                <MapPin className={ICON_SECTION.section.badgeIcon} /> {like.distanceKm} km away
+                <MapPin className={`${ICON_SECTION.section.badgeIcon} shrink-0`} /> {like.distanceKm} km away
               </p>
             )}
           </div>
@@ -244,7 +244,7 @@ export function LikerProfileDialog({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 space-y-4 max-h-[82vh]">
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
           {like.comment && (
             <div className="p-3.5 rounded-2xl border border-accent/40 bg-accent/5 space-y-1">
               <p className="text-[10px] uppercase tracking-widest font-bold text-accent flex items-center gap-1">

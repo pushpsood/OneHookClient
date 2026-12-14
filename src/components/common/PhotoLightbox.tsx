@@ -84,7 +84,7 @@ export function PhotoLightbox({ photos, startIndex, onClose, ownerName, styleFor
         onClick={onClose}
         aria-label="Close full-screen photo"
         {...trackProps(UiElement.PHOTO_VIEWER_CLOSE)}
-        className="absolute top-4 right-4 p-2 rounded-full bg-white/10 text-white hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+        className="absolute top-[max(1rem,env(safe-area-inset-top))] right-[max(1rem,env(safe-area-inset-right))] min-w-[44px] min-h-[44px] flex items-center justify-center p-2 rounded-full bg-white/10 text-white hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
       >
         <X className={`${ICON_SECTION.nav.icon} stroke-[1.75]`} aria-hidden="true" />
       </button>
@@ -96,7 +96,7 @@ export function PhotoLightbox({ photos, startIndex, onClose, ownerName, styleFor
             onClick={(e) => { e.stopPropagation(); go(-1); }}
             aria-label="Previous photo"
             {...trackProps(UiElement.PHOTO_VIEWER_PREVIOUS)}
-            className="absolute left-4 p-2 rounded-full bg-white/10 text-white hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+            className="absolute left-[max(1rem,env(safe-area-inset-left))] min-w-[44px] min-h-[44px] flex items-center justify-center p-2 rounded-full bg-white/10 text-white hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
           >
             <ChevronLeft className={`${ICON_SECTION.nav.icon} stroke-[1.75]`} aria-hidden="true" />
           </button>
@@ -105,7 +105,7 @@ export function PhotoLightbox({ photos, startIndex, onClose, ownerName, styleFor
             onClick={(e) => { e.stopPropagation(); go(1); }}
             aria-label="Next photo"
             {...trackProps(UiElement.PHOTO_VIEWER_NEXT)}
-            className="absolute right-4 p-2 rounded-full bg-white/10 text-white hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+            className="absolute right-[max(1rem,env(safe-area-inset-right))] min-w-[44px] min-h-[44px] flex items-center justify-center p-2 rounded-full bg-white/10 text-white hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
           >
             <ChevronRight className={`${ICON_SECTION.nav.icon} stroke-[1.75]`} aria-hidden="true" />
           </button>
@@ -117,9 +117,9 @@ export function PhotoLightbox({ photos, startIndex, onClose, ownerName, styleFor
         alt={`${ownerName}, photo ${index + 1} of ${photos.length}`}
         style={styleFor?.(photo)}
         onClick={(e) => e.stopPropagation()}
-        className="max-h-[92vh] max-w-[92vw] object-contain select-none"
+        className="max-h-[92dvh] max-w-[92vw] object-contain select-none"
       />
-      <p aria-live="polite" className="absolute bottom-4 text-white/80 text-sm">
+      <p aria-live="polite" className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] text-white/80 text-sm">
         {index + 1} / {photos.length}
       </p>
     </div>,
