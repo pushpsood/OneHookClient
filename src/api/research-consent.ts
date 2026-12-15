@@ -6,6 +6,9 @@
  * Granting must name the version and text hash the member was shown: when either is no longer current
  * the backend answers 409 `CONSENT_VERSION_MISMATCH`, and the UI refetches and shows the new text.
  * Withdrawing (`granted: false`) deletes the member's research data on the backend.
+ * `POST /identity/user/research-consent/asked` with `{version}` records that the one-time ask was shown
+ * to this account for that version (`askedVersion`; a PUT records it too). It is a no-op when already
+ * recorded, and answers 409 `CONSENT_VERSION_MISMATCH` when `version` is not the current one.
  *
  * TEMPORARY: the installed `onehook-api-client` has no operations for these routes yet, so these are
  * hand-built requests to the API, authenticated exactly like the SDK (sdk-client.ts
@@ -25,6 +28,8 @@ export interface ResearchConsent {
   version: string | null;
   /** When the member granted (epoch ms), or null. */
   grantedAt: number | null;
+  /** Consent version the one-time ask was last shown for on this account, or null if never. */
+  askedVersion: string | null;
   /** Version of the consent text in force now. */
   currentVersion: string;
   /** The consent text in force now, shown to the member in full. */
@@ -51,6 +56,7 @@ function parseConsent(body: unknown): ResearchConsent {
     granted: b.granted === true,
     version: typeof b.version === 'string' && b.version ? b.version : null,
     grantedAt,
+    askedVersion: typeof b.askedVersion === 'string' && b.askedVersion ? b.askedVersion : null,
     currentVersion: str(b.currentVersion),
     text: str(b.text),
     textHash: str(b.textHash),
@@ -90,6 +96,21 @@ export const ResearchConsentApi = {
         method: 'PUT',
         headers,
         body: JSON.stringify({ granted: update.granted, version: update.version, textHash: update.textHash }),
+      })
+    );
+  },
+
+  /**
+   * Records that the one-time ask was shown for `version` (no-op if already recorded). Throws
+   * {@link ApiError}; 409 {@link CONSENT_VERSION_MISMATCH} when `version` is not current.
+   */
+  markAsked: async (version: string): Promise<ResearchConsent> => {
+    const headers = { 'Content-Type': 'application/json', ...(await authorizationHeaders()) };
+    return read(
+      fetch(`${apiBaseUrl}/identity/user/research-consent/asked`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ version }),
       })
     );
   },

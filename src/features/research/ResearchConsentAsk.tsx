@@ -5,45 +5,55 @@ import { UiElement, trackProps } from '../../lib/analytics/analytics';
 import type { ResearchConsent } from '../../api/research-consent';
 import {
   RESEARCH_CONSENT_COPY as COPY,
-  hasSeenResearchAsk,
-  markResearchAskSeen,
+  markResearchAskShownThisSession,
+  recordResearchAsked,
   useResearchConsent,
+  wasResearchAskShownThisSession,
 } from './research-consent';
 
-/** Whether the ask applies: consent known, not already given for the version in force, not yet shown. */
+/**
+ * Whether the ask applies: consent known, not already given for the version in force, not yet shown
+ * to this account for that version (`askedVersion`), and not already shown in this session.
+ */
 export function shouldAskForResearch(userId: string, consent: ResearchConsent | null): boolean {
   if (!userId || !consent || !consent.currentVersion) return false;
   if (consent.granted && consent.version === consent.currentVersion) return false;
-  return !hasSeenResearchAsk(userId, consent.currentVersion);
+  if (consent.askedVersion === consent.currentVersion) return false;
+  return !wasResearchAskShownThisSession(userId, consent.currentVersion);
 }
 
 /**
  * One-time, non-blocking ask to join research, shown in the app once onboarding is finished (the app
- * shell renders only for onboarded members). Shown at most once per account per consent version
- * (remembered in this browser as soon as it is shown). It is a small panel, not a modal: the app stays
- * usable behind it, and a failed load shows nothing. Nothing is pre-selected: only "I agree" grants;
- * "Not now" and Close change nothing.
+ * shell renders only for onboarded members). Shown at most once per account per consent version: as
+ * soon as it is shown it is recorded on the account (POST …/asked, fire and forget, one retry), and an
+ * in-memory guard covers this session while that is in flight. It is a small panel, not a modal: the
+ * app stays usable behind it, and a failed load shows nothing. Nothing is pre-selected: only "I agree"
+ * grants; "Not now" and Close change nothing.
  */
 export function ResearchConsentAsk({ userId }: { userId: string }) {
   const { showToast } = useToast();
-  const { consent, saving, save } = useResearchConsent({ enabled: Boolean(userId) });
+  const { consent, saving, save, reload } = useResearchConsent({ enabled: Boolean(userId) });
   const [open, setOpen] = useState(false);
   const [decided, setDecided] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (decided || open || !consent) return;
-    if (shouldAskForResearch(userId, consent)) {
-      markResearchAskSeen(userId, consent.currentVersion);
-      setOpen(true);
-    }
+    if (shouldAskForResearch(userId, consent)) setOpen(true);
     setDecided(true);
   }, [consent, decided, open, userId]);
 
-  // A 409 refetch can swap in a newer text while the ask is open: that version has been shown too.
+  // Record every version the open ask shows (a 409 refetch can swap in a newer text while it is open).
+  // Once per account and version per session; on 409 the version moved on, so refetch: an open ask
+  // shows the new text (and records it), a closed one stays closed.
+  const shownVersion = open ? consent?.currentVersion : undefined;
   useEffect(() => {
-    if (open && consent?.currentVersion) markResearchAskSeen(userId, consent.currentVersion);
-  }, [open, consent?.currentVersion, userId]);
+    if (!shownVersion || wasResearchAskShownThisSession(userId, shownVersion)) return;
+    markResearchAskShownThisSession(userId, shownVersion);
+    void recordResearchAsked(shownVersion).then((out) => {
+      if (out === 'version_mismatch') void reload();
+    });
+  }, [shownVersion, userId, reload]);
 
   if (!open || !consent) return null;
 

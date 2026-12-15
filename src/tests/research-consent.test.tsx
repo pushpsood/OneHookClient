@@ -2,7 +2,7 @@
 /**
  * Research consent (api/research-consent.ts, features/research): the Settings > Privacy toggle, the
  * one-time ask after onboarding, and the privacy policy section that mirrors them.
- * `GET|PUT /identity/user/research-consent`, authenticated like the SDK.
+ * `GET|PUT /identity/user/research-consent` and `POST …/asked`, authenticated like the SDK.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -17,7 +17,11 @@ import { ApiError } from '../lib/api-client';
 import { uiInteractionFromTarget } from '../lib/analytics/uiTracking';
 import { ResearchConsentCard } from '../features/research/ResearchConsentCard';
 import { ResearchConsentAsk } from '../features/research/ResearchConsentAsk';
-import { RESEARCH_CONSENT_COPY as COPY, researchAskSeenKey } from '../features/research/research-consent';
+import {
+  RESEARCH_CONSENT_COPY as COPY,
+  recordResearchAsked,
+  resetResearchAskSessionGuard,
+} from '../features/research/research-consent';
 import { Privacy, RESEARCH_ANCHOR } from '../components/legal/Privacy';
 
 beforeAll(() => {
@@ -52,6 +56,7 @@ const V1 = {
   granted: false,
   version: null,
   grantedAt: null,
+  askedVersion: null,
   currentVersion: 'v1',
   text: 'We use your profile answers and app activity under a pseudonymous id to improve OneHook.',
   textHash: 'hash-v1',
@@ -60,13 +65,33 @@ const V1 = {
 const V1_GRANTED = { ...V1, granted: true, version: 'v1', grantedAt: Date.UTC(2026, 11, 20) };
 const V2 = { ...V1, currentVersion: 'v2', text: 'Updated research text, version two.', textHash: 'hash-v2' };
 
+const respond = (status: number, body: unknown) =>
+  new Response(body === undefined ? null : JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+
+/** Queued answers for GET/PUT, in order. */
+let answers: Response[] = [];
+/** Queued answers for POST …/asked, in order; when empty it answers 200 with the version recorded. */
+let askedAnswers: Response[] = [];
+
 function answer(status: number, body: unknown) {
-  fetchMock.mockResolvedValueOnce(
-    new Response(body === undefined ? null : JSON.stringify(body), {
-      status,
-      headers: { 'Content-Type': 'application/json' },
-    })
-  );
+  answers.push(respond(status, body));
+}
+function answerAsked(status: number, body: unknown) {
+  askedAnswers.push(respond(status, body));
+}
+
+function routeFetch(url: unknown, init?: RequestInit): Promise<Response> {
+  if (String(url).endsWith('/research-consent/asked')) {
+    const next = askedAnswers.shift();
+    if (next) return Promise.resolve(next);
+    const { version } = JSON.parse(String(init?.body ?? '{}')) as { version?: string };
+    return Promise.resolve(respond(200, { ...V1, currentVersion: version, askedVersion: version }));
+  }
+  const next = answers.shift();
+  return next ? Promise.resolve(next) : Promise.reject(new TypeError('no answer queued'));
 }
 
 const calls = () =>
@@ -76,9 +101,15 @@ const calls = () =>
     body: init?.body ? JSON.parse(init.body as string) : undefined,
   }));
 const puts = () => calls().filter((c) => c.method === 'PUT');
+const gets = () => calls().filter((c) => c.method === 'GET');
+const askedPosts = () => calls().filter((c) => c.method === 'POST');
 
 beforeEach(() => {
   vi.clearAllMocks();
+  answers = [];
+  askedAnswers = [];
+  fetchMock.mockImplementation(routeFetch);
+  resetResearchAskSessionGuard();
   window.localStorage.clear();
   vi.stubGlobal('fetch', fetchMock);
   vi.spyOn(sdkClientMod, 'authorizationHeaders').mockResolvedValue({
@@ -112,7 +143,15 @@ describe('ResearchConsentApi', () => {
 
   it('reads defensively: off and null when fields are missing', async () => {
     answer(200, { currentVersion: 'v1', text: 't', textHash: 'h' });
-    await expect(ResearchConsentApi.get()).resolves.toMatchObject({ granted: false, version: null, grantedAt: null });
+    await expect(ResearchConsentApi.get()).resolves.toMatchObject({ granted: false, version: null, grantedAt: null, askedVersion: null });
+  });
+
+  it('POSTs {version} to …/asked and reads the same shape back (askedVersion)', async () => {
+    answerAsked(200, { ...V1, askedVersion: 'v1' });
+    await expect(ResearchConsentApi.markAsked('v1')).resolves.toEqual({ ...V1, askedVersion: 'v1' });
+    expect(calls()[0]).toMatchObject({ method: 'POST', body: { version: 'v1' } });
+    expect(calls()[0].url).toMatch(/\/identity\/user\/research-consent\/asked$/);
+    expect(fetchMock.mock.calls[0][1].headers).toMatchObject({ 'Content-Type': 'application/json', Authorization: 'Bearer id-token' });
   });
 
   it('throws ApiError with status and code (409 CONSENT_VERSION_MISMATCH)', async () => {
@@ -334,21 +373,13 @@ describe('the one-time research ask after onboarding', () => {
     });
   });
 
-  it('"Not now" closes it and changes nothing; it is not shown again for this account and version', async () => {
+  it('"Not now" closes it and changes nothing', async () => {
     answer(200, V1);
-    const first = renderAsk();
+    renderAsk();
     await screen.findByTestId('research-consent-ask');
-    expect(window.localStorage.getItem(researchAskSeenKey('u1', 'v1'))).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: COPY.askNotNow }));
     expect(ask()).toBeNull();
     expect(puts()).toEqual([]);
-    first.unmount();
-
-    answer(200, V1);
-    renderAsk();
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-    await act(async () => {});
-    expect(ask()).toBeNull();
   });
 
   it('Close (X) is "Not now" too', async () => {
@@ -360,39 +391,110 @@ describe('the one-time research ask after onboarding', () => {
     expect(puts()).toEqual([]);
   });
 
-  it('is shown once per account and again for a new consent version', async () => {
-    window.localStorage.setItem(researchAskSeenKey('u1', 'v1'), '1');
+  it('is shown when the account was never asked (askedVersion null) or asked for an older version', async () => {
     answer(200, V1);
     const a = renderAsk('u1');
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(await screen.findByTestId('research-consent-ask')).toBeTruthy();
+    a.unmount();
+
+    answer(200, { ...V2, askedVersion: 'v1' });
+    renderAsk('u2');
+    expect(await screen.findByTestId('research-consent-ask')).toBeTruthy();
+    expect(screen.getByTestId('research-ask-text').textContent).toBe(V2.text);
+  });
+
+  it('is not shown when the account was already asked for the current version, nor when agreed to it', async () => {
+    answer(200, { ...V1, askedVersion: 'v1' });
+    const a = renderAsk('u1');
+    await waitFor(() => expect(gets()).toHaveLength(1));
     await act(async () => {});
     expect(ask()).toBeNull();
     a.unmount();
 
-    answer(200, V1);
-    const b = renderAsk('u2');
-    expect(await screen.findByTestId('research-consent-ask')).toBeTruthy();
-    b.unmount();
+    // Agreed to the current version, even if never asked (Settings).
+    answer(200, V1_GRANTED);
+    renderAsk('u2');
+    await waitFor(() => expect(gets()).toHaveLength(2));
+    await act(async () => {});
+    expect(ask()).toBeNull();
+    expect(askedPosts()).toEqual([]);
+  });
 
-    answer(200, V2);
-    renderAsk('u1');
+  it('is shown again when agreed to an older version and not yet asked for the current one', async () => {
+    answer(200, { ...V2, granted: true, version: 'v1', grantedAt: 1, askedVersion: 'v1' });
+    renderAsk();
     expect(await screen.findByTestId('research-consent-ask')).toBeTruthy();
   });
 
-  it('is not shown when already agreed to the current version, or when the load fails', async () => {
-    answer(200, V1_GRANTED);
-    const a = renderAsk();
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+  it('records the ask on the account once, with the current version, and does not use localStorage', async () => {
+    answer(200, V1);
+    renderAsk();
+    await screen.findByTestId('research-consent-ask');
+    await waitFor(() => expect(askedPosts()).toHaveLength(1));
+    expect(askedPosts()[0]).toMatchObject({ method: 'POST', body: { version: 'v1' } });
+    expect(askedPosts()[0].url).toMatch(/\/identity\/user\/research-consent\/asked$/);
+    expect(fetchMock.mock.calls.find(([u]) => String(u).endsWith('/asked'))?.[1].headers).toMatchObject({
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer id-token',
+    });
+    fireEvent.click(screen.getByRole('button', { name: COPY.askNotNow }));
     await act(async () => {});
-    expect(ask()).toBeNull();
-    a.unmount();
+    expect(askedPosts()).toHaveLength(1);
+    expect(window.localStorage.length).toBe(0);
+  });
 
-    answer(500, { error: 'down' });
-    renderAsk('u3');
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  it('never blocks on recording: shown while the POST is pending, and not re-shown in the session if it is slow', async () => {
+    let finish: (r: Response) => void = () => {};
+    fetchMock.mockImplementation((url: unknown, init?: RequestInit) =>
+      String(url).endsWith('/asked') ? new Promise<Response>((resolve) => (finish = resolve)) : routeFetch(url, init)
+    );
+    answer(200, V1);
+    const first = renderAsk();
+    await screen.findByTestId('research-consent-ask');
+    await waitFor(() => expect(askedPosts()).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: COPY.askNotNow }));
+    first.unmount();
+
+    // Same session, POST still in flight: the server still says askedVersion null.
+    answer(200, V1);
+    renderAsk();
+    await waitFor(() => expect(gets()).toHaveLength(2));
     await act(async () => {});
     expect(ask()).toBeNull();
-    expect(screen.queryByText('down')).toBeNull();
+    expect(askedPosts()).toHaveLength(1);
+    finish(respond(200, { ...V1, askedVersion: 'v1' }));
+  });
+
+  it('409 on recording: refetches and does not show the ask again', async () => {
+    let finish: (r: Response) => void = () => {};
+    fetchMock.mockImplementation((url: unknown, init?: RequestInit) =>
+      String(url).endsWith('/asked') ? new Promise<Response>((resolve) => (finish = resolve)) : routeFetch(url, init)
+    );
+    answer(200, V1);
+    answer(200, V2);
+    renderAsk();
+    await screen.findByTestId('research-consent-ask');
+    await waitFor(() => expect(askedPosts()).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: COPY.askNotNow }));
+    await act(async () => finish(respond(409, { code: CONSENT_VERSION_MISMATCH })));
+    await waitFor(() => expect(gets()).toHaveLength(2));
+    await act(async () => {});
+    expect(ask()).toBeNull();
+    // Closed before the new text arrived: v2 was not shown, so it is not recorded.
+    expect(askedPosts().map((p) => p.body)).toEqual([{ version: 'v1' }]);
+  });
+
+  it('409 on recording while open: shows the refetched text and records that version once', async () => {
+    answer(200, V1);
+    answerAsked(409, { code: CONSENT_VERSION_MISMATCH });
+    answer(200, V2);
+    renderAsk();
+    await screen.findByTestId('research-consent-ask');
+    await waitFor(() => expect(screen.getByTestId('research-ask-text').textContent).toBe(V2.text));
+    await waitFor(() => expect(askedPosts()).toHaveLength(2));
+    await act(async () => {});
+    expect(askedPosts().map((p) => p.body)).toEqual([{ version: 'v1' }, { version: 'v2' }]);
+    expect(gets()).toHaveLength(2);
   });
 
   it('"I agree" sends the shown version and hash and closes', async () => {
@@ -400,26 +502,49 @@ describe('the one-time research ask after onboarding', () => {
     answer(200, V1_GRANTED);
     renderAsk();
     await screen.findByTestId('research-consent-ask');
+    await waitFor(() => expect(askedPosts()).toHaveLength(1));
     await act(async () => fireEvent.click(screen.getByRole('button', { name: COPY.askAgree })));
     expect(puts()).toEqual([expect.objectContaining({ body: { granted: true, version: 'v1', textHash: 'hash-v1' } })]);
     await waitFor(() => expect(ask()).toBeNull());
   });
 
-  it('409 on agree: shows the new text and keeps asking; an error shows the server message', async () => {
+  it('409 on agree: shows the new text, records it as asked, and keeps asking; an error shows the server message', async () => {
     answer(200, V1);
     answer(409, { code: CONSENT_VERSION_MISMATCH });
     answer(200, V2);
     renderAsk();
     await screen.findByTestId('research-consent-ask');
+    await waitFor(() => expect(askedPosts()).toHaveLength(1));
     await act(async () => fireEvent.click(screen.getByRole('button', { name: COPY.askAgree })));
     await waitFor(() => expect(screen.getByTestId('research-ask-text').textContent).toBe(V2.text));
     expect(screen.getByText(COPY.textChanged)).toBeTruthy();
-    expect(window.localStorage.getItem(researchAskSeenKey('u1', 'v2'))).not.toBeNull();
+    await waitFor(() => expect(askedPosts().map((p) => p.body)).toEqual([{ version: 'v1' }, { version: 'v2' }]));
 
     answer(500, { error: 'Try again in a moment.', code: 'INTERNAL' });
     await act(async () => fireEvent.click(screen.getByRole('button', { name: COPY.askAgree })));
     expect(await screen.findByText('Try again in a moment.')).toBeTruthy();
     expect(ask()).not.toBeNull();
+  });
+});
+
+describe('recordResearchAsked (fire and forget)', () => {
+  it('retries once on a failure, then gives up without throwing', async () => {
+    answerAsked(503, {});
+    answerAsked(200, { ...V1, askedVersion: 'v1' });
+    await expect(recordResearchAsked('v1', { retryDelayMs: 0 })).resolves.toBe('recorded');
+    expect(askedPosts().map((p) => p.body)).toEqual([{ version: 'v1' }, { version: 'v1' }]);
+
+    fetchMock.mockClear();
+    answerAsked(500, {});
+    answerAsked(500, {});
+    await expect(recordResearchAsked('v1', { retryDelayMs: 0 })).resolves.toBe('failed');
+    expect(askedPosts()).toHaveLength(2);
+  });
+
+  it('does not retry a 409 CONSENT_VERSION_MISMATCH', async () => {
+    answerAsked(409, { code: CONSENT_VERSION_MISMATCH });
+    await expect(recordResearchAsked('v0', { retryDelayMs: 0 })).resolves.toBe('version_mismatch');
+    expect(askedPosts()).toHaveLength(1);
   });
 });
 

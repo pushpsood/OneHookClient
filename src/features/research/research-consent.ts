@@ -120,22 +120,45 @@ export function useResearchConsent(options: { enabled?: boolean } = {}) {
   return { consent, loading, loadError, saving, reload: load, save };
 }
 
-/** localStorage key for "the ask was shown to this account for this consent version". */
-export const researchAskSeenKey = (userId: string, version: string) => `onehook.researchConsentAsk:${userId}:${version}`;
+/**
+ * In-memory guard: the asks shown in this page session, keyed by account and version. The account's
+ * `askedVersion` on the server is the record; this only stops a refetch or remount from showing the
+ * ask again while the POST that records it is still in flight (or failed).
+ */
+const askedThisSession = new Set<string>();
+const askKey = (userId: string, version: string) => `${userId}\u0000${version}`;
 
-export function hasSeenResearchAsk(userId: string, version: string): boolean {
-  try {
-    return window.localStorage.getItem(researchAskSeenKey(userId, version)) !== null;
-  } catch {
-    // No storage (private mode): treat as seen rather than asking on every load.
-    return true;
-  }
+export function wasResearchAskShownThisSession(userId: string, version: string): boolean {
+  return askedThisSession.has(askKey(userId, version));
 }
 
-export function markResearchAskSeen(userId: string, version: string): void {
-  try {
-    window.localStorage.setItem(researchAskSeenKey(userId, version), String(Date.now()));
-  } catch {
-    /* best effort */
+export function markResearchAskShownThisSession(userId: string, version: string): void {
+  askedThisSession.add(askKey(userId, version));
+}
+
+/** Tests only: forget the asks shown in this session. */
+export function resetResearchAskSessionGuard(): void {
+  askedThisSession.clear();
+}
+
+/** What recording the ask did: recorded, the version is no longer current (409), or failed twice. */
+export type AskRecordOutcome = 'recorded' | 'version_mismatch' | 'failed';
+
+/**
+ * Records on the account that the ask was shown for `version`: POST …/asked, retried once after
+ * `retryDelayMs` on any error other than 409 CONSENT_VERSION_MISMATCH. Never throws; callers fire
+ * and forget (the ask is never blocked on it).
+ */
+export async function recordResearchAsked(version: string, options: { retryDelayMs?: number } = {}): Promise<AskRecordOutcome> {
+  const retryDelayMs = options.retryDelayMs ?? 1500;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await ResearchConsentApi.markAsked(version);
+      return 'recorded';
+    } catch (err) {
+      if (isVersionMismatch(err)) return 'version_mismatch';
+      if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+    }
   }
+  return 'failed';
 }

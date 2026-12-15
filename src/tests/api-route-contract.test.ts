@@ -97,6 +97,14 @@ const EXCEPTIONS: readonly Exception[] = [
       'TEMPORARY: recording the research consent choice (api/research-consent.ts). The Identity route is being added to the backend in parallel and the installed onehook-api-client has no operation for it yet. Call it through sdkClient and delete this entry once the SDK publishes it.',
   },
   {
+    kind: 'route',
+    base: 'api',
+    method: 'POST',
+    path: '/identity/user/research-consent/asked',
+    reason:
+      'TEMPORARY: recording that the one-time research consent ask was shown to the account (api/research-consent.ts). The Identity route is being added to the backend in parallel and the installed onehook-api-client has no operation for it yet. Call it through sdkClient and delete this entry once the SDK publishes it.',
+  },
+  {
     kind: 'site',
     file: 'src/api/profile.ts',
     owner: 'uploadMedia',
@@ -324,9 +332,13 @@ describe('web → API route contract (Smithy manifest)', () => {
 
   it('a TEMPORARY route exception is removed once the synced manifest has the operation', () => {
     expect(publishedTemporaryExceptions(EXCEPTIONS)).toEqual([]);
-    // The research consent exceptions are matched: the scan sees both hand-built calls.
-    for (const method of ['GET', 'PUT']) {
-      expect(scan.routes.some((r) => r.file === 'src/api/research-consent.ts' && routeKey(r.method, r.path) === routeKey(method, '/identity/user/research-consent'))).toBe(true);
+    // The research consent exceptions are matched: the scan sees every hand-built call.
+    for (const [method, path] of [
+      ['GET', '/identity/user/research-consent'],
+      ['PUT', '/identity/user/research-consent'],
+      ['POST', '/identity/user/research-consent/asked'],
+    ]) {
+      expect(scan.routes.some((r) => r.file === 'src/api/research-consent.ts' && routeKey(r.method, r.path) === routeKey(method, path))).toBe(true);
     }
   });
 
