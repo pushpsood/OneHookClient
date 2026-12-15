@@ -618,13 +618,13 @@ describe('E2E Verification of all 4 user goals', () => {
     );
   });
 
-  it('Goal 4: Settings renders a top section selector separating General, Account, and Mr.OneHook instead of stacked sections', () => {
+  it('Goal 4: Settings renders a top section selector separating General, Account, Privacy, and Mr.OneHook instead of stacked sections', () => {
     useAppStore.setState({ userState: makeState({ subscriptionTier: SubscriptionTier.INFINITY }) });
     render(wrap(<SettingsView user={makeUser()} onLogout={() => {}} onOpenMrOneHookChat={() => {}} />));
 
     const tablist = screen.getByRole('tablist', { name: 'Settings sections' });
     const tabs = tablist.querySelectorAll('[role="tab"]');
-    expect(Array.from(tabs).map((t) => t.textContent?.trim())).toEqual(['General', 'Account', 'Mr.OneHook']);
+    expect(Array.from(tabs).map((t) => t.textContent?.trim())).toEqual(['General', 'Account', 'Privacy', 'Mr.OneHook']);
 
     // Initially only General panel is shown.
     expect(screen.getByRole('tabpanel')).toBeTruthy();

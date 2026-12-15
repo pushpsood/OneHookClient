@@ -531,20 +531,20 @@ describe('Icon size and thickness consistency per UI section', () => {
     ];
     expectUniformSectionIcons(lightboxSvgs, { size: 'w-6/h-6', stroke: '1.75' });
 
-    // SettingsView top section selector & section heading icons across General, Account, Mr.OneHook
+    // SettingsView top section selector & section heading icons across General, Account, Privacy, Mr.OneHook
     const settings = render(wrap(<SettingsView user={sampleUser} onLogout={noop} />));
     const tabIcons = Array.from(
       settings.container.querySelectorAll('[role="tablist"][aria-label="Settings sections"] button svg')
     );
-    expect(tabIcons.length).toBe(3);
+    expect(tabIcons.length).toBe(4);
     expectUniformSectionIcons(tabIcons, { size: 'w-3.5/h-3.5', stroke: '1.75' });
 
     const seenSectionIcons: SVGElement[] = [];
-    for (const label of ['General', 'Account', 'Mr.OneHook']) {
+    for (const label of ['General', 'Account', 'Privacy', 'Mr.OneHook']) {
       fireEvent.click(screen.getByRole('tab', { name: label }));
       seenSectionIcons.push(...Array.from(settings.container.querySelectorAll<SVGElement>('section > div:first-child svg')));
     }
-    expect(seenSectionIcons.length).toBe(3);
+    expect(seenSectionIcons.length).toBe(4);
     expectUniformSectionIcons(seenSectionIcons, { size: 'w-4/h-4', stroke: '1.75' });
   });
 

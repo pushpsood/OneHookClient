@@ -4,7 +4,7 @@ import { MOST_POPULAR_TIER } from '../../config/membership.config';
 import { useActivatingMembershipPoll, useMrOneHookPro } from '../../store/mr-onehook-pro-store';
 import { buildProScreenModel } from '../../lib/mr-onehook-pro';
 import { motion } from 'motion/react';
-import { SlidersHorizontal, UserCog, Sparkles, LogOut, ShieldBan, HelpCircle } from 'lucide-react';
+import { SlidersHorizontal, UserCog, Sparkles, LogOut, ShieldBan, HelpCircle, Lock } from 'lucide-react';
 import type { UserProfile } from '../../types';
 import { isPaidTier, useAppStore } from '../../store/app-store';
 import { AppearanceCard } from '../../components/profile/AppearanceCard';
@@ -24,6 +24,7 @@ import { ChatIntroStoriesDialog } from '../../components/chat/ChatOverlays';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
 import { MatchingSettingsCard } from './MatchingSettingsCard';
 import { MatchingTabToggleCard } from './MatchingTabToggleCard';
+import { ResearchConsentCard } from '../research/ResearchConsentCard';
 import { hasDiscoveryAccess, isMatchingOn } from '../../lib/app-mode';
 import { ICON_SECTION } from '../../lib/icon-tokens';
 
@@ -33,7 +34,7 @@ const LivenessVerification = lazy(() =>
   }))
 );
 
-export type SettingsSectionId = 'general' | 'account' | 'mr_onehook';
+export type SettingsSectionId = 'general' | 'account' | 'privacy' | 'mr_onehook';
 
 const SETTINGS_TABS: ReadonlyArray<{
   id: SettingsSectionId;
@@ -42,6 +43,7 @@ const SETTINGS_TABS: ReadonlyArray<{
 }> = [
   { id: 'general', label: 'General', icon: SlidersHorizontal },
   { id: 'account', label: 'Account', icon: UserCog },
+  { id: 'privacy', label: 'Privacy', icon: Lock },
   { id: 'mr_onehook', label: 'Mr.OneHook', icon: Sparkles },
 ];
 
@@ -108,14 +110,14 @@ export function SettingsView({
         <div className="space-y-1">
           <h1 className="text-2xl font-bold text-text">Settings</h1>
           <p className="text-sm text-text-secondary">
-            Manage General preferences, Account &amp; security, or Mr.OneHook personalization.
+            Manage General preferences, Account &amp; security, Privacy, or Mr.OneHook personalization.
           </p>
         </div>
 
         <div
           role="tablist"
           aria-label="Settings sections"
-          className="grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl bg-surface-card border border-border"
+          className="grid grid-cols-4 gap-1.5 p-1.5 rounded-2xl bg-surface-card border border-border"
         >
           {SETTINGS_TABS.map((tab) => {
             const Icon = tab.icon;
@@ -295,6 +297,19 @@ export function SettingsView({
             </button>
           </div>
         )}
+        </SettingsSection>
+      )}
+
+      {/* ── Privacy ─────────────────────────────────────────────── */}
+      {activeSection === 'privacy' && (
+        <SettingsSection
+          panelId="settings-panel-privacy"
+          labelledBy="settings-tab-privacy"
+          icon={<Lock className={ICON_SECTION.section.headingIcon} />}
+          title="Research"
+          description="Optional research and model training. Off unless you turn it on."
+        >
+          <ResearchConsentCard />
         </SettingsSection>
       )}
 

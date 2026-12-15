@@ -11,6 +11,8 @@ import { ROUTE_SEO } from '../../config/seo-routes';
 export const ADMISSIONS_ASSIST_ANCHOR = 'admissions-assist';
 /** Linked from the in-app report flow and docs/MODERATION.md (`/privacy#reporting-safety`). */
 export const REPORTING_SAFETY_ANCHOR = 'reporting-safety';
+/** Research and model training (`/privacy#research`), mirrored by the in-app research consent. */
+export const RESEARCH_ANCHOR = 'research';
 
 export function Privacy() {
   const location = useLocation();
@@ -857,9 +859,68 @@ export function Privacy() {
             </div>
           </div>
 
+          {/* Research and Model Training */}
+          {/* Requires counsel review before prod. Mirrors the in-app research consent (Settings > Privacy,
+              features/research); keep the two in step. */}
+          <div id={RESEARCH_ANCHOR}>
+            <h2 className="text-3xl font-serif italic mb-4">10. Research and Model Training</h2>
+            <p className="opacity-70 mb-4">
+              With your permission, we use some of your data to research and improve OneHook, including
+              training the models that suggest introductions. This is optional and off unless you turn on
+              &ldquo;Help improve OneHook&rdquo;.
+            </p>
+            <div className="bg-bg p-6 rounded-lg border border-border mt-4 space-y-3">
+              <div>
+                <strong>Purpose:</strong>
+                <p className="opacity-70">
+                  To study how members use OneHook and to train and evaluate the models that improve
+                  matching and the app.
+                </p>
+              </div>
+              <div>
+                <strong>What data:</strong>
+                <p className="opacity-70">
+                  Your profile answers and your activity in the app, stored under a pseudonymous ID instead
+                  of your account ID. We never include your phone number, email address, social media
+                  handles, photos, videos or voice recordings, or device identifiers.
+                </p>
+              </div>
+              <div>
+                <strong>Opt-in and withdrawal:</strong>
+                <p className="opacity-70">
+                  Nothing is shared for research unless you agree. You can agree when we ask after you
+                  finish setting up, or later in Settings &gt; Privacy. You can turn it off at any time in
+                  the same place, and saying no or turning it off does not change how OneHook works for
+                  you.
+                </p>
+              </div>
+              <div>
+                <strong>Deletion when you withdraw:</strong>
+                <p className="opacity-70">
+                  When you turn research sharing off, we delete your research data.
+                </p>
+              </div>
+              <div>
+                <strong>After account deletion:</strong>
+                <p className="opacity-70">
+                  If you delete your account while research sharing is on, we remove the link between your
+                  pseudonymous ID and your account. The remaining research data can then no longer be
+                  linked to you and may be kept for research.
+                </p>
+              </div>
+              <div>
+                <strong>Security:</strong>
+                <p className="opacity-70">
+                  Research data is kept in a separate, encrypted store, and access to it is restricted to
+                  the people who need it for this work.
+                </p>
+              </div>
+            </div>
+          </div>
+
           {/* Your Rights */}
           <div>
-            <h2 className="text-3xl font-serif italic mb-4">10. Your Privacy Rights</h2>
+            <h2 className="text-3xl font-serif italic mb-4">11. Your Privacy Rights</h2>
             <p className="opacity-70 mb-4">
               You have the following rights regarding your personal data:
             </p>
@@ -898,7 +959,7 @@ export function Privacy() {
 
           {/* Compliance */}
           <div>
-            <h2 className="text-3xl font-serif italic mb-4">11. Regulatory Compliance</h2>
+            <h2 className="text-3xl font-serif italic mb-4">12. Regulatory Compliance</h2>
             <div className="space-y-4">
               <div className="border-l-4 border-accent pl-4">
                 <h4 className="font-bold mb-2">GDPR (EU General Data Protection Regulation)</h4>
@@ -940,7 +1001,7 @@ export function Privacy() {
 
           {/* Security Incident Response */}
           <div>
-            <h2 className="text-3xl font-serif italic mb-4">12. Security Incident Response</h2>
+            <h2 className="text-3xl font-serif italic mb-4">13. Security Incident Response</h2>
             <p className="opacity-70 mb-4">In the event of a data breach, we will:</p>
             <ul className="list-disc list-inside space-y-2 opacity-70">
               <li>Notify affected users without undue delay (as required by law)</li>
@@ -953,7 +1014,7 @@ export function Privacy() {
 
           {/* Third-Party Services */}
           <div>
-            <h2 className="text-3xl font-serif italic mb-4">13. Third-Party Service Providers</h2>
+            <h2 className="text-3xl font-serif italic mb-4">14. Third-Party Service Providers</h2>
             <p className="opacity-70 mb-4">
               We use limited third-party services only where necessary. All processors sign Data
               Processing Agreements (DPAs) ensuring the same level of data protection:
@@ -985,7 +1046,7 @@ export function Privacy() {
 
           {/* Contact */}
           <div>
-            <h2 className="text-3xl font-serif italic mb-4">14. Contact Us</h2>
+            <h2 className="text-3xl font-serif italic mb-4">15. Contact Us</h2>
             <div className="bg-bg p-6 rounded-lg border border-border mt-4 space-y-3">
               <div>
                 <strong>Privacy Inquiries:</strong>
@@ -1024,7 +1085,7 @@ export function Privacy() {
 
           {/* Changes to Policy */}
           <div>
-            <h2 className="text-3xl font-serif italic mb-4">15. Changes to This Policy</h2>
+            <h2 className="text-3xl font-serif italic mb-4">16. Changes to This Policy</h2>
             <p className="opacity-70">
               We may update this Privacy Policy from time to time. We will notify you of material
               changes by email or through the platform. Your continued use of OneHook after changes

@@ -22,6 +22,7 @@
  *    matches fails too.
  */
 import { describe, it, expect } from 'vitest';
+import { OneHook } from 'onehook-api-client';
 import { API_OPERATIONS as BACKEND_OPERATIONS } from '../lib/analytics/generated/apiManifest';
 import { API_OPERATIONS as MR_ONEHOOK_OPERATIONS } from 'onehook-mr-onehook-client/manifest';
 import { API_OPERATIONS as PORTAL_OPERATIONS } from 'saha-equation-admin-portal-client/manifest';
@@ -79,6 +80,22 @@ type Exception = RouteException | SiteException;
  * match (see "every exception is still needed").
  */
 const EXCEPTIONS: readonly Exception[] = [
+  {
+    kind: 'route',
+    base: 'api',
+    method: 'GET',
+    path: '/identity/user/research-consent',
+    reason:
+      'TEMPORARY: research consent in Settings > Privacy and the one-time ask (api/research-consent.ts). The Identity route is being added to the backend in parallel and the installed onehook-api-client has no operation for it yet. Call it through sdkClient and delete this entry once the SDK publishes it.',
+  },
+  {
+    kind: 'route',
+    base: 'api',
+    method: 'PUT',
+    path: '/identity/user/research-consent',
+    reason:
+      'TEMPORARY: recording the research consent choice (api/research-consent.ts). The Identity route is being added to the backend in parallel and the installed onehook-api-client has no operation for it yet. Call it through sdkClient and delete this entry once the SDK publishes it.',
+  },
   {
     kind: 'site',
     file: 'src/api/profile.ts',
@@ -257,6 +274,29 @@ function violations(scan: ScanResult, exceptions: readonly Exception[]) {
   return { unknownRoutes, handBuilt, unknownSdkCalls, unresolved, stale };
 }
 
+/** Whether the installed onehook-api-client has a method for this operation (`UnblockUser` → `unblockUser`). */
+const sdkHasOperation = (operationId: string) =>
+  typeof (OneHook.prototype as unknown as Record<string, unknown>)[operationId.charAt(0).toLowerCase() + operationId.slice(1)] === 'function';
+
+/**
+ * TEMPORARY route exceptions the installed SDK can now serve. A TEMPORARY entry stands in for an
+ * operation the SDK has not published yet. Once the synced manifest has the route AND the installed
+ * onehook-api-client has its operation, the call moves to sdkClient and the entry goes.
+ */
+function publishedTemporaryExceptions(exceptions: readonly Exception[], hasOperation = sdkHasOperation): string[] {
+  return exceptions
+    .filter((e): e is RouteException => e.kind === 'route' && e.reason.startsWith('TEMPORARY'))
+    .flatMap((e) => {
+      const op = API_OPERATIONS.filter(ofBase(e.base)).find((o) => {
+        const rel = relativeToBase(o.path, BASE_PATH[e.base]);
+        return rel !== null && routeKey(o.method, rel) === routeKey(e.method, e.path);
+      });
+      return op && hasOperation(op.operationId)
+        ? [`${e.method} ${e.path}: use the SDK operation ${op.operationId}, then delete the exception`]
+        : [];
+    });
+}
+
 describe('web → API route contract (Smithy manifest)', () => {
   const scan = scanSources(readSources(ROOT));
   const v = violations(scan, EXCEPTIONS);
@@ -280,6 +320,14 @@ describe('web → API route contract (Smithy manifest)', () => {
   it('every exception is still needed and gives a reason', () => {
     expect(v.stale).toEqual([]);
     for (const e of EXCEPTIONS) expect(e.reason.length, JSON.stringify(e)).toBeGreaterThan(40);
+  });
+
+  it('a TEMPORARY route exception is removed once the synced manifest has the operation', () => {
+    expect(publishedTemporaryExceptions(EXCEPTIONS)).toEqual([]);
+    // The research consent exceptions are matched: the scan sees both hand-built calls.
+    for (const method of ['GET', 'PUT']) {
+      expect(scan.routes.some((r) => r.file === 'src/api/research-consent.ts' && routeKey(r.method, r.path) === routeKey(method, '/identity/user/research-consent'))).toBe(true);
+    }
   });
 
   it('pins the exported request helpers nothing calls', () => {
@@ -353,6 +401,24 @@ describe('the route scanner itself', () => {
       'src/api/fake.ts:8 api DELETE /state/blocks/{} (via request): use the SDK operation UnblockUser',
       'src/api/fake.ts:9 mr-onehook GET /api/member/product-connection-chat/sessions: use the SDK operation ListChatSessions',
     ]);
+  });
+
+  it('fails a TEMPORARY route exception once the manifest and the installed SDK have its operation', () => {
+    const temporary = (method: string, path: string): Exception => ({
+      kind: 'route',
+      base: 'api',
+      method,
+      path,
+      reason: 'TEMPORARY: stands in for an operation the installed SDK does not have yet (test fixture).',
+    });
+    const fixtures = [temporary('DELETE', '/state/blocks/{userId}'), temporary('GET', '/identity/user/not-published-yet')];
+    expect(sdkHasOperation('UnblockUser')).toBe(true);
+    expect(sdkHasOperation('NotAnOperation')).toBe(false);
+    expect(publishedTemporaryExceptions(fixtures)).toEqual([
+      'DELETE /state/blocks/{userId}: use the SDK operation UnblockUser, then delete the exception',
+    ]);
+    // In the manifest but not in the installed SDK yet: still allowed.
+    expect(publishedTemporaryExceptions(fixtures, () => false)).toEqual([]);
   });
 
   it('fails an SDK call on the wrong client for its service', () => {

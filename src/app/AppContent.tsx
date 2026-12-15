@@ -32,6 +32,7 @@ import { KeepHooksChooser } from '../features/chat/KeepHooksChooser';
 import { ProfileView } from '../features/profile/ProfileView';
 import { SettingsView } from '../features/settings/SettingsView';
 import { MATCHING_INTRO_COPY, MatchingIntroView } from '../features/matching/MatchingIntroView';
+import { ResearchConsentAsk } from '../features/research/ResearchConsentAsk';
 import { KeyRecoveryResponder } from '../components/chat/KeyRecoveryResponder';
 import { MrOneHookProSheet } from '../components/chat/MrOneHookProSheet';
 import { useHistoryUnlock } from '../hooks/use-history-unlock';
@@ -805,6 +806,9 @@ export function AppContent() {
 
       {/* The Mr OneHook Pro screen, opened from the Mr OneHook chat and Settings */}
       <MrOneHookProSheet />
+
+      {/* One-time, non-blocking research ask once onboarding is done (once per account per consent version) */}
+      <ResearchConsentAsk userId={currentUser.id} />
 
       {/* Logout confirmation — dims the app and encourages staying signed in on a personal device */}
       <LogoutConfirmDialog
