@@ -60,6 +60,8 @@ interface TierCopy {
   readonly headline: string;
   /** ONLY what this tier adds over the tier below it, most prominent first. */
   readonly adds: readonly string[];
+  /** Short list for the pricing cards. The comparison below them carries the full matrix. */
+  readonly highlights: readonly string[];
 }
 
 export interface MembershipTier extends TierCopy {
@@ -94,6 +96,11 @@ const INFINITY_ARCHIVES = `${INFINITY_INFO.archivePlanAllowance} archived chats,
  */
 const MR_ONEHOOK_PRO_INCLUDED = 'Mr OneHook Pro included';
 const MR_ONEHOOK_FREE_PLAN = '10 msgs/day';
+const MUST_LIKES = '10 likes a day';
+const MUST_INVITES = '1 invite a month';
+const SUPER_EXTRAS = '3 invites a month, 1 boost a month';
+const INFINITY_INVITES = '5 invites a month';
+const INFINITY_BOOSTS = '3 boosts a month';
 
 /** The lowest tier whose membership includes Mr OneHook Pro (from the SDK's `MR_ONEHOOK_PRO_TIERS`). */
 export const MR_ONEHOOK_PRO_TIER: SubscriptionTier =
@@ -110,6 +117,13 @@ const TIER_COPY: Readonly<Record<SubscriptionTier, TierCopy>> = {
     priceLabelOverride: 'Free forever',
     mostPopular: false,
     headline: 'Unlimited encrypted messaging, free forever',
+    highlights: [
+      MUST_LIKES,
+      'Unlimited encrypted messaging',
+      'Read receipts & disappearing messages',
+      `Mr.OneHook AI · ${MR_ONEHOOK_FREE_PLAN}`,
+      MUST_INVITES,
+    ],
     adds: [
       'Unlimited end-to-end encrypted messaging',
       'One connection at a time',
@@ -117,9 +131,9 @@ const TIER_COPY: Readonly<Record<SubscriptionTier, TierCopy>> = {
       'Chat wallpaper & font size',
       'Multi-device history recovery',
       'Block & report, profile verification',
-      '10 likes a day',
+      MUST_LIKES,
       'Mr.OneHook AI — 10 messages a day',
-      '1 invite a month',
+      MUST_INVITES,
     ],
   },
   [SubscriptionTier.SUPER]: {
@@ -127,6 +141,13 @@ const TIER_COPY: Readonly<Record<SubscriptionTier, TierCopy>> = {
     pricing: { monthly: 499, annual: 3999 },
     mostPopular: true,
     headline: 'See who liked you',
+    highlights: [
+      'See who liked you',
+      'Unlimited likes & all filters',
+      'Incognito browsing',
+      'Match anywhere with global mode',
+      SUPER_EXTRAS,
+    ],
     adds: [
       'See who liked you',
       'Unlimited likes',
@@ -136,7 +157,7 @@ const TIER_COPY: Readonly<Record<SubscriptionTier, TierCopy>> = {
       'Rewind your last swipe',
       'Boosted discovery placement',
       'Profile view insights',
-      '3 invites a month, 1 boost a month',
+      SUPER_EXTRAS,
     ],
   },
   [SubscriptionTier.INFINITY]: {
@@ -144,12 +165,19 @@ const TIER_COPY: Readonly<Record<SubscriptionTier, TierCopy>> = {
     pricing: { monthly: 1500, annual: 14999 },
     mostPopular: false,
     headline: `Keep ${INFINITY_ARCHIVES}`,
+    highlights: [
+      'Top priority in discovery',
+      `${INFINITY_INFO.archivePlanAllowance} archived chats for ${INFINITY_INFO.archiveValidityDays} days each`,
+      MR_ONEHOOK_PRO_INCLUDED,
+      INFINITY_BOOSTS,
+      INFINITY_INVITES,
+    ],
     adds: [
       `${INFINITY_ARCHIVES}: let a hook go without losing the conversation`,
       'Top priority in discovery',
       MR_ONEHOOK_PRO_INCLUDED,
-      '3 boosts a month',
-      '5 invites a month',
+      INFINITY_BOOSTS,
+      INFINITY_INVITES,
       'Early access to new features',
     ],
   },
