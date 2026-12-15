@@ -11,7 +11,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ToastProvider } from '../components/common/Toast';
-import * as sdkClientMod from '../api/sdk-client';
 import { CONSENT_VERSION_MISMATCH, ResearchConsentApi } from '../api/research-consent';
 import { ApiError } from '../lib/api-client';
 import { uiInteractionFromTarget } from '../lib/analytics/uiTracking';
@@ -50,7 +49,20 @@ beforeAll(() => {
   }
 });
 
+// The SDK authenticates with the Amplify session's id token (sdk-client.ts authMiddleware).
+const ID_TOKEN = `e30.${btoa(JSON.stringify({ sub: 'u1' })).replace(/=+$/, '')}.sig`;
+vi.mock('aws-amplify/auth', () => ({
+  fetchAuthSession: async () => ({ tokens: { idToken: { toString: () => ID_TOKEN } } }),
+}));
+
+/** Every request, as `(url, init)` with lower-case header names: the SDK sends a `Request`. */
 const fetchMock = vi.fn();
+async function sdkFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const req = input instanceof Request ? input : new Request(String(input), init);
+  const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await req.text();
+  const headers = Object.fromEntries(req.headers.entries());
+  return fetchMock(req.url, { method: req.method, headers, ...(body ? { body } : {}) });
+}
 
 const V1 = {
   granted: false,
@@ -76,11 +88,15 @@ let answers: Response[] = [];
 /** Queued answers for POST …/asked, in order; when empty it answers 200 with the version recorded. */
 let askedAnswers: Response[] = [];
 
+/** The SDK retries a 5xx itself (standard retry strategy, 3 attempts), so a failure answers each attempt. */
+const SDK_ATTEMPTS = 3;
+const attemptsFor = (status: number) => (status >= 500 ? SDK_ATTEMPTS : 1);
+
 function answer(status: number, body: unknown) {
-  answers.push(respond(status, body));
+  for (let i = 0; i < attemptsFor(status); i++) answers.push(respond(status, body));
 }
 function answerAsked(status: number, body: unknown) {
-  askedAnswers.push(respond(status, body));
+  for (let i = 0; i < attemptsFor(status); i++) askedAnswers.push(respond(status, body));
 }
 
 function routeFetch(url: unknown, init?: RequestInit): Promise<Response> {
@@ -111,11 +127,7 @@ beforeEach(() => {
   fetchMock.mockImplementation(routeFetch);
   resetResearchAskSessionGuard();
   window.localStorage.clear();
-  vi.stubGlobal('fetch', fetchMock);
-  vi.spyOn(sdkClientMod, 'authorizationHeaders').mockResolvedValue({
-    Authorization: 'Bearer id-token',
-    'X-User-Id': 'u1',
-  });
+  vi.stubGlobal('fetch', sdkFetch);
 });
 
 afterEach(() => {
@@ -125,20 +137,20 @@ afterEach(() => {
 });
 
 describe('ResearchConsentApi', () => {
-  it('GETs /identity/user/research-consent with the SDK auth headers', async () => {
+  it('GETs /identity/user/research-consent through the SDK, with its auth headers', async () => {
     answer(200, V1_GRANTED);
     await expect(ResearchConsentApi.get()).resolves.toEqual(V1_GRANTED);
     const [url, init] = fetchMock.mock.calls[0];
     expect(String(url)).toMatch(/\/identity\/user\/research-consent$/);
     expect(init.method).toBe('GET');
-    expect(init.headers).toMatchObject({ Authorization: 'Bearer id-token', 'X-User-Id': 'u1' });
+    expect(init.headers).toMatchObject({ authorization: `Bearer ${ID_TOKEN}`, 'x-user-id': 'u1' });
   });
 
   it('PUTs {granted, version, textHash} and reads the same shape back', async () => {
     answer(200, V1_GRANTED);
     await expect(ResearchConsentApi.put({ granted: true, version: 'v1', textHash: 'hash-v1' })).resolves.toEqual(V1_GRANTED);
     expect(calls()[0]).toMatchObject({ method: 'PUT', body: { granted: true, version: 'v1', textHash: 'hash-v1' } });
-    expect(fetchMock.mock.calls[0][1].headers).toMatchObject({ 'Content-Type': 'application/json', Authorization: 'Bearer id-token' });
+    expect(fetchMock.mock.calls[0][1].headers).toMatchObject({ 'content-type': 'application/json', authorization: `Bearer ${ID_TOKEN}` });
   });
 
   it('reads defensively: off and null when fields are missing', async () => {
@@ -151,7 +163,7 @@ describe('ResearchConsentApi', () => {
     await expect(ResearchConsentApi.markAsked('v1')).resolves.toEqual({ ...V1, askedVersion: 'v1' });
     expect(calls()[0]).toMatchObject({ method: 'POST', body: { version: 'v1' } });
     expect(calls()[0].url).toMatch(/\/identity\/user\/research-consent\/asked$/);
-    expect(fetchMock.mock.calls[0][1].headers).toMatchObject({ 'Content-Type': 'application/json', Authorization: 'Bearer id-token' });
+    expect(fetchMock.mock.calls[0][1].headers).toMatchObject({ 'content-type': 'application/json', authorization: `Bearer ${ID_TOKEN}` });
   });
 
   it('throws ApiError with status and code (409 CONSENT_VERSION_MISMATCH)', async () => {
@@ -434,8 +446,8 @@ describe('the one-time research ask after onboarding', () => {
     expect(askedPosts()[0]).toMatchObject({ method: 'POST', body: { version: 'v1' } });
     expect(askedPosts()[0].url).toMatch(/\/identity\/user\/research-consent\/asked$/);
     expect(fetchMock.mock.calls.find(([u]) => String(u).endsWith('/asked'))?.[1].headers).toMatchObject({
-      'Content-Type': 'application/json',
-      Authorization: 'Bearer id-token',
+      'content-type': 'application/json',
+      authorization: `Bearer ${ID_TOKEN}`,
     });
     fireEvent.click(screen.getByRole('button', { name: COPY.askNotNow }));
     await act(async () => {});
@@ -532,13 +544,14 @@ describe('recordResearchAsked (fire and forget)', () => {
     answerAsked(503, {});
     answerAsked(200, { ...V1, askedVersion: 'v1' });
     await expect(recordResearchAsked('v1', { retryDelayMs: 0 })).resolves.toBe('recorded');
-    expect(askedPosts().map((p) => p.body)).toEqual([{ version: 'v1' }, { version: 'v1' }]);
+    // The first call's SDK attempts all fail, then the app's one retry succeeds on its first attempt.
+    expect(askedPosts().map((p) => p.body)).toEqual(Array(SDK_ATTEMPTS + 1).fill({ version: 'v1' }));
 
     fetchMock.mockClear();
     answerAsked(500, {});
     answerAsked(500, {});
     await expect(recordResearchAsked('v1', { retryDelayMs: 0 })).resolves.toBe('failed');
-    expect(askedPosts()).toHaveLength(2);
+    expect(askedPosts()).toHaveLength(2 * SDK_ATTEMPTS);
   });
 
   it('does not retry a 409 CONSENT_VERSION_MISMATCH', async () => {

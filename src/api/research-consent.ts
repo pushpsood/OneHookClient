@@ -10,16 +10,10 @@
  * to this account for that version (`askedVersion`; a PUT records it too). It is a no-op when already
  * recorded, and answers 409 `CONSENT_VERSION_MISMATCH` when `version` is not the current one.
  *
- * TEMPORARY: the installed `onehook-api-client` has no operations for these routes yet, so these are
- * hand-built requests to the API, authenticated exactly like the SDK (sdk-client.ts
- * `authorizationHeaders`) and listed as TEMPORARY route exceptions in
- * src/tests/api-route-contract.test.ts. That test fails as soon as the synced manifest has the
- * operations: then call them through `sdkClient` and drop the exceptions.
+ * Sent through the SDK (`getResearchConsent`, `setResearchConsent`, `recordResearchConsentAsked`); a
+ * failure is the shared {@link ApiError} (`callSdk`), so a 409 carries `code` CONSENT_VERSION_MISMATCH.
  */
-import { apiBaseUrl } from '../utils/env.config';
-import { ApiError } from '../lib/api-client';
-import { bodyCode, errorMessage } from '../lib/api-errors';
-import { authorizationHeaders } from './sdk-client';
+import { callSdk, sdkClient } from './sdk-client';
 
 export interface ResearchConsent {
   /** Whether the member currently allows research use. */
@@ -64,54 +58,25 @@ function parseConsent(body: unknown): ResearchConsent {
   };
 }
 
-async function read(response: Promise<Response>): Promise<ResearchConsent> {
-  let res: Response;
-  try {
-    res = await response;
-  } catch (err) {
-    throw new ApiError(errorMessage(err, 'Network request failed'), 0, 'NETWORK_ERROR', err);
-  }
-  const body: unknown = await res.json().catch(() => null);
-  if (!res.ok) {
-    throw new ApiError(errorMessage(body, `Request failed with status ${res.status}`), res.status, bodyCode(body), body);
-  }
-  return parseConsent(body);
-}
-
 export const ResearchConsentApi = {
   /** The member's research consent and the text in force. Throws {@link ApiError}. */
-  get: async (): Promise<ResearchConsent> => {
-    const headers = await authorizationHeaders();
-    return read(fetch(`${apiBaseUrl}/identity/user/research-consent`, { method: 'GET', headers }));
-  },
+  get: async (): Promise<ResearchConsent> => parseConsent(await callSdk(() => sdkClient.getResearchConsent({}))),
 
   /**
    * Records a choice. Granting sends the version and hash of the text the member was shown. Throws
    * {@link ApiError}; 409 {@link CONSENT_VERSION_MISMATCH} when that text is no longer current.
    */
-  put: async (update: ResearchConsentUpdate): Promise<ResearchConsent> => {
-    const headers = { 'Content-Type': 'application/json', ...(await authorizationHeaders()) };
-    return read(
-      fetch(`${apiBaseUrl}/identity/user/research-consent`, {
-        method: 'PUT',
-        headers,
-        body: JSON.stringify({ granted: update.granted, version: update.version, textHash: update.textHash }),
-      })
-    );
-  },
+  put: async (update: ResearchConsentUpdate): Promise<ResearchConsent> =>
+    parseConsent(
+      await callSdk(() =>
+        sdkClient.setResearchConsent({ granted: update.granted, version: update.version, textHash: update.textHash })
+      )
+    ),
 
   /**
    * Records that the one-time ask was shown for `version` (no-op if already recorded). Throws
    * {@link ApiError}; 409 {@link CONSENT_VERSION_MISMATCH} when `version` is not current.
    */
-  markAsked: async (version: string): Promise<ResearchConsent> => {
-    const headers = { 'Content-Type': 'application/json', ...(await authorizationHeaders()) };
-    return read(
-      fetch(`${apiBaseUrl}/identity/user/research-consent/asked`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ version }),
-      })
-    );
-  },
+  markAsked: async (version: string): Promise<ResearchConsent> =>
+    parseConsent(await callSdk(() => sdkClient.recordResearchConsentAsked({ version }))),
 };

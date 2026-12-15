@@ -81,30 +81,6 @@ type Exception = RouteException | SiteException;
  */
 const EXCEPTIONS: readonly Exception[] = [
   {
-    kind: 'route',
-    base: 'api',
-    method: 'GET',
-    path: '/identity/user/research-consent',
-    reason:
-      'TEMPORARY: research consent in Settings > Privacy and the one-time ask (api/research-consent.ts). The Identity route is being added to the backend in parallel and the installed onehook-api-client has no operation for it yet. Call it through sdkClient and delete this entry once the SDK publishes it.',
-  },
-  {
-    kind: 'route',
-    base: 'api',
-    method: 'PUT',
-    path: '/identity/user/research-consent',
-    reason:
-      'TEMPORARY: recording the research consent choice (api/research-consent.ts). The Identity route is being added to the backend in parallel and the installed onehook-api-client has no operation for it yet. Call it through sdkClient and delete this entry once the SDK publishes it.',
-  },
-  {
-    kind: 'route',
-    base: 'api',
-    method: 'POST',
-    path: '/identity/user/research-consent/asked',
-    reason:
-      'TEMPORARY: recording that the one-time research consent ask was shown to the account (api/research-consent.ts). The Identity route is being added to the backend in parallel and the installed onehook-api-client has no operation for it yet. Call it through sdkClient and delete this entry once the SDK publishes it.',
-  },
-  {
     kind: 'site',
     file: 'src/api/profile.ts',
     owner: 'uploadMedia',
@@ -332,14 +308,8 @@ describe('web → API route contract (Smithy manifest)', () => {
 
   it('a TEMPORARY route exception is removed once the synced manifest has the operation', () => {
     expect(publishedTemporaryExceptions(EXCEPTIONS)).toEqual([]);
-    // The research consent exceptions are matched: the scan sees every hand-built call.
-    for (const [method, path] of [
-      ['GET', '/identity/user/research-consent'],
-      ['PUT', '/identity/user/research-consent'],
-      ['POST', '/identity/user/research-consent/asked'],
-    ]) {
-      expect(scan.routes.some((r) => r.file === 'src/api/research-consent.ts' && routeKey(r.method, r.path) === routeKey(method, path))).toBe(true);
-    }
+    // Research consent goes through the SDK: no hand-built call to its routes is left.
+    expect(scan.routes.filter((r) => r.path.startsWith('/identity/user/research-consent'))).toEqual([]);
   });
 
   it('pins the exported request helpers nothing calls', () => {
