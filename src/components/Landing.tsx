@@ -29,9 +29,6 @@ import {
   Target,
   Radar,
   ArrowDown,
-  Twitter,
-  Instagram,
-  Youtube,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { BrandWordmark } from './common/BrandWordmark';
@@ -40,9 +37,8 @@ import { ROUTE_SEO } from '../config/seo-routes';
 import { AppleIcon, AndroidIcon } from './common/BrandIcons';
 import { SiteFooter } from './common/SiteFooter';
 import { StickyCta } from './common/StickyCta';
-import { AlienScanner } from './mascot';
+import { MascotReveal } from './mascot/MascotReveal';
 import { hideMrOneHook } from './Chatbot/ChatbotWidget';
-import { ScienceOrbitBackdrop } from './science/ScienceOrbitBackdrop';
 import { useAppStore } from '../store/app-store';
 import { getCognitoAuth } from '../lib/cognito-auth';
 
@@ -64,18 +60,14 @@ const brandMarkImage = '/media/onehook-512.png';
  * an unknown device. The store badges link to their own store directly, or show "coming soon" while
  * that listing is unpublished (`APP_STORE_LINKS` is null).
  */
+const STORE_BADGE_BASE =
+  'inline-flex items-center justify-center gap-2 sm:gap-3 px-1 sm:px-4 py-3 rounded-xl border';
+const STORE_BADGE_CAPTION =
+  'block text-[8px] sm:text-[9px] uppercase tracking-[0.1em] sm:tracking-[0.2em] opacity-80';
 const STORE_BADGE_CLASS =
-  'group inline-flex items-center gap-3 px-5 py-3 rounded-xl border border-white/25 hover:bg-white hover:text-accent transition-colors';
+  `${STORE_BADGE_BASE} bg-accent text-white border-accent hover:bg-black transition-colors`;
 const STORE_BADGE_SOON_CLASS =
-  'inline-flex items-center gap-3 px-5 py-3 rounded-xl border border-dashed border-white/20 opacity-60 cursor-default select-none';
-
-/**
- * Mascot explainer video. Shown inside the "Under the hood" section when the
- * visitor clicks the mascot. Uses youtube-nocookie (no tracking cookies until
- * playback) which fits the product's privacy stance.
- */
-const MASCOT_VIDEO_ID = 'Vphot1Wxvx8';
-const MASCOT_VIDEO_EMBED_URL = `https://www.youtube-nocookie.com/embed/${MASCOT_VIDEO_ID}?autoplay=1&rel=0&modestbranding=1&cc_load_policy=0`;
+  `${STORE_BADGE_BASE} border-dashed border-text/25 bg-[#F7F8FA] text-text/80 cursor-default select-none`;
 
 /**
  * Interactive "conversation starters" — the literal first message you'd send
@@ -787,21 +779,6 @@ function PrincipleValues() {
   );
 }
 
-/**
- * Mask for the "Under the hood" backdrop, in three stacked layers:
- * 1. the curved top cap: the same ellipse as the cap's `clip-path: ellipse(100% 100% at 50% 100%)`;
- * 2. the solid body between cap and strip;
- * 3. the bottom strip, fading out ahead of the dark gradient strip it sits on.
- */
-const UNDER_THE_HOOD_MASK = [
-  'radial-gradient(100% 100% at 50% 100%, #000 99.5%, transparent 100%)',
-  'linear-gradient(#000, #000)',
-  // Fades out faster than the strip itself: light orbit lines would otherwise show on the white below.
-  'linear-gradient(#000 0%, rgba(0,0,0,0.45) 30%, transparent 60%)',
-].join(', ');
-const UNDER_THE_HOOD_MASK_SIZE = '100% var(--cap), 100% calc(100% - var(--cap) - var(--fade) + 2px), 100% var(--fade)';
-const UNDER_THE_HOOD_MASK_POSITION = '0 0, 0 calc(var(--cap) - 1px), 0 100%';
-
 /** Dummy profile shown inside the manifesto phone — editorial, not a real member. */
 const PHONE_PROFILE = {
   name: 'Isha',
@@ -1389,24 +1366,8 @@ export function Landing() {
     storeLogout();
   };
   const videoRef = useRef<HTMLVideoElement>(null);
-  const exploreScienceRef = useRef<HTMLButtonElement>(null);
-  // Hovering / focusing "Explore the science" brings the science backdrop into focus.
+  // Hovering or focusing "Explore the science" brings the galaxy into focus.
   const [scienceRevealed, setScienceRevealed] = useState(false);
-
-  // The ScienceOrbitBackdrop is a heavy, pointer-driven decoration (a large rotating blurred aurora,
-  // a persistent blur over an animated SVG, a composited mask, and autoplaying signal pulses). On
-  // phones this spikes GPU/memory and makes mobile Safari/Chrome reload or crash when the Mr OneHook
-  // section scrolls into view — and the pointer parallax it exists for cannot even happen on touch.
-  // So mount it only on a large viewport with a real (fine) pointer; it is purely decorative.
-  const [enableOrbitBackdrop, setEnableOrbitBackdrop] = useState(false);
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mq = window.matchMedia('(min-width: 1024px) and (pointer: fine)');
-    const sync = () => setEnableOrbitBackdrop(mq.matches);
-    sync();
-    mq.addEventListener('change', sync);
-    return () => mq.removeEventListener('change', sync);
-  }, []);
 
   // ── Philosophy manifesto: a scroll-linked "zoom to read" ───────────────────────
   // Draws the eye to "…make one of them count." as the block travels through the viewport.
@@ -1457,10 +1418,7 @@ export function Landing() {
   const popFarY = useSpring(useTransform(manifestoProgress, [0, 1], [-60, 90]), { stiffness: 70, damping: 20 });
   const popMidY = useSpring(useTransform(manifestoProgress, [0, 1], [40, -55]), { stiffness: 70, damping: 20 });
 
-  // "Get the app" section: converge the text + phone toward each other as the
-  // section reaches the viewport center, and let them spread back out as it
-  // scrolls away (toward the top or bottom). Driven by a scroll listener so it
-  // works reliably regardless of scroll-container quirks.
+  // Desktop paint stroke across the chapters that precede Intelligence.
   const pageContainerRef = useRef<HTMLDivElement>(null);
   const convoRef = useRef<HTMLElement>(null);
 
@@ -1469,6 +1427,7 @@ export function Landing() {
     endY: number;
     endX: number;
     winW: number;
+    midY: number;
   } | null>(null);
 
   useEffect(() => {
@@ -1484,7 +1443,7 @@ export function Landing() {
       const mascotRect = mascot.getBoundingClientRect();
       const featuresRect = features.getBoundingClientRect();
 
-      // Ensure the mascot is actually visible (it's hidden on mobile)
+      // Use the galaxy centre as the hidden end of the stroke behind Intelligence.
       if (mascotRect.width === 0) {
         setStrokeCoords(null);
         return;
@@ -1492,8 +1451,8 @@ export function Landing() {
 
       setStrokeCoords({
         startY: convoRect.top - containerRect.top + convoRect.height * 0.2,
-        endY: mascotRect.top - containerRect.top + mascotRect.height * 0.11, // Tip of the mascot's pen Y
-        endX: mascotRect.left - containerRect.left + mascotRect.width * 0.92, // Tip of the mascot's pen X
+        endY: mascotRect.top - containerRect.top + mascotRect.height / 2,
+        endX: mascotRect.left - containerRect.left + mascotRect.width / 2,
         winW: containerRect.width,
         midY: featuresRect.top - containerRect.top,
       });
@@ -1521,6 +1480,7 @@ export function Landing() {
   }, []);
 
   const getAppRef = useRef<HTMLElement>(null);
+  const appInView = useInView(getAppRef);
   // "Get the app": side by side (lg+) a small QR sits on the left and the copy slides out from behind
   // it toward the right when the section is reached. Below lg it's copy only plus the store badges
   // (a QR is pointless on the phone that would have to scan it), with a simple fade-up.
@@ -1650,43 +1610,6 @@ export function Landing() {
     document.fonts?.ready.then(check).catch(() => undefined);
     return () => ro.disconnect();
   }, []);
-
-  // Mascot explainer video shown inside the "Under the hood" section.
-  const [showMascotVideo, setShowMascotVideo] = useState(false);
-  const mascotVideoRef = useRef<HTMLDivElement>(null);
-  const mascotRef = useRef<HTMLDivElement>(null);
-
-  // Escape closes the video player and returns to the section content.
-  useEffect(() => {
-    if (!showMascotVideo) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowMascotVideo(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showMascotVideo]);
-
-  // Clicking anywhere outside the player (and outside the mascot itself) closes
-  // the video and brings the previous content back, returning the mascot to its
-  // default state. Clicks inside the YouTube iframe stay in the iframe document,
-  // so they never reach this listener.
-  useEffect(() => {
-    if (!showMascotVideo) return;
-    const onPointerDown = (e: MouseEvent | TouchEvent) => {
-      const target = e.target as Node | null;
-      if (!target) return;
-      if (mascotVideoRef.current?.contains(target)) return;
-      if (mascotRef.current?.contains(target)) return;
-      setShowMascotVideo(false);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    document.addEventListener('touchstart', onPointerDown);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      document.removeEventListener('touchstart', onPointerDown);
-    };
-  }, [showMascotVideo]);
-
 
   type RelationshipMode = 'single' | 'taken';
   const [relationshipMode, setRelationshipMode] = useState<RelationshipMode>('single');
@@ -2587,7 +2510,7 @@ export function Landing() {
       {/* Features Section */}
       {/* A soft brushed-silver ground (the header pill's chrome tone) rising on a curved edge, so How it
           works reads as a new chapter instead of a continuation of Philosophy's white page. The curve
-          echoes the other chapter edges (the stories' convex bottom, Mr.OneHook's arched top). */}
+          echoes the other chapter edges (the stories' convex bottom, Intelligence's arched top). */}
       <section id="features" className="pt-20 pb-0 px-4 sm:px-6 bg-[#EEF0F3] relative scroll-mt-24">
         <div
           aria-hidden="true"
@@ -2782,57 +2705,26 @@ export function Landing() {
           {/* Matching intelligence — the science behind a single good match */}
           <div
             id="under-the-hood"
-            className="scroll-mt-24 lg:scroll-mt-28 relative mt-32 sm:mt-36 lg:mt-44 bg-accent text-white overflow-visible w-screen -ml-[50vw] left-[50%] z-10"
+            className="scroll-mt-24 lg:scroll-mt-28 relative mt-32 sm:mt-36 lg:mt-44 bg-black text-white overflow-visible w-screen -ml-[50vw] left-[50%] z-10"
           >
             {/* Parabolic curve top */}
             <div
-              className="absolute top-0 left-0 right-0 h-12 sm:h-16 lg:h-20 bg-accent -translate-y-full z-0"
+              className="absolute top-0 left-0 right-0 h-12 sm:h-16 lg:h-20 bg-black -translate-y-full z-0"
               style={{
                 clipPath: 'ellipse(100% 100% at 50% 100%)',
               }}
             />
 
-            {/* The science page's orbit animation, centred on "Explore the science": blurred, and it
-                comes into focus while that button is hovered or focused. */}
-            {/* It spans the curved top cap and the bottom fade strip as well: --cap / --fade mirror their
-                heights, and the mask follows the cap's ellipse and the strip's fade-out. */}
-            {enableOrbitBackdrop && (
-            <ScienceOrbitBackdrop
-              revealed={scienceRevealed}
-              anchor={exploreScienceRef}
-              className="z-[1] [--cap:3rem] [--fade:100px] sm:[--cap:4rem] sm:[--fade:150px] lg:[--cap:5rem] lg:[--fade:200px]"
-              style={{
-                top: 'calc(-1 * var(--cap))',
-                bottom: 'calc(-1 * var(--fade))',
-                maskImage: UNDER_THE_HOOD_MASK,
-                WebkitMaskImage: UNDER_THE_HOOD_MASK,
-                maskSize: UNDER_THE_HOOD_MASK_SIZE,
-                WebkitMaskSize: UNDER_THE_HOOD_MASK_SIZE,
-                maskPosition: UNDER_THE_HOOD_MASK_POSITION,
-                WebkitMaskPosition: UNDER_THE_HOOD_MASK_POSITION,
-                maskRepeat: 'no-repeat',
-                WebkitMaskRepeat: 'no-repeat',
-              }}
-            />
-            )}
-
             <motion.div
-              initial={{ opacity: 0, y: 28 }}
+              initial={prefersReducedMotion ? false : { opacity: 0, y: 28 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true, margin: '-10% 0px' }}
               transition={{ duration: 0.7 }}
               className="relative z-10"
             >
-              {/* Soft radial glow accent */}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute -top-24 -right-24 w-96 h-96 rounded-full opacity-[0.12] blur-3xl"
-                style={{ background: 'radial-gradient(circle, #fff 0%, transparent 70%)' }}
-              />
-
               {/* Content wrapper to maintain centered layout */}
               <div className="max-w-6xl mx-auto px-6 sm:px-12 lg:px-16">
-                <section className="relative pb-16 lg:pb-20 pt-10">
+                <section className="relative pt-10">
                   <div className="max-w-3xl relative mx-auto text-center">
                     <Kicker chapter="03" className="mb-5 text-white/60">Intelligence</Kicker>
 
@@ -2846,11 +2738,11 @@ export function Landing() {
 
                   {/* What he weighs, as six short labels: the detail lives on the science page. */}
                   <motion.ul
-                    initial={{ opacity: 0, y: 12 }}
+                    initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
                     whileInView={{ opacity: 1, y: 0 }}
                     viewport={{ once: true }}
                     transition={{ duration: 0.5, ease: 'easeOut' }}
-                    className="mx-auto mt-10 grid max-w-4xl grid-cols-1 gap-px overflow-hidden rounded-2xl bg-white/10 sm:grid-cols-2 lg:grid-cols-3"
+                    className="mx-auto mt-10 grid max-w-4xl grid-cols-1 gap-px overflow-hidden rounded-2xl bg-white/15 sm:grid-cols-2 lg:grid-cols-3"
                   >
                     {[
                       { icon: MapPin, title: 'Truly nearby' },
@@ -2862,10 +2754,10 @@ export function Landing() {
                     ].map((f) => (
                       <li
                         key={f.title}
-                        className="group flex items-center gap-3 bg-accent/75 px-6 py-5 transition-colors hover:bg-white/[0.03]"
+                        className="group flex items-center gap-3 bg-[#0a0a0b] px-5 py-4 transition-colors hover:bg-[#151516] sm:py-5"
                       >
                         <f.icon className="h-4 w-4 shrink-0 text-white/60 transition-colors group-hover:text-white" />
-                        <span className="text-xs font-semibold uppercase tracking-[0.18em]">{f.title}</span>
+                        <span className="text-xs font-semibold uppercase tracking-[0.14em]">{f.title}</span>
                       </li>
                     ))}
                   </motion.ul>
@@ -2874,7 +2766,6 @@ export function Landing() {
                   <div className="mt-10 flex flex-col items-center text-center">
                     <button
                       type="button"
-                      ref={exploreScienceRef}
                       onClick={() => navigate('/science')}
                       onMouseEnter={() => setScienceRevealed(true)}
                       onMouseLeave={() => setScienceRevealed(false)}
@@ -2890,124 +2781,8 @@ export function Landing() {
               </div>
             </motion.div>
 
-            {/* Custom 1px repeated gradient fade into transparent */}
-            <div
-              className="absolute top-[calc(100%-1px)] left-0 w-full z-0 h-[100px] sm:h-[150px] lg:h-[200px]"
-              style={{
-                backgroundImage: 'url(/gradient-fade.png?v=3)',
-                backgroundRepeat: 'repeat-x',
-                backgroundSize: '1px 100%',
-              }}
-            />
+            <MascotReveal focusGalaxy={scienceRevealed} />
           </div>
-        </div>
-      </section>
-
-      {/* Mr.OneHook himself: the sign-off of chapter 03, not a chapter of its own. It starts inside
-          the dark section's fade (no top padding gap, no heading), so the science and the mascot
-          read as one continuous section. */}
-      <section id="mascot" aria-label="Mr.OneHook" className="pt-6 sm:pt-8 lg:pt-10 pb-24 px-6 bg-[#EEF0F3] relative">
-        <div className="max-w-6xl mx-auto">
-          {showMascotVideo ? (
-            <motion.div
-              key="hood-video"
-              ref={mascotVideoRef}
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.28, ease: 'easeOut' }}
-              className="relative z-50 w-full max-w-4xl mx-auto flex flex-col items-center gap-3"
-            >
-              {/* Close the player */}
-              <button
-                type="button"
-                onClick={() => setShowMascotVideo(false)} {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'mascot_video' })}
-                aria-label="Close video"
-                title="Close video (Esc)"
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-border/50 text-text/80 text-[11px] font-black uppercase tracking-[0.2em] hover:bg-accent hover:text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-              >
-                <X className="h-4 w-4" /> Close Video
-              </button>
-
-              <div className="w-full relative overflow-hidden rounded-2xl border border-accent/15 bg-black shadow-2xl">
-                <div className="aspect-video w-full">
-                  <iframe
-                    src={MASCOT_VIDEO_EMBED_URL}
-                    title="OneHook explained"
-                    loading="lazy"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                    allowFullScreen
-                    referrerPolicy="strict-origin-when-cross-origin"
-                    className="h-full w-full border-0"
-                  />
-                </div>
-              </div>
-            </motion.div>
-          ) : (
-            <motion.div
-              key="hood-content"
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.28, ease: 'easeOut' }}
-              className="flex flex-col items-center justify-center max-w-4xl mx-auto"
-            >
-              <div
-                className="relative flex flex-col items-center justify-center gap-6 mx-auto z-10 w-full"
-                id="mascot-container"
-              >
-                {/* Message above the mascot: also opens the explainer video */}
-                <button
-                  type="button"
-                  onClick={() => setShowMascotVideo(true)}
-                  {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'mascot' })}
-                  className="rounded-2xl border-2 border-accent bg-white px-6 py-4 text-center text-[11px] font-black uppercase leading-relaxed tracking-[0.14em] text-accent shadow-2xl transition-transform hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2"
-                >
-                  Click to watch Mr.OneHook explain more about onehook.club
-                </button>
-
-                {/* The Mascot */}
-                <div
-                  id="mascot-core"
-                  className="relative flex h-[var(--mascot)] w-[var(--mascot)] shrink-0 items-center justify-center [--mascot:clamp(84px,28vw,180px)]"
-                  ref={mascotRef}
-                >
-                  <AlienScanner
-                    className="h-[var(--mascot)] w-[var(--mascot)] shrink-0"
-                    primaryColor="#ff69b4"
-                    scanColor="#0052CC"
-                    onClick={() => setShowMascotVideo((open) => !open)}
-                    forceExcited={true}
-                    hideTooltips={true}
-                  />
-                </div>
-
-                {/* Social Links Below Mascot */}
-                {/* On narrow screens the sparkle's lower labels sit either side of this pill: start it below them. */}
-                <div className="flex w-max items-center justify-center gap-2 rounded-xl border border-accent bg-white/90 backdrop-blur-sm px-5 py-3 text-[10px] font-black uppercase tracking-[0.14em] text-accent shadow-lg max-sm:mt-10">
-                  MR.ONEHOOK'S SOCIALS:
-                  <a
-                    href="https://www.instagram.com/mr.onehook"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="hover:opacity-60 transition-opacity pointer-events-auto"
-                    {...trackProps(UiElement.LANDING_SOCIAL_LINK, { value: 'instagram' })}
-                    aria-label="Instagram"
-                  >
-                    <Instagram className="w-4 h-4" />
-                  </a>
-                  <a
-                    href="https://www.youtube.com/@mr.onehook"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="hover:opacity-60 transition-opacity flex items-center justify-center pointer-events-auto"
-                    {...trackProps(UiElement.LANDING_SOCIAL_LINK, { value: 'youtube' })}
-                    aria-label="YouTube"
-                  >
-                    <Youtube className="w-5 h-5" />
-                  </a>
-                </div>
-              </div>
-            </motion.div>
-          )}
         </div>
       </section>
 
@@ -3015,12 +2790,17 @@ export function Landing() {
       <section
         id="get-app"
         ref={getAppRef}
-        className="py-16 sm:py-24 px-4 sm:px-6 bg-accent text-white relative overflow-hidden scroll-mt-24"
+        data-in-view={appInView}
+        className="relative overflow-hidden scroll-mt-24 bg-white text-text px-4 sm:px-6 pt-24 pb-20 sm:pt-32 sm:pb-28"
       >
-        <div className="absolute -top-24 -right-24 w-72 h-72 rounded-full bg-white/5 blur-3xl" />
-        <div className="absolute -bottom-24 -left-24 w-72 h-72 rounded-full bg-white/5 blur-3xl" />
+        {/* Close the black chapter with a shallow curve, echoing the arch above the galaxy. */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 -top-px h-6 sm:h-9 bg-black"
+          style={{ clipPath: 'ellipse(56% 100% at 50% 0%)' }}
+        />
 
-        <Kicker chapter="04" className="relative mb-12 text-white/60">Get the app</Kicker>
+        <Kicker chapter="04" className="relative mb-12 text-text/65">Get the app</Kicker>
 
         {/* Copy + one QR code, centred as a pair. Side by side, the QR is a square exactly as tall as
             the copy; stacked (narrow screens), the copy sits above and the QR below. */}
@@ -3051,17 +2831,17 @@ export function Landing() {
               className="text-center lg:text-left"
             >
               <h2 className={`${SECTION_TITLE} mb-6`}>
-                Your <Accent tone="silver">one</Accent> connection,
+                Your <Accent tone="ink">one</Accent> connection,
                 <br />
                 in your pocket.
               </h2>
 
-              <p className="text-lg text-white/70 leading-relaxed mb-8 max-w-md mx-auto lg:mx-0">
+              <p className="text-lg text-text/70 leading-relaxed mb-8 max-w-md mx-auto lg:mx-0">
                 Fewer notifications, more meaning. Matches, private end-to-end encrypted chat, and
                 focus mode, wherever you are.
               </p>
 
-              <div className="flex flex-wrap gap-4 justify-center lg:justify-start">
+              <div className="mx-auto grid w-fit max-w-md grid-cols-1 gap-3 min-[360px]:w-full min-[360px]:grid-cols-2 sm:gap-4 lg:mx-0">
                 {APP_STORE_LINKS.ios ? (
                   <a
                     href={APP_STORE_LINKS.ios}
@@ -3070,9 +2850,9 @@ export function Landing() {
                     {...trackProps(UiElement.LANDING_OPEN_IN_APP)}
                     className={STORE_BADGE_CLASS}
                   >
-                    <AppleIcon className="w-6 h-6" />
+                    <AppleIcon className="size-5 shrink-0 sm:size-6" />
                     <span className="text-left leading-tight">
-                      <span className="block text-[9px] uppercase tracking-[0.2em] opacity-70">
+                      <span className={STORE_BADGE_CAPTION}>
                         Download on the
                       </span>
                       <span className="block text-sm font-bold">App Store</span>
@@ -3080,9 +2860,9 @@ export function Landing() {
                   </a>
                 ) : (
                   <span aria-disabled="true" className={STORE_BADGE_SOON_CLASS}>
-                    <AppleIcon className="w-6 h-6" />
+                    <AppleIcon className="size-5 shrink-0 sm:size-6" />
                     <span className="text-left leading-tight">
-                      <span className="block text-[9px] uppercase tracking-[0.2em] opacity-70">
+                      <span className={STORE_BADGE_CAPTION}>
                         Coming soon to the
                       </span>
                       <span className="block text-sm font-bold">App Store</span>
@@ -3097,9 +2877,9 @@ export function Landing() {
                     {...trackProps(UiElement.LANDING_OPEN_IN_APP)}
                     className={STORE_BADGE_CLASS}
                   >
-                    <AndroidIcon className="w-6 h-6" />
+                    <AndroidIcon className="size-5 shrink-0 sm:size-6" />
                     <span className="text-left leading-tight">
-                      <span className="block text-[9px] uppercase tracking-[0.2em] opacity-70">
+                      <span className={STORE_BADGE_CAPTION}>
                         Get it on
                       </span>
                       <span className="block text-sm font-bold">Google Play</span>
@@ -3107,9 +2887,9 @@ export function Landing() {
                   </a>
                 ) : (
                   <span aria-disabled="true" className={STORE_BADGE_SOON_CLASS}>
-                    <AndroidIcon className="w-6 h-6" />
+                    <AndroidIcon className="size-5 shrink-0 sm:size-6" />
                     <span className="text-left leading-tight">
-                      <span className="block text-[9px] uppercase tracking-[0.2em] opacity-70">
+                      <span className={STORE_BADGE_CAPTION}>
                         Coming soon to
                       </span>
                       <span className="block text-sm font-bold">Google Play</span>
@@ -3118,7 +2898,7 @@ export function Landing() {
                 )}
               </div>
 
-              <p className="mt-6 text-xs text-white/50">
+              <p className="mt-6 text-xs text-text/65">
                 {APP_STORE_LINKS.ios || APP_STORE_LINKS.android ? (
                   <>
                     <span className="hidden lg:inline">
@@ -3129,7 +2909,7 @@ export function Landing() {
                 ) : (
                   <>
                     Already a member?{' '}
-                    <Link to="/login" {...trackProps(UiElement.LANDING_LOGIN)} className="underline hover:text-white">
+                    <Link to="/login" {...trackProps(UiElement.LANDING_LOGIN)} className="underline underline-offset-2 hover:text-accent">
                       Sign in on the web
                     </Link>
                     .
@@ -3148,7 +2928,7 @@ export function Landing() {
             transition={{ duration: 0.7 }}
             className="relative z-10 hidden shrink-0 lg:order-first lg:block"
           >
-            <div className="flex w-[184px] flex-col items-center rounded-2xl bg-white p-3.5 text-accent shadow-[0_20px_50px_-24px_rgba(0,0,0,0.7)] ring-1 ring-white/10">
+            <div className="flex w-[184px] flex-col items-center rounded-2xl bg-white p-3.5 text-accent shadow-[0_18px_42px_-16px_rgba(31,45,67,0.22)] ring-1 ring-text/10">
               <QRCodeSVG
                 value={APP_DOWNLOAD_URL}
                 size={156}
@@ -3159,7 +2939,7 @@ export function Landing() {
                 imageSettings={{ src: brandMarkImage, height: 30, width: 30, excavate: true }}
                 title="QR code to download the OneHook app"
               />
-              <p className="mt-3 inline-flex items-center gap-1.5 text-[9px] font-semibold uppercase tracking-[0.3em] text-accent/55">
+              <p className="mt-3 inline-flex items-center gap-1.5 text-[9px] font-semibold uppercase tracking-[0.3em] text-accent/65">
                 <QrCode className="h-3 w-3" /> Scan to install
               </p>
             </div>
@@ -3167,10 +2947,13 @@ export function Landing() {
         </div>
       </section>
 
-      {/* CTA Section — on the same silver ground as everything from How it works down (only the dark
-          sections and the footer differ) */}
-      <section className="py-28 px-6 bg-[#EEF0F3] relative overflow-hidden">
-        <div className="absolute inset-0 bg-linear-to-b from-accent/5 to-transparent" />
+      {/* Bring back the soft silver of How it works below the white app section. */}
+      <section className="py-20 sm:py-24 px-6 bg-[#EEF0F3] relative">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-full h-3 sm:h-5 bg-[#EEF0F3]"
+          style={{ clipPath: 'ellipse(56% 100% at 50% 100%)' }}
+        />
 
         <motion.div
           initial={{ opacity: 0, y: 20 }}

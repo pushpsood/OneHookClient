@@ -81,3 +81,49 @@
   border-radius: 0;
   opacity: 1;
 }
+
+.chatbot-widget-container[data-above-cta='true'] {
+  bottom: calc(5rem + env(safe-area-inset-bottom));
+}
+
+/* Keep the mascot beside the bottom bar while Get the app is on screen.
+   The chat icon still appears only while the in-page portrait is visible. */
+@media (max-width: 959px) {
+  body:has(.chatbot-trigger.compact, #get-app[data-in-view='true']) {
+    #sticky-cta {
+      right: 3.5rem;
+      max-width: calc(100% - 5.5rem);
+    }
+
+    #sticky-cta .oh-sticky-tagline {
+      display: none;
+    }
+
+    .chatbot-widget-container.closed {
+      bottom: max(1.4rem, env(safe-area-inset-bottom));
+      right: max(1rem, env(safe-area-inset-right));
+    }
+
+    @media (max-width: 639px) {
+      /* Apply the same padding to both actions and their measurement copies. */
+      #sticky-cta .flex-1 {
+        padding-inline: 0.125rem;
+      }
+    }
+  }
+
+  body:has(#get-app[data-in-view='true']) .chatbot-trigger:not(.compact) {
+    background: var(--color-accent);
+    padding: 0.25rem;
+    box-shadow: 0 4px 12px rgb(0 0 0 / 14%);
+
+    .interactive-text {
+      display: none;
+    }
+
+    svg {
+      width: 2.25rem;
+      height: 2.25rem;
+    }
+  }
+}

@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Mascot } from './Mascot';
 import { mrOneHookClient } from '../../api/external-sdk-clients';
-import { Maximize2, Minimize2, X } from 'lucide-react';
+import { Maximize2, MessageCircle, Minimize2, X } from 'lucide-react';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
 import './ChatbotWidget.css'; // Add a little standard CSS or use tailwind
 
@@ -75,7 +75,7 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({ isVisible = true }
   // error is true if last response failed
   const [hasError, setHasError] = useState(false);
   const [isOverDark, setIsOverDark] = useState(false);
-  const [isInPageMascotVisible, setIsInPageMascotVisible] = useState(false);
+  const [compact, setCompact] = useState(false);
   const [isStickyCtaVisible, setIsStickyCtaVisible] = useState(false);
 
   const chatEndRef = useRef<HTMLDivElement>(null);
@@ -171,9 +171,14 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({ isVisible = true }
       const detail = (e as CustomEvent<boolean>).detail;
       setIsStickyCtaVisible(Boolean(detail));
     };
+    const handlePortraitToggle = (event: Event) => setCompact((event as CustomEvent<boolean>).detail);
     syncSticky();
     window.addEventListener('stickyCtaToggle', handleStickyToggle);
-    return () => window.removeEventListener('stickyCtaToggle', handleStickyToggle);
+    window.addEventListener('mrOneHookPortraitToggle', handlePortraitToggle);
+    return () => {
+      window.removeEventListener('stickyCtaToggle', handleStickyToggle);
+      window.removeEventListener('mrOneHookPortraitToggle', handlePortraitToggle);
+    };
   }, []);
 
   useEffect(() => {
@@ -181,15 +186,6 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({ isVisible = true }
       setOutsideHideZone(!isInsideHideZone());
       if (isOpen) return;
       setIsOverDark(isDarkBehind(window.innerWidth - 60, window.innerHeight - 60, containerRef.current));
-
-      const inPageMascot = document.getElementById('mascot-container');
-      if (inPageMascot) {
-        const rect = inPageMascot.getBoundingClientRect();
-        // Visible if top is above bottom of screen and bottom is below top of screen
-        setIsInPageMascotVisible(rect.top < window.innerHeight && rect.bottom > 0);
-      } else {
-        setIsInPageMascotVisible(false);
-      }
     };
     window.addEventListener('scroll', handleScroll, { passive: true });
     window.addEventListener('resize', handleScroll);
@@ -264,23 +260,42 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({ isVisible = true }
   return (
     <div
       ref={containerRef}
-      style={!isOpen && isStickyCtaVisible ? { bottom: 'calc(5rem + env(safe-area-inset-bottom))' } : undefined}
+      data-above-cta={!isOpen && !compact && isStickyCtaVisible}
       className={`chatbot-widget-container ${isOpen ? 'open' : 'closed'} ${isHovered ? 'hovered' : ''} ${isFullScreen ? 'fullscreen' : ''} transition-all duration-500 ${shown ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10 pointer-events-none'}`}
       aria-hidden={shown ? undefined : true}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
-      {!isOpen && (
-        <div className="chatbot-trigger" onClick={() => setIsOpen(true)} {...trackProps(UiElement.LANDING_CHATBOT_WIDGET, { value: 'open' })}>
-          <div className="interactive-text bg-white text-black text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-1 rounded-full shadow-lg absolute -top-4 right-0 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 whitespace-nowrap animate-float-thought pointer-events-none z-10">
-            {isInPageMascotVisible ? 'Say hi to Mr.OneHook' : 'Talk to Mr.OneHook!'}
-          </div>
-          <div
-            className={`transition-all duration-300 ${isOverDark ? 'drop-shadow-[0_15px_15px_rgba(255,255,255,0.4)]' : 'drop-shadow-2xl'}`}
+      {!isOpen && compact && (
+        <button
+          type="button"
+          className="chatbot-trigger compact grid size-11 cursor-pointer place-items-center rounded-full border border-white/25 bg-accent text-white shadow-lg hover:bg-[#333] focus-visible:outline-2 focus-visible:outline-offset-2"
+          onClick={() => setIsOpen(true)}
+          aria-label="Talk to Mr.OneHook"
+          title="Talk to Mr.OneHook"
+          {...trackProps(UiElement.LANDING_CHATBOT_WIDGET, { value: 'open' })}
+        >
+          <MessageCircle className="size-5" aria-hidden="true" />
+        </button>
+      )}
+      {!isOpen && !compact && (
+        <button
+          type="button"
+          className="chatbot-trigger block cursor-pointer rounded-full"
+          aria-label="Talk to Mr.OneHook"
+          tabIndex={shown ? 0 : -1}
+          onClick={() => setIsOpen(true)}
+          {...trackProps(UiElement.LANDING_CHATBOT_WIDGET, { value: 'open' })}
+        >
+          <span className="interactive-text bg-white text-black text-[11px] sm:text-xs font-bold px-2.5 sm:px-3 py-1 rounded-full shadow-lg absolute -top-4 right-0 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 whitespace-nowrap animate-float-thought pointer-events-none z-10">
+            Talk to Mr.OneHook!
+          </span>
+          <span
+            className={`block transition-all duration-300 ${isOverDark ? 'drop-shadow-[0_15px_15px_rgba(255,255,255,0.4)]' : 'drop-shadow-2xl'}`}
           >
-            <Mascot mood={mood} lookingUpLeft={isInPageMascotVisible} className="w-20 h-20 sm:w-24 sm:h-24" />
-          </div>
-        </div>
+            <Mascot mood={mood} className="w-20 h-20 sm:w-24 sm:h-24" />
+          </span>
+        </button>
       )}
 
       {isOpen && (

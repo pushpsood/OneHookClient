@@ -1,0 +1,243 @@
+.oh-stage {
+  height: clamp(300px, min(66vw, 53svh), 532px);
+  max-width: 1560px;
+  margin-inline: auto;
+}
+
+/* Allow the bottom bar to clear the orbits before the reveal. */
+.oh-reveal-marker {
+  top: calc(50% + min(46svh, 50% + 6rem));
+}
+
+.oh-galaxy .oh-aurora {
+  mask-image: radial-gradient(closest-side, black, transparent);
+}
+
+.oh-galaxy :is(.oh-aurora, .oh-disc-plane, .oh-disc-logo) {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.oh-galaxy[data-focused='true'] :is(.oh-aurora, .oh-disc-plane, .oh-disc-logo) {
+  opacity: 1;
+}
+
+.oh-galaxy[data-focused='false'] .oh-spin {
+  will-change: auto;
+}
+
+/* The science hub is upright. Its own surface hides the roots of the paths. */
+.oh-galaxy .oh-disc-hub {
+  isolation: isolate;
+}
+
+.oh-galaxy .oh-disc-hub::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: radial-gradient(circle at 50% 70%, #27232f, #101119 80%);
+  box-shadow:
+    0 0 38px #abbffa16,
+    inset 0 0 24px #c6cede0a;
+}
+
+.oh-signals {
+  --reach: min(31vw, 33svh, 300px);
+  --rise: clamp(68px, min(11vw, 10.5svh), 104px);
+  --badge: clamp(32px, 6vw, 44px);
+  z-index: -2;
+  perspective: 720px;
+}
+
+.oh-ray {
+  position: absolute;
+  width: var(--reach);
+  height: var(--rise);
+  left: 50%;
+  top: 50%;
+  --x: 1;
+  --y: 1;
+}
+
+.oh-ray[data-left='true'] {
+  left: auto;
+  right: 50%;
+  --x: -1;
+}
+
+.oh-ray[data-up='true'] {
+  top: auto;
+  bottom: 50%;
+  --y: -1;
+}
+
+.oh-ray-path {
+  width: 100%;
+  height: 100%;
+  scale: var(--x) var(--y);
+  fill: none;
+  stroke-linecap: round;
+  overflow: visible;
+}
+
+.oh-ray-line {
+  stroke-width: 1.35;
+}
+
+.oh-ray-light {
+  stroke-dasharray: 0.07 1;
+  stroke: white;
+  opacity: 0;
+}
+
+.oh-ray-tip {
+  position: absolute;
+  left: calc(50% + var(--x) * 50%);
+  top: calc(50% + var(--y) * 50%);
+  translate: -50% calc(var(--badge) / -2);
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  color: #edf0f7;
+  text-shadow:
+    0 0 6px black,
+    0 1px 12px black;
+}
+
+.oh-ray-icon {
+  display: grid;
+  place-items: center;
+  width: var(--badge);
+  height: var(--badge);
+  border-radius: 50%;
+  border: 1px solid #e3e8ff47;
+  background: linear-gradient(155deg, #242632, #0b0d14 84%);
+  box-shadow:
+    inset 0 1px 3px #ffffff16,
+    0 0 18px #0a0b10;
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .oh-stage {
+    height: 82svh;
+  }
+  .oh-signals {
+    --reach: min(30vw, 52svh);
+    --rise: 18svh;
+    --badge: 32px;
+  }
+}
+
+.oh-intro[data-visible='false'] :is(.oh-character, .oh-signals, .oh-introduction) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.oh-intro[data-visible='true'] .oh-disc-logo {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .oh-galaxy :is(.oh-disc-plane, .oh-aurora) {
+    transition: opacity 500ms ease-out;
+  }
+
+  .oh-intro[data-instant='false'][data-visible='true'] {
+    .oh-disc-logo {
+      transition: opacity 220ms ease-out;
+    }
+    .oh-character {
+      animation: oh-arrive 700ms cubic-bezier(0.2, 0.75, 0.2, 1) backwards;
+    }
+    .oh-ray {
+      animation: oh-advance 720ms 400ms cubic-bezier(0.22, 0.66, 0.24, 1) backwards;
+    }
+    .oh-ray-line {
+      stroke-dasharray: 1;
+      animation: oh-draw 520ms 400ms ease-out backwards;
+    }
+    .oh-ray-light {
+      animation: oh-flare 520ms 400ms ease-out backwards;
+    }
+    .oh-ray-tip {
+      animation: oh-emerge 380ms 770ms ease-out backwards;
+    }
+    .oh-introduction {
+      animation: oh-introduce 400ms 880ms ease-out backwards;
+    }
+  }
+}
+
+/* Show a small point of pink on the frame the floating launcher changes. */
+@keyframes oh-arrive {
+  from {
+    opacity: 0.45;
+    transform: scale(0.1);
+  }
+  50% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes oh-advance {
+  from {
+    transform: translateZ(-480px);
+  }
+  to {
+    transform: translateZ(0);
+  }
+}
+
+@keyframes oh-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes oh-flare {
+  from {
+    stroke-dashoffset: 0.07;
+    stroke-width: 0.5;
+    opacity: 0;
+  }
+  65% {
+    opacity: 1;
+  }
+  to {
+    stroke-dashoffset: -1;
+    stroke-width: 3;
+    opacity: 0;
+  }
+}
+
+@keyframes oh-emerge {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+@keyframes oh-introduce {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+    pointer-events: none;
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

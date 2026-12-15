@@ -50,8 +50,11 @@ import { AlienScanner } from '@/components/mascot';
 <AlienScanner size={34} hideTooltips bare />
 ```
 
-Current call sites: `src/components/Landing.tsx` (interactive, `forceExcited`, `hideTooltips`) and
-`src/components/messenger/Messenger.tsx` (`hideTooltips`, mostly `bare`).
+The landing page uses `<AlienScanner bare portrait />` in `MascotReveal.tsx` for a still portrait
+without paint tools inside the centre ring of the Dating Science hero's `ScienceDisc`. Four paths
+extend out from the portrait once, using the icons and labels from `AiSparkle`. The floating launcher switches to chat while the revealed
+portrait is on screen. `src/components/messenger/Messenger.tsx` uses `hideTooltips` and mostly
+`bare` characters.
 
 ### Props
 
@@ -67,6 +70,7 @@ Current call sites: `src/components/Landing.tsx` (interactive, `forceExcited`, `
 | `forceExcited` | `boolean`             | `false`     | Holds the excited state regardless of hover/focus (only when `onClick` is set). |
 | `hideTooltips` | `boolean`             | `false`     | Hides the built-in tooltips so they can be rendered elsewhere.     |
 | `bare`         | `boolean`             | `false`     | Renders only the character: no paint brush, paint bucket, ground shadow or sparkle ring. |
+| `portrait`     | `boolean`             | `false`     | Still character. Combine with `bare` to omit the paint tools. The parent supplies the ring. |
 | `settled`      | `boolean`             | `false`     | Shows the sparkle ring already finished (no pop-in), e.g. on a revisited story screen. |
 
 The SVG uses `preserveAspectRatio="xMidYMax meet"`, so when the container is
@@ -86,7 +90,7 @@ The button and social links report telemetry with `trackProps` (`UiElement.LANDI
 and `UiElement.LANDING_SOCIAL_LINK`), as required by the telemetry contract.
 
 The sparkle ring's CSS animations stop under `prefers-reduced-motion: reduce`
-(`AiSparkle.css`). The character's Motion animations do not check reduced motion.
+(`AiSparkle.css`). The landing page skips the introduction for reduced motion. Other uses of the animated character retain their own behaviour.
 
 ---
 
@@ -153,6 +157,8 @@ Keep it ≤ ~200 px on the web so it complements rather than competes with conte
 ```
 src/components/mascot/
 ├── AlienScanner.tsx          # Animated React component (web): eye tracking, idle and excited states
+├── MascotReveal.tsx          # Landing page introduction, video and social links
+├── MascotReveal.css          # One-time portrait and path animations
 ├── AiSparkle.tsx             # Silver sparkle ring rendered behind the mascot
 ├── AiSparkle.css             # Sparkle ring animations (reduced-motion aware)
 ├── AlienMascot.svg.ts        # Static SVG accessor (re-exports the .svg via ?raw) + colour helpers
