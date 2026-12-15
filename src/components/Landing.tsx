@@ -31,6 +31,7 @@ import {
   ArrowDown,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
+import { PHONE_OWNER, PHONE_PROFILE, PHONE_THREAD } from './common/phone-demo';
 import { BrandWordmark } from './common/BrandWordmark';
 import { Seo } from './common/Seo';
 import { ROUTE_SEO } from '../config/seo-routes';
@@ -779,23 +780,6 @@ function PrincipleValues() {
   );
 }
 
-/** Dummy profile shown inside the manifesto phone — editorial, not a real member. */
-const PHONE_PROFILE = {
-  name: 'Isha',
-  age: 27,
-  location: 'Hauz Khas, New Delhi',
-  distanceKm: 4,
-  bio: 'Chai over coffee, long walks, and books I keep promising to finish. Here for one real conversation, not a hundred maybes.',
-  photos: ['/media/profile-demo/profile-1.jpg', '/media/profile-demo/profile-2.jpg'],
-  vitals: ['📍 4 km away', '172 cm', 'Serious', 'Non-smoker', 'New Delhi'],
-  prompts: [
-    { q: 'A boundary of mine is', a: 'Phones face-down at dinner.' },
-    { q: 'We’ll get along if', a: 'you can defend chai vs coffee for an hour.' },
-  ],
-  interests: ['Travel', 'Film', 'Coffee', 'Yoga', 'Art', 'Live music'],
-} as const;
-
-
 const OH_INK = '#1A1A1A';
 const OH_BORDER = '#EBEBEB';
 const OH_RED = '#FF4444';
@@ -816,18 +800,6 @@ function LikeDot() {
     </span>
   );
 }
-
-/** Whose phone this is: the Profile tab shows the owner, not the match (Isha is Aarav's match). */
-const PHONE_OWNER = { name: 'Aarav', age: 29, photo: '/media/profile-demo/profile-male-1.jpg' } as const;
-
-/** A short one-connection thread for the Messages tab (mirrors the iOS chat detail). */
-const PHONE_THREAD = [
-  { me: false, t: 'Your prompt about chai vs coffee... I need the full argument 😄' },
-  { me: true, t: 'Chai. Not even close. I’ll die on this hill.' },
-  { me: false, t: 'Respect. First date = chai tapri then?' },
-  { me: true, t: 'Hauz Khas, Sunday, 5pm. I’ll bring the debate.' },
-  { me: false, t: 'It’s a date 🙂' },
-] as const;
 
 /** Rows for the Profile hub (mirrors the iOS ProfileViewController summary + sections). */
 const PHONE_PROFILE_ROWS = [
@@ -875,7 +847,7 @@ export function ManifestoPhone({
   liveThread?: readonly { me: boolean; t: string }[];
   /** Milliseconds before the live conversation starts (e.g. after an entrance animation). */
   liveDelay?: number;
-  /** Playback speed multiplier for timings (e.g. 0.2 to "restore" a history quickly, no typing dots). */
+  /** Delay multiplier for live messages. Zero renders the whole thread immediately. */
   liveSpeed?: number;
   /** Who the Messages screen is talking to (defaults to the demo profile). */
   contactName?: string;
@@ -895,7 +867,7 @@ export function ManifestoPhone({
   const revealedRef = useRef(0);
   const [typing, setTyping] = useState(false);
   useEffect(() => {
-    if (!liveThread) return;
+    if (!liveThread || liveSpeed === 0) return;
     // Continue from what is already on screen, so growing the thread only plays the new messages.
     const from = Math.min(revealedRef.current, liveThread.length);
     const timers: number[] = [];
@@ -1103,10 +1075,10 @@ export function ManifestoPhone({
                     <Lock className="h-2.5 w-2.5" /> Only the two of you can read this
                   </p>
                 )}
-                {thread.slice(0, revealed).map((m, i) => (
+                {(liveSpeed === 0 ? thread : thread.slice(0, revealed)).map((m, i) => (
                   <motion.div
                     key={i}
-                    initial={liveThread ? { opacity: 0, y: 10, scale: 0.94 } : false}
+                    initial={liveThread && liveSpeed > 0 ? { opacity: 0, y: 10, scale: 0.94 } : false}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
                     className={`flex ${m.me ? 'justify-end' : 'justify-start'}`}
@@ -1119,7 +1091,7 @@ export function ManifestoPhone({
                     </span>
                   </motion.div>
                 ))}
-                {typing && (
+                {typing && liveSpeed > 0 && (
                   <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="flex justify-start">
                     <span className="flex items-center gap-1 rounded-2xl rounded-bl-sm border bg-white px-3 py-2.5" style={{ borderColor: OH_BORDER }}>
                       {[0, 1, 2].map((d) => (
@@ -2742,7 +2714,7 @@ export function Landing() {
                     whileInView={{ opacity: 1, y: 0 }}
                     viewport={{ once: true }}
                     transition={{ duration: 0.5, ease: 'easeOut' }}
-                    className="mx-auto mt-10 grid max-w-4xl grid-cols-1 gap-px overflow-hidden rounded-2xl bg-white/15 sm:grid-cols-2 lg:grid-cols-3"
+                    className="mx-auto mt-10 grid max-w-4xl grid-cols-1 gap-px overflow-hidden rounded-2xl bg-white/15 shadow-[0_10px_24px_#000] sm:grid-cols-2 lg:grid-cols-3"
                   >
                     {[
                       { icon: MapPin, title: 'Truly nearby' },
@@ -2763,7 +2735,7 @@ export function Landing() {
                   </motion.ul>
 
                   {/* Deep-dive invitation — the curious can see exactly how it works */}
-                  <div className="mt-10 flex flex-col items-center text-center">
+                  <div className="oh-science-link mx-auto mt-10 flex w-fit max-w-full flex-col items-center text-center">
                     <button
                       type="button"
                       onClick={() => navigate('/science')}
@@ -2772,7 +2744,7 @@ export function Landing() {
                       onFocus={() => setScienceRevealed(true)}
                       onBlur={() => setScienceRevealed(false)}
                       {...trackProps(UiElement.LANDING_NAV_LINK, { value: 'science' })}
-                      className="inline-flex items-center gap-2 rounded-full border border-white/25 px-7 py-3.5 text-[11px] font-black uppercase tracking-[0.24em] text-white/90 hover:bg-white hover:text-accent transition-colors"
+                      className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-black px-7 py-3.5 text-[11px] font-black uppercase tracking-[0.24em] text-white/90 hover:bg-white hover:text-accent transition-colors"
                     >
                       Explore the science <ArrowRight className="w-4 h-4" />
                     </button>

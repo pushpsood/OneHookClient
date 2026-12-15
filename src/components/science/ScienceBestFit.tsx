@@ -1,346 +1,424 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
-import { ArrowLeftRight, Check, Clock3, MapPin } from 'lucide-react';
+import {
+  Mail,
+  ArrowRight,
+  ChevronDown,
+  Heart,
+  Languages,
+  MapPin,
+  Music2,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+} from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ResearchNote } from './ScienceEvidence';
+import { Accent, Kicker, pillClass } from './ScienceUi';
+import {
+  exampleIntroductions,
+  initialSettings,
+  isha,
+  tara,
+  viewer,
+  type Candidate,
+} from './science-example';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
 import { hideMrOneHook } from '../Chatbot/ChatbotWidget';
 
-type Priority = 'language' | 'interest';
-type Example = {
-  name: string;
-  distance: number;
-  radius: number;
-  ready: boolean;
-  goal?: string;
-  language: boolean;
-  interest: boolean;
-  reason: string;
-  color: string;
-};
+const MIN_KM = 1;
+const MAX_KM = 10;
 
-// Fictional people. Two known soft preferences on each side, with one reverse match each.
-// The person with the smaller radius is intentionally closer to show why both limits matter.
-const examples: Example[] = [
-  {
-    name: 'Leela',
-    goal: 'Marriage',
-    distance: 12,
-    radius: 20,
-    ready: true,
-    language: false,
-    interest: true,
-    reason: 'You both like live music.',
-    color: '#F6E0DF',
-  },
-  {
-    name: 'Sam',
-    goal: 'Partnership',
-    distance: 8,
-    radius: 18,
-    ready: true,
-    language: true,
-    interest: false,
-    reason: 'You both speak Hindi.',
-    color: '#DCE7F7',
-  },
-  {
-    name: 'Ari',
-    goal: 'Marriage',
-    distance: 6,
-    radius: 4,
-    ready: true,
-    language: true,
-    interest: true,
-    reason: 'They prefer to meet within 4 km.',
-    color: '#E2EEE4',
-  },
-  {
-    name: 'Dara',
-    distance: 3,
-    radius: 20,
-    ready: false,
-    language: true,
-    interest: true,
-    reason: 'Their introduction window has ended.',
-    color: '#ECE1F3',
-  },
-];
-
-export function exampleIntroductions(priority: Priority, radius: number, requireMarriage = false) {
-  return examples
-    .map((person) => {
-      const goalFits = !requireMarriage || person.goal === 'Marriage';
-      const fits = person.distance <= Math.min(radius, person.radius) && person.ready && goalFits;
-      const myFit =
-        (1 + Number(person.language) + Number(person.interest) + Number(person[priority])) / 5;
-      const theirFit = (1 + 1) / (2 + 2);
-      const score = (2 * myFit * theirFit) / (myFit + theirFit);
-      return {
-        ...person,
-        fits,
-        score,
-        explanation: person.distance > radius ? 'Outside the distance you chose.'
-          : person.ready && !goalFits ? 'A different goal. A shared language can’t override your requirement.'
-          : person.reason,
-      };
-    })
-    .sort((a, b) => Number(b.fits) - Number(a.fits) || (a.fits ? b.score - a.score : 0));
-}
-
-export function ScienceBestFit() {
-  const [priority, setPriority] = useState<Priority>('interest');
-  const [requireMarriage, setRequireMarriage] = useState(false);
-  const [radius, setRadius] = useState(20);
-  const reduce = useReducedMotion();
+export function useBestFitExample() {
+  const [settings, setSettings] = useState(initialSettings);
+  const { priority, radius, requireMarriage } = settings;
   const choices = exampleIntroductions(priority, radius, requireMarriage);
   const eligible = choices.filter((c) => c.fits);
+  return { settings, setSettings, choices, first: eligible[0]?.profile, count: eligible.length };
+}
+
+function Portrait({ person }: { person: typeof viewer | Candidate }) {
+  return (
+    <>
+      <img src={person.photo} alt="" data-portrait={person.name} />
+      <span className="science-photo-caption">
+        {person.name}
+        <span>, {person.age}</span>
+      </span>
+    </>
+  );
+}
+
+// The arrow denotes a pending like. A heart appears only after the explicit like-back action.
+function People({ first, connected }: { first?: Candidate; connected: boolean }) {
+  const reduce = useReducedMotion();
+  return (
+    <div className="science-pair" aria-hidden="true" data-connected={connected}>
+      <svg
+        viewBox="0 0 530 310"
+        fill="none"
+        className="absolute inset-0 size-full"
+        aria-hidden="true"
+      >
+        {[0, 1, 2].map((i) => (
+          <ellipse
+            key={i}
+            cx="265"
+            cy="155"
+            rx={258 - i * 18}
+            ry={115 - i * 8}
+            transform="rotate(-11 265 155)"
+            stroke="#526c9b"
+            strokeOpacity=".25"
+            strokeDasharray={i === 1 ? '1.5 5' : undefined}
+          />
+        ))}
+        <circle cx="20" cy="171" r="3" fill="#9fb1e8" />
+        <circle cx="507" cy="111" r="4" fill="#e3a6ae" />
+      </svg>
+      <div className="science-photo science-owner">
+        <Portrait person={viewer} />
+      </div>
+      <div className="science-photo science-incoming">
+        <motion.div
+          key={first?.name ?? 'empty'}
+          className="relative size-full overflow-hidden rounded-[inherit]"
+          initial={reduce ? false : { opacity: 0.35, scale: 0.94 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: 0.35, ease: 'easeOut' }}
+        >
+          {first ? (
+            <Portrait person={first} />
+          ) : (
+            <div className="grid size-full place-items-center bg-[#eef1f5] text-slate-500">
+              <Search className="size-1/4" strokeWidth={1} />
+            </div>
+          )}
+        </motion.div>
+      </div>
+      {first && (
+        <span className="science-connection">
+          {connected ? (
+            <Heart className="size-[46%]" fill="currentColor" />
+          ) : (
+            <Mail className="size-[45%]" strokeWidth={1.6} />
+          )}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function Conversation({ person, onReplay }: { person: Candidate; onReplay: () => void }) {
+  const reduce = useReducedMotion();
+  return (
+    <div>
+      <p className="science-label text-slate-600">Sample conversation</p>
+      <ol className="my-5 flex flex-col gap-2" aria-label="Fictional messages">
+        {person.messages.map(({ me, t }, i) => (
+          <motion.li
+            key={t}
+            initial={reduce ? false : { opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: i * 0.32, duration: 0.28 }}
+            className={
+              'max-w-[88%] rounded-[1.25rem] px-4 py-2.5 text-sm leading-relaxed ' +
+              (me
+                ? 'self-end rounded-br-sm bg-[#1f3a6b] text-white'
+                : 'self-start rounded-bl-sm bg-[#eff1f4]')
+            }
+          >
+            <span className="sr-only">{me ? viewer.name : person.name} says </span>
+            {t}
+          </motion.li>
+        ))}
+      </ol>
+      <div className="flex flex-wrap items-center gap-3">
+        <Link
+          to="/#get-app"
+          {...trackProps(UiElement.LANDING_OPEN_IN_APP)}
+          className={pillClass('solid-dark')}
+        >
+          Get OneHook <ArrowRight aria-hidden="true" className="size-4" />
+        </Link>
+        <button
+          type="button"
+          className="inline-flex min-h-11 items-center gap-2 px-2 text-sm text-slate-600 hover:text-black"
+          onClick={onReplay}
+          {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'science_tab' })}
+        >
+          <RotateCcw aria-hidden="true" className="size-4" /> Replay demo
+        </button>
+      </div>
+    </div>
+  );
+}
+
+type Model = ReturnType<typeof useBestFitExample>;
+
+function Explanation({ example }: { example: Model }) {
+  const { first, count, settings } = example;
+  if (!first)
+    return (
+      <>Try a distance of {settings.requireMarriage ? isha.distance : tara.distance} km or more.</>
+    );
+  if (settings.requireMarriage)
+    return (
+      <>Aarav and Isha chose marriage. Tara chose partnership, so her like stays out of Best fit.</>
+    );
+  if (count === 1)
+    return <>Tara is within range. Isha is {isha.distance} km away, outside Aarav’s limit.</>;
+  return first === isha ? (
+    <>They both love live music. Aarav gave shared interests extra weight.</>
+  ) : (
+    <>They both speak Hindi. Aarav gave a shared language extra weight.</>
+  );
+}
+
+export function ScienceBestFit({ example }: { example: Model }) {
+  const { settings, setSettings, choices, first, count } = example;
+  const { priority, requireMarriage, radius } = settings;
+  const [connected, setConnected] = useState(false);
+  const stage = useRef<HTMLDivElement>(null);
+  const reduce = useReducedMotion();
+  const positionDemo = () => {
+    const el = stage.current;
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    if (el.getBoundingClientRect().top < 69)
+      el.scrollIntoView({ block: 'start', behavior: reduce ? 'instant' : 'smooth' });
+  };
+  const replay = () => {
+    setConnected(false);
+    setSettings(initialSettings);
+    positionDemo();
+  };
   return (
     <section
+      tabIndex={-1}
       id="best-fit"
       {...hideMrOneHook}
       aria-labelledby="fit-heading"
-      className="scroll-mt-16 bg-white text-[#101522] px-5 sm:px-10 py-16 sm:py-24"
+      className="science-fit relative isolate scroll-mt-[69px] bg-white px-5 pb-12 pt-16 sm:px-8 sm:pb-14 sm:pt-24"
     >
-      <div className="max-w-6xl mx-auto grid lg:grid-cols-[0.88fr_1.12fr] gap-10 lg:gap-20 items-center">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[#546682]">
-            Best fit in Likes
-          </p>
-          <h2
-            id="fit-heading"
-            className="mt-5 text-[2.85rem] sm:text-6xl font-light leading-[1.04] tracking-[-0.045em]"
-          >
-            One conversation.
-            <br />
-            <em className="font-serif text-[#1F3A6B]">Two sets of choices.</em>
+      <div className="mx-auto max-w-[1100px]">
+        <div className="text-center">
+          <Kicker>Best fit · Interactive demo</Kicker>
+          <h2 id="fit-heading" className="science-title">
+            Four likes. <Accent>One conversation.</Accent>
           </h2>
-          <p className="mt-6 max-w-lg text-base sm:text-lg leading-relaxed text-[#485365]">
-            A like tells you someone is interested. Best fit asks two more questions. Do you both
-            have time to talk? Do you each meet the other’s requirements?
+          <p className="science-lede">
+            {connected && first ? (
+              <>
+                Best fit brought {first.name}’s like to Aarav’s attention. They chose each other.
+                Here’s how their conversation might begin.
+              </>
+            ) : (
+              'Four women in Delhi have liked Aarav. Change his preferences, then choose whether to like someone back.'
+            )}
           </p>
-          <ol className="mt-8 space-y-6">
-            {(
-              [
-                [
-                  Clock3,
-                  'Choose your moment',
-                  'Opt in for 72 hours when you have one free conversation slot. You can stop at any time. Only likes sent during the sender’s current window qualify.',
-                ],
-                [
-                  ArrowLeftRight,
-                  'Check both ways',
-                  'Leave your goal open, prefer it, or require the same goal. A requirement from either of you rules out different or missing answers. Boosts and roses carry no extra weight in Best fit.',
-                ],
-                [
-                  Check,
-                  'Make the second choice',
-                  'Review the reason and profile, pass, or like back. A conversation opens only after we confirm both people still have space.',
-                ],
-              ] as const
-            ).map(([Symbol, title, detail]) => {
-              return (
-                <li key={title} className="flex gap-4 items-start">
-                  <span className="rounded-full bg-[#EFF3F9] p-2.5 text-[#1F3A6B] shrink-0">
-                    <Symbol size={18} aria-hidden="true" />
-                  </span>
-                  <div>
-                    <h3 className="font-semibold">{title}</h3>
-                    <p className="mt-1 text-sm leading-relaxed text-[#505B6C]">{detail}</p>
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
         </div>
-        <div className="rounded-[2rem] border border-[#DCE2EB] bg-[#F4F6F9] p-5 sm:p-8 shadow-[0_18px_60px_-36px_rgba(31,58,107,0.35)]">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.19em] text-[#57667C]">
-            Try a fictional example
-          </p>
-          <div className="mt-5 flex items-center justify-between gap-4">
-            <label htmlFor="example-distance" className="font-medium">
-              Your distance limit
-            </label>
-            <span className="flex items-center gap-1.5 tabular-nums text-[#1F3A6B]">
-              <MapPin aria-hidden size={16} />
-              {radius} km
-            </span>
+
+        <div
+          ref={stage}
+          tabIndex={-1}
+          role="group"
+          aria-label="Aarav’s fictional likes"
+          className="science-demo"
+        >
+          <div className="min-w-0 text-center">
+            <People first={first} connected={connected} />
+            <div role="status" aria-atomic="true" className="science-result">
+              <p className="science-label flex items-center justify-center gap-1.5 text-slate-600">
+                {connected ? (
+                  'Both liked each other'
+                ) : first ? (
+                  <>
+                    {count} {count === 1 ? 'eligible like' : 'eligible likes'} ·{' '}
+                    <MapPin className="size-3.5" aria-hidden="true" /> {first.distance} km away
+                  </>
+                ) : (
+                  'No eligible likes'
+                )}
+              </p>
+              <h3 className="mt-2 text-balance text-2xl font-light tracking-tight sm:text-[1.85rem]">
+                {connected && first ? (
+                  <>
+                    Aarav and <Accent>{first.name}</Accent> can chat.
+                  </>
+                ) : first ? (
+                  <>
+                    <Accent>{first.name}</Accent> appears first.
+                  </>
+                ) : (
+                  'Both sets of limits apply.'
+                )}
+              </h3>
+              <p className="mx-auto mt-1 max-w-[22rem] text-pretty text-sm leading-relaxed text-slate-600">
+                {connected ? (
+                  'Both had opted in and were available when Aarav liked her back.'
+                ) : (
+                  <Explanation example={example} />
+                )}
+              </p>
+            </div>
           </div>
-          <input
-            id="example-distance"
-            className="mt-3 w-full accent-[#1F3A6B] cursor-pointer"
-            type="range"
-            min={4}
-            max={25}
-            step={1}
-            aria-valuetext={radius + ' kilometres'}
-            value={radius}
-            onChange={(e) => setRadius(Number(e.target.value))}
-            data-track-exempt="continuous: demonstration slider changes continuously"
-          />
-          <label className="mt-4 flex gap-3 rounded-2xl bg-white p-4 border border-[#D5DDEB] cursor-pointer">
-            <input className="mt-1 size-4 shrink-0 accent-[#1F3A6B]" type="checkbox"
-              checked={requireMarriage}
-              {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'science_tab' })}
-              onChange={(e) => setRequireMarriage(e.target.checked)} />
-            <span><span className="font-semibold">Require marriage as a shared goal</span>
-              <span className="block text-sm mt-1 leading-5 text-[#4C5871]">
-                In this example Leela chose marriage. Sam chose partnership. See what changes when this is essential.
-              </span>
-            </span>
-          </label>
-          <p className="mt-5 font-medium" id="example-priority">
-            Which matters more?
-          </p>
-          <div
-            role="group"
-            aria-labelledby="example-priority"
-            className="mt-2 flex gap-1 rounded-full p-1 bg-[#E1E6EE]"
-          >
-            {(['interest', 'language'] as const).map((p) => (
+          {connected && first ? (
+            <Conversation person={first} onReplay={replay} />
+          ) : (
+            <div className="min-w-0">
+              <h3 className="text-xl font-medium tracking-tight sm:text-2xl" id="example-priority">
+                What matters more to Aarav?
+              </h3>
+              <div
+                role="group"
+                aria-labelledby="example-priority"
+                className="mt-4 flex gap-1 rounded-full bg-[#eff1f4] p-1"
+              >
+                {(['interest', 'language'] as const).map((p) => {
+                  const Icon = p === 'interest' ? Music2 : Languages;
+                  return (
+                    <button
+                      key={p}
+                      type="button"
+                      {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'science_tab' })}
+                      aria-pressed={priority === p}
+                      onClick={() => setSettings({ ...settings, priority: p })}
+                      className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-full px-2 text-sm font-medium text-slate-600 transition-colors hover:text-black aria-pressed:bg-[#101623] aria-pressed:text-white max-[360px]:text-xs"
+                    >
+                      <Icon className="size-4 max-[360px]:hidden" aria-hidden="true" />
+                      {p === 'interest' ? 'Shared interests' : 'Language'}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="mt-5 flex items-center justify-between gap-3">
+                <label htmlFor="example-distance" className="text-[15px] font-medium">
+                  Aarav’s distance limit
+                </label>
+                <span className="font-serif text-2xl italic tabular-nums text-[#1F3A6B]">
+                  {radius} km
+                </span>
+              </div>
+              <input
+                id="example-distance"
+                className="science-distance"
+                type="range"
+                min={MIN_KM}
+                max={MAX_KM}
+                step={1}
+                style={{
+                  backgroundSize: ((radius - MIN_KM) / (MAX_KM - MIN_KM)) * 100 + '% 3px, 100% 3px',
+                }}
+                aria-valuetext={radius + (radius === 1 ? ' kilometre' : ' kilometres')}
+                value={radius}
+                onChange={(e) => setSettings({ ...settings, radius: Number(e.target.value) })}
+                data-track-exempt="continuous: demonstration slider changes continuously"
+              />
+              <label className="flex min-h-14 cursor-pointer items-center justify-between gap-3 border-t border-black/10 py-3 text-[15px] font-medium">
+                Require marriage as a shared goal
+                <input
+                  type="checkbox"
+                  className="science-switch"
+                  checked={requireMarriage}
+                  {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'science_tab' })}
+                  onChange={(e) => setSettings({ ...settings, requireMarriage: e.target.checked })}
+                />
+              </label>
               <button
-                key={p}
                 type="button"
                 {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'science_tab' })}
-                aria-pressed={priority === p}
-                onClick={() => setPriority(p)}
-                className="flex-1 cursor-pointer rounded-full px-2 py-2.5 text-sm font-medium text-[#4C5871] aria-pressed:bg-[#1F3A6B] aria-pressed:text-white"
+                onClick={
+                  first
+                    ? () => {
+                        setConnected(true);
+                        positionDemo();
+                      }
+                    : replay
+                }
+                className={pillClass('solid-dark') + ' mt-4 min-h-12 w-full'}
               >
-                {p === 'interest' ? 'Shared interests' : 'Language'}
+                {first ? (
+                  <>
+                    <Heart aria-hidden="true" className="size-4" /> Like {first.name} back
+                  </>
+                ) : (
+                  <>
+                    <RotateCcw aria-hidden="true" className="size-4" />
+                    Reset demo
+                  </>
+                )}
               </button>
-            ))}
-          </div>
-          <div aria-live="polite" aria-atomic="true" className="mt-7">
-            <p className="font-semibold text-sm text-[#1F3A6B]">
-              {eligible.length
-                ? eligible.length === 1
-                  ? 'One person qualifies'
-                  : eligible.length + ' people qualify'
-                : requireMarriage ? 'No one meets both limits' : 'No one qualifies at this distance'}
-            </p>
-            <ol className="space-y-2 mt-3">
+              <p className="mt-3 text-center text-xs leading-relaxed text-slate-600">
+                Fictional profiles. Nothing is sent.
+              </p>
+            </div>
+          )}
+        </div>
+        <div className="science-notes mt-8 sm:mt-12">
+          <details>
+            <summary {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'science_tab' })}>
+              {connected
+                ? 'Review the four original likes'
+                : 'See all four likes and their reasons'}{' '}
+              <ChevronDown aria-hidden="true" />
+            </summary>
+            <ol className="grid gap-x-10 sm:grid-cols-2">
               {choices.map((person, index) => (
                 <motion.li
                   key={person.name}
-                  layout={!reduce}
-                  transition={{ duration: reduce ? 0 : 0.3 }}
-                  className={
-                    'flex items-center gap-3 p-3 min-h-[74px] rounded-2xl border ' +
-                    (person.fits ? 'bg-white border-[#D5DDEB]' : 'border-transparent bg-[#EBEFF4]')
-                  }
+                  layout={reduce ? false : 'position'}
+                  transition={{ duration: reduce ? 0 : 0.32 }}
+                  className="flex items-start gap-3 border-t border-black/10 py-4"
                 >
                   <span
-                    aria-hidden
-                    className="grid place-items-center rounded-full shrink-0 size-10 font-serif text-xl text-[#223552]"
-                    style={{ background: person.color }}
+                    className="grid size-8 shrink-0 place-items-center rounded-full bg-[#eff1f4] font-serif italic text-[#1f3a6b]"
+                    aria-hidden="true"
                   >
                     {person.name[0]}
                   </span>
-                  <div className="flex-1">
-                    <div className="flex gap-x-2 flex-wrap items-baseline">
-                      <strong className="text-sm">{person.name}</strong>
-                      <span className="text-xs text-[#536075]">{person.distance} km away</span>
-                    </div>
-                    <p className="text-xs text-[#536075] mt-0.5 leading-relaxed">
-                      {person.explanation}
-                    </p>
+                  <div className="flex-1 text-sm leading-relaxed">
+                    <strong className="font-semibold">{person.name}</strong> · {person.distance} km
+                    away
+                    <p className="text-slate-600">{person.explanation}</p>
                   </div>
-                  <span
-                    className={
-                      'text-xs shrink-0 font-medium ' +
-                      (person.fits ? 'text-[#1F3A6B]' : 'text-[#59657A]')
-                    }
-                  >
+                  <span className="mt-1 text-xs font-medium text-[#1f3a6b]">
                     {person.fits ? '#' + (index + 1) : 'Hidden'}
                   </span>
                 </motion.li>
               ))}
             </ol>
-          </div>
-          <p className="mt-4 text-xs leading-relaxed text-[#536075]">
-            You meet one of Leela’s two preferences and one of Sam’s. Try switching priorities or
-            shortening your radius. In the app, hidden profiles and private limits stay hidden.
-          </p>
+            <p>
+              <ShieldCheck aria-hidden="true" className="mr-1.5 inline size-4" />
+              Only the demo reveals excluded likes and private limits. In the app, you see
+              qualifying likes with a reason for each.
+            </p>
+          </details>
+          <details>
+            <summary {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'science_tab' })}>
+              How does Best fit decide the order? <ChevronDown aria-hidden="true" />
+            </summary>
+            <p>
+              With a free conversation slot, opt in for up to 72 hours. Only likes sent during the
+              sender’s current window qualify. Either person can stop at any time.
+            </p>
+            <p>
+              Both people’s requirements come first. We then compare preferences in both directions.
+              A priority counts twice in this example. Aarav meets one of Isha’s two preferences and
+              one of Tara’s, so his priority breaks the tie.
+            </p>
+            <p>
+              We combine the two results using a harmonic mean, which gives more influence to the
+              lower result. Boosts, roses and traditional compatibility add no weight here. We show
+              the first three qualifying likes and let you ask for more.
+            </p>
+            <p>
+              You can pass or like back. We check that both people still have space and permission
+              to start a conversation before opening a chat.
+            </p>
+          </details>
         </div>
-      </div>
-    </section>
-  );
-}
-
-export function ScienceEvidence() {
-  return (
-    <section
-      {...hideMrOneHook}
-      className="bg-[#13233E] text-white px-6 py-20 sm:py-28"
-      aria-labelledby="research-title"
-    >
-      <div className="max-w-5xl mx-auto">
-        <p className="uppercase tracking-[0.21em] text-xs font-semibold text-[#C4D2EA]">
-          Research and limits
-        </p>
-        <h2 id="research-title" className="mt-5 text-4xl sm:text-6xl font-light tracking-tight">
-          Can a formula predict <em className="font-serif text-[#D1DBEF]">chemistry?</em>
-        </h2>
-        <p className="max-w-3xl text-lg text-[#DBE1EC] leading-relaxed mt-6">
-          A list can help you choose whom to meet. Only a conversation can tell you how it feels.
-          These studies inform our design. They did not test OneHook.
-        </p>
-        <div className="grid md:grid-cols-3 gap-9 mt-11">
-          {[
-            [
-              'Readiness',
-              'People who felt ready for commitment were more likely to pursue a relationship. We ask you directly when you have time. Our 72-hour window is a product choice.',
-              'Hadden, Agnew & Tan',
-              'https://pubmed.ncbi.nlm.nih.gov/29637847/',
-            ],
-            [
-              'Preferences',
-              'A study across 43 countries found a modest link between a person’s stated ideals and their evaluations of partners. We respect firm limits and give flexible preferences a smaller role.',
-              'Eastwick and colleagues',
-              'https://pubmed.ncbi.nlm.nih.gov/39480282/',
-            ],
-            [
-              'Attraction',
-              'In two speed-dating studies, answers given before meeting could not reliably predict the unique attraction between two particular people. That’s why we don’t show a chemistry percentage.',
-              'Joel, Eastwick & Finkel',
-              'https://journals.sagepub.com/doi/abs/10.1177/0956797617714580',
-            ],
-          ].map(([title, copy, label, url]) => (
-            <article key={title} className="border-t border-white/25 pt-5 flex flex-col">
-              <h3 className="text-xl font-semibold">{title}</h3>
-              <p className="mt-3 text-[#D3DBEA] text-sm leading-6 flex-1">{copy}</p>
-              <a
-                className="text-sm mt-5 underline underline-offset-4"
-                {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'science_tab' })}
-                href={url}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {label} ↗
-              </a>
-            </article>
-          ))}
-        </div>
-        <p className="mt-12 text-[#D3DBEA] max-w-3xl text-sm leading-6">
-          We rank everyone who qualifies before showing you the first three. You can ask for more.
-          Best fit compares each person’s known preferences with the other’s answers. By default,
-          important preferences count twice. A harmonic mean combines the two results, so a strong
-          fit in one direction cannot hide a weak one in the other. These settings are our starting
-          point. We have no evidence yet that this ordering leads to lasting relationships.
-        </p>
-        <p className="mt-4 text-[#D3DBEA] max-w-3xl text-sm leading-6">
-          During your 72 hours, Discover considers a wider set of profiles before building your page.
-          Among those who qualify, people who opted in come first. They may still be
-          deciding whether to like you. Only Best fit in Likes starts with people who already did.
-          We measure how often an introduction leads to both people messaging within 72 hours.
-          That tells us a conversation started. In chat details you can privately answer whether
-          you would choose to keep talking. Either answer leaves the chat unchanged. You can skip it.
-        </p>
-        <a
-          href="/privacy#matching"
-          {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'science_tab' })}
-          className="mt-5 inline-block text-white underline underline-offset-4"
-        >
-          How we handle matching data
-        </a>
+        <ResearchNote topic="Preferences" />
       </div>
     </section>
   );

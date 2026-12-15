@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter } from 'react-router-dom';
 import { ReceivedLikesSort } from 'onehook-api-client';
 import { ToastProvider } from '../components/common/Toast';
-import { exampleIntroductions } from '../components/science/ScienceBestFit';
+import { exampleIntroductions } from '../components/science/science-example';
 import { PrivateIntroductionFeedback } from '../features/chat/ChatContactInfoModal';
 import { BestFitControls } from '../features/discovery/BestFitControls';
 import { LikesYouView } from '../features/discovery/LikesYouView';
@@ -72,8 +72,8 @@ describe('Best fit', () => {
   });
 
   it('lets a required goal exclude a stronger soft match in the example', () => {
-    expect(exampleIntroductions('language', 20, true).filter(c => c.fits).map(c => c.name)).toEqual(['Leela']);
-    expect(exampleIntroductions('interest', 9, true).filter(c => c.fits)).toHaveLength(0);
+    expect(exampleIntroductions('language', 20, true).filter(c => c.fits).map(c => c.name)).toEqual(['Isha']);
+    expect(exampleIntroductions('interest', 3, true).filter(c => c.fits)).toHaveLength(0);
   });
 
   it('sends a strict requirement only on explicit opt-in', async () => {
@@ -106,10 +106,10 @@ describe('Best fit', () => {
       exampleIntroductions(priority, radius)
         .filter((x) => x.fits)
         .map((x) => x.name);
-    expect(names('interest', 20)).toEqual(['Leela', 'Sam']);
-    expect(names('language', 20)).toEqual(['Sam', 'Leela']);
-    expect(names('interest', 10)).toEqual(['Sam']);
-    expect(names('interest', 4)).toEqual([]);
+    expect(names('interest', 20)).toEqual(['Isha', 'Tara']);
+    expect(names('language', 20)).toEqual(['Tara', 'Isha']);
+    expect(names('interest', 3)).toEqual(['Tara']);
+    expect(names('interest', 2)).toEqual([]);
   });
 
   it('offers saved soft preferences, caps priorities and submits a separate opt-in', async () => {

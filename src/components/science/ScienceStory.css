@@ -1,0 +1,621 @@
+/* The demonstration and the evidence use the same typography and reading width. */
+.science-story {
+  color: #0a0b10;
+}
+.science-story :is(a, button, summary, input):focus-visible {
+  outline: 2px solid #7995db;
+  outline-offset: 4px;
+}
+/* A linked chapter can be taller than the viewport. Mark its heading in view. */
+.science-story section[tabindex='-1']:focus-visible {
+  outline: none;
+}
+.science-story section[tabindex='-1']:focus-visible h2 {
+  position: relative;
+}
+.science-story section[tabindex='-1']:focus-visible h2::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -0.5rem;
+  width: 2.5rem;
+  margin-inline: auto;
+  border-bottom: 2px solid currentColor;
+}
+.science-story section:is([data-chapter], .science-index):focus-visible h2::after {
+  margin-inline: 0;
+}
+.science-story :is(summary, button) {
+  cursor: pointer;
+}
+.science-title {
+  margin-top: 1.1rem;
+  font-size: clamp(2.25rem, 4.6vw, 4.25rem);
+  font-weight: 300;
+  line-height: 1.07;
+  letter-spacing: -0.043em;
+  text-wrap: balance;
+}
+.science-lede {
+  max-width: 40rem;
+  margin: 1.25rem auto 0;
+  font-size: clamp(1rem, 1.35vw, 1.125rem);
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+.science-fit .science-lede {
+  color: #515865;
+}
+.science-label {
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+}
+.science-research::before {
+  content: '';
+  position: absolute;
+  inset: -1px 0 auto;
+  height: clamp(1.25rem, 3vw, 3.5rem);
+  clip-path: ellipse(57% 100% at 50% 0%);
+  background-color: #eef0f3;
+  pointer-events: none;
+}
+
+.science-demo {
+  margin: 2rem auto 0;
+  display: grid;
+  align-items: center;
+  column-gap: 8%;
+  row-gap: 1.35rem;
+  scroll-margin-top: 85px;
+}
+.science-demo:focus-visible {
+  outline: 2px solid #7995db;
+  outline-offset: 8px;
+  border-radius: 1rem;
+}
+@media (min-width: 768px) {
+  .science-demo {
+    grid-template-columns: 1.2fr 1fr;
+    margin-top: 2.5rem;
+  }
+}
+.science-pair {
+  position: relative;
+  isolation: isolate;
+  width: min(100%, 33rem);
+  aspect-ratio: 530/310;
+  margin: 0 auto;
+}
+.science-pair::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  filter: blur(15px);
+  z-index: -1;
+  background:
+    radial-gradient(ellipse 36% 60% at 29% 50%, #c3d2efaa, transparent),
+    radial-gradient(ellipse 36% 60% at 70% 50%, #f0c2c2a8, transparent);
+}
+.science-photo {
+  width: 37%;
+  height: 81%;
+  position: absolute;
+  top: 8%;
+  overflow: hidden;
+  border-radius: clamp(0.85rem, 2vw, 1.5rem);
+  box-shadow:
+    0 13px 30px #25386025,
+    0 2px 5px #2538600f;
+  border: clamp(3px, 0.37vw, 5px) solid white;
+  background: white;
+}
+.science-owner {
+  left: 12.5%;
+  transform: rotate(-6deg);
+}
+.science-incoming {
+  right: 12.5%;
+  transform: rotate(6deg);
+}
+.science-avatar {
+  width: 4rem;
+  aspect-ratio: 1;
+  flex: none;
+  overflow: hidden;
+  border-radius: 50%;
+  border: 2px solid white;
+  box-shadow: 0 3px 8px #1f3a6b19;
+}
+:is(.science-photo, .science-avatar) img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+:is(.science-photo, .science-avatar) img[data-portrait='Aarav'] {
+  object-position: 42% 48%;
+}
+:is(.science-photo, .science-avatar) img[data-portrait='Isha'] {
+  object-position: 54% 50%;
+  transform: scale(1.56);
+  transform-origin: 50% top;
+}
+:is(.science-photo, .science-avatar) img[data-portrait='Tara'] {
+  object-position: 81% 50%;
+}
+.science-avatar img[data-portrait='Isha'] {
+  transform: scale(2.2);
+}
+.science-photo-caption {
+  position: absolute;
+  inset: auto 0 0;
+  color: white;
+  font-size: clamp(0.96rem, 1.6vw, 1.35rem);
+  letter-spacing: -0.02em;
+  text-align: left;
+  background: linear-gradient(transparent, #070b18c7);
+  padding: 29% 0 8% 10%;
+  font-weight: 500;
+  line-height: 1.2;
+}
+.science-photo-caption span {
+  font-weight: 300;
+}
+.science-connection {
+  display: grid;
+  place-items: center;
+  width: 10%;
+  aspect-ratio: 1;
+  position: absolute;
+  top: 49%;
+  left: 50%;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: white;
+  color: #192e51;
+  box-shadow: 0 5px 16px #1f3a6b28;
+}
+.science-pair[data-connected='true'] .science-owner {
+  transform: translateX(7%) rotate(-3deg);
+}
+.science-pair[data-connected='true'] .science-incoming {
+  transform: translateX(-7%) rotate(3deg);
+}
+.science-pair[data-connected='true'] .science-connection {
+  color: #be435c;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .science-photo {
+    transition: transform 480ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+.science-result {
+  margin-top: 0.8rem;
+  min-height: 7rem;
+}
+@media (max-width: 767px) {
+  .science-demo {
+    margin-top: 1.25rem;
+    row-gap: 0.75rem;
+  }
+  .science-pair {
+    max-width: 23rem;
+  }
+  .science-result {
+    margin-top: 0.4rem;
+    min-height: 6.8rem;
+  }
+}
+.science-distance {
+  display: block;
+  appearance: none;
+  height: 44px;
+  width: 100%;
+  background:
+    linear-gradient(#1f3a6b, #1f3a6b) left center no-repeat,
+    linear-gradient(#dce2e9, #dce2e9) left center no-repeat;
+  cursor: pointer;
+  margin-bottom: 0.5rem;
+}
+.science-distance::-webkit-slider-thumb {
+  appearance: none;
+  width: 21px;
+  height: 21px;
+  background: #1f3a6b;
+  border: 3px solid white;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1px #1f3a6b44,
+    0 2px 6px #1f3a6b33;
+}
+.science-distance::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  background: #1f3a6b;
+  border: 3px solid white;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1px #1f3a6b44,
+    0 2px 6px #1f3a6b33;
+}
+.science-switch {
+  appearance: none;
+  flex: none;
+  border-radius: 2rem;
+  width: 44px;
+  height: 26px;
+  padding: 3px;
+  background: #808898;
+  cursor: pointer;
+}
+.science-switch::before {
+  display: block;
+  content: '';
+  border-radius: 50%;
+  width: 20px;
+  height: 20px;
+  background: white;
+}
+.science-switch:checked {
+  background: #1f3a6b;
+}
+.science-switch:checked::before {
+  translate: 18px 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .science-switch::before {
+    transition: translate 180ms ease-out;
+  }
+  .science-notes summary svg {
+    transition: rotate 180ms ease-out;
+  }
+}
+@media (forced-colors: active) {
+  .science-switch,
+  .science-distance {
+    appearance: auto;
+  }
+  .science-switch::before {
+    display: none;
+  }
+}
+.science-notes {
+  border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+}
+.science-notes details {
+  border-bottom: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+}
+.science-notes details[open] {
+  padding-bottom: 1.5rem;
+}
+.science-notes summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  font-size: clamp(0.95rem, 1.45vw, 1.12rem);
+  font-weight: 500;
+  padding-block: 1.2rem;
+}
+.science-notes summary::-webkit-details-marker {
+  display: none;
+}
+.science-notes summary svg {
+  width: 1.2rem;
+  flex: none;
+}
+.science-notes details[open] summary svg {
+  rotate: 180deg;
+}
+.science-notes details > p {
+  max-width: 76ch;
+  font-size: 0.96rem;
+  line-height: 1.7;
+  color: color-mix(in srgb, currentColor 78%, transparent);
+}
+.science-notes details > :is(p, ol) + p {
+  margin-top: 0.85rem;
+}
+.science-research {
+  background-image: radial-gradient(ellipse 55% 22% at 50% 0%, #27325391, transparent);
+}
+.science-research .science-lede {
+  max-width: 50rem;
+  text-wrap: balance;
+}
+.science-research .science-notes p {
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  text-wrap: pretty;
+  color: #ffffffe8;
+}
+.science-research summary:focus-visible {
+  outline-offset: 0;
+}
+/* The answer and privacy link trade rows. Even when hidden, the answer reserves
+   its own wrapped height so opening it never pushes down the photograph. */
+@supports selector(details::details-content) {
+  .science-research .science-notes {
+    display: grid;
+  }
+  .science-research .science-notes details {
+    display: grid;
+    grid-area: 1 / 1 / 4;
+    grid-template-rows: subgrid;
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+  .science-research details::details-content {
+    padding-bottom: 1rem;
+  }
+  .science-research details:not([open])::details-content {
+    grid-row: 3;
+    content-visibility: visible;
+    visibility: hidden;
+  }
+  .science-research .science-notes a {
+    grid-area: 3 / 1;
+    justify-self: start;
+  }
+  .science-research details:not([open]) + a {
+    grid-row: 2;
+  }
+  .science-research details:not([open]) summary,
+  .science-research details::details-content {
+    box-shadow: inset 0 -1px #ffffff29;
+  }
+}
+/* Older browsers hide the answer from layout entirely. Leave room for the
+   wrapped copy and allow it to grow with larger text. */
+@supports not selector(details::details-content) {
+  .science-research .science-notes {
+    min-height: 22rem;
+  }
+  @media (min-width: 960px) {
+    .science-research .science-notes {
+      min-height: 17rem;
+    }
+  }
+}
+.science-study {
+  gap: 0.8rem;
+  align-items: start;
+}
+.science-study:first-child {
+  padding-bottom: 1.25rem;
+}
+/* Extend the photo above the closing copy without adding height to the section. */
+.science-finale {
+  --rise: 5.25rem;
+  --photo-growth: 0px;
+}
+@media (min-width: 1200px) and (min-height: 720px) {
+  .science-finale {
+    --photo-growth: min((100vw - 1200px) / 4, (100svh - 720px) / 2, 14rem);
+  }
+}
+.science-date {
+  --photo-width: 100%;
+  --left-fade: 6%;
+  --bleed: min(20rem, 30svh, (100vw - 100% + var(--photo-growth)) / 3);
+  position: absolute;
+  z-index: -1;
+  right: calc(-1 * var(--bleed));
+  bottom: 0;
+  width: calc(var(--photo-width) + 2 * var(--bleed));
+  /* Let the full 16:9 frame grow upwards. Only the sides crop on narrow screens. */
+  aspect-ratio: 16 / 9;
+  min-height: calc(100% + var(--rise));
+  overflow: clip;
+  pointer-events: none;
+  mask-image:
+    linear-gradient(transparent 2px, #0008 6%, black 15%),
+    linear-gradient(
+      90deg,
+      transparent 2px,
+      black var(--left-fade),
+      black 92%,
+      transparent calc(100% - 2px)
+    );
+  mask-composite: intersect;
+}
+.science-date img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 49% bottom;
+}
+.science-finale .science-title {
+  filter: drop-shadow(0 1px 3px #000e);
+}
+.science-finale button:last-child {
+  background-color: #000a;
+  color: white;
+  border-color: #ffffff61;
+}
+.science-finale button:last-child:hover {
+  background-color: #000d;
+}
+@media (max-width: 767px) {
+  .science-date::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(15deg, #07080d85 6%, #07080dbd 25%, transparent 50%);
+  }
+}
+@media (min-width: 768px) {
+  .science-study {
+    grid-template-columns: 0.8fr 1.2fr 1fr;
+    column-gap: 5%;
+  }
+  .science-research .science-notes {
+    max-width: 46%;
+    text-shadow: 0 1px 3px black;
+  }
+  .science-finale {
+    --rise: calc(6.75rem + min(var(--photo-growth), 8rem));
+    /* Use the space beside the answer, stopping before the last study. */
+    margin-top: max(-7rem, var(--rise) - 17rem);
+  }
+  .science-date {
+    /* Split the reading width at the golden ratio before extending into the gutters. */
+    --photo-width: 61.8%;
+    --left-fade: 20%;
+  }
+  .science-date img {
+    object-position: 47% bottom;
+  }
+  /* Shade only behind the expanded answer, stopping short of the portrait. */
+  .science-research:has(details[open]) .science-date::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, #0a0b10bd 27%, transparent 43%);
+    mask-image: linear-gradient(black 30%, transparent 47%);
+  }
+}
+.science-preview {
+  display: grid;
+  align-content: center;
+  min-height: 3.25em;
+}
+@media (min-width: 720px) {
+  .science-preview {
+    min-height: 1.625em;
+  }
+}
+@media (max-width: 359px) {
+  .science-preview {
+    min-height: 4.875em;
+  }
+}
+@media (max-width: 999px) {
+  .science-finale button {
+    letter-spacing: 0.12em;
+    padding-inline: 0.875rem;
+  }
+}
+@media (max-width: 359px) {
+  .science-finale button {
+    letter-spacing: 0.08em;
+    padding-inline: 0.62rem;
+  }
+}
+.science-step-button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 1px solid #1f3a6b33;
+  border-radius: 50%;
+  color: #1f3a6b;
+  transition: background-color 200ms;
+}
+.science-step-button:hover {
+  background-color: white;
+}
+.science-story [data-chapter]:not([data-chapter='']) :is(input, button) {
+  scroll-margin-top: calc(var(--scene-h) + 5rem);
+}
+/* Very short landscape phones need the diagram beside the text to keep both legible. */
+@media (min-width: 540px) and (max-height: 459px) {
+  .science-process {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.25rem;
+    padding-inline: 1rem;
+  }
+  .science-process .science-pin {
+    top: 69px;
+    height: calc(100svh - 69px);
+    padding: 0;
+    border: 0;
+  }
+  .science-process [data-chapter] {
+    scroll-margin-top: 69px;
+    padding-block: 1.5rem;
+    min-height: calc(100svh - 69px);
+  }
+  .science-process h2 {
+    font-size: 1.85rem;
+  }
+  .science-cover {
+    --hero-min-height: 397px;
+    --hero-font-size: 2rem;
+  }
+  .science-cover .science-heading {
+    padding-top: 0.65rem;
+  }
+  .science-cover li button {
+    padding: 5px 7px;
+    gap: 4px;
+  }
+  .science-cover .science-preview {
+    min-height: 1.625em;
+  }
+}
+
+.science-note {
+  margin: 1.5rem auto 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.9rem;
+  color: #495466;
+  font-size: 0.9rem;
+  line-height: 1.65;
+}
+.science-fit .science-note {
+  max-width: 46rem;
+  margin-top: 2.4rem;
+}
+.science-note a {
+  font-size: 0.83rem;
+}
+.science-process .science-note {
+  border-top: 1px solid #1f3a6b22;
+  padding-top: 1.2rem;
+}
+.science-index {
+  position: relative;
+  isolation: isolate;
+  background: #0c101a;
+  color: white;
+}
+.science-index > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -2;
+  object-fit: cover;
+  object-position: center 65%;
+}
+.science-index::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(90deg, #070a17a8, #0c101a7a 34%, #090f1df2 78%),
+    linear-gradient(0deg, transparent 25%, #080b1680);
+}
+.science-index .science-lede {
+  max-width: 24rem;
+  margin-inline: 0;
+  color: #fff;
+}
+@media (max-width: 767px) {
+  .science-index > img {
+    height: 66%;
+    object-position: 43% 70%;
+  }
+  .science-index::before {
+    background: linear-gradient(180deg, #0c101a90, #0c101ab0 29%, #0c101a 64%);
+  }
+}
