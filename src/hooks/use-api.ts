@@ -439,6 +439,9 @@ export function useSwipe() {
  * Refetches on demand via {@link refresh} or `sort` changes.
  */
 export function useReceivedLikes(enabled = true, sort?: ReceivedLikesSort) {
+  const [nextPage, setNextPage] = useState<string>();
+  const [loadingMore, setLoadingMore] = useState(false);
+  const generation = useRef(0);
   const [likes, setLikes] = useState<ReceivedLike[]>([]);
   const [readyUntil, setReadyUntil] = useState<string>();
   const [windowGoal, setWindowGoal] = useState<{goal?: string; mode?: string}>({});
@@ -456,6 +459,9 @@ export function useReceivedLikes(enabled = true, sort?: ReceivedLikesSort) {
 
   useEffect(() => {
     let active = true;
+    ++generation.current;
+    setNextPage(undefined);
+    setLoadingMore(false);
     setReadyUntil(undefined);
     setWindowGoal({});
     setLikes([]);
@@ -472,6 +478,7 @@ export function useReceivedLikes(enabled = true, sort?: ReceivedLikesSort) {
         if (!active) return;
         setLoadedSort(sort);
         setReadyUntil(res?.readyUntil);
+        setNextPage(res?.nextPageToken);
         setWindowGoal({ goal: res?.datingGoal, mode: res?.datingGoalMode });
         setLikes(Array.isArray(res?.likes) ? res.likes : []);
         setCount(typeof res?.count === 'number' ? res.count : 0);
@@ -486,6 +493,7 @@ export function useReceivedLikes(enabled = true, sort?: ReceivedLikesSort) {
       });
     return () => {
       active = false;
+      ++generation.current;
     };
   }, [refreshKey, enabled, sort]);
 
@@ -498,9 +506,34 @@ export function useReceivedLikes(enabled = true, sort?: ReceivedLikesSort) {
     const handle = window.setTimeout(refresh, ms + 250);
     return () => window.clearTimeout(handle);
   }, [readyUntil, refresh]);
+  const loadMore = useCallback(async () => {
+    if (!enabled || loading || loadingMore || !nextPage || loadedSort !== sort) return;
+    const current = generation.current;
+    setLoadingMore(true);
+    try {
+      const page = await MatchingApi.getReceivedLikes(sort, nextPage);
+      if (current !== generation.current) return;
+      if (sort === 'BEST_FIT' && page.readyUntil !== readyUntil) return refresh();
+      setLikes((previous) => {
+        const seen = new Set(previous.map((like) => like.fromUserId));
+        return [...previous, ...page.likes.filter((like) => !seen.has(like.fromUserId))];
+      });
+      setNextPage(page.nextPageToken);
+      setCount(page.count);
+    } catch {
+      // The anchor may have been withdrawn or blocked since the previous page.
+      if (current === generation.current) refresh();
+    } finally {
+      if (current === generation.current) setLoadingMore(false);
+    }
+  }, [enabled, loading, loadingMore, nextPage, loadedSort, sort, readyUntil, refresh]);
+
   const switching = enabled && loadedSort !== sort;
   return {
     likes: switching ? [] : likes,
+    hasMore: !switching && !!nextPage,
+    loadMore,
+    loadingMore,
     count: switching ? 0 : count,
     windowGoal: switching ? {} : windowGoal,
     readyUntil: switching ? undefined : readyUntil,

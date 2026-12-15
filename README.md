@@ -18,7 +18,7 @@ Versions are the ranges declared in `package.json`.
 - **AWS Amplify 6** (`aws-amplify`, `@aws-amplify/ui-react`, `@aws-amplify/ui-react-liveness`):
   Cognito auth, AppSync GraphQL client and Face Liveness UI
 - **`onehook-api-client`**: Smithy-generated REST SDK for the OneHook backend, installed from the
-  npm registry (`^2.33.0`, pinned in `package-lock.json`)
+  npm registry (`^2.34.0`, pinned in `package-lock.json`)
 - **`onehook-mr-onehook-client`**: Smithy-generated SDK for Mr OneHook product & connection chat and AI session persistence (`^2.0.0`)
 - **`saha-equation-admin-portal-client`**: Smithy-generated SDK for admin portal feature gateways (moderation evidence and admissions) (`^2.0.0`)
 - **`heic2any`** (`0.0.4`, exact): HEIC/HEIF to JPEG in the browser for Mr OneHook files, loaded on
@@ -163,7 +163,7 @@ in Settings), Chat, Profile and Settings, and nothing that calls `/matching/*` i
 
 1. With matching enabled and a free conversation slot, open **Likes → Sort → Best fit**. Join for up to 72 hours. Leave the goal open, explore, or choose partnership, marriage or casual dating. **Prefer** uses the goal for ordering. **Require** excludes people without the same specific goal in an active window. Either member’s requirement applies to Discover, Likes and new positive swipes, even if that leaves the list empty. Paid members can give extra weight to up to three saved soft preferences.
 2. [BestFitControls](src/features/discovery/BestFitControls.tsx) sends a dedicated readiness action via `updatePreferences` with `datingGoalMode` in SDK `2.33.0`. Ordinary filter edits omit those fields. Stop and rejoin to change window choices. Switching sorts alone leaves the window open.
-3. [LikesYouView](src/features/discovery/LikesYouView.tsx) uses `getReceivedLikes` with `BEST_FIT`. Keep the server's order, reason and `readyUntil`. Show up to three cards first and offer expansion. An empty list can coexist with ordinary likes.
+3. [LikesYouView](src/features/discovery/LikesYouView.tsx) uses `getReceivedLikes` with `BEST_FIT`. Keep the server's order, reason and `readyUntil`. Request three cards first. **See more introductions** fetches up to 20 by continuation. Ordinary Likes uses 20 from the first page. Each pass covers its page. Reset on a sort change, expired window or stale cursor. An empty list can coexist with ordinary likes.
 4. [LikerProfileDialog](src/features/discovery/LikerProfileDialog.tsx) sends the selected `introductionKey` with the like-back. Refresh State for an unsuspended `DISCOVERY` hook with that peer before opening chat. A mutual response alone can still be pending. Refresh an expired invitation without silently retrying as an ordinary like.
 5. Stop introductions to withdraw the unused permission. Ordinary filters and likes remain. Ending a confirmed conversation is a separate action.
 

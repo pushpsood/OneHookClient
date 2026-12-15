@@ -206,6 +206,9 @@ export function Privacy() {
                     considers pending likes sent during the sender’s current window and checks
                     requirements on both sides. We compare the remaining preferences and goals
                     in both directions, giving extra weight to up to three priorities per person.
+                    For large lists, we may briefly keep the ordered account IDs in server memory.
+                    We reuse that order for up to 20 seconds, check for changes on every page and
+                    remove expired entries on a 20-second schedule.
                     Boosts, roses and traditional compatibility do not improve this ranking.
                     You choose whether to like back. We check availability again before opening a chat.
                     During your window, Discover also gives priority to people who opted in and

@@ -230,6 +230,24 @@ describe('Best fit', () => {
     expect(observe).toHaveBeenCalledWith({ action: 'EXPANDED', position: undefined });
   });
 
+  it('appends another ranked page once and keeps the first three in place', async () => {
+    vi.spyOn(ProfileApi, 'getMatching').mockRejectedValue(new Error('no photo'));
+    vi.spyOn(sdkClient, 'recordIntroductionOutcome').mockResolvedValue({} as never);
+    const list = vi.spyOn(MatchingApi, 'getReceivedLikes')
+      .mockResolvedValueOnce({ likes: [], count: 0 })
+      .mockResolvedValueOnce({ likes: likes.slice(0, 3), count: 4, readyUntil, nextPageToken: 'cursor' })
+      .mockResolvedValueOnce({ likes: likes.slice(2), count: 4, readyUntil });
+    showLikes();
+    fireEvent.change(await screen.findByLabelText('Sort likes'), { target: { value: 'BEST_FIT' } });
+    fireEvent.click(await screen.findByText('See more introductions'));
+    await screen.findByText('Reason d');
+    expect(list).toHaveBeenLastCalledWith('BEST_FIT', 'cursor');
+    expect(screen.getAllByText(/^Reason /).map((x) => x.textContent)).toEqual([
+      'Reason a', 'Reason b', 'Reason c', 'Reason d',
+    ]);
+    expect(screen.queryByText('See more introductions')).toBeNull();
+  });
+
   it('lets members return to ordinary likes if the backend lacks this sort', async () => {
     vi.spyOn(MatchingApi, 'getReceivedLikes')
       .mockResolvedValueOnce({ likes: [], count: 0 })
