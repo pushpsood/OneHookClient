@@ -1,16 +1,16 @@
 // GENERATED FILE - DO NOT EDIT.
-// telemetry-integrity: sha256 ea9fffe6e8dc41a05d84ec05aa14e4a774746483d772a5908e37b50175f5b61b
+// telemetry-integrity: sha256 0ec3306fc5b0f722c3abe82b023802c004a6aff271a7eba7e942c7f02bb173d8
 // Source of truth: OneHookBackend/packages/telemetry/src/catalog.ts
 // Regenerate: (OneHookBackend) npm run telemetry:generate && npm run telemetry:sync.
 // iOS / Android copies: pulled from onehook-api-client (telemetry/) by OneHookPlatform scripts/sync-api-specs.mjs.
-// Catalog version 1.42.0, hash 172bf23127f79845.
+// Catalog version 1.43.0, hash 1f1e77dfa3793d8f.
 //
 // HARD RULE: every user interaction MUST emit ui_interaction with an id from THIS file, and
 // ids are controlled by the backend. Read TELEMETRY_CONTRACT.txt (printed by every build).
 /* eslint-disable */
 
-export const TELEMETRY_CATALOG_VERSION = "1.42.0";
-export const TELEMETRY_CATALOG_HASH = "172bf23127f79845";
+export const TELEMETRY_CATALOG_VERSION = "1.43.0";
+export const TELEMETRY_CATALOG_HASH = "1f1e77dfa3793d8f";
 
 /** Every signal type the ingest accepts. */
 export const SignalType = {
@@ -331,6 +331,7 @@ export const UiElement = {
   ADMISSIONS_STATUS_WITHDRAW: "admissions_status.withdraw",
   ADMISSIONS_STATUS_CHANGE_NUMBER: "admissions_status.change_number",
   ADMISSIONS_STATUS_TRAINING_OPT_OUT: "admissions_status.training_opt_out",
+  ONBOARDING_RESEARCH_CONSENT_ASK: "onboarding.research_consent_ask",
   ONBOARDING_NEXT: "onboarding.next",
   ONBOARDING_STEP_SKIP: "onboarding.step_skip",
   ONBOARDING_SOCIAL_LINK: "onboarding.social_link",
@@ -641,6 +642,10 @@ export const UiElement = {
   SETTINGS_THEME_SELECT: "settings.theme_select",
   SETTINGS_THEME_OPEN: "settings.theme_open",
   SETTINGS_SIGN_OUT: "settings.sign_out",
+  SETTINGS_RESEARCH_CONSENT_TOGGLE: "settings.research_consent_toggle",
+  SETTINGS_RESEARCH_CONSENT_CONFIRM: "settings.research_consent_confirm",
+  SETTINGS_RESEARCH_CONSENT_TEXT_EXPAND: "settings.research_consent_text_expand",
+  SETTINGS_RESEARCH_PRIVACY_LINK: "settings.research_privacy_link",
   SETTINGS_SIGN_OUT_CONFIRM: "settings.sign_out_confirm",
   SETTINGS_DELETE_ACCOUNT_OPEN: "settings.delete_account_open",
   SETTINGS_DELETE_ACCOUNT_CONFIRM: "settings.delete_account_confirm",
@@ -768,6 +773,7 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "admissions_status.withdraw": { screen: "ADMISSIONS_STATUS", kind: "button", actions: ["tap"], values: null, platforms: ["ios", "android"] },
   "admissions_status.change_number": { screen: "ADMISSIONS_STATUS", kind: "button", actions: ["tap"], values: null, platforms: ["ios", "android"] },
   "admissions_status.training_opt_out": { screen: "ADMISSIONS_STATUS", kind: "button", actions: ["tap"], values: null, platforms: ["ios", "android"] },
+  "onboarding.research_consent_ask": { screen: "ONBOARDING", kind: "dialog_button", actions: ["submit", "dismiss"], values: ["agree", "not_now"], platforms: ["web", "ios"] },
   "onboarding.next": { screen: "ONBOARDING", kind: "button", actions: ["submit"], values: ["basics", "photos", "media", "prompts", "details", "username", "password", "social", "recovery"], platforms: ["web", "ios", "android"] },
   "onboarding.step_skip": { screen: "ONBOARDING", kind: "button", actions: ["tap"], values: ["password", "social", "recovery"], platforms: ["web", "ios", "android"] },
   "onboarding.social_link": { screen: "ONBOARDING", kind: "button", actions: ["tap", "dismiss"], values: ["apple", "google"], platforms: ["web", "ios", "android"] },
@@ -1078,6 +1084,10 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "settings.theme_select": { screen: "SETTINGS", kind: "segmented", actions: ["select", "tap"], values: ["light", "dark", "system"], platforms: ["web", "ios", "android"] },
   "settings.theme_open": { screen: "SETTINGS", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["web", "ios", "android"] },
   "settings.sign_out": { screen: "SETTINGS", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
+  "settings.research_consent_toggle": { screen: "SETTINGS", kind: "toggle", actions: ["toggle"], values: ["on", "off"], platforms: ["web", "ios"] },
+  "settings.research_consent_confirm": { screen: "SETTINGS", kind: "dialog_button", actions: ["submit", "dismiss"], values: null, platforms: ["web", "ios"] },
+  "settings.research_consent_text_expand": { screen: "SETTINGS", kind: "button", actions: ["tap"], values: ["expand", "collapse"], platforms: ["web", "ios"] },
+  "settings.research_privacy_link": { screen: "SETTINGS", kind: "link", actions: ["tap"], values: null, platforms: ["web", "ios"] },
   "settings.sign_out_confirm": { screen: "SETTINGS", kind: "dialog_button", actions: ["submit", "dismiss"], values: null, platforms: ["ios"] },
   "settings.delete_account_open": { screen: "SETTINGS", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
   "settings.delete_account_confirm": { screen: "SETTINGS", kind: "dialog_button", actions: ["submit", "dismiss"], values: null, platforms: ["web", "ios", "android"] },
