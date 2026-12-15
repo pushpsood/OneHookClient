@@ -81,7 +81,7 @@ export function StickyCta({ onGetApp, onRedeem }: { onGetApp: () => void; onRede
             aria-hidden="true"
             className="pointer-events-none invisible absolute inset-0 flex items-center gap-2 sm:gap-3 p-2 sm:p-3 rounded-full border border-white/10"
           >
-            <span className="hidden md:block portrait:hidden whitespace-nowrap pl-4 pr-2 text-[11px] font-bold uppercase tracking-[0.22em] text-white/80">
+            <span className="oh-sticky-tagline hidden md:block portrait:hidden whitespace-nowrap pl-4 pr-2 text-[11px] font-bold uppercase tracking-[0.22em] text-white/80">
               One connection. Zero distractions.
             </span>
             <span className="flex-1 sm:flex-none block text-center px-4 py-2.5 sm:px-6 sm:py-3.5 border border-white/30 text-[10px] sm:text-[11px] font-black uppercase tracking-wider sm:tracking-[0.2em] rounded-full">
@@ -98,7 +98,7 @@ export function StickyCta({ onGetApp, onRedeem }: { onGetApp: () => void; onRede
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 bg-accent text-white p-2 sm:p-3 rounded-full shadow-2xl border border-white/10">
-            <span className="hidden md:block portrait:hidden whitespace-nowrap pl-4 pr-2 text-[11px] font-bold uppercase tracking-[0.22em] text-white/80">
+            <span className="oh-sticky-tagline hidden md:block portrait:hidden whitespace-nowrap pl-4 pr-2 text-[11px] font-bold uppercase tracking-[0.22em] text-white/80">
               One connection. Zero distractions.
             </span>
             <button

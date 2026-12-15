@@ -48,12 +48,15 @@ interface AlienScannerProps {
    * paint brush, the paint bucket, the ground shadow or the silver sparkle behind it.
    */
   bare?: boolean;
+  /** A still portrait. The landing page stages its own reveal and ring. */
+  portrait?: boolean;
   /** Show the silver sparkle ring already finished (no pop-in), e.g. on a revisited story screen. */
   settled?: boolean;
 }
 
 export const AlienScanner: React.FC<AlienScannerProps> = ({
   bare = false,
+  portrait = false,
   size,
   primaryColor = '#ff69b4',
   scanColor = '#0052CC',
@@ -72,10 +75,11 @@ export const AlienScanner: React.FC<AlienScannerProps> = ({
   const [isFocused, setIsFocused] = useState(false);
 
   const interactive = typeof onClick === 'function';
-  const excited = interactive && (isHovered || isFocused || forceExcited);
+  const excited = !portrait && interactive && (isHovered || isFocused || forceExcited);
 
   // Soft eye tracking toward the cursor (no body movement).
   useEffect(() => {
+    if (portrait) return;
     const handleMouseMove = (e: MouseEvent) => {
       const el = containerRef.current;
       if (!el) return;
@@ -91,7 +95,7 @@ export const AlienScanner: React.FC<AlienScannerProps> = ({
     };
     window.addEventListener('mousemove', handleMouseMove);
     return () => window.removeEventListener('mousemove', handleMouseMove);
-  }, []);
+  }, [portrait]);
 
   // Waving keyframes for the raised arm (rotate around the shoulder).
   // Excited: bigger sweep, faster, no pause between waves.
@@ -157,7 +161,7 @@ export const AlienScanner: React.FC<AlienScannerProps> = ({
       {/* Right arm (holding paint brush) */}
       <motion.g
         style={{ transformOrigin: '90px 52px' }}
-        animate={{ rotate: [0, -10, 0] }}
+        animate={portrait ? undefined : { rotate: [0, -10, 0] }}
         transition={{ duration: 4, repeat: Infinity, ease: 'easeInOut' }}
       >
         <path
@@ -187,7 +191,7 @@ export const AlienScanner: React.FC<AlienScannerProps> = ({
       <motion.g
         style={{ transformOrigin: '60px 58px' }}
         animate={
-          excited
+          portrait ? undefined : excited
             ? { scaleY: [1, 1.05, 1], scaleX: [1, 0.97, 1] }
             : { scaleY: [1, 1.02, 1], scaleX: [1, 0.99, 1] }
         }
@@ -238,7 +242,7 @@ export const AlienScanner: React.FC<AlienScannerProps> = ({
       <motion.g
         style={{ transformOrigin: '60px 60px' }}
         animate={
-          excited ? { scaleY: 1.5, scaleX: 1.12 } : { scaleY: [1, 1.18, 1], scaleX: 1 }
+          portrait ? undefined : excited ? { scaleY: 1.5, scaleX: 1.12 } : { scaleY: [1, 1.18, 1], scaleX: 1 }
         }
         transition={
           excited
@@ -294,7 +298,7 @@ export const AlienScanner: React.FC<AlienScannerProps> = ({
       onMouseLeave={interactive ? () => setIsHovered(false) : undefined}
     >
       {/* Ai Sparkle Background Effect */}
-      {!bare && <AiSparkle 
+      {!bare && !portrait && <AiSparkle
         settled={settled}
         size="320%" 
         className="absolute top-[80%] left-1/2 -translate-x-1/2 -translate-y-1/2 -z-10 pointer-events-none opacity-80"

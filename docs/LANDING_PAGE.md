@@ -4,7 +4,8 @@ The public home page at `/`. It introduces OneHook's "one connection at a time" 
 visitors to the invite, sign-in, Dating Science and Private Messenger pages, and hosts the in-page
 Mr.OneHook mascot.
 
-The whole page, including its copy, lives in one component: `src/components/Landing.tsx`.
+The page lives in `src/components/Landing.tsx`. The introduction and video player live in
+`src/components/mascot/MascotReveal.tsx`.
 
 ## Running it
 
@@ -73,7 +74,7 @@ Sections in render order. Chapter numbers come from the `Kicker` component's `ch
 6. **03 Intelligence** (`#under-the-hood`, inside the `#features` section). "The science of one good
    match." with six labels: Truly nearby, Read for meaning, A two-way spark, Your intent, respected,
    A fair shot for everyone, Private by design. An "Explore the science" button opens `/science`.
-7. **Mr.OneHook** (`#mascot`). See "Mascot" below.
+7. **Mr.OneHook** (`#mascot`) closes Intelligence on the same black background. See "Mascot" below.
 8. **04 Get the app** (`#get-app`). "Your one connection, in your pocket." App Store and Google Play
    badges, and from `lg` up a QR code. Both store links in `src/config/app-store-links.ts` are
    currently `null`, so both badges read "Coming soon" and the footnote reads "Already a member? Sign
@@ -92,7 +93,7 @@ Arriving with a hash (for example `/#get-app`) scrolls to that section after lay
 
 ## Where the copy lives
 
-All text is inline JSX or a constant in `Landing.tsx`:
+Most copy is inline JSX or a constant in `Landing.tsx`.
 
 | Content | Location |
 |---|---|
@@ -121,8 +122,7 @@ All under `public/` and served from the site root.
 | Step 2, Connect with Purpose | `/media/man-playing-guitar-close-up-1600.jpg` |
 | Step 3, Get Hooked | `/media/photodune-33277756-pleased-redhead-woman-student-watches-training-webinar-1600.jpg` |
 | Device mock and floating card photos | `/media/profile-demo/profile-1.jpg`, `profile-2.jpg`, `profile-3.jpg`, `profile-male-1.jpg` |
-| Brand mark (wordmark, device mock, QR centre) | `/media/onehook-512.png` |
-| Fade below the Intelligence block | `/gradient-fade.png` |
+| Brand mark (wordmark, device mock, galaxy, QR centre) | `/media/onehook-512.png` |
 
 There are no remote images. The only external media is the mascot's YouTube embed.
 
@@ -135,12 +135,13 @@ There are no remote images. The only external media is the mascot's YouTube embe
   `index.html`. Section headings are light sans (`SECTION_TITLE`). The `Accent` component sets one
   word per heading in Playfair italic, either with a brushed-silver gradient (`tone="silver"`, dark
   sections) or in the accent colour (`tone="ink"`, light sections).
-- From How it works down, the background is `#EEF0F3`; the hero, the couple stories, Intelligence
-  and Get the app are dark.
+- Philosophy starts on white and How it works uses silver (`#EEF0F3`). Intelligence and the
+  galaxy share a black background. A shallow curve opens onto Get the app on white, then
+  the invite section returns to silver. The QR tile keeps a white background and a fine border.
 
 ## Animation
 
-Animations use the `motion` package (`motion/react`) plus CSS keyframes in `src/index.css`.
+Animations use `motion/react` and CSS keyframes in `src/index.css` and `MascotReveal.css`.
 
 | Effect | How it works | Reduced motion |
 |---|---|---|
@@ -153,34 +154,39 @@ Animations use the `motion` package (`motion/react`) plus CSS keyframes in `src/
 | Principle cards | On hover-capable screens of at least 1024 px, the hovered column widens to 1.45fr | CSS transition off |
 | Relationship toggle | Pulsing ring and "Which one are you?" prompt until the first pick | Prompt only |
 | Chrome pill shine | `oh-chrome-sweep` keyframes, 4.8 s loop | Off |
-| Intelligence backdrop | `ScienceOrbitBackdrop` (from the science page), focused while "Explore the science" is hovered or focused. Mounted only on screens of at least 1024 px with a fine pointer, because it is heavy on phones | Handled inside the component (`useReducedMotion`) |
+| Intelligence backdrop | `ScienceOrbitBackdrop` uses the Dating Science hero's `ScienceDisc` and `fitScienceDisc` to render the same six orbits at 60% opacity. Hover or focus "Explore the science" to brighten the orbits and send signals | Static orbits |
+| Mr.OneHook | Once per landing page mount, the galaxy logo fades into the mascot, then four paths extend toward the viewer and the introduction appears | Finished portrait and controls immediately |
 | Get the app | From `lg` up, the copy slides out from behind the QR with a clip-path; otherwise a fade-up | Fade-up |
-| Paint stroke | From `lg` up, a pink (`#ff69b4`) five-layer SVG curve runs from the couple-stories section to the mascot's brush tip (`#mascot-core`). Coordinates are recomputed on resize | Not disabled |
+| Paint stroke | From `lg` up, a pink (`#ff69b4`) five-layer SVG curve runs from the couple stories across the earlier chapters. It ends behind the black galaxy. Coordinates are recomputed on resize | Not disabled |
 
 The couple spotlight keeps advancing every 4.5 s under reduced motion; only its transition becomes
 instant.
 
 ## Mascot
 
-The `#mascot` section renders `AlienScanner` from `src/components/mascot` (the pink egg-shaped
-Mr.OneHook with a paint brush and bucket; see `src/components/mascot/README.md`) with
-`primaryColor="#ff69b4"`, `scanColor="#0052CC"`, `forceExcited` and `hideTooltips`. Its size is
-`clamp(84px, 28vw, 180px)`.
+The `#mascot` section renders `MascotReveal` from `src/components/mascot`. The portrait has no brush
+or bucket and sits inside the disc's upright logo ring, sized to clear the innermost orbit along its short axis. A marker
+near the bottom of the galaxy starts the introduction once.
+The portrait remains still when scrolling back or closing the video. Keyboard focus skips the
+entrance so that controls are visible straight away.
 
-- The button above it ("Click to watch Mr.OneHook explain more about onehook.club") and a click on
-  the mascot open a YouTube embed from `youtube-nocookie.com` (video `Vphot1Wxvx8`, autoplay) in place
-  of the section content. "Close Video", Escape, or a click outside the player and the mascot close
-  it.
-- A pill below links to Mr.OneHook's Instagram (`instagram.com/mr.onehook`) and YouTube
-  (`youtube.com/@mr.onehook`).
+- Clicking Mr.OneHook or the watch button below opens the same `youtube-nocookie.com` explainer
+  (video `Vphot1Wxvx8`, autoplay) in a dialog. Closing the player with the button, Escape or an
+  outside click restores focus to the original control.
+- The introduction explains Mr.OneHook's role as an AI guide. The "Follow Mr.OneHook" row links
+  to his Instagram (`instagram.com/mr.onehook`) and YouTube (`youtube.com/@mr.onehook`) profiles.
 
 ### Mr OneHook on the landing page
 
 Separately from the in-page mascot, `MrOneHookDock` (`src/components/Chatbot/MrOneHookDock.tsx`)
 mounts the floating `ChatbotWidget` on `/`, `/pricing` and `/science`. The widget stays hidden while a
 section marked with `hideMrOneHook` fills the screen; on the landing page those are the hero and the
-couple stories. Its label reads "Say hi to Mr.OneHook" while `#mascot-container` is on screen and
-"Talk to Mr.OneHook!" otherwise. Before the first message it asks for gender and, optionally, who the
+couple stories. The launcher stays in its mascot form until the in-page portrait appears.
+`MascotReveal` sends `mrOneHookPortraitToggle` so the launcher becomes a compact chat button
+only while the revealed portrait is in view. On narrow screens, when Get the app is visible,
+the smaller mascot sits beside the bottom bar without the floating prompt. The button retains
+its accessible name.
+Before the first message it asks for gender and, optionally, who the
 visitor is into. Messages and those two answers go to `POST ${chatbotUrl}/api/public/product-chat`
 with no authorization header.
 
@@ -202,7 +208,8 @@ The swipe gesture carries `data-track-exempt` because the dots record the same c
 
 ## Tests
 
-No test in `src/tests` renders or imports `Landing.tsx`. The telemetry tests (`telemetry-coverage`,
+`mascot-reveal.test.tsx` covers the one-time entrance, keyboard access and the two video controls.
+The telemetry tests (`telemetry-coverage`,
 `telemetry-guard`) scan the source and cover its controls, and `seo-routes.test.ts` covers
 `ROUTE_SEO`.
 
@@ -213,7 +220,13 @@ Manual checks:
 - [ ] Section links scroll to the right section and the underline follows scrolling.
 - [ ] Narrowing the window folds the nav into "Explore" in two stages.
 - [ ] The Single / Seeing someone toggle swaps headline, copy and the Discover card.
-- [ ] Clicking the mascot plays the video; Escape and a click outside close it.
+- [ ] Scroll to Intelligence. The galaxy appears first. Mr.OneHook emerges once from its centre.
+- [ ] Scroll away and back. The character and the labels remain still.
+- [ ] Both the character and the button below play the video. Escape and a click outside close it.
+- [ ] Check that the portrait is centred and all six rings are clear on desktop and mobile.
+- [ ] Check the introduction and the two labeled links under "Follow Mr.OneHook".
+- [ ] The launcher switches to compact chat when the portrait appears and switches back when
+      it leaves the screen. Both forms open chat.
 - [ ] With "reduce motion" on, the headline accent stays on "One" and the typewriter text is
       complete at once.
 - [ ] Mr OneHook stays hidden over the hero and the couple stories.

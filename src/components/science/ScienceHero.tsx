@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type Ref, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref, type RefObject } from 'react';
 import {
   motion,
   useAnimate,
@@ -103,6 +103,16 @@ function project(l: Pick<HeroLayout, 'cx' | 'cy' | 'tilt' | 'orbitScale'>, px: n
   };
 }
 
+/** Fit the same six rings to the free space on both the science and landing pages. */
+export function fitScienceDisc(halfW: number, halfH: number) {
+  const tilt = Math.min(TILT_MAX, Math.max(TILT_MIN, halfH / halfW));
+  const fx = Math.hypot(Math.cos(SLANT), tilt * Math.sin(SLANT));
+  const fy = Math.hypot(Math.sin(SLANT), tilt * Math.cos(SLANT));
+  const discPx = Math.min(halfW / fx, halfH / fy);
+  const orbitScale = discPx / DISC;
+  return { tilt, orbitScale };
+}
+
 /** Layout for the orbit layer, measured from the real text blocks so nothing ever collides: the
  *  disc stays between the headline and the buttons, and the labels clear the logo and each other. */
 function useHeroLayout(
@@ -146,13 +156,7 @@ function useHeroLayout(
       const cx = s.width / 2;
       const cy = bandTop + halfH;
 
-      // Lean the disc back just enough to fill the band, then size it to the tighter axis of its
-      // slanted bounding box.
-      const tilt = Math.min(TILT_MAX, Math.max(TILT_MIN, halfH / halfW));
-      const fx = Math.hypot(Math.cos(SLANT), tilt * Math.sin(SLANT));
-      const fy = Math.hypot(Math.sin(SLANT), tilt * Math.cos(SLANT));
-      const discPx = Math.min(halfW / fx, halfH / fy);
-      const orbitScale = discPx / DISC;
+      const { tilt, orbitScale } = fitScienceDisc(halfW, halfH);
 
       // Labels: start at the preferred plane radius and the preferred logo size, then search
       // outward/inward and shrink the logo until every label clears the logo, its neighbours and
@@ -360,9 +364,6 @@ function RevealHeadline({ reduce, id }: { reduce: boolean; id?: string }) {
   );
 }
 
-/** The /science page header (SiteHeader) is this tall at every width; the hero fills the rest. */
-const SCIENCE_HEADER_H = 69;
-
 const LEGEND_ITEM_CLASS =
   'group flex flex-col items-center gap-1.5 rounded-2xl px-2 py-2 text-center transition-colors sm:px-4 sm:py-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40';
 
@@ -457,9 +458,7 @@ function HeroActions({ boxRef, reduce, onFollow }: { boxRef: Ref<HTMLDivElement>
 export type DiscLayout = Pick<HeroLayout, 'cx' | 'cy' | 'tilt' | 'orbitScale' | 'logoR'>;
 
 /**
- * The tilted orbit disc and the upright logo, positioned at `layout.cx/cy` in its container. Used
- * by the /science hero and, with the hero's own geometry, by the landing page's Mr.OneHook backdrop,
- * so both look the same on a given screen.
+ * The tilted orbit disc and the upright logo, positioned at `layout.cx/cy` in the hero.
  */
 export function ScienceDisc({
   layout,
@@ -474,6 +473,7 @@ export function ScienceDisc({
   logoX,
   logoY,
   shade = BRAND.ink,
+  children,
 }: {
   layout: DiscLayout;
   sx: MotionValue<number>;
@@ -483,7 +483,9 @@ export function ScienceDisc({
   reduce: boolean;
   pulses: Pulse[];
   onArrive: (p: Pulse) => void;
-  logoScope: Ref<HTMLDivElement>;
+  logoScope?: Ref<HTMLDivElement>;
+  /** The landing portrait sits inside the same upright ring as the science logo. */
+  children?: ReactNode;
   logoX?: MotionValue<number>;
   logoY?: MotionValue<number>;
   /** The background colour the far half of the disc recedes into. */
@@ -495,7 +497,8 @@ export function ScienceDisc({
     <>
       {/* The tilted plane: lean back (squashed) and slant. */}
       <div
-        className="absolute"
+        aria-hidden="true"
+        className="oh-disc-plane absolute"
         style={{
           left: layout.cx,
           top: layout.cy,
@@ -559,16 +562,16 @@ export function ScienceDisc({
       <motion.div className="absolute" style={{ left: layout.cx, top: layout.cy, x: reduce || !logoX ? 0 : logoX, y: reduce || !logoY ? 0 : logoY }}>
         <div
           ref={logoScope}
-          className="absolute rounded-full"
+          className="oh-disc-hub absolute rounded-full"
           style={{ left: -layout.logoR, top: -layout.logoR, width: layout.logoR * 2, height: layout.logoR * 2 }}
         >
           <span className="absolute inset-0 rounded-full border border-white/[0.18]" />
-          {!reduce && <span className="oh-ping absolute inset-0 rounded-full border border-white/25" style={{ animationPlayState: spin ? 'running' : 'paused' }} />}
+          {!children && !reduce && <span className="oh-ping absolute inset-0 rounded-full border border-white/25" style={{ animationPlayState: spin ? 'running' : 'paused' }} />}
           <img
             src={BRAND.logo}
             alt=""
             draggable={false}
-            className="absolute max-w-none"
+            className="oh-disc-logo absolute max-w-none"
             style={{
               left: `${LOGO_INSET}%`,
               top: `${LOGO_INSET}%`,
@@ -576,47 +579,11 @@ export function ScienceDisc({
               height: `${100 - LOGO_INSET * 2}%`,
             }}
           />
+          {children}
         </div>
       </motion.div>
     </>
   );
-}
-
-/**
- * The disc geometry the /science hero would use on this screen, for showing the same disc on
- * another page. It lays out an invisible copy of the hero (its text, buttons and labels, at the
- * hero's exact size) and runs the hero's own solver on it. Render `frame` anywhere.
- */
-export function useScienceHeroDisc() {
-  const sectionRef = useRef<HTMLElement>(null);
-  const topRef = useRef<HTMLDivElement>(null);
-  const bottomRef = useRef<HTMLDivElement>(null);
-  const legendRef = useRef<HTMLUListElement>(null);
-  const layout = useHeroLayout(sectionRef, topRef, bottomRef, legendRef);
-  const frame = (
-    <div
-      aria-hidden="true"
-      inert
-      className="pointer-events-none invisible fixed inset-x-0 top-0 -z-50 overflow-hidden"
-      style={{ height: `calc(100svh - ${SCIENCE_HEADER_H}px)`, minHeight: 300 }}
-    >
-      <section ref={sectionRef} className="relative flex h-full flex-col overflow-hidden px-4 sm:px-6">
-        <HeroText boxRef={topRef} reduce />
-        <div className="min-h-0 flex-1" />
-        <ul ref={legendRef} className="absolute inset-0">
-          {ENGINES.map((id) => (
-            <li key={id} className="absolute left-0 top-0 whitespace-nowrap">
-              <span className={LEGEND_ITEM_CLASS}>
-                <LegendLabel id={id} on={false} />
-              </span>
-            </li>
-          ))}
-        </ul>
-        <HeroActions boxRef={bottomRef} reduce onFollow={() => undefined} />
-      </section>
-    </div>
-  );
-  return { layout, frame };
 }
 
 export function ScienceHero({ onFollow }: { onFollow: () => void }) {

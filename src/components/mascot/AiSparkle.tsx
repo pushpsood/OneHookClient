@@ -17,7 +17,7 @@ export interface AiSparkleProps {
   settled?: boolean;
 }
 
-const DEFAULT_BRANCHES: SparkleBranch[] = [
+export const DEFAULT_BRANCHES: SparkleBranch[] = [
   { label: "AI Inside", icon: Sparkles, angle: -100 },
   { label: "Understanding", icon: MessageCircle, angle: -62 },
   { label: "Privacy Intact", icon: ShieldCheck, angle: 62 },
