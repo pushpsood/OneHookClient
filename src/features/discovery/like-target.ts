@@ -8,7 +8,7 @@ export type { LikeTargetType } from '../../api/rest';
  * `likeTargetType` + `likeTargetRef` when the like is submitted.
  *
  * - `ref` is the value the backend persists as `likeTargetRef`: the media object key for
- *   PHOTO/VIDEO/VOICE, the promptId for PROMPT, the interest value for INTEREST. It is intentionally
+ *   PHOTO/VIDEO/VOICE, the promptId for PROMPT, the interest value for INTEREST, a field key or key:selection for FIELD. It is intentionally
  *   omitted for BIO (the server normalises BIO's ref to "bio").
  * - `label` is the short kind label shown in the composer header ("Photo", "Voice note", …).
  * - `preview` is an optional human-readable snippet of what is being commented on (a prompt answer,

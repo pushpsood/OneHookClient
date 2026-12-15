@@ -191,7 +191,7 @@ export const PartnerRestrictionsApi = {
 // ── Swipe (Hinge-style comment-to-like) & received likes ──────────────────────
 
 /** Every LIKE (RIGHT) carries a comment and the liked profile element. */
-export type LikeTargetType = 'PHOTO' | 'VIDEO' | 'VOICE' | 'PROMPT' | 'INTEREST' | 'BIO';
+export type LikeTargetType = 'PHOTO' | 'VIDEO' | 'VOICE' | 'PROMPT' | 'INTEREST' | 'BIO' | 'FIELD';
 
 /** Backend cap on a like comment (MatchingConstants.LIKE_COMMENT_MAX_CHARS). Enforced client-side. */
 export const LIKE_COMMENT_MAX_CHARS = 500;

@@ -1,16 +1,16 @@
 // GENERATED FILE - DO NOT EDIT.
-// telemetry-integrity: sha256 0ec3306fc5b0f722c3abe82b023802c004a6aff271a7eba7e942c7f02bb173d8
+// telemetry-integrity: sha256 0f3b9e815de860e409ba553b13feaea5731dc2824c719fc9af40cf25615ed3d8
 // Source of truth: OneHookBackend/packages/telemetry/src/catalog.ts
 // Regenerate: (OneHookBackend) npm run telemetry:generate && npm run telemetry:sync.
 // iOS / Android copies: pulled from onehook-api-client (telemetry/) by OneHookPlatform scripts/sync-api-specs.mjs.
-// Catalog version 1.43.0, hash 1f1e77dfa3793d8f.
+// Catalog version 1.45.0, hash 1bed3c6e34d0d4a6.
 //
 // HARD RULE: every user interaction MUST emit ui_interaction with an id from THIS file, and
 // ids are controlled by the backend. Read TELEMETRY_CONTRACT.txt (printed by every build).
 /* eslint-disable */
 
-export const TELEMETRY_CATALOG_VERSION = "1.43.0";
-export const TELEMETRY_CATALOG_HASH = "1f1e77dfa3793d8f";
+export const TELEMETRY_CATALOG_VERSION = "1.45.0";
+export const TELEMETRY_CATALOG_HASH = "1bed3c6e34d0d4a6";
 
 /** Every signal type the ingest accepts. */
 export const SignalType = {
@@ -177,6 +177,7 @@ export const LikeTargetType = {
   PROMPT: "PROMPT",
   INTEREST: "INTEREST",
   BIO: "BIO",
+  FIELD: "FIELD",
 } as const;
 export type LikeTargetType = (typeof LikeTargetType)[keyof typeof LikeTargetType];
 
@@ -798,7 +799,7 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "discover.like_button": { screen: "DISCOVER", kind: "button", actions: ["tap"], values: null, platforms: ["android"] },
   "discover.rose_button": { screen: "DISCOVER", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
   "discover.undo_button": { screen: "DISCOVER", kind: "button", actions: ["tap"], values: null, platforms: ["ios"] },
-  "discover.element_like": { screen: "DISCOVER", kind: "button", actions: ["tap"], values: ["PHOTO", "VIDEO", "VOICE", "PROMPT", "INTEREST", "BIO"], platforms: ["web", "ios"] },
+  "discover.element_like": { screen: "DISCOVER", kind: "button", actions: ["tap"], values: ["PHOTO", "VIDEO", "VOICE", "PROMPT", "INTEREST", "BIO", "FIELD"], platforms: ["web", "ios"] },
   "discover.photo_open": { screen: "DISCOVER", kind: "gesture", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
   "discover.voice_play": { screen: "DISCOVER", kind: "toggle", actions: ["toggle"], values: ["play", "pause"], platforms: ["web", "ios"] },
   "discover.preferences_open": { screen: "DISCOVER", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["ios"] },
@@ -1014,7 +1015,7 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "hook_requests.sort_select": { screen: "HOOK_REQUESTS", kind: "segmented", actions: ["select", "tap", "dismiss"], values: ["recent", "oldest", "expiring_soon", "name_az", "name_za", "age_youngest", "age_oldest", "nearest"], platforms: ["ios"] },
   "notifications.item_open": { screen: "NOTIFICATIONS", kind: "list_item", actions: ["tap"], values: null, platforms: ["ios"] },
   "notifications.item_dismiss": { screen: "NOTIFICATIONS", kind: "gesture", actions: ["dismiss"], values: null, platforms: ["ios"] },
-  "profile.edit_open": { screen: "PROFILE", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["ios", "android"] },
+  "profile.edit_open": { screen: "PROFILE", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["web", "ios", "android"] },
   "profile.matching_open": { screen: "PROFILE", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
   "profile.recovery_open": { screen: "PROFILE", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["web", "ios", "android"] },
   "profile.status_badge_open": { screen: "PROFILE", kind: "button", actions: ["tap", "dismiss"], values: ["recovery", "verified", "approved", "tier"], platforms: ["ios"] },
@@ -1052,7 +1053,7 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "profile_edit.photo_remove_confirm": { screen: "PROFILE_EDIT", kind: "dialog_button", actions: ["submit", "dismiss"], values: null, platforms: ["ios"] },
   "profile_edit.photo_set_primary": { screen: "PROFILE_EDIT", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios"] },
   "profile_edit.photo_adjust": { screen: "PROFILE_EDIT", kind: "button", actions: ["tap"], values: null, platforms: ["ios"] },
-  "profile_edit.photo_reorder": { screen: "PROFILE_EDIT", kind: "gesture", actions: ["long_press"], values: null, platforms: ["ios"] },
+  "profile_edit.photo_reorder": { screen: "PROFILE_EDIT", kind: "gesture", actions: ["long_press"], values: null, platforms: ["web", "ios"] },
   "profile_edit.prompt_add": { screen: "PROFILE_EDIT", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios"] },
   "profile_edit.prompt_remove": { screen: "PROFILE_EDIT", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios"] },
   "profile_edit.voice_add": { screen: "PROFILE_EDIT", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios"] },

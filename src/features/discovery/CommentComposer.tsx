@@ -20,6 +20,7 @@ const TYPE_META: Record<LikeTargetType, { label: string; icon: React.ComponentTy
   VIDEO: { label: 'Video', icon: Video },
   VOICE: { label: 'Voice note', icon: Volume2 },
   PROMPT: { label: 'Prompt', icon: MessageSquareQuote },
+  FIELD: { label: 'Profile detail', icon: Tag },
   INTEREST: { label: 'Interest', icon: Tag },
   BIO: { label: 'Bio', icon: Sparkles },
 };
@@ -34,7 +35,7 @@ export interface CommentComposerProps {
   onSubmit: (comment: string) => Promise<void>;
   onCancel: () => void;
   /** 'rose' shows the super-like framing (a daily-limited rose on the whole profile). */
-  kind?: 'like' | 'rose';
+  kind?: 'like' | 'rose' | 'preview';
   /** Optional tier override (defaults to signed-in user's SubscriptionTier). */
   tier?: SubscriptionTier;
   /** Optional handler to open the membership upgrade comparison sheet. */
@@ -59,8 +60,9 @@ export function CommentComposer({
   const storeTier = useAppStore((s) => s.userState?.subscriptionTier);
   const tier = tierProp ?? storeTier;
   const isRose = kind === 'rose';
-  const mustWordRule = tier === SubscriptionTier.MUST;
-  const optionalPaidRule = tier != null && tier !== SubscriptionTier.MUST;
+  const preview = kind === 'preview';
+  const mustWordRule = !preview && tier === SubscriptionTier.MUST;
+  const optionalPaidRule = preview || (tier != null && tier !== SubscriptionTier.MUST);
   const [comment, setComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,6 +80,7 @@ export function CommentComposer({
     commentRef.current = comment;
   }, [comment]);
   useEffect(() => {
+    if (preview) return;
     trackLikeComposerOpen(target.type, target.ref);
     return () => {
       if (!submittedRef.current) {
@@ -103,7 +106,7 @@ export function CommentComposer({
     return () => window.removeEventListener('keydown', onKey);
   }, [onCancel, submitting]);
 
-  const meta = TYPE_META[target.type];
+  const meta = target.type === 'FIELD' ? { ...TYPE_META.FIELD, label: target.label } : TYPE_META[target.type];
   const Icon = meta.icon;
   const trimmedLength = comment.trim().length;
   const words = countWords(comment);
@@ -164,7 +167,7 @@ export function CommentComposer({
               <Icon className="w-3.5 h-3.5" /> {meta.label}
             </span>
             <h3 className="text-lg font-serif italic tracking-tight text-foreground truncate">
-              {isRose ? `Send a rose to ${targetName}` : `Comment on ${targetName}`}
+              {preview ? "Preview a like" : isRose ? `Send a rose to ${targetName}` : `Comment on ${targetName}`}
             </h3>
             {target.preview && (
               <p className="text-xs opacity-60 italic leading-relaxed line-clamp-3 border-l-2 border-accent/40 pl-3">
@@ -191,7 +194,7 @@ export function CommentComposer({
             value={comment}
             maxLength={LIKE_COMMENT_MAX_CHARS}
             onChange={(e) => setComment(e.target.value)}
-            placeholder={isRose ? 'Add a note with your rose…' : 'Add a comment to send with your like…'}
+            placeholder={preview ? 'Try a comment…' : isRose ? 'Add a note with your rose…' : 'Add a comment to send with your like…'}
             rows={4}
             disabled={submitting}
             className="w-full resize-none border border-border bg-[#FAFAFA] p-3 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-accent/40 disabled:opacity-60"
@@ -208,7 +211,7 @@ export function CommentComposer({
               </span>
             ) : (
               <span className="text-[11px] text-text-secondary">
-                {optionalPaidRule
+                {preview ? 'Only you can see this. Nothing will be sent.' : optionalPaidRule
                   ? isRose
                     ? 'Add a short note with your rose.'
                     : 'A comment is optional — send with or without one.'
@@ -249,7 +252,7 @@ export function CommentComposer({
             </p>
           )}
 
-          {optionalPaidRule && !isRose && (
+          {optionalPaidRule && !isRose && !preview && (
             <button
               type="button"
               disabled={submitting}
@@ -276,10 +279,10 @@ export function CommentComposer({
               type="button"
               onClick={handleSubmit}
               disabled={!canSubmit}
-              {...trackProps(UiElement.LIKE_COMPOSER_SEND)}
+              {...preview ? trackProps(UiElement.PROFILE_PREVIEW_OPEN) : trackProps(UiElement.LIKE_COMPOSER_SEND)}
               className="flex-1 py-3.5 bg-accent text-white text-[10px] font-bold uppercase tracking-[0.2em] sm:tracking-[0.3em] hover:opacity-90 transition-opacity flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow"
             >
-              {isRose ? <RoseIcon className={ICON_SECTION.composer.inlineActionIcon} /> : <Send className="w-3.5 h-3.5" />} {submitting ? 'Sending…' : isRose ? 'Send Rose' : 'Send Like'}
+              {isRose ? <RoseIcon className={ICON_SECTION.composer.inlineActionIcon} /> : <Send className="w-3.5 h-3.5" />} {preview ? 'Preview like' : submitting ? 'Sending…' : isRose ? 'Send Rose' : 'Send Like'}
             </button>
           </div>
         </div>
