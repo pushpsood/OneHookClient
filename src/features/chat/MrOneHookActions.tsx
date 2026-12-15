@@ -1,0 +1,151 @@
+import { useEffect, useRef, useState } from 'react';
+import { CalendarDays, ChevronRight, Search, Sparkles, X } from 'lucide-react';
+import { searchDateCities } from '../../api/date-cities';
+import { UiElement, trackProps } from '../../lib/analytics/analytics';
+import type { MrOneHookMessage } from '../../lib/mr-onehook-contract';
+
+const preview = /^You mentioned [a-z, -]+\. Replace your current Discover preference with this one\? Nothing has changed yet\.\n\nReply “Confirm ([0-9A-F]{10})” or “Cancel \1” in this chat within five minutes\.$/;
+
+export function previewCode(last?: MrOneHookMessage) {
+  return last?.role === 'assistant' && !last.isError ? preview.exec(last.content)?.[1] : undefined;
+}
+
+export function DiscoverDecision({ code, send }: { code: string; send: (text: string) => void }) {
+  return <div role="group" aria-label="Review Discover preference" className="flex items-center gap-2 py-1">
+    {['Confirm', 'Cancel'].map((verb, index) =>
+      <button type="button" key={verb} {...trackProps(UiElement.CHAT_SEND_BUTTON)}
+        onClick={() => send(verb + ' ' + code)}
+        className={'min-h-11 rounded-full px-4 text-sm font-medium cursor-pointer ' + (index ? 'text-text' : 'bg-ig-blue text-white')}>
+        {index ? 'Cancel' : 'Confirm Discover'}
+      </button>)}
+  </div>;
+}
+
+type Mode = 'home' | 'city' | 'interest';
+
+
+export function MrOneHookActions({ personal, send }: { personal: boolean; send: (text: string) => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [mode, setMode] = useState<Mode | null>(null);
+  const [typed, setTyped] = useState('');
+  const [details, setDetails] = useState('');
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [notice, setNotice] = useState('');
+  const [chosen, setChosen] = useState(false);
+  const city = mode === 'city';
+  const query = typed.trim();
+
+  useEffect(() => {
+    if (!mode) return;
+    const node = dialog.current!;
+    if (!node.open) node.showModal();
+    node.querySelector('input')?.focus();
+  }, [mode]);
+
+  // Query only the dedicated city input. Draft messages and preferences stay on the device.
+  useEffect(() => {
+    if (!city || chosen || query.length < 2 || query.length > 100) return;
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        const places = await searchDateCities(query);
+        if (active) {
+          setSuggestions(places);
+          setNotice(places.length ? '' : 'No suggestions. You can still use your typed city.');
+        }
+      } catch {
+        if (active) setNotice('Search unavailable. You can still use your typed city.');
+      }
+    }, 280);
+    return () => { active = false; clearTimeout(timer); };
+  }, [city, chosen, query]);
+
+  function close() {
+    dialog.current?.close();
+    setMode(null);
+    setTyped('');
+    setChosen(false);
+    setDetails('');
+    setSuggestions([]);
+    setNotice('');
+  }
+  function submit(message: string) { close(); send(message); }
+  const rows = personal ? [['Review Discover', 'Review my matches'], ['Weekly check-in', 'Weekly check-in'],
+    ['Reflect together', 'Help me reflect'], ['My saved preferences', 'Show my memory']] :
+    [['Common ground', 'What do we have in common?'], ['Weekly check-in', 'Weekly check-in'],
+      ['Start a conversation', 'Give me an icebreaker'], ['Repair a misunderstanding', 'Help me apologize']];
+  const row = 'flex w-full items-center gap-3 text-left px-3 py-2.5 min-h-11 rounded-xl hover:bg-surface-hover cursor-pointer';
+  const field = 'block w-full rounded-xl border border-border bg-surface px-3 py-3 mt-1.5 text-base text-text focus:outline-accent';
+  return <>
+    <button type="button" aria-label="Mr OneHook tools" aria-haspopup="dialog" {...trackProps(UiElement.CHAT_MR_ONEHOOK_OPEN)}
+      onClick={() => setMode('home')} className="grid size-11 place-items-center text-accent rounded-full hover:bg-surface-hover cursor-pointer">
+      <Sparkles size={19} aria-hidden="true" />
+    </button>
+    {mode && <dialog ref={dialog} aria-label="Mr OneHook tools" onCancel={close}
+      className="m-auto max-h-[86dvh] w-[min(26rem,92vw)] overflow-auto rounded-3xl p-4 text-text bg-surface-card backdrop:bg-black/30 shadow-xl">
+      <div className="flex items-center justify-between pl-3">
+        <h2 className="font-semibold">{mode === 'home' ? 'Mr OneHook' : city ? 'Plan a date' : 'Discover by interest'}</h2>
+        <button type="button" {...trackProps(UiElement.CHAT_MR_ONEHOOK_OPEN)} aria-label="Close tools" onClick={close} className="grid size-11 place-items-center cursor-pointer"><X size={18} /></button>
+      </div>
+      {mode === 'home' ? <div className="text-sm">
+        <button type="button" {...trackProps(UiElement.CHAT_MR_ONEHOOK_OPEN)} className={row} onClick={() => setMode('city')}><CalendarDays size={17} />Plan a date</button>
+        {personal && <button type="button" {...trackProps(UiElement.CHAT_MR_ONEHOOK_OPEN)} className={row} onClick={() => setMode('interest')}><Search size={17} />Discover by interest</button>}
+        {rows.map(([title, text]) =>
+          <button key={title} type="button" className={row} onClick={() => submit(text)} {...trackProps(UiElement.CHAT_SEND_BUTTON)}>
+            <ChevronRight size={17} />{title}
+          </button>)}
+      </div> : <form className="space-y-3 p-2 text-sm" onSubmit={e => {
+        e.preventDefault();
+        if (query) submit(city ? 'Plan a date in ' + query + (details.trim() ? ' with ' + details.trim() : ' now') : 'Find me someone who enjoys ' + query);
+      }}>
+        <label className="block">{city ? 'City or town' : 'What would you like to share?'}
+          <input className={field} autoComplete="off" value={typed} maxLength={city ? 150 : 180}
+            placeholder={city ? 'Type a city, region or country' : 'Add one or more interests'}
+            onChange={e => { setChosen(false); setTyped(e.target.value); setNotice(''); setSuggestions([]); }} />
+        </label>
+        {suggestions.length > 0 && <div>{suggestions.map(name =>
+          <button key={name} type="button" {...trackProps(UiElement.CHAT_MR_ONEHOOK_OPEN)} className={row} onClick={() => {
+            setTyped(name); setChosen(true); setSuggestions([]);
+          }}>{name}</button>)}</div>}
+        {notice && <div role="status" className="text-text-muted">{notice}</div>}
+        {!city && !query && <button type="button" className="text-accent font-semibold py-2 cursor-pointer"
+          {...trackProps(UiElement.CHAT_SEND_BUTTON)} onClick={() => submit('Preview my saved interests for Discover')}>
+          Preview saved interests
+        </button>}
+        {city ? <label className="block">Time and preferences
+          <input className={field} value={details} maxLength={200} onChange={e => setDetails(e.target.value)}
+            placeholder="Now, or add a time, interests or budget" />
+        </label> : <p>Review the suggestion before changing Discover.</p>}
+        <button type="submit" disabled={!query} {...trackProps(UiElement.CHAT_SEND_BUTTON)}
+          className="w-full min-h-11 rounded-full bg-ig-blue font-semibold text-white disabled:opacity-50 cursor-pointer">
+          {city ? 'Plan here' : 'Preview preference'}
+        </button>
+      </form>}
+    </dialog>}
+  </>;
+}
+
+// Keep arbitrary messages as text. Only render links from the exact, allowlisted
+// planner response format. The URL and attribution survive saved-chat reloads.
+const credits = /\n\nGeoNames · (https:\/\/www\.geonames\.org\/\d+)(?:\nAdapted from MET Norway · updated ([^\n]{1,52})\n(https:\/\/api\.met\.no\/weatherapi\/locationforecast\/2\.0\/compact\?lat=-?\d{1,2}\.\d{4}&lon=-?\d{1,3}\.\d{4}))?\nCC BY 4\.0 · (https:\/\/creativecommons\.org\/licenses\/by\/4\.0\/)$/;
+const landmark = / (https:\/\/www\.geonames\.org\/\d+)(?=\n\n“)/;
+
+export function MrOneHookReply({ text }: { text: string }) {
+  const attribution = credits.exec(text);
+  if (!attribution) return <span className="whitespace-pre-wrap">{text}</span>;
+  const [, city, updated, forecast, license] = attribution;
+  const body = text.slice(0, attribution.index);
+  const place = landmark.exec(body);
+  const source = (url: string, name: string) => (
+    <a href={url}
+      // TODO(telemetry-parity): switch to UiElement.CHAT_LINK_OPEN once enabled on web.
+      data-track-exempt="disabled: pending telemetry web parity enablement for chat.link_open" className="underline underline-offset-2" referrerPolicy="no-referrer" rel="noopener noreferrer" target="_blank">{name}</a>
+  );
+  return <>
+    <span className="whitespace-pre-wrap">{place ? body.replace(landmark, '') : body}</span>
+    <div className="mt-3 border-t border-border/60 pt-2 text-xs text-text/75 leading-relaxed">
+      {place && <>{source(place[1], 'View place')} · </>}{source(city, 'GeoNames')} · {source(license, 'CC BY 4.0')}
+      {forecast && <div>Adapted from {source(forecast, 'MET Norway')} · updated {updated}</div>}
+    </div>
+  </>;
+}

@@ -832,6 +832,7 @@ describe('the Mr OneHook chat: the confirmed messages go with the next question'
     expect(chatSpy).toHaveBeenCalledTimes(1);
     const body = chatSpy.mock.calls[0][0] as Record<string, unknown>;
     expect(body).toEqual({
+      idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/i),
       message: 'Is she free on Friday?',
       matchId: MATCH,
       contextOptions: { includeProfile: true, includeMessageHistory: true },
