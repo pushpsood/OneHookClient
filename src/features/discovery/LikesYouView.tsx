@@ -49,6 +49,7 @@ const TYPE_META: Record<
   VIDEO: { label: 'a video', icon: Video },
   VOICE: { label: 'a voice note', icon: Volume2 },
   PROMPT: { label: 'a prompt', icon: MessageSquareQuote },
+  FIELD: { label: 'a profile detail', icon: Tag },
   INTEREST: { label: 'an interest', icon: Tag },
   BIO: { label: 'the bio', icon: Sparkles },
 };
@@ -182,7 +183,11 @@ function LikeRow({
   const isMediaTarget =
     like.likeTargetType === 'PHOTO' || like.likeTargetType === 'VIDEO';
 
-  const typeLabel = meta.label.replace(/^(a |an |the )/, 'your ');
+  const [field, choice] = (like.likeTargetRef ?? '').split(':');
+  const typeLabel = like.likeTargetType === 'FIELD' && field
+    ? 'your ' + field.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()
+      + (choice ? ' · ' + choice.replaceAll('_', ' ').toLowerCase() : '')
+    : meta.label.replace(/^(a |an |the )/, 'your ');
 
   return (
     <div

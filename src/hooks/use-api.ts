@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { discoveryDistanceLabel } from '../features/discovery/discovery-distance';
 import { ApiError } from '../lib/api-client';
 import { useAppStore } from '../store/app-store';
 import {
@@ -183,10 +184,7 @@ function toDiscoveryCandidate(
     id,
     userId: id,
     name: id,
-    location:
-      candidate.distanceKm == null
-        ? 'Nearby'
-        : `${candidate.distanceKm.toFixed(1)} km away`,
+    location: discoveryDistanceLabel(candidate.distanceKm),
     bio:
       candidate.score != null
         ? `${Math.round(candidate.score * 100)}% match based on your shared lifestyle & passions.`

@@ -52,15 +52,16 @@ describe('the shared invitation', () => {
     expect(placesLine({ maxUses: 3, usedCount: 2 })).toBe('Last place left');
   });
 
-  it('the card shows the invitation, the features, the code and a QR', () => {
+  it('the card prioritizes the personal invitation, the code and a large QR', () => {
     const { container } = render(<InvitationCard content={content} />);
     const text = container.textContent ?? '';
-    for (const s of ['PRIVATE INVITATION', 'invited.', 'Jamir saved you a place on OneHook.', 'One real connection at a time',
-      'End-to-end encrypted', 'Members only', 'YOUR INVITE CODE', '2 of 3 places left', 'Scan to claim your place']) {
+    for (const s of ['PRIVATE INVITATION', 'invited.', 'Jamir saved you a place on OneHook.', 'YOUR INVITE CODE', '2 of 3 places left', 'Scan to claim your place']) {
       expect(text).toContain(s);
     }
     expect(text.replace(/\s/g, '')).toContain(CODE);
     expect(container.querySelectorAll('svg svg').length).toBe(1);
+    expect(text).not.toContain('Never lose a message');
+    expect(Number(container.querySelector('svg svg')?.getAttribute('width'))).toBeGreaterThan(140);
     expect(invitationCardSvg(content)).toMatch(/^<svg[^>]*width="1080"[^>]*height="1350"/);
   });
 

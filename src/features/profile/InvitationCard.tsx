@@ -1,7 +1,6 @@
 import { QRCodeSVG } from 'qrcode.react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
-  INVITATION_FEATURES,
   inviterOf,
   invitationLink,
   placesLine,
@@ -19,14 +18,14 @@ const SERIF = "'New York', 'Iowan Old Style', Georgia, 'Times New Roman', serif"
 const MONO = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
 
 /** Breaks the code into lines of `per` characters (codes are long: 256-bit). */
-function codeLines(code: string, per = 22): string[] {
+function codeLines(code: string, per = 30): string[] {
   const out: string[] = [];
   for (let i = 0; i < code.length; i += per) out.push(code.slice(i, i + per));
   return out;
 }
 
 /**
- * The invitation card: a dark "private invitation" with a gold edge, OneHook's best features and a ticket
+ * The invitation card: a dark "private invitation" with a gold edge and a centered ticket
  * with the QR (the redeem link), the code and the deadline. SVG on a 400×500 canvas, so the same markup
  * previews on the page and rasterises to a 1080×1350 share image (`invitationCardSvg`).
  */
@@ -41,6 +40,8 @@ export function InvitationCard({
   width?: number;
 }) {
   const link = invitationLink(content.code, content.inviterName);
+  const from = Array.from(inviterOf(content));
+  const byline = (from.length > 24 ? from.slice(0, 23).join('') + '…' : from.join('')) + ' saved you a place on OneHook.';
   return (
     <svg
       viewBox="0 0 400 500"
@@ -73,45 +74,31 @@ export function InvitationCard({
         PRIVATE INVITATION
       </text>
 
-      <text x="28" y="108" fill={CREAM} fontFamily={SERIF} fontWeight="800" fontSize="36">
+      <text x="200" y="102" textAnchor="middle" fill={CREAM} fontFamily={SERIF} fontWeight="800" fontSize="36">
         You&rsquo;re invited.
       </text>
-      <text x="28" y="134" fill={GOLD} fontFamily={SERIF} fontStyle="italic" fontSize="15">
-        {inviterOf(content)} saved you a place on OneHook.
+      <text x="200" y="129" textAnchor="middle" fill={GOLD} fontFamily={SERIF} fontStyle="italic"
+        fontSize={from.length > 14 ? 13 : 15}
+        textLength={from.length > 14 ? 330 : undefined} lengthAdjust="spacingAndGlyphs">
+        {byline}
       </text>
 
-      {INVITATION_FEATURES.map((f, i) => {
-        const y = 172 + i * 40;
-        return (
-          <g key={f.title}>
-            <circle cx="40" cy={y + 6} r="12" fill={GOLD} fillOpacity="0.12" />
-            <circle cx="40" cy={y + 6} r="3.5" fill={GOLD} />
-            <text x="62" y={y + 4} fill={CREAM} fontFamily={SANS} fontWeight="700" fontSize="13.5">
-              {f.title}
-            </text>
-            <text x="62" y={y + 19} fill={CREAM} fillOpacity="0.6" fontFamily={SANS} fontSize="11.5">
-              {f.detail}
-            </text>
-          </g>
-        );
-      })}
-
-      <rect x="28" y="340" width="344" height="128" rx="18" fill={CREAM} fillOpacity="0.06" stroke={GOLD} strokeOpacity="0.45" />
-      <rect x="40" y="352" width="104" height="104" rx="10" fill="#ffffff" />
-      <QRCodeSVG value={link} x={46} y={358} size={92} level="M" bgColor="#ffffff" fgColor={INK} />
-      <text x="158" y="370" fill={GOLD} fontFamily={SANS} fontWeight="900" fontSize="8.5" letterSpacing="1.8">
+      <rect x="112" y="150" width="176" height="176" rx="14" fill="#fff" />
+      <QRCodeSVG value={link} x={124} y={162} size={152} level="Q" bgColor="#fff" fgColor={INK} />
+      <text x="200" y="349" textAnchor="middle" fill={CREAM} fillOpacity="0.8" fontFamily={SANS} fontSize="13">
+        Scan to claim your place
+      </text>
+      <path d="M28 368H372" stroke={GOLD} strokeOpacity="0.35" />
+      <text x="200" y="393" textAnchor="middle" fill={GOLD} fontFamily={SANS} fontWeight="900" fontSize="10" letterSpacing="1.8">
         YOUR INVITE CODE
       </text>
       {codeLines(content.code).map((line, i) => (
-        <text key={i} x="158" y={386 + i * 13} fill={CREAM} fontFamily={MONO} fontWeight="600" fontSize="10.5">
+        <text key={i} x="200" y={414 + i * 18} textAnchor="middle" fill={CREAM} fontFamily={MONO} fontWeight="600" fontSize="14">
           {line}
         </text>
       ))}
-      <text x="158" y="432" fill={GOLD} fontFamily={SANS} fontWeight="700" fontSize="11">
+      <text x="200" y="460" textAnchor="middle" fill={GOLD} fontFamily={SANS} fontWeight="600" fontSize="13">
         {validUntil(content.expiresAt)} · {placesLine(content)}
-      </text>
-      <text x="158" y="450" fill={CREAM} fillOpacity="0.55" fontFamily={SANS} fontSize="10.5">
-        Scan to claim your place
       </text>
     </svg>
   );

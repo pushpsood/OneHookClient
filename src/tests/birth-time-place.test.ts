@@ -45,7 +45,8 @@ describe('the birthTimePlace payload', () => {
       time: '08:30',
       timeZone: 'Asia/Kolkata',
     });
-    expect(birthTimePlacePayload({ time: '08:30' }).timeZone).toBeTruthy();
+    expect(birthTimePlacePayload({ time: '08:30' }).timeZone).toBe('Asia/Kolkata');
+    expect(birthTimePlacePayload({ timeZone: 'Asia/Kolkata' })).toEqual({});
   });
 
   it('a place carries both coordinates and its label, never one coordinate or a bare label', () => {
@@ -106,7 +107,11 @@ describe('the matching request carries birthTimePlace', () => {
     const view = code('features/profile/ProfileView.tsx');
     expect(view).toContain('birthTimePlaceUpdate(birthTimePlace, user.birthTimePlace)');
     expect(view).toMatch(/const profilePayload[\s\S]*?\.\.\.birthTimePlaceEdit,[\s\S]*?saveMatching\(profilePayload\)/);
-    expect(view).toContain('<BirthTimePlaceFields value={birthTimePlace} onChange={setBirthTimePlace} surface="profile" />');
+    const fields = view.match(/<BirthTimePlaceFields\b[^>]*\/>/)?.[0];
+    expect(fields).toContain('value={birthTimePlace}');
+    expect(fields).toContain('onChange={setBirthTimePlace}');
+    expect(fields).toContain('surface="profile"');
+    expect(fields).toContain('onResolving={setResolvingBirthplace}');
   });
 
   it('the owner reads it from the matching profile, not the chat profile', () => {

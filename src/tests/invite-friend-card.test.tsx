@@ -85,8 +85,8 @@ describe('Invite a friend (docs/invites.md)', () => {
     expect(details().getAttribute('data-invite-status')).toBe('USED');
 
     expect(screen.queryByRole('button', { name: /Create this month/ })).toBeNull();
-    expect(container.textContent).toContain('once this one is used up or expires');
-    expect(container.textContent).toContain('Each lets 3 people join');
+    expect(container.textContent).toContain('after all places fill or this one expires');
+    expect(container.textContent).not.toContain('Monthly invite');
   });
 
   it('fans newer cards to the left and older ones to the right, each step smaller', () => {
@@ -159,7 +159,7 @@ describe('Invite a friend (docs/invites.md)', () => {
 
   it('explains the monthly limit with the date it opens', () => {
     const text = inviteBlockedText({ canGenerate: false, blockedReason: 'MONTHLY_LIMIT', nextAvailableAt: now + 5 * DAY, usesPerInvite: 1, validityDays: 30 });
-    expect(text).toMatch(/^You've used this month's invite\. Your next one opens on /);
+    expect(text).toMatch(/^Next invite on /);
     const t = Date.now();
     const s = Math.floor(t / 1000);
     expect(inviteExpiryText(s + 600, s * 1000)).toBe('Expires in under an hour');

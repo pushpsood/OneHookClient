@@ -20,7 +20,7 @@ import { HookFormingGuardDialog } from '../chat/LetHookGoDialog';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { UpgradeDialog } from '../../components/common/LockedFeature';
 import { CATEGORY_LABELS, CategoryChips, DiscoveryEmptyState } from './DiscoveryEmptyState';
-import { DiscoveryCard } from './DiscoveryCard';
+import { DiscoveryCard, discoveryCardColumn } from './DiscoveryCard';
 import { CommentComposer } from './CommentComposer';
 import { LikesYouView } from './LikesYouView';
 import { MatchPreferencesDialog } from './MatchPreferencesDialog';
@@ -402,7 +402,7 @@ export function DiscoveryView({
   return (
     <div className="h-full overflow-y-auto bg-bg text-text">
       {headerBar}
-      <div className="w-full max-w-[500px] mx-auto px-0 sm:px-4 pb-4">
+      <div className={discoveryCardColumn}>
         {selector && <div className="px-4 sm:px-0 pb-3">{selector}</div>}
         <AnimatePresence mode="wait">
           <motion.div

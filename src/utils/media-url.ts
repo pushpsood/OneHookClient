@@ -5,13 +5,14 @@ import {
   getOptimizedProfileImageSrc,
   getCachedMediaPreview,
   setCachedMediaPreview,
+  mediaScope,
 } from './profile-image';
 
 /**
  * Resolves private `media/…` object keys into displayable URLs.
  *
  * The media bucket blocks all public access, so a raw S3 URL 403s. Instead we ask the backend for a
- * short-lived presigned GET URL (GET /profile/media/download-url) and cache it for the session. Keys
+ * short-lived presigned GET URL (GET /profile/media/download-url) and cache it until shortly before expiry. Keys
  * that were just uploaded in this browser already have a local data-URL preview cached, so those
  * render instantly without a round-trip.
  */
@@ -42,21 +43,24 @@ export async function resolveMediaUrl(key: string): Promise<string> {
   const cached = getCachedMediaPreview(key);
   if (cached) return cached;
 
-  const existing = inflight.get(key);
+  const viewer = mediaScope();
+  const requestKey = viewer + '|' + key;
+  const existing = inflight.get(requestKey);
   if (existing) return existing;
 
   const promise = ProfileApi.getDownloadUrl(key)
-    .then(({ downloadUrl }) => {
-      setCachedMediaPreview(key, downloadUrl);
-      inflight.delete(key);
+    .then(({ downloadUrl, expiresInSeconds }) => {
+      if (mediaScope() !== viewer) throw new Error('Account changed while resolving media');
+      setCachedMediaPreview(key, downloadUrl, expiresInSeconds, viewer);
+      inflight.delete(requestKey);
       return downloadUrl;
     })
     .catch((err) => {
-      inflight.delete(key);
+      inflight.delete(requestKey);
       throw err;
     });
 
-  inflight.set(key, promise);
+  inflight.set(requestKey, promise);
   return promise;
 }
 

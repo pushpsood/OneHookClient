@@ -1,9 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Heart, MapPin, CheckCircle2, Volume2, Play, Pause } from 'lucide-react';
+import {
+  BadgeCheck, BadgeInfo, BookOpen, Briefcase, Building2, Cigarette, Diamond, Dumbbell,
+  Globe, GraduationCap, Hand, Heart, Home, Landmark, Leaf, MapPin, Moon, Pause, Pill,
+  Play, Ruler, Search, Sparkles, Star, User, Users, Baby, Volume2, Wine, type LucideIcon,
+} from 'lucide-react';
 import { MatchHighlightCards } from './MatchHighlightCards';
-import { MediaImage } from '../../components/common/MediaImage';
+import { ProfilePhoto } from '../../components/common/ProfileMedia';
 import { useMediaSrc } from '../../utils/media-url';
-import { pictureTransformStyle } from '../../utils/photo-transform';
 import { mediaLikeType, type LikeTarget } from './like-target';
 import { trackMediaView, trackSectionView, trackPromptView, Screen, CardVariant, UiElement, trackProps } from '../../lib/analytics/analytics';
 import { usePhotoLightbox } from '../../components/common/PhotoLightbox';
@@ -47,6 +50,8 @@ export interface DiscoveryProfileData {
   matchHighlights?: import('onehook-api-client').MatchHighlight[];
   photos?: string[];
   pictures?: string[];
+  videos?: string[];
+  interestedIn?: string[];
   pictureTransforms?: Record<string, string>;
   bio?: string;
   work?: string;
@@ -71,6 +76,8 @@ export interface DiscoveryProfileData {
   [key: string]: any;
 }
 
+export const discoveryCardColumn = 'w-full max-w-[500px] mx-auto px-0 sm:px-4 pb-4';
+
 export interface DiscoveryCardProps {
   key?: React.Key;
   candidate: DiscoveryProfileData;
@@ -78,11 +85,15 @@ export interface DiscoveryCardProps {
   onPass?: () => void;
   /** Open the comment composer for a specific element (Hinge-style comment-to-like). */
   onComment?: (target: LikeTarget) => void;
+  onPreviewComment?: (target: LikeTarget) => void;
   /** Send a rose — a daily-limited super-like on the whole profile (mirrors iOS RoseButton). */
   onRose?: () => void;
   /** Remaining daily roses for the badge / desaturated "spent" state; null = not yet known. */
   rosesRemaining?: number | null;
+  /** Full deck appearance, without matching writes or candidate impressions. */
   isPreview?: boolean;
+  /** Full-screen photos are available in the editor, but not a transient hover or upgrade preview. */
+  allowPhotoZoom?: boolean;
   className?: string;
 }
 
@@ -116,29 +127,32 @@ function ElementCard({
 
 /** A small "comment to like" affordance shown on/next to a likeable element. */
 function CommentButton({
+  isPreview,
   onComment,
   target,
   displayName,
   label = 'Comment',
   className = '',
 }: {
+  isPreview: boolean;
   onComment?: (t: LikeTarget) => void;
   target: LikeTarget;
   displayName: string;
   label?: string;
   className?: string;
 }) {
-  if (typeof onComment !== 'function') return null;
+  if (!isPreview && !onComment) return null;
   return (
     <button
       type="button"
+      disabled={!onComment}
       onClick={(e) => {
         e.stopPropagation();
-        onComment(target);
+        onComment?.(target);
       }}
       aria-label={`Comment on ${displayName}'s ${target.label.toLowerCase()} to like`}
-      {...trackProps(UiElement.DISCOVER_ELEMENT_LIKE, { value: target.type })}
-      className={`inline-flex items-center gap-1.5 text-xs font-semibold bg-surface-card text-text border border-border rounded-full px-3 py-1.5 hover:bg-surface-hover transition-colors cursor-pointer ${className}`}
+      {...isPreview ? trackProps(UiElement.PROFILE_PREVIEW_OPEN) : trackProps(UiElement.DISCOVER_ELEMENT_LIKE, { value: target.type })}
+      className={`inline-flex items-center gap-1.5 text-xs font-semibold bg-surface-card text-text border border-border rounded-full px-3 py-1.5 hover:bg-surface-hover transition-colors cursor-pointer disabled:cursor-default ${className}`}
     >
       <Heart className="w-3.5 h-3.5 text-red-500 fill-red-500" /> {label}
     </button>
@@ -151,6 +165,7 @@ function CommentButton({
  */
 function PhotoBlock({
   photoKey,
+  isVideo,
   index,
   candidateId,
   transform,
@@ -160,6 +175,7 @@ function PhotoBlock({
   onOpen,
 }: {
   photoKey: string;
+  isVideo: boolean;
   index: number;
   candidateId?: string;
   transform?: string;
@@ -177,7 +193,7 @@ function PhotoBlock({
     if (!el || typeof IntersectionObserver === 'undefined') return;
     const flush = () => {
       if (startRef.current != null) {
-        trackMediaView(photoKey, mediaTypeOf(photoKey), {
+        trackMediaView(photoKey, isVideo ? 'video' : 'image', {
           dwellMs: Date.now() - startRef.current,
           index,
           viewedUserId: candidateId,
@@ -205,36 +221,36 @@ function PhotoBlock({
       flush();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [photoKey, index, candidateId, isPreview]);
+  }, [photoKey, isVideo, index, candidateId, isPreview]);
 
   return (
     <div ref={ref} className="relative aspect-[3/4] overflow-hidden rounded-xl border border-border bg-surface group">
       <button
         type="button"
         onClick={() => onOpen?.(index)}
-        disabled={!onOpen || mediaTypeOf(photoKey) !== 'image'}
-        aria-label={`View ${displayName}'s photo ${index + 1} full screen`}
+        disabled={!onOpen}
+        aria-label={`View ${displayName}'s ${isVideo ? 'video' : 'photo'} ${index + 1} full screen`}
         {...trackProps(UiElement.DISCOVER_PHOTO_OPEN, { index })}
         className="block w-full h-full cursor-zoom-in disabled:cursor-default focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
       >
-        <MediaImage
-          src={photoKey}
-          alt={displayName}
-          loading={index === 0 ? 'eager' : 'lazy'}
-          decoding="async"
-          style={pictureTransformStyle(transform)}
-          className="w-full h-full object-cover"
-        />
+        {isVideo ? (
+          <span className="inline-flex items-center gap-2 text-text-secondary">
+            <Play className="h-5 w-5" aria-hidden /> Play video
+          </span>
+        ) : (
+          <ProfilePhoto src={photoKey} alt={displayName} eager={index === 0} transform={transform} />
+        )}
       </button>
       <div className="absolute bottom-3 right-3 z-10">
         <CommentButton
+          isPreview={isPreview}
           onComment={onComment}
           displayName={displayName}
-          label={mediaLikeType(photoKey) === 'VIDEO' ? 'Like video' : 'Like photo'}
+          label={isVideo ? 'Like video' : 'Like photo'}
           target={{
-            type: mediaLikeType(photoKey),
+            type: isVideo ? 'VIDEO' : 'PHOTO',
             ref: photoKey,
-            label: mediaLikeType(photoKey) === 'VIDEO' ? 'Video' : 'Photo',
+            label: isVideo ? 'Video' : 'Photo',
           }}
         />
       </div>
@@ -283,6 +299,7 @@ function PromptBlock({
       <ElementCard title={prompt.promptId}>
         <p className="text-sm text-text leading-snug font-medium break-words">{prompt.answer}</p>
         <CommentButton
+          isPreview={isPreview}
           onComment={onComment}
           displayName={displayName}
           label="Reply"
@@ -296,10 +313,12 @@ function PromptBlock({
 export function DiscoveryCard({
   candidate,
   onPass,
-  onComment,
+  onComment: onLiveComment,
+  onPreviewComment,
   onRose,
   rosesRemaining,
   isPreview = false,
+  allowPhotoZoom = !isPreview,
   className = '',
 }: DiscoveryCardProps) {
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
@@ -307,32 +326,30 @@ export function DiscoveryCard({
   const [audioDuration, setAudioDuration] = useState(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  const canComment = typeof onComment === 'function';
-  const photos =
+  const onComment = isPreview ? onPreviewComment : onLiveComment;
+  const canComment = isPreview || typeof onComment === 'function';
+  const pictures =
     candidate.photos && candidate.photos.length > 0
       ? candidate.photos
       : candidate.pictures && candidate.pictures.length > 0
       ? candidate.pictures
       : [];
   const displayName = candidate.displayName || candidate.name || 'Anonymous';
-  // Full screen shows still photos only (videos play inline).
-  const fullscreenPhotos = photos.filter((p: string) => mediaTypeOf(p) === 'image');
+  const videos = new Set([...pictures.filter(key => mediaTypeOf(key) === 'video'), ...(candidate.videos ?? [])]);
+  const photos = [...new Set([...pictures, ...videos])].filter(Boolean);
+  const portrait = photos.find(key => !videos.has(key));
   const { open: openPhoto, lightbox } = usePhotoLightbox({
-    photos: fullscreenPhotos,
+    photos,
+    profileMedia: { transforms: candidate.pictureTransforms, videos },
     ownerName: displayName,
-    trackContext: Screen.DISCOVER,
-    viewedUserId: candidate.id,
+    trackContext: isPreview ? undefined : Screen.DISCOVER,
+    viewedUserId: isPreview ? undefined : candidate.id,
   });
   const age = candidate.age ? Number(candidate.age) : null;
-  const location =
-    typeof candidate.location === 'string'
-      ? candidate.location
-      : candidate.currentLocation ||
-        (candidate.distanceKm != null
-          ? `${candidate.distanceKm.toFixed(1)} km away`
-          : candidate.distance != null
-          ? `${candidate.distance} km away`
-          : candidate.hometown || '');
+  const km = candidate.distanceKm ?? candidate.distance;
+  const distance = km == null ? '' : km.toFixed(1) + ' km away';
+  const location = distance || (typeof candidate.location === 'string' ? candidate.location
+    : candidate.currentLocation || candidate.hometown || '');
   const audioKey = candidate.audioPrompt || '';
   const audioSrc = useMediaSrc(audioKey);
   const interests = (candidate.interests || []).filter((i) => !!i);
@@ -408,28 +425,51 @@ export function DiscoveryCard({
   };
 
   // ── Element builders (return JSX or null) ────────────────────────────────────
-  const vitalsChips: string[] = [];
-  if (candidate.work) vitalsChips.push(`💼 ${candidate.work}`);
-  if (candidate.education) vitalsChips.push(`🎓 ${candidate.education}`);
-  if (candidate.hometown) vitalsChips.push(`📍 ${candidate.hometown}`);
-  if (candidate.height) vitalsChips.push(`📏 ${candidate.height}`);
-  if (candidate.relationshipType) vitalsChips.push(humanize(String(candidate.relationshipType)));
-  const chipRow = (items: string[]) => (
-    <div className="flex flex-wrap gap-1.5">
-      {items.map((c, i) => (
-        <span key={i} className="max-w-full break-words px-2.5 py-1 bg-surface-card border border-border rounded-full text-xs font-medium text-text-secondary">
-          {c}
-        </span>
-      ))}
-    </div>
-  );
-
-  const vitalsEl = vitalsChips.length > 0 ? <ElementCard>{chipRow(vitalsChips)}</ElementCard> : null;
+  const chip = (key: string, Icon: LucideIcon, label: string, raw?: string | number,
+    selection?: string, prefix = '') => {
+    if (raw == null || raw === '') return null;
+    const interest = key === 'interests';
+    const text = prefix + (['work', 'education', 'currentLocation', 'hometown', 'distance', 'height'].includes(key)
+      ? String(raw) : humanize(String(raw).toLowerCase()));
+    const target: LikeTarget = {
+      type: interest ? 'INTEREST' : 'FIELD',
+      ref: interest ? selection : selection ? key + ':' + selection : key,
+      label, preview: text,
+    };
+    const classes = 'inline-flex items-center gap-2 px-3 py-2 rounded-full border border-border bg-surface-card text-xs font-medium text-text-secondary max-w-full';
+    const body = <><Icon aria-hidden className="size-3.5 shrink-0" /><span className="break-words min-w-0">{text}</span></>;
+    return canComment ? (
+      <button key={target.ref} type="button" disabled={!onComment}
+        className={classes + ' enabled:hover:bg-surface-hover enabled:cursor-pointer'}
+        onClick={e => { e.stopPropagation(); onComment?.(target); }}
+        aria-label={'Comment on ' + label.toLowerCase() + ' ' + (interest ? selection : text) + ' to like'}
+        {...isPreview ? trackProps(UiElement.PROFILE_PREVIEW_OPEN) : trackProps(UiElement.DISCOVER_ELEMENT_LIKE, { value: target.type })}>
+        {body}<Heart aria-hidden className="size-3.5 text-accent shrink-0" />
+      </button>
+    ) : <span key={target.ref} className={classes}>{body}</span>;
+  };
+  const group = (title: string, chips: React.ReactNode[]) => chips.some(Boolean)
+    ? <ElementCard title={title}><div className="flex flex-wrap gap-2">{chips}</div></ElementCard>
+    : null;
+  const choices = (key: string, icon: LucideIcon, label: string, values?: string[], prefix?: string) =>
+    (values ?? []).map(value => chip(key, icon, label, value, value, prefix));
+  const vitalsEl = group('Details', [
+    chip('distance', MapPin, 'Distance', distance),
+    chip('height', Ruler, 'Height', candidate.height),
+    chip('relationshipType', Search, 'Looking for', candidate.relationshipType),
+    chip('gender', User, 'Gender', candidate.gender),
+    ...choices('interestedIn', Users, 'Interested in', candidate.interestedIn, 'Into '),
+    chip('work', Briefcase, 'Work', candidate.work),
+    chip('education', GraduationCap, 'Education', candidate.education),
+    chip('educationLevel', BookOpen, 'Education level', candidate.educationLevel),
+    chip('hometown', Home, 'Hometown', candidate.hometown, undefined, 'From '),
+    chip('currentLocation', Building2, 'Location', candidate.currentLocation, undefined, 'Lives in '),
+  ]);
 
   const bioEl = candidate.bio ? (
     <ElementCard title="Bio">
       <p className="text-sm text-text leading-relaxed break-words">{candidate.bio}</p>
-      <CommentButton onComment={onComment} displayName={displayName} label="Comment on bio" target={{ type: 'BIO', label: 'Bio', preview: candidate.bio }} />
+      <CommentButton isPreview={isPreview} onComment={onComment} displayName={displayName} label="Comment on bio" target={{ type: 'BIO', label: 'Bio', preview: candidate.bio }} />
     </ElementCard>
   ) : null;
 
@@ -458,7 +498,7 @@ export function DiscoveryCard({
             <div className="h-full bg-ig-blue transition-all duration-100 ease-linear" style={{ width: `${audioDuration > 0 ? (playbackProgress / audioDuration) * 100 : 0}%` }} />
           </div>
         </div>
-        <CommentButton onComment={onComment} displayName={displayName} label="Reply" target={{ type: 'VOICE', ref: audioKey, label: 'Voice note' }} className="!text-[11px] !py-1 !px-2.5 shrink-0" />
+        <CommentButton isPreview={isPreview} onComment={onComment} displayName={displayName} label="Reply" target={{ type: 'VOICE', ref: audioKey, label: 'Voice note' }} className="!text-[11px] !py-1 !px-2.5 shrink-0" />
       </div>
       <audio
         ref={audioRef}
@@ -477,51 +517,20 @@ export function DiscoveryCard({
     </ElementCard>
   ) : null;
 
-  const interestsEl =
-    interests.length > 0 ? (
-      <ElementCard title="Interests">
-        <div className="flex flex-wrap gap-2">
-          {interests.map((interest, i) =>
-            canComment ? (
-              <button
-                key={i}
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onComment?.({ type: 'INTEREST', ref: interest, label: 'Interest', preview: interest });
-                }}
-                aria-label={`Comment on interest ${interest} to like`}
-                {...trackProps(UiElement.DISCOVER_ELEMENT_LIKE, { value: 'INTEREST' })}
-                className="px-3 py-1 border border-border rounded-full text-xs font-medium text-text-secondary bg-surface-card hover:bg-surface-hover transition-colors cursor-pointer inline-flex items-center gap-1.5"
-              >
-                <Heart className="w-3 h-3 text-red-500" /> {interest}
-              </button>
-            ) : (
-              <span key={i} className="px-3 py-1 border border-border rounded-full text-xs font-medium text-text-secondary bg-surface-card">
-                #{interest}
-              </span>
-            )
-          )}
-        </div>
-      </ElementCard>
-    ) : null;
-
-  const lifestyleValues: string[] = [];
-  if (candidate.drinkingStatus) lifestyleValues.push(`🍷 ${humanize(candidate.drinkingStatus)}`);
-  if (candidate.smokingStatus) lifestyleValues.push(`🚬 ${humanize(candidate.smokingStatus)}`);
-  if (candidate.cannabisStatus) lifestyleValues.push(`🌿 ${humanize(candidate.cannabisStatus)}`);
-  if (candidate.wantsKids) lifestyleValues.push(`👶 ${humanize(candidate.wantsKids)}`);
-  if (candidate.religion) lifestyleValues.push(`🙏 ${humanize(candidate.religion)}`);
-  if (candidate.starSign) lifestyleValues.push(`✨ ${humanize(candidate.starSign)}`);
-  if (candidate.exercise) lifestyleValues.push(`🏃 ${humanize(candidate.exercise)}`);
-  if (candidate.languages?.length) lifestyleValues.push(`🗣 ${candidate.languages.map(humanize).join(', ')}`);
-  const lifestyleEl = lifestyleValues.length > 0 ? <ElementCard title="Lifestyle">{chipRow(lifestyleValues)}</ElementCard> : null;
-
-  const pillsEl = (title: string, values?: string[]) => {
-    const items = (values || []).filter((v) => !!v);
-    if (items.length === 0) return null;
-    return <ElementCard title={title}>{chipRow(items.map(humanize))}</ElementCard>;
-  };
+  const interestsEl = group('Interests', choices('interests', Star, 'Interest', interests));
+  const lifestyleEl = group('Lifestyle', [
+    chip('drinkingStatus', Wine, 'Drinking', candidate.drinkingStatus),
+    chip('smokingStatus', Cigarette, 'Smoking', candidate.smokingStatus),
+    chip('cannabisStatus', Leaf, 'Cannabis', candidate.cannabisStatus),
+    chip('drugsStatus', Pill, 'Drugs', candidate.drugsStatus),
+    chip('wantsKids', Baby, 'Children', candidate.wantsKids),
+    chip('familyPlans', Users, 'Family plans', candidate.familyPlans),
+    chip('religion', Sparkles, 'Religion', candidate.religion),
+    chip('starSign', Moon, 'Star sign', candidate.starSign),
+    chip('exercise', Dumbbell, 'Exercise', candidate.exercise),
+    chip('politicalView', Landmark, 'Politics', candidate.politicalView),
+    ...choices('languages', Globe, 'Language', candidate.languages),
+  ]);
 
   // ── Interleave assembly (mirrors iOS renderAllSections order) ─────────────────
   const media = photos.map((k, i) => ({ k, i }));
@@ -535,13 +544,14 @@ export function DiscoveryCard({
     m ? (
       <PhotoBlock
         photoKey={m.k}
+        isVideo={videos.has(m.k)}
         index={m.i}
         candidateId={candidate.id}
         transform={candidate.pictureTransforms?.[m.k]}
         isPreview={isPreview}
         onComment={onComment}
         displayName={displayName}
-        onOpen={isPreview ? undefined : (i) => openPhoto(fullscreenPhotos.indexOf(photos[i]))}
+        onOpen={allowPhotoZoom ? openPhoto : undefined}
       />
     ) : null;
   const promptNode = () => {
@@ -580,9 +590,9 @@ export function DiscoveryCard({
     add(takeMedia ? photoNode(nextPhoto()) ?? promptNode() : promptNode() ?? photoNode(nextPhoto()));
     takeMedia = !takeMedia;
   }
-  add(pillsEl('Causes', candidate.causes));
-  add(pillsEl('Communities', candidate.communities));
-  add(pillsEl('Qualities', candidate.qualities));
+  add(group('Causes', choices('causes', Hand, 'Causes', candidate.causes)));
+  add(group('Communities', choices('communities', Users, 'Communities', candidate.communities)));
+  add(group('Qualities', choices('qualities', Diamond, 'Qualities', candidate.qualities)));
 
   const anchorRefFor = (s: Section) => (s === 'PHOTOS' ? photosAnchor : s === 'BIO' ? bioAnchor : interestsAnchor);
 
@@ -608,31 +618,35 @@ export function DiscoveryCard({
 
       {/* Header (name / age / location + Rose super-like) — chrome, not a section. */}
       <div className="flex items-center justify-between gap-3 px-4 pt-4 pb-3 border-b border-border">
+        <div className="relative shrink-0 size-16">
+          <div className="size-full rounded-full [&>span]:shrink-0 overflow-hidden bg-surface flex items-center justify-center">
+            {portrait ? <ProfilePhoto key={portrait} src={portrait} transform={candidate.pictureTransforms?.[portrait]} alt="" eager />
+              : <User className="size-6" aria-hidden />}
+          </div>
+          <span className="absolute right-0 bottom-0 rounded-full bg-surface-card" aria-hidden>
+            {candidate.verified ? <BadgeCheck className="size-5 text-ig-blue" /> : <BadgeInfo className="size-5 text-text-secondary" />}
+          </span>
+        </div>
         <div className="min-w-0 flex-1">
-          <h2 className="text-xl font-semibold text-text truncate">{displayName}</h2>
-          <div className="text-xs text-text-secondary flex items-center gap-1.5 mt-0.5 min-w-0">
-            {age && age > 0 ? <span className="shrink-0">{age}</span> : null}
-            {location && (
-              <span className="flex items-center gap-1 min-w-0">
-                <MapPin className={`${ICON_SECTION.section.badgeIcon} shrink-0`} />{' '}
-                <span className="truncate">{location}</span>
-              </span>
-            )}
-            {candidate.verified && <CheckCircle2 className={`${ICON_SECTION.section.actionIcon} text-ig-blue shrink-0`} />}
+          <h2 className="text-lg font-semibold text-text truncate"><span>{displayName}</span>{age && age > 0 ? <span>, {age}</span> : null}</h2>
+          {location && <div className="truncate text-xs text-text-secondary">{location}</div>}
+          <div className={'text-xs font-medium mt-0.5 ' + (candidate.verified ? 'text-ig-blue' : 'text-text-secondary')}>
+            {candidate.verified ? 'Verified' : 'Not verified'}
           </div>
         </div>
-        {onRose && (
+        {(isPreview || onRose) && (
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              if (rosesRemaining !== 0) onRose();
+              if (!isPreview && rosesRemaining !== 0) onRose?.();
             }}
-            disabled={rosesRemaining === 0}
+            disabled={isPreview || rosesRemaining === 0}
+            data-spent={rosesRemaining === 0}
             aria-label={rosesRemaining == null ? 'Send a rose' : `Send a rose, ${rosesRemaining} left today`}
             title={rosesRemaining == null ? 'Send a rose' : `Send a rose · ${rosesRemaining} left today`}
             {...trackProps(UiElement.DISCOVER_ROSE_BUTTON)}
-            className="relative shrink-0 w-10 h-10 rounded-full flex items-center justify-center shadow hover:opacity-90 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ring-2 ring-rose-400/50 bg-gradient-to-br from-rose-100/80 via-amber-100/70 to-rose-200/80 dark:from-rose-950/60 dark:via-amber-900/40 dark:to-rose-900/60"
+            className="relative shrink-0 w-10 h-10 rounded-full flex items-center justify-center shadow hover:opacity-90 transition-all cursor-pointer disabled:cursor-default data-[spent=true]:opacity-50 ring-2 ring-rose-400/50 bg-gradient-to-br from-rose-100/80 via-amber-100/70 to-rose-200/80 dark:from-rose-950/60 dark:via-amber-900/40 dark:to-rose-900/60"
           >
             <RoseIcon spent={rosesRemaining === 0} size={40} />
             {rosesRemaining != null && rosesRemaining > 0 && (
@@ -657,26 +671,20 @@ export function DiscoveryCard({
           ))
         )}
 
-        {onPass ? (
+        {(isPreview || onPass) && (
           <div className="pt-2">
             <button
               type="button"
-              onClick={onPass}
+              disabled={isPreview}
+              onClick={isPreview ? undefined : onPass}
               {...trackProps(UiElement.DISCOVER_PASS_BUTTON)}
-              className="w-full py-3.5 border border-border rounded-full text-sm font-semibold text-text hover:bg-surface-hover transition-colors cursor-pointer"
+              className="w-full py-3.5 border border-border rounded-full text-sm font-semibold text-text hover:bg-surface-hover transition-colors cursor-pointer disabled:cursor-default"
             >
               Pass
             </button>
             <p className="pt-3 text-center text-[11px] text-text-muted">To like, comment on something above</p>
           </div>
-        ) : isPreview ? (
-          <div className="pt-3 border-t border-border flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-text-secondary">
-            <span className="flex items-center gap-1.5">
-              <Heart className="w-3.5 h-3.5 text-red-500" /> Ready for matching
-            </span>
-            <span className="text-ig-blue font-mono">OneHook Feed Preview</span>
-          </div>
-        ) : null}
+        )}
       </div>
       {lightbox}
     </article>

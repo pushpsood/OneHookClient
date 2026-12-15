@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
-import { Camera, Trash2, MessageCircle } from 'lucide-react';
+import { Camera, Trash2, MessageCircle, Pencil } from 'lucide-react';
 import type { UserProfile } from '../../types';
+import { IdentityApi } from '../../api/identity';
+import { passkeysFollowUsername } from '../../lib/remember-signed-in-account';
+import { errorStatus } from '../../lib/api-errors';
+import { normalizeUsername, usernameFormatError, updateUsernameFailure, checkFromResponse, checkFromError, usernameCheckMessage } from '../../lib/account-setup';
 import { ProfileApi } from '../../api/profile';
+import { avatarVerdict, pictureError, rejectedPicture, saveWithFaceCheck, withAvatar } from './profile-photos';
+import { usePictureConfirmation } from './usePictureConfirmation';
 import { useAppStore } from '../../store/app-store';
 import { useToast } from '../../components/common/Toast';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
@@ -19,7 +25,15 @@ import { ICON_SECTION } from '../../lib/icon-tokens';
  * off never touches it. Birth time and place are not asked for here: they belong to the matching
  * profile (ProfileView's matching editor).
  */
-export function ChatProfileCard({ user, onSaved }: { user: UserProfile; onSaved?: () => unknown }) {
+export function ChatProfileCard({ user, onSaved, onChoosePhoto, busy, onBusy }: {
+  user: UserProfile;
+  onSaved?: () => unknown;
+  onChoosePhoto?: () => void;
+  busy?: boolean;
+  onBusy?: (busy: boolean) => void;
+}) {
+  const { confirm, dialog } = usePictureConfirmation(user.id);
+  const verdict = avatarVerdict(user);
   const { setCurrentUser } = useAppStore();
   const { showToast } = useToast();
   const fieldStatus = user.fieldModerationStatus || {};
@@ -45,27 +59,33 @@ export function ChatProfileCard({ user, onSaved }: { user: UserProfile; onSaved?
 
   const uploadAvatar = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || busy || uploading) return;
     setUploading(true);
+    onBusy?.(true);
     try {
       const key = await ProfileApi.uploadMedia(file, 'CHAT');
-      await ProfileApi.upsertChat({ avatarKey: key });
-      setCurrentUser({
-        ...user,
-        avatarKey: key,
-        fieldModerationStatus: { ...fieldStatus, avatarKey: 'PENDING', [key]: 'PENDING' },
-      });
-      showToast('Photo uploaded — screening for safety…', 'success');
+      const saved = await saveWithFaceCheck(keep => {
+        if (useAppStore.getState().currentUser?.id !== user.id) throw new Error('Account changed');
+        return ProfileApi.upsertChat({ avatarKey: key, ...(keep && { keepUnverified: true }) });
+      }, confirm);
+      const latest = useAppStore.getState().currentUser;
+      if (!saved || latest?.id !== user.id) return;
+      setCurrentUser(withAvatar(latest, key));
+      showToast(user.matchingStatus ? 'Profile picture saved for review.' : 'Profile picture saved.', 'success');
       void onSaved?.();
     } catch (err) {
-      showToast((err as Error)?.message || 'Failed to upload photo.', 'error');
+      showToast(pictureError(err), 'error');
     } finally {
       setUploading(false);
+      onBusy?.(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
   const removeAvatar = async () => {
+    if (busy || uploading || user.matchingStatus) return;
+    setUploading(true);
+    onBusy?.(true);
     try {
       // An explicit "" clears the avatar (an omitted field would keep it).
       await ProfileApi.upsertChat({ avatarKey: '' });
@@ -73,6 +93,9 @@ export function ChatProfileCard({ user, onSaved }: { user: UserProfile; onSaved?
       showToast('Photo removed.', 'success');
     } catch {
       showToast('Could not remove photo.', 'error');
+    } finally {
+      setUploading(false);
+      onBusy?.(false);
     }
   };
 
@@ -83,6 +106,7 @@ export function ChatProfileCard({ user, onSaved }: { user: UserProfile; onSaved?
       return;
     }
     setSaving(true);
+    onBusy?.(true);
     try {
       await ProfileApi.upsertChat({
         displayName: name,
@@ -103,6 +127,7 @@ export function ChatProfileCard({ user, onSaved }: { user: UserProfile; onSaved?
       showToast((err as Error)?.message || 'Profile save failed — please try again.', 'error');
     } finally {
       setSaving(false);
+      onBusy?.(false);
     }
   };
 
@@ -126,6 +151,7 @@ export function ChatProfileCard({ user, onSaved }: { user: UserProfile; onSaved?
         </p>
       </div>
 
+      {dialog}
       <div className="flex items-center gap-5">
         <span className="relative w-20 h-20 rounded-full overflow-hidden border-2 border-border bg-surface shrink-0">
           {user.avatarKey ? (
@@ -145,34 +171,48 @@ export function ChatProfileCard({ user, onSaved }: { user: UserProfile; onSaved?
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            disabled={uploading}
+            disabled={busy || uploading || saving}
             {...trackProps(UiElement.PROFILE_EDIT_PHOTO_ADD, { context: Screen.PROFILE_EDIT })}
             className="py-1.5 px-4 bg-accent text-bg text-xs font-semibold rounded-lg hover:opacity-90 transition-opacity disabled:opacity-40 cursor-pointer"
           >
             {user.avatarKey ? 'Change photo' : 'Add photo'}
           </button>
-          {user.avatarKey && (
+          {onChoosePhoto && (
+            <button type="button" disabled={busy || uploading || saving} onClick={onChoosePhoto}
+              {...trackProps(UiElement.PROFILE_EDIT_PHOTO_SET_PRIMARY)}
+              className="py-2 px-3 border border-border rounded-lg text-xs font-semibold cursor-pointer">
+              Choose approved photo
+            </button>
+          )}
+          {user.avatarKey && !user.matchingStatus && (
             <button
               type="button"
               onClick={() => void removeAvatar()}
-              disabled={uploading}
+              disabled={busy || uploading || saving}
               {...trackProps(UiElement.PROFILE_EDIT_PHOTO_REMOVE, { context: Screen.PROFILE_EDIT })}
               className="py-1.5 px-3 border border-border text-xs font-semibold rounded-lg hover:bg-surface-hover transition-colors flex items-center gap-1.5 cursor-pointer"
             >
               <Trash2 className={ICON_SECTION.section.actionIcon} aria-hidden="true" /> Remove
             </button>
           )}
-          <ModerationBadge status={fieldStatus.avatarKey} showLabel className="text-[10px]" />
+          <ModerationBadge status={verdict} showLabel className="text-[10px]" />
+          {rejectedPicture(verdict) && (
+            <p className="w-full text-xs text-text-secondary">
+              Only you can see this picture. {onChoosePhoto ? 'Choose an approved photo below or upload a replacement.' : 'Upload another photo to replace it.'}
+            </p>
+          )}
         </div>
       </div>
 
+      <UsernameEditor key={user.id} userId={user.id} />
       <Field label="Display Name *" htmlFor="chat-display-name" badge={<ModerationBadge status={fieldStatus.displayName} showLabel />}>
         <input
           id="chat-display-name"
+          placeholder="Your first name"
           value={displayName}
           maxLength={100}
           onChange={(e) => setDisplayName(e.target.value)}
-          className="field-input"
+          className="field-input rounded-xl focus:placeholder-transparent"
         />
       </Field>
 
@@ -201,7 +241,7 @@ export function ChatProfileCard({ user, onSaved }: { user: UserProfile; onSaved?
       <button
         type="button"
         onClick={() => void save()}
-        disabled={saving}
+        disabled={busy || uploading || saving}
         {...trackProps(UiElement.PROFILE_EDIT_SAVE, { context: Screen.PROFILE_EDIT })}
         className="w-full py-3 bg-accent text-bg text-xs font-black uppercase tracking-[0.3em] hover:opacity-90 transition-opacity disabled:opacity-40 cursor-pointer"
       >
@@ -231,6 +271,102 @@ function Field({
         {badge}
       </div>
       {children}
+    </div>
+  );
+}
+
+function UsernameEditor({ userId }: { userId: string; key?: string }) {
+  const [current, setCurrent] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [input, setInput] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [checked, setChecked] = useState('');
+  const [justSaved, setJustSaved] = useState(false);
+  const next = normalizeUsername(input);
+  const available = checked !== '' && checked === next;
+  const formatError = usernameFormatError(next);
+
+  useEffect(() => {
+    let active = true;
+    if (!current) {
+      void IdentityApi.getUser(userId).then(user => {
+        if (!active || !user.username) return;
+        setCurrent(user.username);
+        setInput(value => value || user.username || '');
+      }).catch(() => { /* A member can still enter a new handle. */ });
+    }
+    return () => { active = false; };
+  }, [current, userId]);
+
+  const save = async () => {
+    if (busy || formatError || normalizeUsername(current) === next) return;
+    setBusy(true);
+    setError('');
+    if (!available) {
+      try {
+        const response = await IdentityApi.checkUsernameAvailability(next);
+        const state = checkFromResponse(response);
+        if (state.kind === 'available' && normalizeUsername(response.username) === next) setChecked(next);
+        else setError(state.kind === 'current' ? 'That’s already your username.' :
+          state.kind === 'available' ? 'Check this username again.' : usernameCheckMessage(state) || '');
+      } catch (err) {
+        setError(usernameCheckMessage(checkFromError(err)) || '');
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    try {
+      const result = await IdentityApi.updateUsername(next);
+      const saved = normalizeUsername(result.username || next);
+      void passkeysFollowUsername(saved);
+      setCurrent(saved);
+      setJustSaved(true);
+      setEditing(false);
+    } catch (err) {
+      setChecked('');
+      const failure = updateUsernameFailure(err);
+      setError(errorStatus(err) === 429 ? 'You can change your username once every 24 hours.' :
+        failure.kind === 'taken' ? 'That username is taken.' :
+        failure.kind === 'unchanged' ? 'That’s already your username.' : failure.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!editing) return (
+    <button type="button" className="inline-flex gap-2 items-center text-accent text-sm font-semibold"
+      {...trackProps(UiElement.PROFILE_EDIT_OPEN)} aria-label="Edit username"
+      onClick={() => { setError(''); setChecked(''); setInput(current); setEditing(true); }}>
+      <span className="text-text-secondary">Username</span>
+      <span>{current ? '@' + current : 'Choose a username'}</span>
+      {justSaved && <span role="status" className="text-emerald-700">Saved</span>}
+      <Pencil className="size-4" aria-hidden />
+    </button>
+  );
+  return (
+    <div className="space-y-2">
+      <label htmlFor="profile-username" className="text-sm font-medium">Username</label>
+      <input id="profile-username" autoComplete="username" autoCapitalize="none" spellCheck={false}
+        value={input} className="field-input rounded-xl" placeholder="your.username" disabled={busy}
+        onChange={e => { setChecked(''); setInput(e.target.value); setError(''); }} />
+      <p className="text-xs text-text-secondary" aria-live="polite">
+        {error || (input && formatError) || (available ? 'Available' : '')}
+      </p>
+      <p className="text-xs text-text-secondary">
+        Saves immediately. Your old username and QR code will stop working for hook requests.
+        You can change your username once every 24 hours.
+      </p>
+      <div className="flex gap-4 text-sm">
+        <button type="button" disabled={busy || Boolean(formatError) || normalizeUsername(current) === next} onClick={() => void save()}
+          className={`font-semibold disabled:opacity-50 ${available ? 'text-emerald-700' : 'text-accent'}`}
+          {...(available ? trackProps(UiElement.PROFILE_EDIT_SAVE, { action: 'submit' }) : trackProps(UiElement.PROFILE_EDIT_CHOICE_SELECT))}>
+          {busy ? (available ? 'Saving…' : 'Checking…') : available ? 'Save username' : 'Check availability'}
+        </button>
+        <button type="button" disabled={busy} onClick={() => setEditing(false)}
+          {...trackProps(UiElement.PROFILE_EDIT_OPEN, { action: 'dismiss' })}>Cancel</button>
+      </div>
     </div>
   );
 }

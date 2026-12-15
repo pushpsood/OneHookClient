@@ -1,4 +1,5 @@
 import React, {
+  useCallback,
   useEffect,
   useState,
   useRef,
@@ -12,6 +13,7 @@ import {
   Plus,
   Trash2,
   Image as ImageIcon,
+  GripVertical,
   Volume2,
   Play,
   Pause,
@@ -20,6 +22,8 @@ import {
   GraduationCap,
   MapPin,
   Sparkles,
+  AudioLines,
+  MessageSquareText,
   Check,
   Eye,
   Heart,
@@ -27,7 +31,10 @@ import {
 } from 'lucide-react';
 import { SubscriptionTier, type UserProfile } from '../../types';
 import { ProfileApi } from '../../api/profile';
+import { CitySearch } from '../../components/profile/CitySearch';
 import { ChatProfileCard } from './ChatProfileCard';
+import { type GalleryEdit, avatarVerdict, canDeletePhoto, canUsePhoto, finishPhotoChange, gallery, needsAnotherPhoto, pictureError, promotePhoto, rejectedPicture, rejectedSlot, uploadGalleryPhoto } from './profile-photos';
+import { usePictureConfirmation } from './usePictureConfirmation';
 import { ICON_SECTION } from '../../lib/icon-tokens';
 import {
   BirthTimePlaceFields,
@@ -41,8 +48,7 @@ import { MATCHING_COPY, draftNotice, gapCopy, useMatchingMode } from '../setting
 import { useAppStore } from '../../store/app-store';
 import { useToast } from '../../components/common/Toast';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
-import { MediaImage } from '../../components/common/MediaImage';
-import { pictureTransformStyle } from '../../utils/photo-transform';
+import { ProfilePhoto } from '../../components/common/ProfileMedia';
 import { useMediaSrc } from '../../utils/media-url';
 import { ModerationBadge } from '../../components/ui/ModerationBadge';
 import { AudioRecorder } from '../../components/profile/AudioRecorder';
@@ -74,6 +80,14 @@ const WANTS_KIDS_OPTIONS = [
   { value: 'YES', label: 'Want children' },
   { value: 'NO', label: 'Don’t want children' },
   { value: 'NOT_SURE', label: 'Not sure' },
+];
+
+const FAMILY_PLANS_OPTIONS = [
+  { value: 'STARTING_SOON', label: 'Starting a family soon' },
+  { value: 'IN_FUTURE', label: 'Want kids in the future' },
+  { value: 'NOT_INTERESTED', label: 'Not interested in kids' },
+  { value: 'ALREADY_HAVE', label: 'Already have kids' },
+  { value: 'OPEN', label: 'Open to family plans' },
 ];
 
 const SMOKING_OPTIONS = [
@@ -155,6 +169,26 @@ const INTEREST_ENUM_MAP: Record<string, string> = {
   'Dogs': 'ANIMALS',
   'Cats': 'ANIMALS',
 };
+
+// A blank field is a choice the member has not made. Keep it out of both the
+// Discovery preview and unrelated profile writes, including after an account switch.
+function optionalFields(user: UserProfile) {
+  return {
+    relationshipType: user.relationshipType ?? '',
+    wantsKids: user.wantsKids ?? '',
+    familyPlans: user.familyPlans ?? '',
+    smoking: user.smokingStatus ?? '',
+    drinking: user.drinkingStatus ?? '',
+    religion: user.religion ?? '',
+    starSign: user.starSign ?? '',
+  };
+}
+
+function interestLabels(user: UserProfile) {
+  return (user.interests ?? []).map((value) =>
+    Object.keys(INTEREST_ENUM_MAP).find((key) => INTEREST_ENUM_MAP[key] === value) ?? value
+  );
+}
 
 const INTEREST_PRESETS = [
   'Travel', 'Fitness', 'Art & Design', 'Coffee', 'Music', 'Tech',
@@ -240,32 +274,34 @@ export function ProfileView({
   // No trackContext: the owner's own full-screen opens are not counted.
   const photoStats = useMyPhotoStats(user.pictures);
 
-  // Keep the local photo grid in sync with the authoritative store
-  useEffect(() => {
-    const next =
-      user.pictures && user.pictures.length > 0 ? user.pictures : user.photos || [];
-    setPhotos(next);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user.pictures]);
-
+  const photosSection = useRef<HTMLElement>(null);
+  const [changingPicture, setChangingPicture] = useState<string | null>(null);
+  const [chatBusy, setChatBusy] = useState(false);
+  const { confirm, dialog, extraPhoto } = usePictureConfirmation(user.id, changingPicture,
+    user.pictureTransforms?.[changingPicture ?? ''], needsAnotherPhoto(user));
+  const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
+  const replaceRejected = rejectedSlot(user) >= 0;
+  const [unfinished, setUnfinished] = useState<{ owner: string; avatar: string; edit: GalleryEdit } | null>(null);
+  const retry = unfinished?.owner === user.id && unfinished.avatar === user.avatarKey ? unfinished : null;
+  const [resolvingBirthplace, setResolvingBirthplace] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [uploadingAudio, setUploadingAudio] = useState(false);
   const [showAudioRecorder, setShowAudioRecorder] = useState(false);
   const [showFullPreview, setShowFullPreview] = useState(false);
+  const closePreview = useCallback(() => setShowFullPreview(false), []);
   const [isHoveringAvatar, setIsHoveringAvatar] = useState(false);
   const hoverTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const [photos, setPhotos] = useState<string[]>(
-    user.pictures && user.pictures.length > 0
-      ? user.pictures
-      : user.photos && user.photos.length > 0
-      ? user.photos
-      : []
-  );
+  // The server mirrors the chat avatar at index zero. All photo actions persist immediately.
+  const photos = gallery(user);
+  const photoBusy = Boolean(changingPicture || uploadingPhoto || savingProfile || chatBusy || uploadingAudio);
+  const hasApproved = photos.some(photo => canUsePhoto(user, photo));
   const ownStillPhotos = photos.filter((p) => !/\.(mp4|mov|webm|m4v)$/i.test(p));
   const { open: openOwnPhotoAt, lightbox: ownPhotoLightbox } = usePhotoLightbox({
     photos: ownStillPhotos,
+    profileMedia: { transforms: user.pictureTransforms, videos: new Set() },
+    ownerStats: photoStats,
     ownerName: user.displayName || user.name || 'Your profile',
   });
   const openOwnPhoto = (gridIndex: number) => {
@@ -293,6 +329,7 @@ export function ProfileView({
   // Compute effective overall profile moderation status so the main badge depicts when
   // voice note (or other items) are under review or pending moderation.
   const effectiveModerationStatus = (() => {
+    if (rejectedPicture(avatarVerdict(user)) || photos.some(key => rejectedPicture(fieldStatus[key]))) return 'REJECTED';
     if (isAudioPending) {
       return user.moderationStatus && user.moderationStatus.includes('PENDING')
         ? user.moderationStatus
@@ -310,6 +347,9 @@ export function ProfileView({
     return user.moderationStatus;
   })();
   const [audioPreviewUrl, setAudioPreviewUrl] = useState<string>('');
+  useEffect(() => () => {
+    if (audioPreviewUrl) URL.revokeObjectURL(audioPreviewUrl);
+  }, [audioPreviewUrl]);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [playbackProgress, setPlaybackProgress] = useState(0);
   const [audioDuration, setAudioDuration] = useState(0);
@@ -319,15 +359,19 @@ export function ProfileView({
   const initialUserLoadedRef = useRef(false);
   const lastUserIdRef = useRef(user.id);
 
-  const [promptsList, setPromptsList] = useState<Array<{ promptId: string; answer: string }>>(
-    (user.prompts as any) || []
-  );
-  const [newPromptId, setNewPromptId] = useState(PROMPT_PRESETS[0]);
+  const [promptsList, setPromptsList] = useState(user.prompts ?? []);
+  const [selectedPrompt, setSelectedPrompt] = useState<string>();
   const [newPromptAnswer, setNewPromptAnswer] = useState('');
+  const availablePrompts = PROMPT_PRESETS.filter((preset) => !promptsList.some((p) => p.promptId === preset));
+  const newPromptId = selectedPrompt && availablePrompts.includes(selectedPrompt) ? selectedPrompt : availablePrompts[0];
+  const canAddPrompt = Boolean(newPromptId && promptsList.length < PROMPT_PRESETS.length);
+  const promptsToSave = canAddPrompt && newPromptAnswer.trim()
+    ? [...promptsList, { promptId: newPromptId, answer: newPromptAnswer.trim() }]
+    : promptsList;
 
-  const [gender, setGender] = useState(user.gender || 'MALE');
+  const [gender, setGender] = useState(user.gender ?? '');
   const [interestedInGenders, setInterestedInGenders] = useState<string[]>(
-    user.interestedIn && user.interestedIn.length > 0 ? user.interestedIn : ['FEMALE']
+    user.interestedIn ?? []
   );
 
   const [basic, setBasic] = useState({
@@ -342,29 +386,9 @@ export function ProfileView({
   // Age comes from the chat profile's birth date (edited in ChatProfileCard).
   const displayAge = user.age;
 
-  const [optional, setOptional] = useState({
-    relationshipType: user.relationshipType || 'MONOGAMOUS',
-    wantsKids: user.wantsKids || 'OPEN',
-    smoking: user.smokingStatus || 'NEVER',
-    drinking: user.drinkingStatus || 'SOCIALLY',
-    religion: user.religion || 'SPIRITUAL',
-    starSign: user.starSign || 'LEO',
-  });
-
-  const [selectedInterests, setSelectedInterests] = useState<string[]>(
-    user.interests && user.interests.length > 0
-      ? user.interests.map((i) => {
-          for (const [k, v] of Object.entries(INTEREST_ENUM_MAP)) {
-            if (v === i) return k;
-          }
-          return i;
-        })
-      : ['Travel', 'Fitness', 'Coffee']
-  );
-
-  const [selectedLanguages, setSelectedLanguages] = useState<string[]>(
-    user.languages && user.languages.length > 0 ? user.languages : ['ENGLISH']
-  );
+  const [optional, setOptional] = useState(() => optionalFields(user));
+  const [selectedInterests, setSelectedInterests] = useState(() => interestLabels(user));
+  const [selectedLanguages, setSelectedLanguages] = useState<string[]>(user.languages ?? []);
 
   // Optional birth time and place: matching-profile only (owner only, erased with it).
   const [birthTimePlace, setBirthTimePlace] = useState<BirthTimePlace>(
@@ -377,18 +401,13 @@ export function ProfileView({
       initialUserLoadedRef.current = true;
       lastUserIdRef.current = user.id;
 
-      setPhotos(
-        user.pictures && user.pictures.length > 0
-          ? user.pictures
-          : user.photos && user.photos.length > 0
-          ? user.photos
-          : []
-      );
       setAudioPromptKey(user.audioPrompt || '');
-      setPromptsList((user.prompts as any) || []);
-      setGender(user.gender || 'MALE');
+      setPromptsList(user.prompts ?? []);
+      setNewPromptAnswer('');
+      setSelectedPrompt(undefined);
+      setGender(user.gender ?? '');
       setInterestedInGenders(
-        user.interestedIn && user.interestedIn.length > 0 ? user.interestedIn : ['FEMALE']
+        user.interestedIn ?? []
       );
 
       setBasic({
@@ -400,30 +419,9 @@ export function ProfileView({
         height: user.height ? String(user.height) : '',
       });
 
-      setOptional({
-        relationshipType: user.relationshipType || 'MONOGAMOUS',
-        wantsKids: user.wantsKids || 'OPEN',
-        smoking: user.smokingStatus || 'NEVER',
-        drinking: user.drinkingStatus || 'SOCIALLY',
-        religion: user.religion || 'SPIRITUAL',
-        starSign: user.starSign || 'LEO',
-      });
-
-      if (user.interests && user.interests.length > 0) {
-        setSelectedInterests(
-          user.interests.map((i) => {
-            for (const [k, v] of Object.entries(INTEREST_ENUM_MAP)) {
-              if (v === i) return k;
-            }
-            return i;
-          })
-        );
-      }
-
-      if (user.languages && user.languages.length > 0) {
-        setSelectedLanguages(user.languages);
-      }
-
+      setOptional(optionalFields(user));
+      setSelectedInterests(interestLabels(user));
+      setSelectedLanguages(user.languages ?? []);
       setBirthTimePlace(fromApiBirthTimePlace(user.birthTimePlace));
     }
   }, [user]);
@@ -447,16 +445,10 @@ export function ProfileView({
   };
 
   const addPrompt = () => {
-    if (!newPromptAnswer.trim()) {
-      showToast('Please enter an answer for your prompt.', 'error');
-      return;
-    }
-    setPromptsList((prev) => [
-      ...prev.filter((p) => p.promptId !== newPromptId),
-      { promptId: newPromptId, answer: newPromptAnswer.trim() },
-    ]);
+    if (!canAddPrompt || !newPromptAnswer.trim()) return;
+    setPromptsList(promptsToSave);
+    setSelectedPrompt(undefined);
     setNewPromptAnswer('');
-    showToast('Prompt added!', 'success');
   };
 
   const removePrompt = (promptId: string) => {
@@ -475,7 +467,8 @@ export function ProfileView({
   const saveMatching = async (patch: Parameters<typeof ProfileApi.upsertMatching>[0]) => {
     try {
       const res = await ProfileApi.upsertMatching(patch);
-      const latest = useAppStore.getState().currentUser ?? user;
+      const latest = useAppStore.getState().currentUser;
+      if (latest?.id !== user.id) return res;
       setCurrentUser({
         ...latest,
         matchingStatus: res.status,
@@ -503,32 +496,16 @@ export function ProfileView({
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-
+    if (!file || photoBusy || retry || (!replaceRejected && photos.length >= 6)) return;
     setUploadingPhoto(true);
     try {
-      const key = await ProfileApi.uploadMedia(file, 'MATCHING');
-
-      const updatedPhotos = [...photos, key];
-      setPhotos(updatedPhotos);
-      await saveMatching({ pictures: updatedPhotos });
-      if (user) {
-        // New media triggers asynchronous moderation server-side. Reflect that honestly rather than
-        // showing an approved (or stale) badge: mark the new key PENDING and escalate the overall
-        // status. The real per-field verdict replaces this on the next profile fetch.
-        const nextFieldStatus = { ...(user.fieldModerationStatus || {}), [key]: 'PENDING' };
-        setCurrentUser({
-          ...user,
-          pictures: updatedPhotos,
-          photos: updatedPhotos,
-          fieldModerationStatus: nextFieldStatus,
-          moderationStatus: 'PENDING_MEDIA',
-        });
-      }
+      const updated = await uploadGalleryPhoto(user, file, confirm, checkOwner);
+      if (!updated) return;
+      setCurrentUser(updated);
+      void onSaved?.();
       showToast('Photo uploaded — screening for safety…', 'success');
-    } catch (err: any) {
-      console.error('Photo upload error:', err);
-      showToast(err?.message || 'Failed to upload photo.', 'error');
+    } catch (err) {
+      showToast(errorMessage(err, 'Failed to upload photo.'), 'error');
     } finally {
       setUploadingPhoto(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -536,40 +513,50 @@ export function ProfileView({
   };
 
   const handleRemovePhoto = async (index: number) => {
-    const updatedPhotos = photos.filter((_, i) => i !== index);
-    setPhotos(updatedPhotos);
+    const removed = photos[index];
+    if (!removed || photoBusy || retry || !canDeletePhoto(user, removed)) return;
+    const pictures = photos.filter(key => key !== removed);
+    setChangingPicture(removed);
     try {
-      await saveMatching({ pictures: updatedPhotos });
-      if (user) {
-        setCurrentUser({ ...useAppStore.getState().currentUser ?? user, pictures: updatedPhotos, photos: updatedPhotos });
-      }
+      const pictureTransforms = { ...user.pictureTransforms };
+      delete pictureTransforms[removed];
+      await saveMatching({ pictures, pictureTransforms });
+      const latest = useAppStore.getState().currentUser;
+      if (latest?.id !== user.id) return;
+      const fieldModerationStatus = { ...latest.fieldModerationStatus };
+      delete fieldModerationStatus[removed];
+      setCurrentUser({ ...latest, pictures, photos: pictures, pictureTransforms, fieldModerationStatus });
+      void onSaved?.();
       showToast('Photo removed.', 'success');
     } catch {
       showToast('Could not remove photo.', 'error');
+    } finally {
+      setChangingPicture(null);
     }
   };
 
   const handleAudioBlobUpload = async (file: Blob) => {
     setUploadingAudio(true);
     try {
-      const localUrl = URL.createObjectURL(file);
-      setAudioPreviewUrl(localUrl);
-
       const key = await ProfileApi.uploadMedia(file, 'MATCHING');
 
-      setAudioPromptKey(key);
       await saveMatching({ audioPrompt: key });
-      if (user) {
+      setAudioPromptKey(key);
+      setAudioPreviewUrl(URL.createObjectURL(file));
+      setPlaybackProgress(0);
+      setAudioDuration(0);
+      const latest = useAppStore.getState().currentUser;
+      if (latest?.id === user.id) {
         // New media triggers asynchronous moderation server-side. Reflect that honestly rather than
         // showing an approved (or stale) badge: mark the new key PENDING and escalate the overall
         // status. The real per-field verdict replaces this on the next profile fetch.
         const nextFieldStatus = {
-          ...(user.fieldModerationStatus || {}),
+          ...(latest.fieldModerationStatus || {}),
           [key]: 'PENDING',
           audioPrompt: 'PENDING',
         };
         setCurrentUser({
-          ...user,
+          ...latest,
           audioPrompt: key,
           fieldModerationStatus: nextFieldStatus,
           moderationStatus: 'PENDING_MEDIA',
@@ -587,20 +574,25 @@ export function ProfileView({
 
   const handleRemoveAudio = async () => {
     const oldKey = audioPromptKey || user.audioPrompt;
-    setAudioPromptKey('');
-    setAudioPreviewUrl('');
+    setUploadingAudio(true);
+    setIsPlayingAudio(false);
     try {
       // Send an explicit empty string (NOT undefined). The profile update is a null-coalescing
       // merge server-side: an omitted/undefined field means "keep existing", so `undefined` here
       // would silently NOT delete the voice note. A blank string is the backend's "clear" signal —
       // it drops the audioPrompt attribute and deletes the S3 object as an orphan.
       await saveMatching({ audioPrompt: '' });
-      if (user) {
-        const nextFieldStatus = { ...(user.fieldModerationStatus || {}) };
+      setAudioPromptKey('');
+      setAudioPreviewUrl('');
+      setPlaybackProgress(0);
+      setAudioDuration(0);
+      const latest = useAppStore.getState().currentUser;
+      if (latest?.id === user.id) {
+        const nextFieldStatus = { ...(latest.fieldModerationStatus || {}) };
         delete nextFieldStatus.audioPrompt;
         if (oldKey) delete nextFieldStatus[oldKey];
         setCurrentUser({
-          ...user,
+          ...latest,
           audioPrompt: undefined,
           fieldModerationStatus: nextFieldStatus,
         });
@@ -608,6 +600,8 @@ export function ProfileView({
       showToast('Voice note removed.', 'success');
     } catch {
       showToast('Could not remove voice note.', 'error');
+    } finally {
+      setUploadingAudio(false);
     }
   };
 
@@ -642,25 +636,92 @@ export function ProfileView({
     }
   };
 
-  const setPrimaryPhoto = (index: number) => {
-    if (index === 0 || index >= photos.length) return;
-    const updatedPhotos = [...photos];
-    const [selected] = updatedPhotos.splice(index, 1);
-    updatedPhotos.unshift(selected);
-    setPhotos(updatedPhotos);
-    saveMatching({ pictures: updatedPhotos }).catch(() => {});
-    if (user) {
-      setCurrentUser({ ...user, pictures: updatedPhotos, photos: updatedPhotos });
+  const checkOwner = () => {
+    const state = useAppStore.getState();
+    if (state.currentUser?.id !== user.id || state.userState?.matching.status === 'ERASING') {
+      throw new Error('Profile changed');
     }
   };
 
-  const handleSaveMatchingDetails = async () => {
-    setSavingProfile(true);
+  const setPrimaryPhoto = async (key: string) => {
+    if (photoBusy || retry || erasing) return;
+    setChangingPicture(key);
+    try {
+      const result = await promotePhoto(user, key, confirm, checkOwner, extraPhoto);
+      if (!result) return;
+      checkOwner();
+      if (result.user.id !== user.id) return;
+      setCurrentUser(result.user);
+      if (result.unfinished) {
+        setUnfinished({ owner: user.id, avatar: result.user.avatarKey!, edit: result.unfinished });
+        return;
+      }
+      showToast('Profile picture changed. Check its review status here.', 'success');
+      void onSaved?.();
+    } catch (err) {
+      showToast(pictureError(err), 'error');
+      void onSaved?.();
+    } finally {
+      setChangingPicture(null);
+    }
+  };
 
-    const finalInterests = selectedInterests.map(
-      (i) => INTEREST_ENUM_MAP[i] || i.toUpperCase().replace(/[\s&-]+/g, '_')
-    );
-    const finalLanguages = selectedLanguages.map((l) => l.toUpperCase().replace(/[\s&-]+/g, '_'));
+  const reorderPhotos = async (from: number, to: number) => {
+    setDrag(null);
+    if (photoBusy || retry || erasing || !photos[from] || !photos[to] || from === to) return;
+    if (user.avatarKey && (from === 0 || to === 0)) {
+      const candidate = photos[Math.max(from, to)];
+      if (canUsePhoto(user, candidate)) await setPrimaryPhoto(candidate);
+      else showToast('Only an approved photo can become your main photo.', 'error');
+      return;
+    }
+    const pictures = [...photos];
+    pictures.splice(to, 0, pictures.splice(from, 1)[0]);
+    setChangingPicture(photos[from]);
+    try {
+      checkOwner();
+      await saveMatching({ pictures });
+      checkOwner();
+      const latest = useAppStore.getState().currentUser!;
+      setCurrentUser({ ...latest, pictures, photos: pictures });
+      void onSaved?.();
+    } catch {
+      showToast('Could not reorder photos. Please try again.', 'error');
+    } finally {
+      setChangingPicture(null);
+    }
+  };
+
+  const dropTarget = (x: number, y: number) => {
+    const tile = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-photo-slot]');
+    return tile && photosSection.current?.contains(tile) ? Number(tile.dataset.photoSlot) : -1;
+  };
+
+  const finishGallery = async () => {
+    if (!retry || photoBusy) return;
+    setChangingPicture(retry.avatar);
+    try {
+      checkOwner();
+      const updated = await finishPhotoChange(user, retry.edit, checkOwner);
+      checkOwner();
+      setCurrentUser(updated);
+      setUnfinished(null);
+      void onSaved?.();
+    } catch {
+      showToast('Could not finish updating the gallery. Please try again.', 'error');
+    } finally {
+      setChangingPicture(null);
+    }
+  };
+
+  const finalInterests = selectedInterests.map(
+    (i) => INTEREST_ENUM_MAP[i] || i.toUpperCase().replace(/[\s&-]+/g, '_')
+  );
+  const finalLanguages = selectedLanguages.map((l) => l.toUpperCase().replace(/[\s&-]+/g, '_'));
+
+  const handleSaveMatchingDetails = async () => {
+    if (savingProfile || resolvingBirthplace || showAudioRecorder) return;
+    setSavingProfile(true);
 
     const trimmedBio = basic.bio.trim();
     const trimmedWork = basic.work.trim();
@@ -675,21 +736,22 @@ export function ProfileView({
     const profilePayload: Parameters<typeof ProfileApi.upsertMatching>[0] = {
       // Display name and birth date belong to the chat profile (ChatProfileCard), not here.
       bio: trimmedBio,
-      gender: gender || 'MALE',
-      interestedIn: interestedInGenders.length > 0 ? interestedInGenders : ['FEMALE'],
-      pictures: photos,
+      gender: gender || undefined,
+      interestedIn: interestedInGenders.length > 0 ? interestedInGenders : undefined,
+      // Photos are saved separately. A details edit must not replay a stale gallery.
       // Send the actual key, or an explicit blank string to CLEAR it. `|| undefined` would omit the
       // field and the null-coalescing merge would keep a previously-removed voice note (see
       // handleRemoveAudio) — a blank string is the backend's "delete this" signal.
       audioPrompt: audioPromptKey,
-      prompts: promptsList.length > 0 ? promptsList : undefined,
+      ...(promptsToSave.length || user.prompts?.length ? { prompts: promptsToSave } : {}),
       work: trimmedWork || undefined,
       education: trimmedEducation || undefined,
-      hometown: trimmedHometown || undefined,
-      currentLocation: trimmedLocation || undefined,
+      ...(trimmedHometown !== (user.hometown ?? '').trim() ? { hometown: trimmedHometown } : {}),
+      ...(trimmedLocation !== (user.currentLocation ?? '').trim() ? { currentLocation: trimmedLocation } : {}),
       height: numberOrUndefined(basic.height),
       relationshipType: optional.relationshipType || undefined,
       wantsKids: optional.wantsKids || undefined,
+      familyPlans: optional.familyPlans || undefined,
       smokingStatus: optional.smoking || undefined,
       drinkingStatus: optional.drinking || undefined,
       religion: optional.religion || undefined,
@@ -705,7 +767,8 @@ export function ProfileView({
 
     const checkFieldChanged = (key: string, newVal: string, oldVal?: string) => {
       if (newVal !== (oldVal || '').trim()) {
-        nextFieldStatus[key] = 'PENDING';
+        if (newVal) nextFieldStatus[key] = 'PENDING';
+        else delete nextFieldStatus[key];
         anyTextChanged = true;
       }
     };
@@ -717,9 +780,9 @@ export function ProfileView({
     checkFieldChanged('currentLocation', trimmedLocation, user?.currentLocation);
 
     const oldPromptsJson = JSON.stringify(user?.prompts || []);
-    const newPromptsJson = JSON.stringify(promptsList || []);
+    const newPromptsJson = JSON.stringify(promptsToSave);
     if (oldPromptsJson !== newPromptsJson) {
-      promptsList.forEach((p, idx) => {
+      promptsToSave.forEach((p, idx) => {
         nextFieldStatus['prompt:' + p.promptId] = 'PENDING';
         nextFieldStatus['prompt:' + idx] = 'PENDING';
       });
@@ -735,19 +798,17 @@ export function ProfileView({
       }
     }
 
-    // --- Optimistic UI update: update the store and show success IMMEDIATELY ---
-    // The user sees "Under Review" badges and the success toast right away, without
-    // waiting for the network round-trip to complete.
-    if (user) {
+    try {
+      await saveMatching(profilePayload);
+      const latest = useAppStore.getState().currentUser;
+      if (latest?.id !== user.id) return;
       setCurrentUser({
-        ...user,
+        ...latest,
         bio: trimmedBio,
         gender,
         interestedIn: interestedInGenders,
-        pictures: photos,
-        photos,
         audioPrompt: audioPromptKey,
-        prompts: promptsList,
+        prompts: promptsToSave,
         work: trimmedWork || undefined,
         education: trimmedEducation || undefined,
         hometown: trimmedHometown || undefined,
@@ -755,6 +816,7 @@ export function ProfileView({
         height: numberOrUndefined(basic.height),
         relationshipType: optional.relationshipType,
         wantsKids: optional.wantsKids,
+        familyPlans: optional.familyPlans || undefined,
         smokingStatus: optional.smoking,
         drinkingStatus: optional.drinking,
         religion: optional.religion,
@@ -780,46 +842,56 @@ export function ProfileView({
             : 'PENDING_REVIEW'
           : user.moderationStatus,
       });
+      setPromptsList(promptsToSave);
+      setSelectedPrompt(undefined);
+      setNewPromptAnswer('');
+      showToast('Profile updated successfully!', 'success');
+      void onSaved?.();
+    } catch (err) {
+      if (errorCode(err) === 'MATCHING_ERASING') return;
+      const message = errorMessage(err, '');
+      showToast(message.startsWith('birthTimePlace.') ? message : 'Profile save failed — please try again.', 'error');
+    } finally {
+      setSavingProfile(false);
     }
-
-    showToast('Profile updated successfully!', 'success');
-    setSavingProfile(false);
-
-    // --- Fire matching profile save in the background (non-blocking) ---
-    saveMatching(profilePayload)
-      .then(() => void onSaved?.())
-      .catch((err) => {
-        console.error('Profile save failed:', err);
-        if (errorCode(err) === 'MATCHING_ERASING') return;
-        // A birth time/place the server rejects says which part (400, "birthTimePlace.…").
-        const message = errorMessage(err, '');
-        showToast(
-          message.startsWith('birthTimePlace.') ? message : 'Profile save failed — please try again.',
-          'error'
-        );
-      });
   };
 
   const primaryPhoto = photos[0];
 
+  const previewPhotos = photos.filter((key) => !rejectedPicture(
+    key === user.avatarKey ? avatarVerdict(user) : fieldStatus[key]
+  ));
   const previewProfileData: DiscoveryProfileData = {
     id: user.id,
     name: user.displayName || user.name || 'Anonymous',
     displayName: user.displayName || user.name || 'Anonymous',
-    age: displayAge || 25,
-    bio: basic.bio || user.bio || '',
-    work: basic.work || user.work || '',
-    education: basic.education || user.education || '',
-    hometown: basic.hometown || user.hometown || '',
-    currentLocation: basic.currentLocation || user.currentLocation || '',
-    location: basic.currentLocation || basic.hometown || 'Nearby',
+    age: displayAge,
+    bio: basic.bio.trim(),
+    work: basic.work.trim(),
+    education: basic.education.trim(),
+    height: numberOrUndefined(basic.height),
+    hometown: basic.hometown,
+    currentLocation: basic.currentLocation,
     verified: Boolean(user.verified),
-    photos: photos.length > 0 ? photos : user.photos || [],
-    pictures: photos.length > 0 ? photos : user.pictures || [],
-    audioPrompt: audioPromptKey || user.audioPrompt,
-    prompts: promptsList,
-    interests: selectedInterests,
-    languages: selectedLanguages,
+    photos: previewPhotos,
+    pictures: previewPhotos,
+    videos: user.videos,
+    educationLevel: user.educationLevel,
+    politicalView: user.politicalView,
+    drugsStatus: user.drugsStatus,
+    familyPlans: optional.familyPlans,
+    interestedIn: interestedInGenders,
+    pictureTransforms: user.pictureTransforms,
+    audioPrompt: audioPromptKey || undefined,
+    prompts: promptsToSave,
+    gender,
+    interests: finalInterests,
+    languages: finalLanguages,
+    causes: user.causes,
+    communities: user.communities,
+    qualities: user.qualities,
+    exercise: user.exercise,
+    cannabisStatus: user.cannabisStatus,
     relationshipType: optional.relationshipType,
     wantsKids: optional.wantsKids,
     smokingStatus: optional.smoking,
@@ -835,7 +907,12 @@ export function ProfileView({
       className="max-w-4xl mx-auto space-y-6 pb-20"
     >
       <div className="bg-surface-card text-text rounded-2xl">
-        <ChatProfileCard user={user} onSaved={onSaved} />
+        {dialog}
+        <ChatProfileCard user={user} onSaved={onSaved} busy={photoBusy || Boolean(retry)} onBusy={setChatBusy}
+          onChoosePhoto={showEditor && hasApproved ? () => {
+            photosSection.current?.scrollIntoView?.({ block: 'start' });
+            photosSection.current?.querySelector<HTMLButtonElement>('[data-primary-photo]')?.focus({ preventScroll: true });
+          } : undefined} />
       </div>
 
       {(discoveryEligible || hasMatchingProfile) && (
@@ -897,12 +974,10 @@ export function ProfileView({
                 title="Preview how your profile appears"
               >
                 {primaryPhoto ? (
-                  <MediaImage
-                    src={primaryPhoto}
-                    style={pictureTransformStyle(user.pictureTransforms?.[primaryPhoto])}
-                    alt={user.displayName}
-                    className="w-full h-full object-cover"
-                  />
+                  <span className="flex items-center w-full h-full">
+                    <ProfilePhoto src={primaryPhoto} transform={user.pictureTransforms?.[primaryPhoto]}
+                      alt={user.displayName ?? 'Main photo'} />
+                  </span>
                 ) : (
                   <div className="w-full h-full flex items-center justify-center text-text-muted">
                     <ImageIcon className="w-8 h-8" />
@@ -977,196 +1052,153 @@ export function ProfileView({
         </section>
 
         {/* Photos Card */}
-        <section className="bg-surface-card border border-border rounded-2xl p-4 sm:p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <section ref={photosSection} className="scroll-mt-4 bg-surface-card border border-border rounded-2xl p-4 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
               <h3 className="text-sm font-bold text-text flex items-center gap-2">
                 <ImageIcon className={`${ICON_SECTION.section.headingIcon} text-accent`} aria-hidden="true" />
                 Photos ({photos.length}/6)
               </h3>
-              <p className="text-xs text-text-secondary mt-0.5">Choose clear photos that represent you best.</p>
             </div>
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              disabled={uploadingPhoto || photos.length >= 6}
+              disabled={photoBusy || Boolean(retry) || (!replaceRejected && photos.length >= 6)}
               {...trackProps(UiElement.PROFILE_EDIT_PHOTO_ADD)}
               className="py-2 px-3.5 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity flex items-center gap-1.5 disabled:opacity-40 cursor-pointer shrink-0 whitespace-nowrap"
             >
-              {uploadingPhoto ? <LoadingSpinner /> : <Plus className={ICON_SECTION.section.actionIcon} />} Add photo
+              {uploadingPhoto ? <LoadingSpinner /> : <Plus className={ICON_SECTION.section.actionIcon} />} {replaceRejected ? 'Replace rejected' : 'Add photo'}
             </button>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          {retry && (
+            <div role="alert" className="text-sm">
+              Main photo saved. Retry to finish saving the gallery.
+              <button type="button" onClick={() => void finishGallery()} disabled={photoBusy}
+                {...trackProps(UiElement.PROFILE_EDIT_PHOTO_SET_PRIMARY)}
+                className="ml-2 font-semibold underline cursor-pointer">Retry</button>
+            </div>
+          )}
+          <div className="grid grid-cols-2 min-[420px]:grid-cols-3 gap-2">
             {photos.map((photo, index) => (
               <div
-                key={index}
-                className="relative aspect-square rounded-xl overflow-hidden bg-surface border border-border group"
+                key={photo}
+                data-photo-slot={index}
+                draggable={photos.length > 1 && !photoBusy && !retry}
+                onDragStart={event => {
+                  if (photoBusy || retry) { event.preventDefault(); return; }
+                  event.dataTransfer.effectAllowed = 'move';
+                  event.dataTransfer.setData('text/plain', String(index));
+                  setDrag({ from: index, to: index });
+                }}
+                onDragOver={event => {
+                  if (!drag) return;
+                  event.preventDefault();
+                  if (drag.to !== index) setDrag({ from: drag.from, to: index });
+                }}
+                onDrop={event => {
+                  if (!drag) return;
+                  event.preventDefault();
+                  void reorderPhotos(drag.from, index);
+                }}
+                onDragEnd={() => setDrag(null)}
+                className={'min-w-0 overflow-hidden rounded-xl bg-surface border border-border ' +
+                  (drag?.from === index ? 'opacity-50' : drag?.to === index ? 'ring-2 ring-accent' : '')}
               >
-                <button
-                  type="button"
-                  onClick={() => openOwnPhoto(index)}
-                  aria-label={`View photo ${index + 1} full screen`}
-                  {...trackProps(UiElement.PROFILE_PHOTO_OPEN, { index })}
-                  className="block w-full h-full cursor-zoom-in focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
-                >
-                  <MediaImage
-                    src={photo}
-                    style={pictureTransformStyle(user.pictureTransforms?.[photo])}
-                    alt={`Photo ${index + 1}`}
-                    className="w-full h-full object-cover"
-                  />
-                </button>
-                <PhotoStatsBadge stats={photoStats[photo]} />
-                <ModerationBadge
-                  status={fieldStatus[photo]}
-                  className="absolute top-2 left-2 z-10 shadow"
-                />
-                <button
-                  type="button"
-                  onClick={() => handleRemovePhoto(index)}
-                  {...trackProps(UiElement.PROFILE_EDIT_PHOTO_REMOVE)}
-                  className="absolute top-2 right-2 p-1.5 rounded-lg bg-black/70 hover:bg-red-600 text-white opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100 transition-all shadow z-10 cursor-pointer"
-                  title="Remove Photo"
-                >
-                  <Trash2 className={ICON_SECTION.section.rowIcon} />
-                </button>
-                {index === 0 && (
-                  <div className="absolute bottom-2 left-2 px-2 py-0.5 rounded-full bg-accent text-bg text-[10px] font-bold shadow z-10 whitespace-nowrap">
-                    Main photo
-                  </div>
-                )}
-                {index > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setPrimaryPhoto(index)}
-                    {...trackProps(UiElement.PROFILE_EDIT_PHOTO_SET_PRIMARY)}
-                    className="absolute bottom-2 left-2 px-2 py-0.5 rounded-full bg-black/75 hover:bg-accent hover:text-bg text-white text-[10px] font-semibold opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100 transition-all shadow z-10 whitespace-nowrap cursor-pointer"
-                  >
-                    Set as main
+                <div className="relative aspect-square overflow-hidden">
+                  <button type="button" onClick={() => openOwnPhoto(index)}
+                    aria-label={`View photo ${index + 1} full screen`}
+                    {...trackProps(UiElement.PROFILE_PHOTO_OPEN, { index })}
+                    className="block w-full h-full overflow-hidden cursor-zoom-in">
+                    <span className="flex items-center w-full h-full">
+                      <ProfilePhoto src={photo} transform={user.pictureTransforms?.[photo]} alt={'Photo ' + (index + 1)} />
+                    </span>
                   </button>
-                )}
+                  <PhotoStatsBadge stats={photoStats[photo]} />
+                  {photos.length > 1 && (
+                    <button type="button" aria-label={`Move photo ${index + 1}`} title="Drag to reorder or use the arrow keys"
+                      disabled={photoBusy || Boolean(retry)}
+                      {...trackProps(UiElement.PROFILE_EDIT_PHOTO_REORDER)}
+                      draggable={false} className="absolute top-1 left-1 size-10 rounded-xl bg-black/65 text-white flex items-center justify-center cursor-grab active:cursor-grabbing touch-none"
+                      onPointerDown={event => {
+                        if (event.button !== 0) return;
+                        event.preventDefault();
+                        event.currentTarget.setPointerCapture(event.pointerId);
+                        setDrag({ from: index, to: index });
+                      }}
+                      onPointerMove={event => {
+                        if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                        setDrag({ from: index, to: dropTarget(event.clientX, event.clientY) });
+                      }}
+                      onPointerUp={event => {
+                        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                          void reorderPhotos(index, dropTarget(event.clientX, event.clientY));
+                        }
+                      }}
+                      onPointerCancel={() => setDrag(null)}
+                      onLostPointerCapture={() => setDrag(null)}
+                      onKeyDown={event => {
+                        const offset = ['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1
+                          : ['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : 0;
+                        if (!offset) return;
+                        event.preventDefault();
+                        void reorderPhotos(index, index + offset);
+                      }}>
+                      <GripVertical className="size-5" />
+                    </button>
+                  )}
+                  {canDeletePhoto(user, photo) && (
+                    <button type="button" onClick={() => void handleRemovePhoto(index)}
+                      disabled={photoBusy || Boolean(retry)} aria-label={`Remove photo ${index + 1}`}
+                      {...trackProps(UiElement.PROFILE_EDIT_PHOTO_REMOVE)}
+                      className="absolute top-1 right-1 p-3 rounded-xl bg-black/70 hover:bg-red-600 text-white cursor-pointer">
+                      <Trash2 className={ICON_SECTION.section.rowIcon} />
+                    </button>
+                  )}
+                </div>
+                <div className="min-h-11 flex flex-col items-center justify-center text-xs">
+                  {canUsePhoto(user, photo) ? (
+                    <button type="button" data-primary-photo onClick={() => void setPrimaryPhoto(photo)}
+                      disabled={photoBusy || Boolean(retry)} aria-label={`Set photo ${index + 1} as profile picture`}
+                      {...trackProps(UiElement.PROFILE_EDIT_PHOTO_SET_PRIMARY)}
+                      className="min-h-11 w-full px-1 flex flex-col items-center justify-center bg-surface-hover text-accent font-semibold disabled:opacity-50 cursor-pointer">
+                      {changingPicture === photo ? 'Updating…' : 'Set as main'}
+                      <span className="text-[10px] text-emerald-500">Approved</span>
+                    </button>
+                  ) : (
+                    <>
+                      {photo === user.avatarKey && <span className="font-semibold text-accent">Main photo</span>}
+                      <ModerationBadge status={photo === user.avatarKey ? avatarVerdict(user) : fieldStatus[photo]} showLabel />
+                    </>
+                  )}
+                </div>
               </div>
             ))}
-            {photos.length < 6 && (
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                {...trackProps(UiElement.PROFILE_EDIT_PHOTO_ADD)}
-                className="aspect-square rounded-xl border-2 border-dashed border-border hover:border-accent flex flex-col items-center justify-center gap-2 cursor-pointer text-text-muted hover:text-accent p-4 text-center transition-colors bg-surface/50"
-              >
-                <Plus className="w-5 h-5" />
-                <span className="text-xs font-semibold">Add Photo</span>
-              </button>
-            )}
           </div>
         </section>
 
-        {/* Written Prompts & Voice Note Card */}
-        <section className="bg-surface-card border border-border rounded-2xl p-6 space-y-6">
-          <div className="space-y-4">
-            <div>
-              <h3 className="text-sm font-bold text-text flex items-center gap-2">
-                <Sparkles className={`${ICON_SECTION.section.headingIcon} text-accent`} aria-hidden="true" />
-                Written Prompts ({promptsList.length})
-              </h3>
-              <p className="text-xs text-text-secondary mt-0.5">Share conversation starters people can reply to.</p>
-            </div>
-
-            {promptsList.length > 0 && (
-              <div className="space-y-2.5">
-                {promptsList.map((p, index) => (
-                  <div
-                    key={p.promptId}
-                    className="p-4 rounded-xl border border-border bg-surface flex items-start justify-between gap-4"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[11px] font-bold text-accent">
-                          {p.promptId}
-                        </span>
-                        <ModerationBadge
-                          status={fieldStatus['prompt:' + p.promptId] || fieldStatus['prompt:' + index]}
-                          showLabel
-                        />
-                      </div>
-                      <p className="text-sm text-text leading-relaxed">
-                        &ldquo;{p.answer}&rdquo;
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => removePrompt(p.promptId)}
-                      {...trackProps(UiElement.PROFILE_EDIT_PROMPT_REMOVE)}
-                      className="text-text-muted hover:text-red-600 p-1.5 rounded-lg hover:bg-surface-hover transition-colors cursor-pointer"
-                      title="Remove prompt"
-                    >
-                      <Trash2 className={ICON_SECTION.section.rowIcon} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <div className="p-4 rounded-xl border border-border bg-surface/60 space-y-3">
-              <label className="text-xs font-semibold text-text-secondary block">
-                Add a Conversation Starter
-              </label>
-              <select
-                value={newPromptId}
-                onChange={(e) => {
-                  trackUi(UiElement.SHARED_PROMPT_PRESET_SELECT, { context: Screen.PROFILE_EDIT });
-                  setNewPromptId(e.target.value);
-                }}
-                className="field-input text-xs font-medium"
-              >
-                {PROMPT_PRESETS.map((preset) => (
-                  <option key={preset} value={preset}>
-                    {preset}
-                  </option>
-                ))}
-              </select>
-              <div className="flex gap-2">
-                <input
-                  value={newPromptAnswer}
-                  onChange={(e) => setNewPromptAnswer(e.target.value)}
-                  placeholder="Write your answer..."
-                  className="field-input flex-1 min-w-0"
-                />
+        <div className="grid gap-5 md:grid-cols-2 items-start">
+          <section className="min-w-0 bg-surface-card border border-border rounded-2xl p-4 sm:p-5 space-y-4">
+            <h3 className="text-sm font-bold text-text flex items-center gap-2">
+              <span className="rounded-full p-2 bg-accent/10 text-accent"><AudioLines className="size-4" aria-hidden /></span>
+              Voice prompt
+            </h3>
+            {!audioPromptKey && !showAudioRecorder && !uploadingAudio && (
+              <>
+                <p className="text-sm text-text-secondary">Tell a story or share a favourite memory in 30 seconds.</p>
                 <button
                   type="button"
-                  onClick={addPrompt}
-                  {...trackProps(UiElement.PROFILE_EDIT_PROMPT_ADD)}
-                  className="py-2 px-4 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity cursor-pointer shrink-0"
-                >
-                  Add
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="pt-5 border-t border-border space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className="text-sm font-bold text-text flex items-center gap-2">
-                  <Mic className={`${ICON_SECTION.section.headingIcon} text-accent`} aria-hidden="true" />
-                  Voice Note
-                </h3>
-                <p className="text-xs text-text-secondary mt-0.5">What you&apos;d like someone to hear in your voice.</p>
-              </div>
-              {!audioPromptKey && !showAudioRecorder && (
-                <button
-                  type="button"
+                  disabled={photoBusy}
                   onClick={() => setShowAudioRecorder(true)}
                   {...trackProps(UiElement.PROFILE_EDIT_VOICE_ADD)}
-                  className="py-2 px-3.5 rounded-xl border border-border hover:bg-surface-hover text-xs font-semibold text-text transition-colors flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
+                  className="w-full min-h-11 px-3.5 rounded-xl bg-accent text-bg text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer hover:opacity-90"
                 >
-                  <Mic className={ICON_SECTION.section.actionIcon} /> Record voice note
+                  <Mic className={ICON_SECTION.section.actionIcon} aria-hidden /> Record voice prompt
                 </button>
-              )}
-            </div>
+              </>
+            )}
 
-            {showAudioRecorder && (
+            {showAudioRecorder && !uploadingAudio && (
               <AudioRecorder
                 onSave={handleAudioBlobUpload}
                 onCancel={() => setShowAudioRecorder(false)}
@@ -1175,15 +1207,16 @@ export function ProfileView({
 
             {uploadingAudio && (
               <div className="flex items-center gap-2 text-xs font-medium text-text-muted p-4 rounded-xl bg-surface border border-border">
-                <LoadingSpinner /> Uploading voice note...
+                <LoadingSpinner /> Saving voice prompt…
               </div>
             )}
 
-            {audioPromptKey && !uploadingAudio && (
+            {audioPromptKey && !uploadingAudio && !showAudioRecorder && (
               <div className="p-3.5 sm:p-4 rounded-xl border border-border bg-surface flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 sm:gap-4">
                 <div className="flex items-center gap-3 sm:gap-4 flex-1 min-w-0">
                   <button
                     type="button"
+                    aria-label={isPlayingAudio ? "Pause voice prompt" : "Play voice prompt"}
                     onClick={togglePlayAudio}
                     {...trackProps(UiElement.PROFILE_VOICE_PLAY, { value: isPlayingAudio ? 'pause' : 'play' })}
                     className="w-10 h-10 rounded-full bg-accent text-bg flex items-center justify-center shadow hover:bg-accent/90 shrink-0 cursor-pointer"
@@ -1220,6 +1253,7 @@ export function ProfileView({
                 </div>
                 <button
                   type="button"
+                  disabled={photoBusy}
                   onClick={handleRemoveAudio}
                   {...trackProps(UiElement.PROFILE_EDIT_VOICE_REMOVE)}
                   className="text-text-muted hover:text-red-600 p-2 rounded-lg hover:bg-surface-hover shrink-0 cursor-pointer"
@@ -1237,10 +1271,102 @@ export function ProfileView({
                 />
               </div>
             )}
-          </div>
-        </section>
+            {audioPromptKey && !uploadingAudio && !showAudioRecorder && (
+              <button
+                type="button"
+                disabled={photoBusy}
+                onClick={() => { setIsPlayingAudio(false); setShowAudioRecorder(true); }}
+                {...trackProps(UiElement.PROFILE_EDIT_VOICE_ADD)}
+                className="w-full min-h-11 flex items-center justify-center gap-2 rounded-xl bg-surface border border-border text-sm font-semibold hover:bg-surface-hover"
+              >
+                <Mic className="size-4" aria-hidden /> Record again
+              </button>
+            )}
+          </section>
 
-        {/* Basics & Lifestyle Card (no discovery/match preferences here) */}
+          <section className="min-w-0 bg-surface-card border border-border rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-text flex items-center gap-2">
+                <span className="rounded-full p-2 bg-accent/10 text-accent"><MessageSquareText className="size-4" aria-hidden /></span>
+                Written Prompts
+              </h3>
+              <span className="text-xs text-text-secondary tabular-nums">{promptsList.length} of {PROMPT_PRESETS.length}</span>
+            </div>
+            {promptsList.length > 0 && (
+              <div className="space-y-2.5">
+                {promptsList.map((p, index) => (
+                  <div
+                    key={p.promptId}
+                    className="p-3 rounded-xl border border-border bg-surface flex items-start justify-between gap-2"
+                  >
+                    <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[11px] font-bold text-accent">
+                          {p.promptId}
+                        </span>
+                        <ModerationBadge
+                          status={fieldStatus['prompt:' + p.promptId] || fieldStatus['prompt:' + index]}
+                          showLabel
+                        />
+                      </div>
+                      <p className="text-sm text-text leading-relaxed whitespace-pre-wrap">
+                        {p.answer}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={savingProfile}
+                      onClick={() => removePrompt(p.promptId)}
+                      {...trackProps(UiElement.PROFILE_EDIT_PROMPT_REMOVE)}
+                      className="text-text-muted hover:text-red-600 size-11 grid place-items-center shrink-0 rounded-lg hover:bg-surface-hover transition-colors cursor-pointer"
+                      title="Remove prompt"
+                    >
+                      <Trash2 className={ICON_SECTION.section.rowIcon} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {canAddPrompt && (
+              <fieldset disabled={savingProfile} className="min-w-0 space-y-3">
+                <select
+                  aria-label="Choose a prompt"
+                  value={newPromptId}
+                  onChange={(event) => {
+                    trackUi(UiElement.SHARED_PROMPT_PRESET_SELECT, { context: Screen.PROFILE_EDIT });
+                    setSelectedPrompt(event.target.value);
+                  }}
+                  className="field-input rounded-xl font-semibold bg-accent/5 text-sm"
+                >
+                  {availablePrompts.map((preset) => <option key={preset} value={preset}>{preset}</option>)}
+                </select>
+                <textarea
+                  aria-label="Your answer"
+                  value={newPromptAnswer}
+                  maxLength={500}
+                  rows={3}
+                  onChange={(event) => setNewPromptAnswer(event.target.value)}
+                  placeholder="Add a detail someone could ask you about."
+                  className="field-input block min-w-0 rounded-xl resize-y focus:placeholder-transparent"
+                />
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-text-secondary tabular-nums">{newPromptAnswer.length}/500</span>
+                  <button
+                    type="button"
+                    onClick={addPrompt}
+                    disabled={!newPromptAnswer.trim()}
+                    {...trackProps(UiElement.PROFILE_EDIT_PROMPT_ADD)}
+                    className="min-h-11 inline-flex items-center gap-2 px-4 bg-accent text-bg text-sm font-semibold rounded-xl hover:opacity-90 disabled:bg-surface-hover disabled:text-text-muted cursor-pointer disabled:cursor-default"
+                  >
+                    <Plus className="size-4" aria-hidden /> Add prompt
+                  </button>
+                </div>
+              </fieldset>
+            )}
+          </section>
+        </div>
+
         <section className="bg-surface-card border border-border rounded-2xl p-4 sm:p-6 space-y-8">
           <div className="grid lg:grid-cols-2 gap-8">
             <section className="space-y-5 min-w-0">
@@ -1254,9 +1380,9 @@ export function ProfileView({
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-4">
                 <Field label="Age">
-                  <div className="field-input opacity-80" aria-readonly>
+                  <div className="field-input rounded-xl opacity-80" aria-readonly>
                     {displayAge ?? '—'}
                   </div>
                 </Field>
@@ -1266,7 +1392,7 @@ export function ProfileView({
                     type="number"
                     placeholder="e.g. 178"
                     onChange={(e) => setBasic((prev) => ({ ...prev, height: e.target.value }))}
-                    className="field-input min-w-0"
+                    className="field-input rounded-xl min-w-0 focus:placeholder-transparent"
                   />
                 </Field>
               </div>
@@ -1328,12 +1454,12 @@ export function ProfileView({
                 <textarea
                   value={basic.bio}
                   onChange={(e) => setBasic((prev) => ({ ...prev, bio: e.target.value }))}
-                  placeholder="A glimpse into what makes you, you..."
-                  className="field-input min-h-24 resize-none"
+                  placeholder="Share a hobby, a weekend ritual or something you’re looking forward to."
+                  className="field-input rounded-xl min-h-24 resize-y focus:placeholder-transparent"
                 />
               </Field>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-4">
                 <Field
                   label="Work / Job"
                   badge={<ModerationBadge status={fieldStatus.work || (user.moderationStatus === 'APPROVED' ? 'APPROVED' : undefined)} showLabel />}
@@ -1341,8 +1467,8 @@ export function ProfileView({
                   <input
                     value={basic.work}
                     onChange={(e) => setBasic((prev) => ({ ...prev, work: e.target.value }))}
-                    placeholder="e.g. Architect, Founder"
-                    className="field-input min-w-0"
+                    placeholder="e.g. Architect"
+                    className="field-input rounded-xl min-w-0 focus:placeholder-transparent"
                   />
                 </Field>
                 <Field
@@ -1352,35 +1478,28 @@ export function ProfileView({
                   <input
                     value={basic.education}
                     onChange={(e) => setBasic((prev) => ({ ...prev, education: e.target.value }))}
-                    placeholder="e.g. Pratt Institute"
-                    className="field-input min-w-0"
+                    placeholder="e.g. IIT Delhi"
+                    className="field-input rounded-xl min-w-0 focus:placeholder-transparent"
                   />
                 </Field>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <Field
-                  label="Hometown"
-                  badge={<ModerationBadge status={fieldStatus.hometown || (user.moderationStatus === 'APPROVED' ? 'APPROVED' : undefined)} showLabel />}
-                >
-                  <input
-                    value={basic.hometown}
-                    onChange={(e) => setBasic((prev) => ({ ...prev, hometown: e.target.value }))}
-                    placeholder="e.g. Mumbai, New York"
-                    className="field-input min-w-0"
-                  />
-                </Field>
-                <Field
-                  label="Current Location"
-                  badge={<ModerationBadge status={fieldStatus.currentLocation || (user.moderationStatus === 'APPROVED' ? 'APPROVED' : undefined)} showLabel />}
-                >
-                  <input
-                    value={basic.currentLocation}
-                    onChange={(e) => setBasic((prev) => ({ ...prev, currentLocation: e.target.value }))}
-                    placeholder="e.g. Bandra West, Mumbai"
-                    className="field-input min-w-0"
-                  />
-                </Field>
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-4">
+                {(['hometown', 'currentLocation'] as const).map((key) => (
+                  <div key={key} className="min-w-0">
+                    <CitySearch
+                      id={'profile-' + key}
+                      label={key === 'hometown' ? 'Hometown' : 'Current Location'}
+                      value={basic[key]}
+                      element={UiElement.PROFILE_EDIT_CHOICE_SELECT}
+                      badge={basic[key] && basic[key] === user[key] && (
+                        <ModerationBadge status={fieldStatus[key] || (user.moderationStatus === 'APPROVED' ? 'APPROVED' : undefined)} showLabel />
+                      )}
+                      onSelect={({ label }) => setBasic((prev) => ({ ...prev, [key]: label }))}
+                      onClear={() => setBasic((prev) => ({ ...prev, [key]: '' }))}
+                    />
+                  </div>
+                ))}
               </div>
             </section>
 
@@ -1395,29 +1514,33 @@ export function ProfileView({
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
                 <Field label="Relationship Goal">
                   <select
                     value={optional.relationshipType}
                     onChange={(e) =>
                       setOptional((prev) => ({ ...prev, relationshipType: e.target.value }))
                     }
-                    className="field-input min-w-0"
+                    className="field-input rounded-xl min-w-0 focus:placeholder-transparent"
                   >
+                  <option value="" disabled>Select</option>
                   {RELATIONSHIP_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
                       {opt.label}
                     </option>
                   ))}
-                </select>
-              </Field>
+                  </select>
+                </Field>
+              </div>
 
-              <Field label="Kids / Family Plans">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-4">
+              <Field label="Children">
                 <select
                   value={optional.wantsKids}
                   onChange={(e) => setOptional((prev) => ({ ...prev, wantsKids: e.target.value }))}
-                  className="field-input min-w-0"
+                  className="field-input rounded-xl min-w-0 focus:placeholder-transparent"
                 >
+                  <option value="" disabled>Select</option>
                   {WANTS_KIDS_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
                       {opt.label}
@@ -1425,15 +1548,28 @@ export function ProfileView({
                   ))}
                 </select>
               </Field>
+              <Field label="Family plans">
+                <select
+                  value={optional.familyPlans}
+                  onChange={(e) => setOptional((prev) => ({ ...prev, familyPlans: e.target.value }))}
+                  className="field-input rounded-xl min-w-0"
+                >
+                  <option value="" disabled>Select</option>
+                  {FAMILY_PLANS_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+              </Field>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-4">
               <Field label="Smoking">
                 <select
                   value={optional.smoking}
                   onChange={(e) => setOptional((prev) => ({ ...prev, smoking: e.target.value }))}
-                  className="field-input min-w-0"
+                  className="field-input rounded-xl min-w-0 focus:placeholder-transparent"
                 >
+                  <option value="" disabled>Select</option>
                   {SMOKING_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
                       {opt.label}
@@ -1446,8 +1582,9 @@ export function ProfileView({
                 <select
                   value={optional.drinking}
                   onChange={(e) => setOptional((prev) => ({ ...prev, drinking: e.target.value }))}
-                  className="field-input min-w-0"
+                  className="field-input rounded-xl min-w-0 focus:placeholder-transparent"
                 >
+                  <option value="" disabled>Select</option>
                   {DRINKING_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
                       {opt.label}
@@ -1457,13 +1594,14 @@ export function ProfileView({
               </Field>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-4">
               <Field label="Religion / Philosophy">
                 <select
                   value={optional.religion}
                   onChange={(e) => setOptional((prev) => ({ ...prev, religion: e.target.value }))}
-                  className="field-input min-w-0"
+                  className="field-input rounded-xl min-w-0 focus:placeholder-transparent"
                 >
+                  <option value="" disabled>Select</option>
                   {RELIGION_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
                       {opt.label}
@@ -1476,8 +1614,9 @@ export function ProfileView({
                 <select
                   value={optional.starSign}
                   onChange={(e) => setOptional((prev) => ({ ...prev, starSign: e.target.value }))}
-                  className="field-input min-w-0"
+                  className="field-input rounded-xl min-w-0 focus:placeholder-transparent"
                 >
+                  <option value="" disabled>Select</option>
                   {STAR_SIGNS.map((s) => (
                     <option key={s.value} value={s.value}>
                       {s.label}
@@ -1549,13 +1688,14 @@ export function ProfileView({
           >
             <MapPin className={`${ICON_SECTION.section.headingIcon} text-accent`} aria-hidden="true" /> Birth time and place
           </h3>
-          <BirthTimePlaceFields value={birthTimePlace} onChange={setBirthTimePlace} surface="profile" />
+          <BirthTimePlaceFields value={birthTimePlace} onChange={setBirthTimePlace} surface="profile"
+            onResolving={setResolvingBirthplace} />
         </section>
 
         <div className="flex justify-end pt-1">
           <button
             onClick={handleSaveMatchingDetails}
-            disabled={savingProfile}
+            disabled={photoBusy || Boolean(retry) || resolvingBirthplace || showAudioRecorder}
             {...trackProps(UiElement.PROFILE_EDIT_SAVE)}
             className="w-full sm:w-auto px-8 py-3 bg-accent text-bg text-sm font-semibold rounded-xl hover:opacity-90 shadow-sm transition-all disabled:opacity-40 cursor-pointer"
           >
@@ -1566,7 +1706,7 @@ export function ProfileView({
 
       <ProfilePreviewModal
         isOpen={showFullPreview}
-        onClose={() => setShowFullPreview(false)}
+        onClose={closePreview}
         profileData={previewProfileData}
       />
       </>

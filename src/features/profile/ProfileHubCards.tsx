@@ -163,10 +163,10 @@ export function inviteBlockedText(allowance: InviteAllowance): string {
     : null;
   if (allowance.blockedReason === 'ACTIVE_INVITE') {
     return when
-      ? `You can create your next invite once this one is used up or expires (by ${when}).`
-      : 'You can create your next invite once this one is used up or expires.';
+      ? `Next invite after all places fill or this one expires (by ${when}).`
+      : 'Next invite after all places fill or this one expires.';
   }
-  return when ? `You've used this month's invite. Your next one opens on ${when}.` : "You've used this month's invite.";
+  return when ? `Next invite on ${when}.` : "You've used this month's invite.";
 }
 
 const peopleText = (n: number) => (n === 1 ? '1 person' : `${n} people`);
@@ -436,7 +436,6 @@ export function InviteFriendCard({ userId, inviterName = '' }: { userId: string;
             </button>
           </div>
         ) : null}
-        <p className="text-[11px] text-text-secondary text-center">This is the card your friend receives when you share.</p>
 
         {/* The front invite's details stay off the card. */}
         <div className="flex flex-col items-center gap-2" data-testid="invite-details" data-invite-status={inv.status}>
@@ -487,11 +486,11 @@ export function InviteFriendCard({ userId, inviterName = '' }: { userId: string;
           <h3 id="invites-title" className="text-sm font-bold text-text">
             Invite a friend
           </h3>
-          <p className="text-xs text-text-secondary">
-            {allowance
-              ? `One invite a month. Each lets ${peopleText(allowance.usesPerInvite)} join on your plan and lasts ${allowance.validityDays} days.`
-              : 'OneHook is invite-only. Share an invite with someone thoughtful.'}
-          </p>
+          {allowance?.canGenerate && (
+            <p className="mt-1 text-xs text-text-secondary">
+              Monthly invite · {peopleText(allowance.usesPerInvite)} · {allowance.validityDays} days
+            </p>
+          )}
         </div>
       </div>
 
@@ -509,6 +508,15 @@ export function InviteFriendCard({ userId, inviterName = '' }: { userId: string;
         </p>
       ) : null}
 
+      {invites?.length ? (
+        <div className="space-y-3">
+          {renderStack(invites)}
+          <p className={invites.length > 1 ? 'text-xs text-text-secondary text-center' : 'sr-only'} data-testid="invites-summary">
+            {inviteStackSummary(invites)}
+          </p>
+        </div>
+      ) : null}
+
       <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer select-none w-fit">
         <input
           type="checkbox"
@@ -519,20 +527,6 @@ export function InviteFriendCard({ userId, inviterName = '' }: { userId: string;
         />
         Show my name on the invite
       </label>
-
-      {invites && invites.length > 0 ? (
-        <div className="space-y-2">
-          <h4 className="text-[10px] uppercase tracking-[0.25em] font-black text-text-secondary">Your last invites</h4>
-          <p className="text-xs text-text-secondary" data-testid="invites-summary">
-            {inviteStackSummary(invites)}
-          </p>
-          {renderStack(invites)}
-        </div>
-      ) : invites ? (
-        <p className="text-xs text-text-secondary">
-          You haven&rsquo;t created an invite yet. Your last five invites, and how many people joined with each, appear here.
-        </p>
-      ) : null}
 
       {allowance?.canGenerate ? (
         <button

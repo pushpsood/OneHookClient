@@ -1,14 +1,21 @@
+import { useAppStore } from '../store/app-store';
+
 export const FALLBACK_PROFILE_IMAGE =
   'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&q=75&w=480';
 
 const PROFILE_IMAGE_WIDTH = 480;
 
-const inMemoryMediaCache = new Map<string, string>();
+const inMemoryMediaCache = new Map<string, { url: string; expires: number }>();
+
+// A profile key names an original for its owner and a published crop for everyone else.
+export const mediaScope = () => useAppStore.getState().currentUser?.id ?? '';
 
 /** Cache local media preview (DataURL / ObjectURL) for an S3 media key. */
-export function setCachedMediaPreview(key: string, url: string) {
+export function setCachedMediaPreview(key: string, url: string, ttl?: number, viewer = mediaScope()) {
   if (!key) return;
-  inMemoryMediaCache.set(key, url);
+  key = viewer + '|' + key;
+  const expires = ttl == null ? Infinity : Date.now() + 1000 * Math.max(0, ttl - 30);
+  inMemoryMediaCache.set(key, { url, expires });
   try {
     if (typeof window !== 'undefined' && url.startsWith('data:')) {
       // Store smaller previews in sessionStorage for resilience across page reloads
@@ -24,14 +31,15 @@ export function setCachedMediaPreview(key: string, url: string) {
 /** Retrieve cached preview for an S3 media key if available. */
 export function getCachedMediaPreview(key: string): string | undefined {
   if (!key) return undefined;
-  if (inMemoryMediaCache.has(key)) {
-    return inMemoryMediaCache.get(key);
-  }
+  key = mediaScope() + '|' + key;
+  const entry = inMemoryMediaCache.get(key);
+  if (entry && entry.expires > Date.now()) return entry.url;
+  if (entry) inMemoryMediaCache.delete(key);
   try {
     if (typeof window !== 'undefined') {
       const stored = sessionStorage.getItem(`media_prev_${key}`);
       if (stored) {
-        inMemoryMediaCache.set(key, stored);
+        inMemoryMediaCache.set(key, { url: stored, expires: Infinity });
         return stored;
       }
     }

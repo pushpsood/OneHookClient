@@ -9,6 +9,7 @@ import type {
   MediaUploadUrlResponse,
   MyProfileResponse,
 } from 'onehook-api-client';
+import { prepareProfileUpload } from '../utils/profile-upload';
 import { setCachedMediaPreview, blobToDataUrl } from '../utils/profile-image';
 import { mediaKeyOwner, refreshViewPass, viewPasses, withViewPass } from '../lib/view-pass';
 import { isNotFound } from '../lib/api-errors';
@@ -26,6 +27,16 @@ import { isNotFound } from '../lib/api-errors';
  * matching is turned off) and moderated asynchronously.
  */
 export const ProfileApi = {
+  searchPlaces: async (q: string) => {
+    const response = await sdkClient.searchPlaces({ q, lang: navigator.language?.slice(0, 2) });
+    return (response.places ?? []).flatMap(({ placeId, label }) =>
+      placeId && label?.trim() && label.length <= 200 ? [{ placeId, label: label.trim() }] : []
+    );
+  },
+
+  getPlace: (placeId: string) =>
+    sdkClient.getPlace({ placeId, lang: navigator.language?.slice(0, 2) }),
+
   /** The caller's own chat profile and, when one exists, matching profile. 404 before either exists. */
   getMine: async (): Promise<MyProfileResponse> => {
     return sdkClient.getMyProfile({});
@@ -96,11 +107,25 @@ export const ProfileApi = {
     }
   },
 
+  /** The original bytes of an existing picture, before display-only crops and zoom. */
+  downloadPhoto: async (key: string): Promise<Blob> => {
+    const { downloadUrl } = await ProfileApi.getDownloadUrl(key);
+    if (new URL(downloadUrl).protocol !== 'https:') throw new Error('Invalid media URL');
+    const response = await fetch(downloadUrl, { credentials: 'omit' });
+    if (!response.ok) throw new Error('Photo download failed');
+    const file = await response.blob();
+    if (!file.size || file.size > 10 * 1024 * 1024 || !file.type.startsWith('image/')) {
+      throw new Error('Not an available image');
+    }
+    return file;
+  },
+
   /**
    * Uploads a media file end-to-end: obtains a presigned URL for `purpose`, POSTs or PUTs the bytes to
    * S3, caches the local preview, and returns the object key to store on the profile of that purpose.
    */
   uploadMedia: async (file: Blob, purpose: MediaPurpose): Promise<string> => {
+    file = await prepareProfileUpload(file);
     let contentType = file.type;
     if (!contentType || contentType === 'application/octet-stream') {
       contentType = 'image/jpeg';

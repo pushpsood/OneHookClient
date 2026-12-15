@@ -13,6 +13,9 @@ const MAX_RECORDING_TIME = 30; // 30 seconds
 
 export function AudioRecorder({ onSave, onCancel, context }: AudioRecorderProps) {
   const recorderContext = context ?? hostScreen();
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState('');
+  const mounted = useRef(false);
   const [isRecording, setIsRecording] = useState(false);
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
@@ -38,16 +41,37 @@ export function AudioRecorder({ onSave, onCancel, context }: AudioRecorderProps)
   }, [recordingTime, isRecording]);
 
   // Clean up
+  const releaseMicrophone = () => {
+    if (timerRef.current != null) clearInterval(timerRef.current);
+    if (animationFrameRef.current != null) cancelAnimationFrame(animationFrameRef.current);
+    mediaRecorderRef.current?.stream.getTracks().forEach((track) => track.stop());
+    mediaRecorderRef.current = null;
+    void audioContextRef.current?.close();
+    audioContextRef.current = null;
+    analyserRef.current = null;
+  };
+
   useEffect(() => {
+    mounted.current = true;
     return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-      if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
-      if (audioContextRef.current) audioContextRef.current.close();
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
-        mediaRecorderRef.current.stop();
+      mounted.current = false;
+      const recorder = mediaRecorderRef.current;
+      if (recorder) {
+        recorder.onstop = null;
+        if (recorder.state === 'recording') recorder.stop();
       }
+      releaseMicrophone();
     };
   }, []);
+
+  useEffect(() => () => {
+    if (audioUrl) URL.revokeObjectURL(audioUrl);
+  }, [audioUrl]);
+
+  useEffect(() => {
+    // The canvas exists only once the recording state has rendered.
+    if (isRecording) drawVisualizer();
+  }, [isRecording]);
 
   const drawVisualizer = () => {
     if (!canvasRef.current || !analyserRef.current) return;
@@ -66,18 +90,17 @@ export function AudioRecorder({ onSave, onCancel, context }: AudioRecorderProps)
       // Use frequency data for vertical bars instead of an oscilloscope line
       analyser.getByteFrequencyData(dataArray);
 
-      canvasCtx.fillStyle = 'rgb(250, 250, 250)';
-      canvasCtx.fillRect(0, 0, canvas.width, canvas.height);
+      canvasCtx.clearRect(0, 0, canvas.width, canvas.height);
 
-      const barWidth = (canvas.width / bufferLength) * 2.5;
+      const barWidth = (canvas.width / bufferLength) - 1;
       let barHeight;
       let x = 0;
 
       for (let i = 0; i < bufferLength; i++) {
-        barHeight = dataArray[i] / 2;
+        barHeight = Math.max(2, dataArray[i] * canvas.height / 255);
 
         canvasCtx.fillStyle = 'rgb(220, 38, 38)'; // Red color for recording
-        canvasCtx.fillRect(x, canvas.height - barHeight, barWidth, barHeight);
+        canvasCtx.fillRect(x, (canvas.height - barHeight) / 2, barWidth, barHeight);
 
         x += barWidth + 1;
       }
@@ -87,8 +110,16 @@ export function AudioRecorder({ onSave, onCancel, context }: AudioRecorderProps)
   };
 
   const startRecording = async () => {
+    if (starting || isRecording) return;
+    setStarting(true);
+    setError('');
+    let stream: MediaStream | undefined;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!mounted.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       
       // Set up AudioContext for visualizer
       const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
@@ -115,11 +146,7 @@ export function AudioRecorder({ onSave, onCancel, context }: AudioRecorderProps)
         const audioBlob = new Blob(audioChunksRef.current, { type });
         setAudioBlob(audioBlob);
         setAudioUrl(URL.createObjectURL(audioBlob));
-        stream.getTracks().forEach((track) => track.stop());
-        
-        if (timerRef.current) clearInterval(timerRef.current);
-        if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
-        if (audioContextRef.current) audioContextRef.current.close();
+        releaseMicrophone();
       };
 
       mediaRecorder.start(200); 
@@ -131,10 +158,12 @@ export function AudioRecorder({ onSave, onCancel, context }: AudioRecorderProps)
         setRecordingTime((prev) => prev + 1);
       }, 1000);
 
-      drawVisualizer();
-    } catch (err) {
-      console.error('Error accessing microphone', err);
-      alert('Could not access microphone.');
+    } catch {
+      stream?.getTracks().forEach((track) => track.stop());
+      releaseMicrophone();
+      if (mounted.current) setError('Couldn’t start recording. Check microphone access and try again.');
+    } finally {
+      if (mounted.current) setStarting(false);
     }
   };
 
@@ -174,6 +203,7 @@ export function AudioRecorder({ onSave, onCancel, context }: AudioRecorderProps)
   };
 
   const handleDiscard = () => {
+    setIsPlaying(false);
     setAudioBlob(null);
     setAudioUrl(null);
     setRecordingTime(0);
@@ -188,11 +218,12 @@ export function AudioRecorder({ onSave, onCancel, context }: AudioRecorderProps)
   };
 
   return (
-    <div className="flex flex-col gap-4 p-4 border border-border bg-bg/20">
+    <div className="flex flex-col gap-4 p-3 rounded-xl border border-border bg-surface">
+      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
       {!audioBlob ? (
         <div className="flex flex-col gap-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-widest text-text-muted">
+          <div className="flex items-center flex-wrap gap-1 justify-between">
+            <span className="text-xs font-semibold text-text-secondary">
               {isRecording ? 'Recording...' : 'Ready to record'}
             </span>
             <span className={`text-xs font-bold font-mono ${isRecording ? 'text-red-500' : 'text-text'}`}>
@@ -200,7 +231,7 @@ export function AudioRecorder({ onSave, onCancel, context }: AudioRecorderProps)
             </span>
           </div>
           
-          <div className="h-16 w-full bg-surface border border-border overflow-hidden rounded relative flex items-center justify-center">
+          <div className="h-16 w-full bg-surface-card border border-border overflow-hidden rounded-lg relative flex items-center justify-center">
             {isRecording ? (
               <>
                 <canvas ref={canvasRef} width="400" height="64" className="w-full h-full object-cover" />
@@ -220,24 +251,25 @@ export function AudioRecorder({ onSave, onCancel, context }: AudioRecorderProps)
             {!isRecording ? (
               <button
                 onClick={startRecording}
+                disabled={starting}
                 {...trackProps(UiElement.SHARED_VOICE_RECORDER, { value: 'record', context: recorderContext })}
-                className="py-2 px-4 bg-red-500 text-white text-[10px] font-black uppercase tracking-widest hover:bg-red-600 transition-all flex items-center gap-2 shadow"
+                className="py-2 px-4 bg-red-500 text-white min-h-11 rounded-xl text-sm font-semibold hover:bg-red-600 transition-all flex items-center gap-2 shadow"
               >
-                <Mic className="w-3.5 h-3.5" /> Start Recording
+                <Mic className="w-3.5 h-3.5" /> {starting ? "Starting…" : "Start recording"}
               </button>
             ) : (
               <button
                 onClick={stopRecording}
                 {...trackProps(UiElement.SHARED_VOICE_RECORDER, { value: 'stop', context: recorderContext })}
-                className="py-2 px-4 bg-accent text-bg text-[10px] font-black uppercase tracking-widest hover:opacity-90 transition-all flex items-center gap-2 shadow animate-pulse"
+                className="py-2 px-4 bg-accent text-bg min-h-11 rounded-xl text-sm font-semibold hover:opacity-90 transition-all flex items-center gap-2 shadow animate-pulse"
               >
-                <Square className="w-3.5 h-3.5" /> Stop Recording
+                <Square className="w-3.5 h-3.5" /> Stop recording
               </button>
             )}
             <button
               onClick={onCancel}
               {...trackProps(UiElement.SHARED_VOICE_RECORDER, { value: 'cancel', context: recorderContext })}
-              className="text-[10px] uppercase font-bold text-text-muted hover:text-text"
+              className="min-h-11 px-3 text-sm font-semibold text-text-secondary hover:text-text"
             >
               Cancel
             </button>
@@ -249,7 +281,8 @@ export function AudioRecorder({ onSave, onCancel, context }: AudioRecorderProps)
             <button
               onClick={togglePlayback}
               {...trackProps(UiElement.SHARED_VOICE_RECORDER, { value: isPlaying ? 'pause' : 'play', context: recorderContext })}
-              className="w-10 h-10 rounded-full bg-accent text-bg flex items-center justify-center shadow hover:bg-accent/90 shrink-0"
+              aria-label={isPlaying ? "Pause preview" : "Play preview"}
+              className="w-11 h-11 rounded-full bg-accent text-bg flex items-center justify-center shadow hover:bg-accent/90 shrink-0"
             >
               {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-1" />}
             </button>
@@ -257,7 +290,7 @@ export function AudioRecorder({ onSave, onCancel, context }: AudioRecorderProps)
             <div className="flex-1 min-w-0 flex flex-col gap-1.5">
               <div className="flex flex-wrap justify-between items-center gap-2">
                 <span className="text-xs font-bold text-text opacity-70">
-                  Preview Voice Note
+                  Preview recording
                 </span>
                 <span className="text-[10px] font-mono text-text-muted">
                   {formatTime(playbackTime)} / {formatTime(recordingTime)}
@@ -284,14 +317,14 @@ export function AudioRecorder({ onSave, onCancel, context }: AudioRecorderProps)
             <button
               onClick={handleSave}
               {...trackProps(UiElement.SHARED_VOICE_RECORDER, { value: 'save', context: recorderContext })}
-              className="py-2 px-4 bg-accent text-bg text-[10px] font-black uppercase tracking-widest hover:bg-accent/90 transition-all flex items-center gap-2 shadow"
+              className="py-2 px-4 bg-accent text-bg min-h-11 rounded-xl text-sm font-semibold hover:bg-accent/90 transition-all flex items-center gap-2 shadow"
             >
               <Check className="w-3.5 h-3.5" /> Save
             </button>
             <button
               onClick={handleDiscard}
               {...trackProps(UiElement.SHARED_VOICE_RECORDER, { value: 'discard', context: recorderContext })}
-              className="py-2 px-4 border border-border text-text hover:bg-surface-hover text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-2"
+              className="py-2 px-4 border border-border text-text hover:bg-surface-hover min-h-11 rounded-xl text-sm font-semibold transition-all flex items-center gap-2"
             >
               <Trash2 className="w-3.5 h-3.5" /> Discard
             </button>
