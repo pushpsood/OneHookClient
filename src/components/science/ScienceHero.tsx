@@ -5,6 +5,7 @@ import {
   useInView,
   useMotionValue,
   useReducedMotion,
+  useScroll,
   useSpring,
   useTransform,
   type MotionValue,
@@ -12,7 +13,7 @@ import {
 import { ArrowDown, Smartphone } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { hideMrOneHook } from '../Chatbot/ChatbotWidget';
-import { AURORA, Accent, BRAND, ENGINE_META, ENGINE_ORDER, Kicker, pillClass } from './ScienceUi';
+import { AURORA, Accent, BRAND, ENGINE_META, ENGINE_ORDER, pillClass } from './ScienceUi';
 import { CX, CY, LOGO, ORBITS } from './ScienceDiagrams';
 import type { EngineId } from './science-model';
 import { UiElement, trackProps, trackUi } from '../../lib/analytics/analytics';
@@ -30,6 +31,14 @@ import { UiElement, trackProps, trackUi } from '../../lib/analytics/analytics';
  */
 
 const ENGINES: EngineId[] = ENGINE_ORDER;
+const PREVIEWS: Record<EngineId, string> = {
+  engagement: 'We can tell a profile view from a like.',
+  rhythm: 'Your visits show patterns. You decide when to opt in.',
+  meaning: 'Discover can compare the ideas in two written profiles.',
+  taste: 'Profiles you like can shape future suggestions.',
+  wish: 'Mr.OneHook can look for people who fit your request.',
+  tradition: 'Optional birth details can shape Discover only.',
+};
 const EASE = [0.22, 1, 0.36, 1] as const;
 
 export interface Pulse {
@@ -104,13 +113,15 @@ function project(l: Pick<HeroLayout, 'cx' | 'cy' | 'tilt' | 'orbitScale'>, px: n
 }
 
 /** Fit the same six rings to the free space on both the science and landing pages. */
-export function fitScienceDisc(halfW: number, halfH: number) {
+export function fitScienceDisc(width: number, height: number) {
+  const inset = width < 640 ? 12 : 32;
+  const halfW = Math.max(1, width / 2 - inset);
+  const halfH = height / 2;
   const tilt = Math.min(TILT_MAX, Math.max(TILT_MIN, halfH / halfW));
   const fx = Math.hypot(Math.cos(SLANT), tilt * Math.sin(SLANT));
   const fy = Math.hypot(Math.sin(SLANT), tilt * Math.cos(SLANT));
   const discPx = Math.min(halfW / fx, halfH / fy);
-  const orbitScale = discPx / DISC;
-  return { tilt, orbitScale };
+  return { inset, tilt, orbitScale: discPx / DISC };
 }
 
 /** Layout for the orbit layer, measured from the real text blocks so nothing ever collides: the
@@ -144,19 +155,19 @@ function useHeroLayout(
       const s = section.getBoundingClientRect();
       const textBottom = top.getBoundingClientRect().bottom - s.top;
       const actionsTop = bottom.getBoundingClientRect().top - s.top;
+      // Measure before the scroll transform, even when resizing halfway down the hero.
+      const scale = s.width / legend.getBoundingClientRect().width;
       const sizes = [...legend.children].map((el) => {
         const r = el.getBoundingClientRect();
-        return { hw: r.width / 2, hh: r.height / 2 };
+        return { hw: (r.width * scale) / 2, hh: (r.height * scale) / 2 };
       });
       const bandTop = textBottom + Math.min(40, Math.max(14, s.height * 0.03));
       const bandBottom = actionsTop - 14;
-      const inset = s.width < 640 ? 12 : 32;
-      const halfW = Math.max(1, s.width / 2 - inset);
-      const halfH = Math.max(1, (bandBottom - bandTop) / 2);
+      const bandHeight = Math.max(2, bandBottom - bandTop);
       const cx = s.width / 2;
-      const cy = bandTop + halfH;
+      const cy = bandTop + bandHeight / 2;
 
-      const { tilt, orbitScale } = fitScienceDisc(halfW, halfH);
+      const { inset, tilt, orbitScale } = fitScienceDisc(s.width, bandHeight);
 
       // Labels: start at the preferred plane radius and the preferred logo size, then search
       // outward/inward and shrink the logo until every label clears the logo, its neighbours and
@@ -350,7 +361,7 @@ function RevealHeadline({ reduce, id }: { reduce: boolean; id?: string }) {
     <h1
       id={id}
       className="mx-auto max-w-5xl font-light leading-[1.02] tracking-[-0.03em]"
-      style={{ fontSize: 'clamp(2.4rem, min(8.2vw, 9.5vh), 6.25rem)' }}
+      style={{ fontSize: 'var(--hero-font-size, clamp(2.4rem, min(8.2vw, 9.5vh), 6.25rem))' }}
     >
       {words.map((w, i) => (
         <motion.span key={w} className="mr-[0.24em] inline-block" {...word(i)}>
@@ -381,36 +392,36 @@ function LegendLabel({ id, on }: { id: EngineId; on: boolean }) {
       <span className="text-[9px] font-semibold uppercase tracking-[0.18em] sm:text-[10px] sm:tracking-[0.3em]" style={{ color: on ? meta.color : 'rgba(255,255,255,0.7)' }}>
         {meta.name}
       </span>
-      <span className="hidden text-xs font-light text-white/40 [@media(min-width:1024px)_and_(min-height:760px)]:block">{meta.role}</span>
+      <span className="hidden text-xs font-light text-white/60 [@media(min-width:1024px)_and_(min-height:760px)]:block">{meta.role}</span>
     </>
   );
 }
 
-/** The hero's title block: kicker, headline and subtitle. */
-function HeroText({ boxRef, reduce, titleId }: { boxRef: Ref<HTMLDivElement>; reduce: boolean; titleId?: string }) {
+/** The headline and the preview for the selected mind. */
+function HeroText({ boxRef, reduce, titleId, focus }: { boxRef: Ref<HTMLDivElement>; reduce: boolean; titleId?: string; focus: EngineId | null }) {
   return (
-    <div ref={boxRef} className="relative z-10 mx-auto w-full max-w-6xl shrink-0 pt-[clamp(1.25rem,5vh,3.5rem)] text-center">
-      <motion.div initial={reduce ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
-        <Kicker dark>OneHook Intelligence</Kicker>
-      </motion.div>
-      <div className="mt-[clamp(0.75rem,2.5vh,1.75rem)]">
-        <RevealHeadline reduce={reduce} id={titleId} />
-      </div>
+    <div ref={boxRef} className="science-heading relative z-10 mx-auto w-full max-w-6xl shrink-0 pt-[clamp(1.25rem,5vh,3.5rem)] text-center">
+      <RevealHeadline reduce={reduce} id={titleId} />
       <motion.p
         initial={reduce ? false : { opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ delay: 0.7, duration: 0.8 }}
-        className="mx-auto mt-[clamp(0.5rem,2vh,1.5rem)] max-w-xl font-light leading-relaxed text-white/55"
+        className="mx-auto mt-[clamp(0.5rem,2vh,1.5rem)] max-w-2xl text-balance font-light leading-relaxed text-white/75"
         style={{ fontSize: 'clamp(0.9rem, 1.9vh, 1.125rem)' }}
       >
-        How your preferences and theirs shape a shortlist for one conversation.
+        <span className="science-preview" aria-live="polite">
+          {focus ? PREVIEWS[focus] : 'See how two people’s choices shape one introduction.'}
+        </span>
       </motion.p>
     </div>
   );
 }
 
-/** The hero's calls to action. "See how it works" sits in the middle; the two ways out flank it. */
-function HeroActions({ boxRef, reduce, onFollow }: { boxRef: Ref<HTMLDivElement>; reduce: boolean; onFollow: () => void }) {
+interface HeroActionsProps {
+  onFollow: () => void;
+  onResearch: () => void;
+}
+function HeroActions({ boxRef, reduce, onFollow, onResearch }: HeroActionsProps & { boxRef: Ref<HTMLDivElement>; reduce: boolean }) {
   const navigate = useNavigate();
   return (
     <div ref={boxRef} className="relative z-10 mx-auto min-w-0 w-full max-w-4xl shrink-0 pb-[clamp(1rem,4vh,2.5rem)]">
@@ -429,8 +440,8 @@ function HeroActions({ boxRef, reduce, onFollow }: { boxRef: Ref<HTMLDivElement>
           {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'science_signal_send' })}
           className={`${heroPill('solid-light')}`}
         >
-          <span className="sm:hidden">Explore</span>
-          <span className="hidden sm:inline">See how it works</span>
+          <span className="sm:hidden">Try it</span>
+          <span className="hidden sm:inline">Try Best fit</span>
           <motion.span
             aria-hidden="true"
             className="inline-flex"
@@ -442,12 +453,12 @@ function HeroActions({ boxRef, reduce, onFollow }: { boxRef: Ref<HTMLDivElement>
         </button>
         <button
           type="button"
-          onClick={() => navigate('/#philosophy')}
-          {...trackProps(UiElement.LANDING_HOME_LINK)}
+          onClick={onResearch}
+          {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'science_chapter' })}
           className={`${heroPill('ghost-light')}`}
         >
-          <span className="sm:hidden">Philosophy</span>
-          <span className="hidden sm:inline">Our philosophy</span>
+          <span className="sm:hidden">Research</span>
+          <span className="hidden sm:inline">The research</span>
         </button>
       </div>
     </div>
@@ -495,67 +506,68 @@ export function ScienceDisc({
   const fade = (pct: number) => `color-mix(in srgb, ${shade} ${pct}%, transparent)`;
   return (
     <>
-      {/* The tilted plane: lean back (squashed) and slant. */}
-      <div
-        aria-hidden="true"
-        className="oh-disc-plane absolute"
-        style={{
-          left: layout.cx,
-          top: layout.cy,
-          transform: `rotate(${SLANT_DEG}deg) scaleY(${layout.tilt})`,
-        }}
-      >
+      <div aria-hidden="true" className="oh-disc-layer pointer-events-none absolute inset-0">
+        {/* The tilted plane: lean back (squashed) and slant. */}
         <div
-          className="absolute rounded-full"
+          className="oh-disc-plane absolute"
           style={{
-            left: -planePx / 2,
-            top: -planePx / 2,
-            width: planePx,
-            height: planePx,
-            background: `radial-gradient(closest-side, rgba(255,255,255,0.2), rgba(201,205,211,0.05) 45%, rgba(10,11,16,0) 100%)`,
+            left: layout.cx,
+            top: layout.cy,
+            transform: `rotate(${SLANT_DEG}deg) scaleY(${layout.tilt})`,
           }}
-        />
-        {ORBITS.map((o, i) => (
-          <HeroRing
-            key={o.engine}
-            index={i}
-            scale={layout.orbitScale}
-            sx={sx}
-            sy={sy}
-            spin={spin}
-            dim={focus !== null && focus !== o.engine}
-            lift={focus === o.engine}
+        >
+          <div
+            className="absolute rounded-full"
+            style={{
+              left: -planePx / 2,
+              top: -planePx / 2,
+              width: planePx,
+              height: planePx,
+              background: `radial-gradient(closest-side, rgba(255,255,255,0.2), rgba(201,205,211,0.05) 45%, rgba(10,11,16,0) 100%)`,
+            }}
           />
-        ))}
-        {/* Depth: the far half of the disc recedes into the background. */}
-        <div
-          className="absolute rounded-full"
-          style={{
-            left: -planePx / 2,
-            top: -planePx / 2,
-            width: planePx,
-            height: planePx,
-            background: `linear-gradient(to bottom, ${fade(55)} 0%, ${fade(30)} 30%, transparent 52%)`,
-            // Fade the shade out before the disc's edge so it never draws an outline of its own.
-            maskImage: 'radial-gradient(closest-side, #000 62%, transparent 86%)',
-            WebkitMaskImage: 'radial-gradient(closest-side, #000 62%, transparent 86%)',
-          }}
-        />
-        {pulses.length > 0 && (
-          <svg
-            className="absolute overflow-visible"
-            style={{ left: -planePx / 2, top: -planePx / 2 }}
-            width={planePx}
-            height={planePx}
-            viewBox={`${CX - DISC} ${CY - DISC} ${DISC * 2} ${DISC * 2}`}
-          >
-            {pulses.map((p) => (
-              <g key={p.id}>
-                <PulseSpark pulse={p} reduce={reduce} onArrive={onArrive} />
-              </g>
-            ))}
-          </svg>
-        )}
+          {ORBITS.map((o, i) => (
+            <HeroRing
+              key={o.engine}
+              index={i}
+              scale={layout.orbitScale}
+              sx={sx}
+              sy={sy}
+              spin={spin}
+              dim={focus !== null && focus !== o.engine}
+              lift={focus === o.engine}
+            />
+          ))}
+          {/* Depth: the far half of the disc recedes into the background. */}
+          <div
+            className="absolute rounded-full"
+            style={{
+              left: -planePx / 2,
+              top: -planePx / 2,
+              width: planePx,
+              height: planePx,
+              background: `linear-gradient(to bottom, ${fade(55)} 0%, ${fade(30)} 30%, transparent 52%)`,
+              // Fade the shade out before the disc's edge so it never draws an outline of its own.
+              maskImage: 'radial-gradient(closest-side, #000 62%, transparent 86%)',
+              WebkitMaskImage: 'radial-gradient(closest-side, #000 62%, transparent 86%)',
+            }}
+          />
+          {pulses.length > 0 && (
+            <svg
+              className="absolute overflow-visible"
+              style={{ left: -planePx / 2, top: -planePx / 2 }}
+              width={planePx}
+              height={planePx}
+              viewBox={`${CX - DISC} ${CY - DISC} ${DISC * 2} ${DISC * 2}`}
+            >
+              {pulses.map((p) => (
+                <g key={p.id}>
+                  <PulseSpark pulse={p} reduce={reduce} onArrive={onArrive} />
+                </g>
+              ))}
+            </svg>
+          )}
+        </div>
       </div>
 
       {/* The one, upright in front of the disc. Counter-parallax keeps it anchored. */}
@@ -586,40 +598,34 @@ export function ScienceDisc({
   );
 }
 
-export function ScienceHero({ onFollow }: { onFollow: () => void }) {
+/** Both pages use the same ring animation, pointer depth and idle signal timing. */
+export function useScienceDiscMotion(root: RefObject<HTMLElement | null>) {
+  const inView = useInView(root, { amount: 0.3 });
   const reduce = useReducedMotion() ?? false;
-  const headerH = useHeaderOffset();
-  const sectionRef = useRef<HTMLElement>(null);
-  const topRef = useRef<HTMLDivElement>(null);
-  const bottomRef = useRef<HTMLDivElement>(null);
-  const legendRef = useRef<HTMLUListElement>(null);
-  const layout = useHeroLayout(sectionRef, topRef, bottomRef, legendRef);
-  const inView = useInView(sectionRef, { amount: 0.3 });
-  const [logoScope, animateLogo] = useAnimate<HTMLDivElement>();
-
-  const [focus, setFocus] = useState<EngineId | null>(null);
   const [pulses, setPulses] = useState<Pulse[]>([]);
   const lastInteraction = useRef(0);
   const nextId = useRef(1);
 
-  // Pointer: normalised (-1..1) for parallax, section px for the light.
+  // Normalised pointer coordinates give the same depth effect at every size.
   const nx = useMotionValue(0);
   const ny = useMotionValue(0);
   const sx = useSpring(nx, { stiffness: 60, damping: 18, mass: 0.6 });
   const sy = useSpring(ny, { stiffness: 60, damping: 18, mass: 0.6 });
-  const lx = useSpring(0, { stiffness: 140, damping: 22 });
-  const ly = useSpring(0, { stiffness: 140, damping: 22 });
-  const lightOpacity = useSpring(0, { stiffness: 80, damping: 20 });
-  const logoX = useTransform(sx, (v) => v * -6);
-  const logoY = useTransform(sy, (v) => v * -6);
 
-  /** Section px → orbit-plane units (the inverse of `project`). */
-  const toPlane = (sectionX: number, sectionY: number) => {
-    const dx = sectionX - layout.cx;
-    const dy = sectionY - layout.cy;
-    const ux = dx * Math.cos(SLANT) + dy * Math.sin(SLANT);
-    const uy = -dx * Math.sin(SLANT) + dy * Math.cos(SLANT);
-    return { x: CX + ux / layout.orbitScale, y: CY + uy / (layout.orbitScale * layout.tilt) };
+  const onPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
+    if (reduce) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    nx.set((x / rect.width) * 2 - 1);
+    ny.set((y / rect.height) * 2 - 1);
+    lastInteraction.current = Date.now();
+    return { x, y };
+  };
+
+  const onPointerLeave = () => {
+    nx.set(0);
+    ny.set(0);
   };
 
   const emit = useCallback((x: number, y: number, engine: EngineId) => {
@@ -629,62 +635,18 @@ export function ScienceHero({ onFollow }: { onFollow: () => void }) {
   /** A signal born on a random point of one orbit (used by the legend and by autoplay). */
   const emitRandom = useCallback(
     (engine?: EngineId) => {
-      const o = ORBITS.find((orb) => orb.engine === (engine ?? ENGINES[Math.floor(Math.random() * ENGINES.length)])) ?? ORBITS[0];
+      const o = ORBITS.find((orb) => orb.engine === engine) ?? ORBITS[Math.floor(Math.random() * ORBITS.length)];
       const a = Math.random() * Math.PI * 2;
       emit(CX + Math.cos(a) * o.radius, CY + Math.sin(a) * o.radius, o.engine);
     },
     [emit]
   );
 
-  const onArrive = useCallback(
-    (p: Pulse) => {
-      setPulses((ps) => ps.filter((q) => q.id !== p.id));
-      if (!reduce && logoScope.current) {
-        void animateLogo(logoScope.current, { scale: [1, 1.12, 0.97, 1] }, { duration: 0.65, ease: 'easeOut' });
-      }
-    },
-    [reduce, animateLogo, logoScope]
-  );
+  const onArrive = useCallback((p: Pulse) => {
+    setPulses((ps) => ps.filter((q) => q.id !== p.id));
+  }, []);
 
-  const onPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
-    if (reduce) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    nx.set(((e.clientX - rect.left) / rect.width) * 2 - 1);
-    ny.set(((e.clientY - rect.top) / rect.height) * 2 - 1);
-    lx.set(e.clientX - rect.left);
-    ly.set(e.clientY - rect.top);
-    lightOpacity.set(1);
-    lastInteraction.current = Date.now();
-  };
-
-  const onPointerLeave = () => {
-    nx.set(0);
-    ny.set(0);
-    lightOpacity.set(0);
-  };
-
-  const onPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
-    // Buttons and links in the hero do their own thing; only bare presses send a signal.
-    if ((e.target as Element).closest('button, a')) return;
-    const box = e.currentTarget.getBoundingClientRect();
-    const p = toPlane(e.clientX - box.left, e.clientY - box.top);
-    lastInteraction.current = Date.now();
-    // One demo interaction per press. Emitted imperatively here (not via trackProps) because the
-    // tracked event is the pointer press itself — a press that becomes a drag never fires a `click`,
-    // and we must count it exactly once without the delegated click listener also counting it.
-    trackUi(UiElement.LANDING_DEMO_INTERACT, { value: 'science_signal_send' });
-    const dist = Math.hypot(p.x - CX, p.y - CY);
-    // The logo stands upright in front of the tilted plane, so hit-test it on screen.
-    if (Math.hypot(e.clientX - box.left - layout.cx, e.clientY - box.top - layout.cy) < layout.logoR) {
-      // Tapping the logo itself: it answers, nothing travels.
-      if (!reduce && logoScope.current) void animateLogo(logoScope.current, { scale: [1, 1.08, 1] }, { duration: 0.45 });
-      return;
-    }
-    const nearest = ORBITS.reduce((best, o) => (Math.abs(o.radius - dist) < Math.abs(best.radius - dist) ? o : best), ORBITS[0]);
-    emit(p.x, p.y, nearest.engine);
-  };
-
-  // Autoplay: an occasional signal while the hero is on screen and the visitor is idle.
+  // Autoplay: an occasional signal while the galaxy is on screen and the visitor is idle.
   useEffect(() => {
     if (reduce || !inView) return;
     const t = window.setInterval(() => {
@@ -696,6 +658,88 @@ export function ScienceHero({ onFollow }: { onFollow: () => void }) {
   }, [reduce, inView, emitRandom]);
 
   const spin = !reduce && inView;
+  return {
+    disc: { sx, sy, spin, reduce, pulses, onArrive },
+    onPointerMove, onPointerLeave, emit, emitRandom, lastInteraction,
+  };
+}
+
+export function ScienceHero({ onFollow, onResearch }: HeroActionsProps) {
+  const headerH = useHeaderOffset();
+  const sectionRef = useRef<HTMLElement>(null);
+  const topRef = useRef<HTMLDivElement>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const legendRef = useRef<HTMLUListElement>(null);
+  const layout = useHeroLayout(sectionRef, topRef, bottomRef, legendRef);
+  const { disc, onPointerMove, onPointerLeave, emit, emitRandom, lastInteraction } = useScienceDiscMotion(sectionRef);
+  const { sx, sy, reduce, onArrive } = disc;
+  const [logoScope, animateLogo] = useAnimate<HTMLDivElement>();
+
+  const [focus, setFocus] = useState<EngineId | null>(null);
+  const lx = useSpring(0, { stiffness: 140, damping: 22 });
+  const ly = useSpring(0, { stiffness: 140, damping: 22 });
+  const lightOpacity = useSpring(0, { stiffness: 80, damping: 20 });
+  const logoX = useTransform(sx, (v) => v * -6);
+  const logoY = useTransform(sy, (v) => v * -6);
+
+  // Let the disc recede towards the actions as the white page rises into view.
+  const { scrollYProgress } = useScroll({
+    target: sectionRef,
+    offset: [`start ${headerH}px`, `end ${headerH}px`],
+  });
+  const recede = useTransform(scrollYProgress, [0, 0.7], [1, 0.86]);
+  const curve = useTransform(scrollYProgress, [0, 0.38, 1], [0, 1, 0.4]);
+
+  // The legend fills the transformed layer. Map taps back to the original orbit grid.
+  const discPoint = (event: ReactPointerEvent<HTMLElement>) => {
+    const rect = (legendRef.current ?? event.currentTarget).getBoundingClientRect();
+    return {
+      x: ((event.clientX - rect.left) * layout.w) / rect.width,
+      y: ((event.clientY - rect.top) * layout.h) / rect.height,
+    };
+  };
+
+  /** Section px → orbit-plane units (the inverse of `project`). */
+  const toPlane = (sectionX: number, sectionY: number) => {
+    const dx = sectionX - layout.cx;
+    const dy = sectionY - layout.cy;
+    const ux = dx * Math.cos(SLANT) + dy * Math.sin(SLANT);
+    const uy = -dx * Math.sin(SLANT) + dy * Math.cos(SLANT);
+    return { x: CX + ux / layout.orbitScale, y: CY + uy / (layout.orbitScale * layout.tilt) };
+  };
+
+  const onLogoPulse = useCallback(
+    (p: Pulse) => {
+      onArrive(p);
+      if (!reduce && logoScope.current) {
+        void animateLogo(logoScope.current, { scale: [1, 1.12, 0.97, 1] }, { duration: 0.65, ease: 'easeOut' });
+      }
+    },
+    [onArrive, reduce, animateLogo, logoScope]
+  );
+
+  const onPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
+    // Buttons and links in the hero do their own thing; only bare presses send a signal.
+    if ((e.target as Element).closest('button, a')) return;
+    setFocus(null);
+    const point = discPoint(e);
+    const p = toPlane(point.x, point.y);
+    lastInteraction.current = Date.now();
+    // One demo interaction per press. Emitted imperatively here (not via trackProps) because the
+    // tracked event is the pointer press itself — a press that becomes a drag never fires a `click`,
+    // and we must count it exactly once without the delegated click listener also counting it.
+    trackUi(UiElement.LANDING_DEMO_INTERACT, { value: 'science_signal_send' });
+    const dist = Math.hypot(p.x - CX, p.y - CY);
+    // The logo stands upright in front of the tilted plane, so hit-test it on screen.
+    if (Math.hypot(point.x - layout.cx, point.y - layout.cy) < layout.logoR) {
+      // Tapping the logo itself: it answers, nothing travels.
+      if (!reduce && logoScope.current) void animateLogo(logoScope.current, { scale: [1, 1.08, 1] }, { duration: 0.45 });
+      return;
+    }
+    const nearest = ORBITS.reduce((best, o) => (Math.abs(o.radius - dist) < Math.abs(best.radius - dist) ? o : best), ORBITS[0]);
+    emit(p.x, p.y, nearest.engine);
+  };
+
   /** The six minds on the tilted orbit plane around the logo, positioned from the measured layout. */
   const legend = (
     <ul
@@ -707,7 +751,6 @@ export function ScienceHero({ onFollow }: { onFollow: () => void }) {
       {ENGINES.map((id, i) => {
         const meta = ENGINE_META[id];
         const on = focus === id;
-        const a = LEGEND_ANGLES[i];
         return (
           <li
             key={id}
@@ -722,6 +765,7 @@ export function ScienceHero({ onFollow }: { onFollow: () => void }) {
               onBlur={() => setFocus(null)}
               onClick={() => {
                 lastInteraction.current = Date.now();
+                setFocus(id);
                 emitRandom(id);
               }}
               aria-label={`${meta.name}: ${meta.role}. Send a ${meta.name} signal.`}
@@ -743,10 +787,19 @@ export function ScienceHero({ onFollow }: { onFollow: () => void }) {
       data-chapter=""
       {...hideMrOneHook}
       aria-labelledby="science-title"
-      className="relative flex cursor-crosshair touch-manipulation select-none flex-col overflow-hidden px-4 sm:px-6 text-white"
-      style={{ background: BRAND.ink, height: `calc(100svh - ${headerH}px)`, minHeight: 300 }}
-      onPointerMove={onPointerMove}
-      onPointerLeave={onPointerLeave}
+      className="science-cover relative flex cursor-crosshair touch-manipulation select-none flex-col overflow-hidden px-4 sm:px-6 text-white"
+      style={{ background: BRAND.ink, height: `calc(100svh - ${headerH}px)`, minHeight: 'var(--hero-min-height, 435px)' }}
+      onPointerMove={(event) => {
+        if (!onPointerMove(event)) return;
+        const point = discPoint(event);
+        lx.set(point.x);
+        ly.set(point.y);
+        lightOpacity.set(1);
+      }}
+      onPointerLeave={() => {
+        onPointerLeave();
+        lightOpacity.set(0);
+      }}
       onPointerDown={onPointerDown}
       data-track-exempt="duplicate: the press emits landing.demo_interact (science_signal_send) imperatively via trackUi inside onPointerDown; adding trackProps here would double-count the click."
     >
@@ -760,58 +813,69 @@ export function ScienceHero({ onFollow }: { onFollow: () => void }) {
         />
       )}
 
-      {/* Orbits: a tilted disc measured to sit between the headline and the buttons, never under
-          either, with the logo upright at its centre. Every moving part is a composited layer. */}
-      <motion.div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
-        initial={reduce ? false : { opacity: 0, scale: 0.94 }}
-        animate={{ opacity: layout.ready ? 1 : 0, scale: 1 }}
-        transition={{ duration: 1.4, delay: 0.35, ease: EASE }}
-      >
-        {/* The pointer light rests on the flat layer, under the disc. */}
-        {!reduce && (
-          <motion.div
-            className="absolute left-0 top-0 rounded-full"
-            style={{
-              x: lx,
-              y: ly,
-              opacity: lightOpacity,
-              width: 300 * layout.orbitScale,
-              height: 300 * layout.orbitScale,
-              marginLeft: -150 * layout.orbitScale,
-              marginTop: -150 * layout.orbitScale,
-              background: 'radial-gradient(closest-side, rgba(255,255,255,0.16), rgba(255,255,255,0))',
-            }}
-          />
-        )}
-
-        <ScienceDisc
-          layout={layout}
-          sx={sx}
-          sy={sy}
-          focus={focus}
-          spin={spin}
-          reduce={reduce}
-          pulses={pulses}
-          onArrive={onArrive}
-          logoScope={logoScope}
-          logoX={logoX}
-          logoY={logoY}
-        />
-      </motion.div>
-
       {/* Top: title block (sized to the viewport, never pushes the diagram off-screen) */}
-      <HeroText boxRef={topRef} reduce={reduce} titleId="science-title" />
+      <HeroText boxRef={topRef} reduce={reduce} titleId="science-title" focus={focus} />
+
+      <motion.div
+        className="pointer-events-none absolute inset-0"
+        style={reduce ? undefined : { scale: recede, originY: 0.86 }}
+      >
+        {/* Orbits: a tilted disc measured to sit between the headline and the buttons, never under
+            either, with the logo upright at its centre. Every moving part is a composited layer. */}
+        <motion.div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          initial={reduce ? false : { opacity: 0, scale: 0.94 }}
+          animate={{ opacity: layout.ready ? 1 : 0, scale: 1 }}
+          transition={reduce ? { duration: 0 } : { duration: 1.4, delay: 0.35, ease: EASE }}
+        >
+          {/* The pointer light rests on the flat layer, under the disc. */}
+          {!reduce && (
+            <motion.div
+              className="absolute left-0 top-0 rounded-full"
+              style={{
+                x: lx,
+                y: ly,
+                opacity: lightOpacity,
+                width: 300 * layout.orbitScale,
+                height: 300 * layout.orbitScale,
+                marginLeft: -150 * layout.orbitScale,
+                marginTop: -150 * layout.orbitScale,
+                background: 'radial-gradient(closest-side, rgba(255,255,255,0.16), rgba(255,255,255,0))',
+              }}
+            />
+          )}
+
+          <ScienceDisc
+            layout={layout}
+            {...disc}
+            focus={focus}
+            onArrive={onLogoPulse}
+            logoScope={logoScope}
+            logoX={logoX}
+            logoY={logoY}
+          />
+        </motion.div>
+
+        {legend}
+      </motion.div>
 
       {/* Middle: free band for the logo (the orbit layer itself is full-bleed, above) */}
       <div className="min-h-0 flex-1" />
 
-      {/* Legend (interactive): the six minds on a circle around the logo */}
-      {legend}
-
       {/* Bottom: the calls to action, always inside the viewport. */}
-      <HeroActions boxRef={bottomRef} reduce={reduce} onFollow={onFollow} />
+      <HeroActions boxRef={bottomRef} reduce={reduce} onFollow={onFollow} onResearch={onResearch} />
+      {/* Reveal the next section directly over the sky. The path extends past the
+          bottom edge to avoid a hairline gap at fractional scroll positions. */}
+      <motion.svg
+        aria-hidden="true"
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-[min(5vmin,3.5rem)] w-full overflow-visible"
+        style={{ originY: 1, scaleY: reduce ? 0.6 : curve }}
+      >
+        <path d="M0 0 Q50 200 100 0 V110 H0 Z" fill={BRAND.paper} />
+      </motion.svg>
     </section>
   );
 }

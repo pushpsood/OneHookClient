@@ -1,3 +1,6 @@
+// @vitest-environment jsdom
+import { act, renderHook } from '@testing-library/react';
+import { motionValue } from 'motion/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   arrivalMode,
@@ -8,16 +11,17 @@ import {
   isStoryComplete,
   NUDGE_AFTER_MS,
   NUDGE_RESET_MS,
-  makeEqualBands,
+  makeStoryBands,
   scrollLimit,
   storyTrackHeight,
+  useStoryPlayback,
   type StoryPlayerDeps,
 } from '../components/messenger/storyTimeline';
 
-const bands = makeEqualBands(8);
+const bands = makeStoryBands(8);
 const seconds = [3.9, 8.9, 6.1, 5.4, 3.0, 3.2, 3.9, 1.8];
 /** Scroll progress in the middle of screen `i`'s band. */
-const mid = (i: number) => (i + 0.5) / 8;
+const mid = (i: number) => bands.start[i] + bands.len[i] / 2;
 
 /** A player on fake time: runs complete when the clock passes their duration. */
 function harness(startAt = 0) {
@@ -65,10 +69,13 @@ describe('Messenger story timeline', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it('gives every screen exactly the same scroll exposure', () => {
-    bands.len.forEach((length) => expect(length).toBeCloseTo(1 / 8, 12));
+  it('lands on the finale with no empty scroll band after it', () => {
+    bands.len.slice(0, -1).forEach((length) => expect(length).toBeCloseTo(1 / 7, 12));
+    expect(bands.len[7]).toBe(0);
+    expect(bandIndex(bands, 0.999)).toBe(6);
+    expect(bandIndex(bands, 0.9999)).toBe(7);
     expect(bandIndex(bands, 1)).toBe(7);
-    expect(storyTrackHeight(8, 73)).toBe('calc(900lvh - 73px)');
+    expect(storyTrackHeight(8, 73)).toBe('calc(800lvh - 73px)');
     expect(isStoryComplete(0.9999)).toBe(true);
   });
 
@@ -177,16 +184,47 @@ describe('Messenger story timeline', () => {
     expect(h.line[6].v).toBe(1);
   });
 
-  it('caps the scroll at the end of the next section, and lifts the cap on the last screen', () => {
+  it('caps the scroll at the end of the next section without blocking the finale', () => {
     // screen 2 on stage: the reader may scroll through screen 3's section, not into screen 4's
     const cap = scrollLimit(bands, 1)!;
     expect(bandIndex(bands, cap)).toBe(2);
     expect(cap).toBeGreaterThan(mid(2));
-    expect(cap).toBeLessThan(3 / 8);
-    // the cap moves on with the stage, and is gone once screen 8 is up
+    expect(cap).toBeLessThan(bands.start[3]);
+    // The footer stays hidden while the heart plays, so the page ends at the finale.
     expect(bandIndex(bands, scrollLimit(bands, 5)!)).toBe(6);
-    expect(scrollLimit(bands, 6)!).toBeLessThan(1);
+    expect(scrollLimit(bands, 6)).toBeNull();
     expect(scrollLimit(bands, 7)).toBeNull();
+  });
+
+  it('finishes the last progress line with the heart instead of holding it for extra viewing time', () => {
+    const h = harness(1);
+    h.player.begin();
+    vi.advanceTimersByTime(1800);
+    expect(h.play[7].v).toBe(1);
+    expect(h.line[7].v).toBe(1);
+    expect(h.player.playingScene).toBeNull();
+  });
+
+  it('skips every scene immediately and never restarts playback when scrolling back', () => {
+    const scroll = motionValue(mid(2));
+    const { result, rerender, unmount } = renderHook(
+      (finished: boolean) => useStoryPlayback(scroll, bands, seconds, finished),
+      { initialProps: false }
+    );
+    expect(result.current.index).toBe(2);
+    rerender(true);
+    const { play, line } = result.current;
+    expect(result.current.instant).toBe(true);
+    expect([...play, ...line].every((v) => v.get() === 1 && !v.isAnimating())).toBe(true);
+    act(() => {
+      scroll.set(1);
+      scroll.set(0);
+      scroll.set(mid(4));
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(result.current.index).toBe(7);
+    expect([...play, ...line].every((v) => v.get() === 1 && !v.isAnimating())).toBe(true);
+    unmount();
   });
 
   it('only counts repeated, sustained scroll attempts against the hold as "trying repeatedly"', () => {

@@ -154,7 +154,7 @@ Animations use `motion/react` and CSS keyframes in `src/index.css` and `MascotRe
 | Principle cards | On hover-capable screens of at least 1024 px, the hovered column widens to 1.45fr | CSS transition off |
 | Relationship toggle | Pulsing ring and "Which one are you?" prompt until the first pick | Prompt only |
 | Chrome pill shine | `oh-chrome-sweep` keyframes, 4.8 s loop | Off |
-| Intelligence backdrop | `ScienceOrbitBackdrop` uses the Dating Science hero's `ScienceDisc` and `fitScienceDisc` to render the same six orbits at 60% opacity. Hover or focus "Explore the science" to brighten the orbits and send signals | Static orbits |
+| Intelligence backdrop | The six Dating Science orbits rotate while in view. They start blurred at 60% opacity. Hover or focus “Explore the science” to bring them into focus without restarting their rotation. | Static orbits and instant focus changes |
 | Mr.OneHook | Once per landing page mount, the galaxy logo fades into the mascot, then four paths extend toward the viewer and the introduction appears | Finished portrait and controls immediately |
 | Get the app | From `lg` up, the copy slides out from behind the QR with a clip-path; otherwise a fade-up | Fade-up |
 | Paint stroke | From `lg` up, a pink (`#ff69b4`) five-layer SVG curve runs from the couple stories across the earlier chapters. It ends behind the black galaxy. Coordinates are recomputed on resize | Not disabled |
@@ -165,8 +165,17 @@ instant.
 ## Mascot
 
 The `#mascot` section renders `MascotReveal` from `src/components/mascot`. The portrait has no brush
-or bucket and sits inside the disc's upright logo ring, sized to clear the innermost orbit along its short axis. A marker
-near the bottom of the galaxy starts the introduction once.
+or bucket and sits inside the disc's upright logo ring, sized to clear the innermost orbit along
+its short axis. The disc uses the Dating Science side insets (12px below 640px, 32px otherwise)
+and reserves the same space for the halo and parallax before fitting the outer orbit.
+`ScienceOrbitBackdrop` uses the same `ScienceDisc`, `fitScienceDisc` and `useScienceDiscMotion`
+as the Science hero. Both use a −10° slant, adaptive tilt, alternating rotation, pointer parallax
+and occasional signals. On wide screens the available height limits the diameter. Extra width
+becomes side space. The blur affects only the orbits behind “Explore the science” and
+“Meet Mr.OneHook”, keeping the portrait, paths and labels sharp.
+The science button sits 1.5rem above the upper icons. That gap grows to 2.25rem when the
+button extends into their horizontal space. The heading stays 1 CSS pixel below the lower labels.
+A marker near the bottom of the galaxy starts the introduction once.
 The portrait remains still when scrolling back or closing the video. Keyboard focus skips the
 entrance so that controls are visible straight away.
 
@@ -221,6 +230,8 @@ Manual checks:
 - [ ] Narrowing the window folds the nav into "Explore" in two stages.
 - [ ] The Single / Seeing someone toggle swaps headline, copy and the Discover card.
 - [ ] Scroll to Intelligence. The galaxy appears first. Mr.OneHook emerges once from its centre.
+- [ ] Hover over or tab to “Explore the science”. Check that the rings sharpen and keep spinning.
+- [ ] Move away or tab out. Check that the blur returns and the portrait stays sharp.
 - [ ] Scroll away and back. The character and the labels remain still.
 - [ ] Both the character and the button below play the video. Escape and a click outside close it.
 - [ ] Check that the portrait is centred and all six rings are clear on desktop and mobile.

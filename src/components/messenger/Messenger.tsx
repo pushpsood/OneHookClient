@@ -43,11 +43,9 @@ import { ManifestoPhone } from '../Landing';
 import { ProgressBar } from '../science/Science';
 import {
   StoryTimelineProvider,
-  bandIndex,
   isRepeatedAttempt,
   isStoryComplete,
-  makeEqualBands,
-  SHOW_MIN_MS,
+  makeStoryBands,
   scrollLimit,
   storyTrackHeight,
   usePassed,
@@ -118,14 +116,15 @@ const NOISE = 'x9#Lq€7ß•Ω2∆k@Zr%8¥Jt&4ƒ§µ';
 /** A string of random glyphs that re-rolls while `active`. */
 function useNoise(len: number, active: boolean) {
   const reduce = useReducedMotion();
+  const instant = useStoryInstant();
   const roll = () => Array.from({ length: len }, () => NOISE[Math.floor(Math.random() * NOISE.length)]).join('');
   const [s, setS] = useState(roll);
   useEffect(() => {
-    if (!active || reduce) return;
+    if (!active || reduce || instant) return;
     const id = window.setInterval(() => setS(roll()), 110);
     return () => window.clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, reduce, len]);
+  }, [active, reduce, instant, len]);
   return s;
 }
 
@@ -816,6 +815,7 @@ const PREVIEWS: { kind: PreviewKind; title: string; sub: string }[] = [
 
 /** A tiny animated picture for each preview card. */
 function PreviewArt({ kind, reduce }: { kind: PreviewKind; reduce: boolean }) {
+  const instant = useStoryInstant();
   const noise = useNoise(7, kind === 'lock');
   if (kind === 'lock')
     return (
@@ -867,7 +867,7 @@ function PreviewArt({ kind, reduce }: { kind: PreviewKind; reduce: boolean }) {
   if (kind === 'mr')
     return (
       <div className="flex items-center gap-1.5">
-        <AlienScanner size={34} hideTooltips bare />
+        <AlienScanner size={34} hideTooltips bare settled={instant} />
         <span className="rounded-lg rounded-tl-sm bg-black/[0.04] px-2 py-1 text-[9px] text-text">Try a walk tonight 💛</span>
       </div>
     );
@@ -1551,7 +1551,7 @@ function PhonesStage({ index }: { index: number }) {
                       messagesOnly
                       liveThread={sent ? ISHA_SENDS : ISHA_HELLO}
                       liveDelay={sent || instant ? 0 : reduce ? 300 : 800}
-                      liveSpeed={instant ? 0.01 : 1}
+                      liveSpeed={instant ? 0 : 1}
                       contactName="Rohan"
                       contactPhoto="/media/profile-demo/profile-male-1.jpg"
                       ownerName="Isha"
@@ -1745,7 +1745,7 @@ function PhonesStage({ index }: { index: number }) {
                       messagesOnly
                       liveThread={newMsg ? ISHA_WITH_NEW : restoring ? ISHA_SENDS : NOTHING_YET}
                       liveDelay={0}
-                      liveSpeed={freshDirect || instant ? 0.01 : 0.28}
+                      liveSpeed={freshDirect || instant ? 0 : 0.28}
                       contactName="Rohan"
                       contactPhoto="/media/profile-demo/profile-male-1.jpg"
                       ownerName="Isha"
@@ -2280,7 +2280,7 @@ function FloatPeek({ peek, size, i, reduce, lite }: { peek: Extract<PeekDef, { k
           animate={reduce || lite ? { rotate: peek.tilt } : { y: [0, -9, 0], rotate: [peek.tilt - 3, peek.tilt + 3, peek.tilt - 3] }}
           transition={reduce || lite ? { duration: 0 } : { duration: 4.5 + (i % 2), repeat: Infinity, ease: 'easeInOut' }}
         >
-          <AlienScanner size={size} hideTooltips bare />
+          <AlienScanner size={size} hideTooltips bare settled={reduce} />
         </motion.div>
       </motion.div>
     </div>
@@ -2313,7 +2313,7 @@ function EdgePeek({ peek, size, i, reduce, lite }: { peek: Extract<PeekDef, { ki
             animate={reduce || lite ? { rotate: peek.tilt } : { rotate: [peek.tilt - 3, peek.tilt + 3, peek.tilt - 3] }}
             transition={reduce || lite ? { duration: 0 } : { duration: 5 + (i % 3), repeat: Infinity, ease: 'easeInOut', delay: peek.delay + 0.6 }}
           >
-            <AlienScanner size={size} hideTooltips bare />
+            <AlienScanner size={size} hideTooltips bare settled={reduce} />
           </motion.div>
         </motion.div>
       </div>
@@ -2323,7 +2323,8 @@ function EdgePeek({ peek, size, i, reduce, lite }: { peek: Extract<PeekDef, { ki
 
 function MascotPeeks() {
   const lite = useLite();
-  const reduce = useReducedMotion() ?? false;
+  const instant = useStoryInstant();
+  const reduce = useReducedMotion() || instant;
   const [scale, setScale] = useState(() => (typeof window === 'undefined' ? 1 : Math.min(1, window.innerWidth / 1280)));
   useEffect(() => {
     const onResize = () => setScale(Math.min(1, window.innerWidth / 1280));
@@ -2802,7 +2803,7 @@ const SCENES: Scene[] = [
     art: () => <SceneSealed />,
   },
   {
-    title: <>Free forever. <Accent>Kept alive by you.</Accent></>,
+    title: <>Free forever.<br /><Accent>Kept alive by you.</Accent></>,
     plain: 'Free forever. Kept alive by you.',
     line: 'No ads. No fees. Ever. Support is optional.',
     art: () => <SceneFree />,
@@ -2816,12 +2817,10 @@ const SCENES: Scene[] = [
  * how long the screen plays — see SCENE_PLAY_SECONDS.
  */
 const SCENE_SECONDS = [3.9, 8.9, 6.1, 5.4, 3.0, 3.2, 3.9, 1.8];
-/** Every screen's animation plays for the same time; each screen's authored timeline is scaled to fit,
- *  so its beats keep their order and spacing (screen 2 runs a little faster, screen 8 slower). */
-const SCREEN_PLAY_SECONDS = 5;
-const SCENE_PLAY_SECONDS = SCENE_SECONDS.map(() => SCREEN_PLAY_SECONDS);
-/** Every screen owns exactly one eighth of story progress, independent of choreography complexity. */
-const STORY_BANDS = makeEqualBands(SCENES.length);
+// The finale ends with its heart fade. The other scenes share a five-second pace.
+const HEART_FADE_SECONDS = SCENE_SECONDS[SCENE_SECONDS.length - 1];
+const SCENE_PLAY_SECONDS = SCENE_SECONDS.map((_, i) => i === SCENES.length - 1 ? HEART_FADE_SECONDS : 5);
+const STORY_BANDS = makeStoryBands(SCENES.length);
 
 /** A thin bar under the counter on the screen's own clock: its animation fills the first ~70%, the rest
  *  fills while everything stays on screen to look at. */
@@ -2865,15 +2864,14 @@ function StorySlide({ i, pos, buttons }: { i: number; pos: MotionValue<number>; 
       )}
       {i === 4 && <LanguageRail handoff={false} />}
       <div className={`relative z-0 flex min-h-0 w-full flex-1 ${i <= 4 || scene.fullScreen ? '' : scene.wide ? 'max-w-6xl' : 'max-w-3xl'}`}>
-        {i <= 4 ? (
+        {finale ? null : i <= 4 ? (
           <div className="absolute inset-0">
             <PhonesStage index={i} />
           </div>
         ) : scene.fullScreen ? (
           <div className="absolute inset-0">{scene.art()}</div>
         ) : (
-          // the finale's heart has faded into the background by the time the screen has played
-          <div className="flex min-h-0 w-full flex-1" style={finale ? { opacity: 0 } : undefined}>
+          <div className="flex min-h-0 w-full flex-1">
             <FitBox>
               <div className="flex w-full justify-center">{scene.art()}</div>
             </FitBox>
@@ -2925,87 +2923,36 @@ export function Messenger() {
   const { scrollYProgress } = useScroll({ target: storyRef, offset: [`start ${headerH}px`, 'end end'] });
 
   const n = SCENES.length;
-  // The page always scrolls natively: nothing intercepts the wheel, trackpad, touch, keyboard or
-  // scrollbar. Scroll picks the screen; each screen's animation plays once, for the same time on every screen, the first
-  // time it arrives going forward. Going back, or returning to a screen that has played, just switches
-  // to its finished state (see storyTimeline.tsx).
-  //
-  // The footer exists only while the LAST screen is on stage. The stage can trail the scroll
-  // (it walks screen by screen), so without this the page could scroll on past the track into the
-  // footer while the stage still shows screen 3. Until screen 8 is up, the page simply ends at the
-  // bottom of the track. Hiding it again is safe: whenever an earlier screen is on stage the reader is
-  // inside the track, above it, so nothing in view moves.
-  // new screens play once on the stage; screens already seen are a normal page above it (see storyTimeline.tsx)
-  const { index, instant, play, line } = useStoryPlayback(scrollYProgress, STORY_BANDS, SCENE_PLAY_SECONDS, Boolean(reduce));
-  // the footer only once the last screen is actually on stage (it can still be finishing an earlier one)
-  // ...and only once screen 8 has had its time (its animation done, then SHOW_MIN_MS on the finished
-  // screen). Otherwise a reader still scrolling when it arrives is carried straight past it into the
-  // footer, and screen 8 is cut off half-shown.
-  const [endingOpen, setEndingOpen] = useState(false);
-  const atEnd = useRef(isStoryComplete(scrollYProgress.get()));
-  const lastReady = useRef(false);
-  useMotionValueEvent(scrollYProgress, 'change', (p) => {
-    atEnd.current = isStoryComplete(p);
-    if (atEnd.current && index === n - 1 && lastReady.current) setEndingOpen(true);
-  });
-  useEffect(() => {
-    lastReady.current = false;
-    if (index < n - 1) {
-      setEndingOpen(false);
-      return;
-    }
-    const last = play[n - 1];
-    let timer = 0;
-    const arm = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        lastReady.current = true;
-        if (atEnd.current) setEndingOpen(true);
-      }, SHOW_MIN_MS);
-    };
-    const off = last.on('change', (v) => v >= 1 && arm());
-    if (last.get() >= 1) arm();
-    return () => {
-      off();
-      window.clearTimeout(timer);
-    };
-  }, [index, n, play]);
-  const storyDone = endingOpen && index === n - 1;
-  // The page can't run ahead of the stage: at most to the end of the next screen's section while a
-  // screen plays (the cap moves on as each screen comes up; none on the last screen).
-  // A reader who keeps trying to scroll while a screen plays is told why the page is holding: the
-  // illustration is still playing, and scrolling continues once it finishes.
+  // Skipping, completing the heart fade and reduced motion share the same static strip.
+  const [finished, setFinished] = useState(false);
+  const storyDone = finished || Boolean(reduce);
+  const { index, instant, play, line } = useStoryPlayback(scrollYProgress, STORY_BANDS, SCENE_PLAY_SECONDS, storyDone);
+  // Keep the skip control available across a scene change, and while it has focus.
   const attempts = useRef<number[]>([]);
   const nudgeTimer = useRef(0);
+  const skipRef = useRef<HTMLButtonElement>(null);
   const [nudge, setNudge] = useState(false);
+  const dismissLater = useCallback(() => {
+    window.clearTimeout(nudgeTimer.current);
+    nudgeTimer.current = window.setTimeout(() => {
+      if (document.activeElement !== skipRef.current) setNudge(false);
+    }, 4500);
+  }, []);
   const onBlocked = useCallback(() => {
     const list = attempts.current;
     list.push(performance.now());
-    if (list.length > 40) list.shift();
     if (!isRepeatedAttempt(list)) return;
     setNudge(true);
-    // it goes away on its own once the reader stops trying
-    window.clearTimeout(nudgeTimer.current);
-    nudgeTimer.current = window.setTimeout(() => setNudge(false), 2500);
-  }, []);
+    dismissLater();
+  }, [dismissLater]);
   useEffect(() => {
-    // a new screen on stage, or this one done playing: the hold is over
-    const clear = () => {
-      attempts.current = [];
-      window.clearTimeout(nudgeTimer.current);
-      setNudge(false);
-    };
-    clear();
-    const off = play[index].on('change', (v) => v >= 1 && clear());
-    return () => {
-      off();
-      window.clearTimeout(nudgeTimer.current);
-    };
-  }, [index, play]);
+    attempts.current = [];
+  }, [index]);
+  useEffect(() => () => window.clearTimeout(nudgeTimer.current), [storyDone]);
   useScrollLimit({
     scroll: scrollYProgress,
     maxProgress: scrollLimit(STORY_BANDS, index),
-    enabled: !reduce,
+    enabled: !storyDone,
     onBlocked,
   });
   const threadHeight = useTransform(scrollYProgress, (v) => `${Math.min(1, Math.max(0, v)) * 100}%`);
@@ -3015,8 +2962,8 @@ export function Messenger() {
     prevIndex.current = index;
   }, [index]);
   const story = useMemo(
-    () => ({ scroll: scrollYProgress, play, line, bands: STORY_BANDS, reduce: Boolean(reduce), instant }),
-    [scrollYProgress, play, line, reduce, instant]
+    () => ({ scroll: scrollYProgress, play, line, bands: STORY_BANDS, reduce: storyDone, instant }),
+    [scrollYProgress, play, line, storyDone, instant]
   );
 
   // Screens already seen are a normal page. `pos` is the reader's place in screens (screen i is
@@ -3024,17 +2971,36 @@ export function Messenger() {
   // above it, a strip of the loaded screens, finished, slides with the scroll like any page.
   const indexRef = useRef(index);
   indexRef.current = index;
-  const pos = useTransform(scrollYProgress, (p) => Math.min(Math.max(0, p) * n, indexRef.current));
-  // the loaded screen at the top of the view while the strip shows (null: the stage is showing)
-  const [strip, setStrip] = useState<number | null>(null);
+  const pos = useTransform(scrollYProgress, (p) =>
+    isStoryComplete(p) ? indexRef.current : Math.min(Math.max(0, p) * (n - 1), indexRef.current)
+  );
+  const [firstSlide, setFirstSlide] = useState(() => Math.floor(pos.get()));
+  const [nearestSlide, setNearestSlide] = useState(() => Math.round(pos.get()));
   useMotionValueEvent(pos, 'change', (v) => {
-    const next = !reduce && v < indexRef.current - 0.001 ? Math.floor(v) : null;
-    setStrip((prev) => (prev === next ? prev : next));
+    setFirstSlide(Math.floor(v));
+    setNearestSlide(Math.round(v));
   });
+  const strip = storyDone || firstSlide < index ? firstSlide : null;
+
+  const skipAnimation = () => {
+    // Scroll input may be a screen ahead of the pinned illustration. Keep that illustration
+    // in place when handing control back, rather than jumping ahead to the next one.
+    const track = storyRef.current?.getBoundingClientRect();
+    const progress = STORY_BANDS.start[index];
+    if (track) {
+      const start = window.scrollY + track.top - headerH;
+      const distance = track.height + headerH - window.innerHeight;
+      window.scrollTo({ top: start + distance * progress, behavior: 'instant' });
+      scrollYProgress.set(progress);
+    }
+    setFirstSlide(index);
+    setFinished(true);
+  };
+
   // the screen the reader is looking at (for the thread and the backdrop glow)
-  const view = strip === null ? index : Math.min(index, Math.round(pos.get()));
+  const view = strip === null ? index : nearestSlide;
   const hideStage = strip === null ? undefined : ('hidden' as const);
-  const slideStory = useMemo(() => ({ ...story, instant: true }), [story]);
+  const slideStory = useMemo(() => ({ ...story, instant: true, reduce: true }), [story]);
 
   // the same three buttons, always in the same place (also laid out, invisibly, in each page slide)
   const buttonsRow = (
@@ -3113,7 +3079,7 @@ export function Messenger() {
           ))}
         </section>
 
-        {/* One stable large-viewport of scroll per screen, plus the sticky stage itself. */}
+        {/* Seven viewport transitions and the final sticky screen. */}
         <div ref={storyRef} className="relative" style={{ height: storyTrackHeight(n, headerH) }}>
           <div
             // Stable on phones: the stage's background covers the whole screen even with the browser's
@@ -3123,41 +3089,18 @@ export function Messenger() {
             className={`sticky ${STAGE_LAYOUT}`}
             style={{ top: headerH, height: `calc(100lvh - ${headerH}px)` }}
           >
-            {/* screen 6: Mr OneHook peeking in from the edges */}
-            <div style={{ display: 'contents', visibility: hideStage }}>
-              <AnimatePresence>
-                {index === 5 && (
-                  <Fragment key="peeks">
-                    <PinkStrokes />
-                    <MascotPeeks />
-                  </Fragment>
-                )}
-              </AnimatePresence>
-            </div>
-
-            {/* screen 5: the supported-language list, rolling the full height of the screen */}
-            <div style={{ display: 'contents', visibility: hideStage }}>
-              <AnimatePresence>
-                {index === 4 && (
-                  <Fragment key="rail">
-                    <LanguageRail handoff={prevIndex.current === SCENE_SYNC && !instant} />
-                  </Fragment>
-                )}
-              </AnimatePresence>
-            </div>
-
             {/* soft backdrop glow that drifts with the story */}
             <motion.div
               aria-hidden="true"
               className="pointer-events-none absolute h-[36rem] w-[36rem] rounded-full"
               style={{ background: 'radial-gradient(circle, rgba(255,143,199,0.16), transparent 65%)' }}
               animate={{ left: `${10 + (view % 2) * 40}%`, top: `${10 + (view % 3) * 12}%` }}
-              transition={{ duration: 1.2, ease: 'easeInOut' }}
+              transition={{ duration: storyDone ? 0 : 1.2, ease: 'easeInOut' }}
             />
 
             {/* the loaded screens above the stage, as a page that slides with the scroll */}
             {strip !== null && (
-              <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0">
+              <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 [&_*]:!animate-none [&_*]:!transition-none">
                 <MotionConfig skipAnimations>
                   <StoryTimelineProvider value={slideStory}>
                     {[strip, strip + 1]
@@ -3172,149 +3115,190 @@ export function Messenger() {
               </div>
             )}
 
-            {/* 1 — the illustration is the hero. Screens 1–2 share one persistent phone stage (same
-                key, so it never remounts); other screens scale down to fit the height that is left. */}
-            <div aria-hidden="true" className={`relative z-0 flex min-h-0 w-full flex-1 ${index <= 4 || scene.fullScreen ? '' : scene.wide ? 'max-w-6xl' : 'max-w-3xl'}`} style={{ visibility: hideStage }}>
-              <AnimatePresence mode="wait">
-                {index <= 4 ? (
-                  <motion.div
-                    key="phones"
-                    initial={{ opacity: 1 }}
-                    animate={{ opacity: 1 }}
-                    exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 1.02, transition: { duration: 0.45 } }}
-                    className="absolute inset-0"
-                  >
-                    <PhonesStage index={index} />
-                  </motion.div>
-                ) : scene.fullScreen ? (
-                  <motion.div
-                    key={index}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0, transition: { duration: 0.35 } }}
-                    transition={{ duration: 0.5 }}
-                    className="absolute inset-0"
-                  >
-                    {scene.art()}
-                  </motion.div>
-                ) : (
-                  <motion.div
-                    key={index}
-                    initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: 18 }}
-                    animate={
-                      finale && !reduce
-                        ? lite
-                          ? { opacity: [1, 1, 0], scale: [1, 1, 1.18] }
-                          : { opacity: [1, 1, 0], scale: [1, 1, 1.18], filter: ['blur(0px)', 'blur(0px)', 'blur(18px)'] }
-                        : lite
-                          ? { opacity: 1, scale: 1, y: 0 }
-                          : { opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }
-                    }
-                    exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 1.04, y: -18 }}
-                    transition={
-                      finale && !reduce
-                        ? { duration: 1.8, times: [0, 0.4, 1], ease: [0.4, 0, 0.2, 1] }
-                        : { duration: 0.55, ease: [0.22, 1, 0.36, 1] }
-                    }
-                    className="flex min-h-0 w-full flex-1"
-                  >
-                    <FitBox>
-                      <div className="flex w-full justify-center">{scene.art()}</div>
-                    </FitBox>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
+            {storyDone ? (
+              <div className="flex-1" />
+            ) : (
+              <>
+                {/* screen 6: Mr OneHook peeking in from the edges */}
+                <div style={{ display: 'contents', visibility: hideStage }}>
+                  <AnimatePresence>
+                    {index === 5 && (
+                      <Fragment key="peeks">
+                        <PinkStrokes />
+                        <MascotPeeks />
+                      </Fragment>
+                    )}
+                  </AnimatePresence>
+                </div>
 
-            {/* 2 — a few words below it */}
-            <div
-              aria-hidden="true"
-              className="relative z-10 mt-1 flex min-h-[78px] w-full max-w-3xl shrink-0 items-start justify-center text-center [@media(min-width:640px)_and_(min-height:600px)]:mt-5 [@media(min-width:640px)_and_(min-height:600px)]:min-h-[120px]"
-              style={{ visibility: hideStage }}
-            >
-              {/* `custom` = "is the next screen the finale?" — when it is, the outgoing words rise and
-                  grow toward the centre of the stage and dissolve there, right where the finale's big
-                  headline is rising into focus, so 7 → 8 reads as one upward move. */}
-              <AnimatePresence mode="wait" custom={finale}>
-                {!finale && (
-                <motion.div
-                  key={index}
-                  custom={finale}
-                  variants={{
-                    exit: (toFinale: boolean) =>
-                      reduce
-                        ? { opacity: 0 }
-                        : toFinale
-                          ? { opacity: 0, y: '-24vh', scale: 1.35, ...(lite ? {} : { filter: 'blur(6px)' }), transition: { duration: 0.75, ease: [0.4, 0, 0.2, 1] } }
-                          : { opacity: 0, y: -14 },
-                  }}
-                  initial={reduce ? { opacity: 0 } : { opacity: 0, y: 14 }}
-                  animate={lite ? { opacity: 1, y: 0, scale: 1 } : { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
-                  exit="exit"
-                  transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-                >
-                  <p className="font-mono text-[11px] text-black/30">
-                    {String(index + 1).padStart(2, '0')} / {String(n).padStart(2, '0')}
-                  </p>
-                  <SceneProgress index={index} />
-                  <p className="mt-1.5 text-2xl font-light leading-[1.08] tracking-[-0.02em] [@media(min-width:640px)_and_(min-height:600px)]:mt-2 [@media(min-width:640px)_and_(min-height:600px)]:text-5xl">{scene.title}</p>
-                  <p className="mt-2 text-sm font-light text-black/55 [@media(min-width:640px)_and_(min-height:600px)]:mt-3 [@media(min-width:640px)_and_(min-height:600px)]:text-lg">{scene.line}</p>
-                </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
+                {/* screen 5: the supported-language list, rolling the full height of the screen */}
+                <div style={{ display: 'contents', visibility: hideStage }}>
+                  <AnimatePresence>
+                    {index === 4 && (
+                      <Fragment key="rail">
+                        <LanguageRail handoff={prevIndex.current === SCENE_SYNC && !instant} />
+                      </Fragment>
+                    )}
+                  </AnimatePresence>
+                </div>
 
-            {/* finale: the words take the whole stage, centred (behind the buttons, above the faded heart) */}
-            <div style={{ display: 'contents', visibility: hideStage }}>
-            <AnimatePresence>
-              {finale && (
-                <motion.div
-                  key="finale-words"
+                {/* 1 — the illustration is the hero. Screens 1–2 share one persistent phone stage (same
+                    key, so it never remounts); other screens scale down to fit the height that is left. */}
+                <div aria-hidden="true" className={`relative z-0 flex min-h-0 w-full flex-1 ${index <= 4 || scene.fullScreen ? '' : scene.wide ? 'max-w-6xl' : 'max-w-3xl'}`} style={{ visibility: hideStage }}>
+                  <AnimatePresence mode="wait">
+                    {index <= 4 ? (
+                      <motion.div
+                        key="phones"
+                        initial={{ opacity: 1 }}
+                        animate={{ opacity: 1 }}
+                        exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 1.02, transition: { duration: 0.45 } }}
+                        className="absolute inset-0"
+                      >
+                        <PhonesStage index={index} />
+                      </motion.div>
+                    ) : scene.fullScreen ? (
+                      <motion.div
+                        key={index}
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0, transition: { duration: 0.35 } }}
+                        transition={{ duration: 0.5 }}
+                        className="absolute inset-0"
+                      >
+                        {scene.art()}
+                      </motion.div>
+                    ) : (
+                      <motion.div
+                        key={index}
+                        initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: 18 }}
+                        animate={
+                          finale && !reduce
+                            ? lite
+                              ? { opacity: [1, 1, 0], scale: [1, 1, 1.18] }
+                              : { opacity: [1, 1, 0], scale: [1, 1, 1.18], filter: ['blur(0px)', 'blur(0px)', 'blur(18px)'] }
+                            : lite
+                              ? { opacity: 1, scale: 1, y: 0 }
+                              : { opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }
+                        }
+                        exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 1.04, y: -18 }}
+                        transition={
+                          finale && !reduce
+                            ? { duration: HEART_FADE_SECONDS, times: [0, 0.4, 1], ease: [0.4, 0, 0.2, 1] }
+                            : { duration: 0.55, ease: [0.22, 1, 0.36, 1] }
+                        }
+                        onAnimationComplete={finale ? () => setFinished(true) : undefined}
+                        className="flex min-h-0 w-full flex-1"
+                      >
+                        <FitBox>
+                          <div className="flex w-full justify-center">{scene.art()}</div>
+                        </FitBox>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+
+                {/* 2 — a few words below it */}
+                <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center justify-center px-6 text-center"
-                  style={{ bottom: 'clamp(76px, 14vh, 130px)' }}
-                  // rises from where the caption sat (below) into the centre, growing into focus — it
-                  // starts while screen 7's words are still dissolving upward, so the two blend
-                  initial={reduce ? { opacity: 0 } : lite ? { opacity: 0, y: '24vh', scale: 0.55 } : { opacity: 0, y: '24vh', scale: 0.55, filter: 'blur(6px)' }}
-                  animate={lite ? { opacity: 1, y: 0, scale: 1 } : { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
-                  exit={{ opacity: 0, transition: { duration: 0.3 } }}
-                  transition={{ delay: reduce ? 0 : 0.3, duration: reduce ? 0.2 : 1, ease: [0.22, 1, 0.36, 1] }}
+                  className="relative z-10 mt-1 flex min-h-[78px] w-full max-w-3xl shrink-0 items-start justify-center text-center [@media(min-width:640px)_and_(min-height:600px)]:mt-5 [@media(min-width:640px)_and_(min-height:600px)]:min-h-[120px]"
+                  style={{ visibility: hideStage }}
                 >
-                  <p className="font-mono text-xs text-black/30 sm:text-sm">
-                    {String(n).padStart(2, '0')} / {String(n).padStart(2, '0')}
-                  </p>
-                  <SceneProgress index={index} />
-                  <p className="mt-4 max-w-[16ch] font-light leading-[0.98] tracking-[-0.03em]" style={{ fontSize: 'clamp(2.25rem, min(9vw, 12dvh), 8.5rem)' }}>
-                    {scene.title}
-                  </p>
-                  <p className="mt-4 sm:mt-6 text-base font-light text-black/55 [@media(min-width:640px)_and_(min-height:600px)]:text-2xl">{scene.line}</p>
-                </motion.div>
-              )}
-            </AnimatePresence>
-            </div>
+                  {/* `custom` = "is the next screen the finale?" — when it is, the outgoing words rise and
+                      grow toward the centre of the stage and dissolve there, right where the finale's big
+                      headline is rising into focus, so 7 → 8 reads as one upward move. */}
+                  <AnimatePresence mode="wait" custom={finale}>
+                    {!finale && (
+                    <motion.div
+                      key={index}
+                      custom={finale}
+                      variants={{
+                        exit: (toFinale: boolean) =>
+                          reduce
+                            ? { opacity: 0 }
+                            : toFinale
+                              ? { opacity: 0, y: '-24vh', scale: 1.35, ...(lite ? {} : { filter: 'blur(6px)' }), transition: { duration: 0.75, ease: [0.4, 0, 0.2, 1] } }
+                              : { opacity: 0, y: -14 },
+                      }}
+                      initial={reduce ? { opacity: 0 } : { opacity: 0, y: 14 }}
+                      animate={lite ? { opacity: 1, y: 0, scale: 1 } : { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+                      exit="exit"
+                      transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+                    >
+                      <p className="font-mono text-[11px] text-black/30">
+                        {String(index + 1).padStart(2, '0')} / {String(n).padStart(2, '0')}
+                      </p>
+                      <SceneProgress index={index} />
+                      <p className="mt-1.5 text-2xl font-light leading-[1.08] tracking-[-0.02em] [@media(min-width:640px)_and_(min-height:600px)]:mt-2 [@media(min-width:640px)_and_(min-height:600px)]:text-5xl">{scene.title}</p>
+                      <p className="mt-2 text-sm font-light text-black/55 [@media(min-width:640px)_and_(min-height:600px)]:mt-3 [@media(min-width:640px)_and_(min-height:600px)]:text-lg">{scene.line}</p>
+                    </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
 
-            {/* why the page is holding, if the reader keeps trying to scroll while a screen plays */}
-            <div
-              role="status"
-              aria-live="polite"
-              // at the top of the stage, clear of the headline and the buttons
-              className="pointer-events-none absolute inset-x-0 top-2 z-30 flex justify-center px-4 sm:top-3"
-            >
-              <AnimatePresence>
-                {nudge && (
-                  <motion.p
-                    key="nudge"
-                    initial={{ opacity: 0, y: -8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -8 }}
-                    transition={{ duration: 0.25, ease: 'easeOut' }}
-                    className="max-w-sm rounded-2xl sm:max-w-none bg-[#0A0B10]/90 px-4 py-2.5 text-center text-xs leading-relaxed text-white shadow-lg sm:text-sm"
-                  >
-                    Hang on, the illustration is still playing. Scrolling continues once it finishes.
-                  </motion.p>
-                )}
-              </AnimatePresence>
-            </div>
+                {/* finale: the words take the whole stage, centred (behind the buttons, above the faded heart) */}
+                <div style={{ display: 'contents', visibility: hideStage }}>
+                <AnimatePresence>
+                  {finale && (
+                    <motion.div
+                      key="finale-words"
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center justify-center px-6 text-center"
+                      style={{ bottom: 'clamp(76px, 14vh, 130px)' }}
+                      // rises from where the caption sat (below) into the centre, growing into focus — it
+                      // starts while screen 7's words are still dissolving upward, so the two blend
+                      initial={reduce ? { opacity: 0 } : lite ? { opacity: 0, y: '24vh', scale: 0.55 } : { opacity: 0, y: '24vh', scale: 0.55, filter: 'blur(6px)' }}
+                      animate={lite ? { opacity: 1, y: 0, scale: 1 } : { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+                      exit={{ opacity: 0, transition: { duration: 0.3 } }}
+                      transition={{ delay: reduce ? 0 : 0.3, duration: reduce ? 0.2 : 1, ease: [0.22, 1, 0.36, 1] }}
+                    >
+                      <p className="font-mono text-xs text-black/30 sm:text-sm">
+                        {String(n).padStart(2, '0')} / {String(n).padStart(2, '0')}
+                      </p>
+                      <SceneProgress index={index} />
+                      <p className="mt-4 max-w-[16ch] font-light leading-[0.98] tracking-[-0.03em]" style={{ fontSize: 'clamp(2.25rem, min(9vw, 12dvh), 8.5rem)' }}>
+                        {scene.title}
+                      </p>
+                      <p className="mt-4 sm:mt-6 text-base font-light text-black/55 [@media(min-width:640px)_and_(min-height:600px)]:text-2xl">{scene.line}</p>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+                </div>
+
+                {/* why the page is holding, if the reader keeps trying to scroll while a screen plays */}
+                <div
+                  role="status"
+                  aria-live="polite"
+                  // at the top of the stage, clear of the headline and the buttons
+                  className="pointer-events-none absolute inset-x-0 top-2 z-30 flex justify-center px-4 sm:top-3"
+                >
+                  <AnimatePresence>
+                    {nudge && strip === null && (
+                      <motion.div
+                        key="nudge"
+                        initial={{ opacity: 0, y: -8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -8 }}
+                        transition={{ duration: 0.25, ease: 'easeOut' }}
+                        className="flex items-center gap-3 rounded-2xl bg-[#0A0B10]/95 py-1.5 pl-4 pr-1.5 text-xs leading-snug text-white shadow-lg sm:gap-5 sm:rounded-full sm:pl-5 sm:text-sm"
+                      >
+                        <span>The illustration is still playing.</span>
+                        <button
+                          ref={skipRef}
+                          type="button"
+                          onClick={skipAnimation}
+                          onBlur={dismissLater}
+                          data-track-exempt="continuous: stop Messenger story playback and restore free scrolling"
+                          className="pointer-events-auto inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-white px-3 text-xs font-semibold text-[#0A0B10] hover:bg-[#ffeaf5] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:px-4"
+                        >
+                          Skip animation
+                        </button>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+
+              </>
+            )}
 
             {/* 3 — the same three buttons, always in the same place */}
             {buttonsRow}
@@ -3341,7 +3325,7 @@ export function Messenger() {
                 {SCENES.map((s, i) => (
                   <span
                     key={s.plain}
-                    className="-ml-[3px] h-2 w-2 rounded-full transition-all duration-300"
+                    className={`-ml-[3px] h-2 w-2 rounded-full ${storyDone ? '' : 'transition-all duration-300'}`}
                     style={{ background: i <= view ? PINK : 'rgba(10,11,16,0.15)', transform: i === view ? 'scale(1.6)' : 'scale(1)' }}
                   />
                 ))}
@@ -3351,7 +3335,7 @@ export function Messenger() {
         </div>
       </main>
 
-      {/* the footer follows the last screen directly — only once screen 8 is on stage */}
+      {/* No extra hold or scroll band after the heart disappears. */}
       <div style={storyDone ? undefined : { display: 'none' }}>
         <SiteFooter />
       </div>

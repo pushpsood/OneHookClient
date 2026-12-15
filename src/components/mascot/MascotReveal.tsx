@@ -47,9 +47,7 @@ function MascotSignals() {
             <span className="oh-ray-icon">
               <Icon className="size-4 sm:size-5" aria-hidden="true" strokeWidth={1.6} />
             </span>
-            <span className="whitespace-nowrap text-[clamp(10px,2.8vw,14px)] font-medium">
-              {label}
-            </span>
+            <span className="whitespace-nowrap font-medium">{label}</span>
           </div>
         </div>
       ))}
@@ -93,7 +91,7 @@ export function MascotReveal({ focusGalaxy }: { focusGalaxy: boolean }) {
     <section
       id="mascot"
       aria-label="Mr.OneHook"
-      className="oh-intro relative isolate overflow-hidden text-center text-white"
+      className="oh-intro relative isolate overflow-x-clip text-center text-white"
       data-visible={visible}
       data-instant={skipIntro || !!reduce}
       onFocusCapture={(event) => {
