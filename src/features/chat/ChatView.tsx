@@ -1,3 +1,4 @@
+import { MrOneHookActions } from './MrOneHookActions';
 import { trackConversationOpened, trackProfileRevisit, trackSafetyUiOpen, Screen, UiElement, trackProps, trackUi } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
@@ -3654,7 +3655,7 @@ export function MrOneHookChatBody({
                         : 'bg-surface text-text border border-border/60 rounded-bl-sm'
                   }`}
                 >
-                  {m.content}
+                  <span className="whitespace-pre-wrap">{m.content}</span>
                   {m.attachments && m.attachments.length > 0 && (
                     <SentAttachmentChips
                       refs={m.attachments}
@@ -3699,6 +3700,15 @@ export function MrOneHookChatBody({
         disabled={loading || pendingReview !== null || unavailable}
         above={
           <>
+            {!input && !loading && !pendingReview && !unavailable && !limitUpsell && !askContext && !attachments.items.length && (
+              <div key={scopeType + (chat.currentSessionId ?? '')}>
+                <MrOneHookActions
+                  personal={scopeType === 'product'}
+                  last={messages[messages.length - 1]}
+                  send={(text) => void send(text)}
+                />
+              </div>
+            )}
             <AskingAboutBar excerpts={askExcerpts} matchName={matchName} onRemove={clearAsk} />
             <PendingAttachmentChips items={attachments.items} onRemove={attachments.remove} />
             {composerNotice && (

@@ -392,3 +392,35 @@ describe('Mr OneHook Pro entry points report their catalog id', () => {
     useMrOneHookProStore.setState({ status: null, availability: 'unknown' });
   });
 });
+
+describe('Mr OneHook shortcuts', () => {
+  it('sends a date request only after a city is chosen and stays out of a draft', async () => {
+    renderComposer();
+    const input = screen.getByRole('textbox', { name: 'Message' });
+    fireEvent.change(input, { target: { value: 'My own question' } });
+    expect(screen.queryByText('Date now')).toBeNull();
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.click(screen.getByText('Date now'));
+    expect(chatSpy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('London'));
+    await screen.findByText('It is a boarding pass for Delhi.');
+    expect(chatSpy.mock.calls[0][0]).toMatchObject({ message: 'Plan a date in London now' });
+  });
+
+  it.each(['Confirm', 'Cancel'])('requires an explicit %s on the latest Discover preview', async (verb) => {
+    chatSpy.mockResolvedValueOnce({
+      reply: 'You mentioned hiking. Replace your current Discover preference with this one? Nothing has changed yet.\n\nReply “Confirm ABCD123456” or “Cancel ABCD123456” in this chat within five minutes.',
+      mood: 'Happy', needsMoreContext: false, plan: MrOneHookPlan.PRO,
+    } as never);
+    renderComposer();
+    fireEvent.click(screen.getByText('Discover by interest'));
+    fireEvent.click(screen.getByText('hiking'));
+    const action = await screen.findByText(verb === 'Confirm' ? 'Confirm Discover' : 'Cancel');
+    expect(chatSpy).toHaveBeenCalledTimes(1);
+    expect(chatSpy.mock.calls[0][0]).toMatchObject({ message: 'Find me someone who enjoys hiking' });
+    fireEvent.click(action);
+    await screen.findByText('It is a boarding pass for Delhi.');
+    expect(chatSpy.mock.calls[1][0]).toMatchObject({ message: verb + ' ABCD123456' });
+    expect(screen.queryByText('Confirm Discover')).toBeNull();
+  });
+});
