@@ -11,7 +11,8 @@ import {
 import { motion, useInView, useReducedMotion } from 'motion/react';
 import {
   Activity,
-  ArrowRight,
+  ArrowDown,
+  ArrowUp,
   Clock3,
   Eye,
   Heart,
@@ -19,7 +20,9 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { ResearchNote } from './ScienceEvidence';
+import { isha, type Candidate } from './science-example';
+import { AlienScanner } from '../mascot/AlienScanner';
 import { hideMrOneHook } from '../Chatbot/ChatbotWidget';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
 import {
@@ -36,8 +39,8 @@ const EASE = [0.22, 1, 0.36, 1] as const;
 const MOMENTS = [
   {
     id: 'view',
-    label: 'A lingering look',
-    detail: 'Opening a profile tells us you viewed it.',
+    label: 'A view',
+    detail: 'A view tells us you opened a profile. Only tapping Like sends a like.',
     Icon: Eye,
   },
   {
@@ -83,11 +86,12 @@ const MIND_COPY: Record<EngineId, { question: string; answer: string }> = {
   },
   wish: {
     question: 'Who did you ask for?',
-    answer: 'Carries what you tell Mr OneHook into the people he finds.',
+    answer: 'Mr.OneHook uses your request to look for profiles that fit what you asked for.',
   },
   tradition: {
-    question: 'What do the old traditions say?',
-    answer: 'Optional birth details can influence Discover. This is a cultural preference, with no weight in Best fit.',
+    question: 'Do cultural preferences matter to you?',
+    answer:
+      'If you share birth details, traditional compatibility may influence Discover. It has no scientific role in predicting attraction and no weight in Best fit.',
   },
 };
 
@@ -96,7 +100,7 @@ const PATTERNS = [
     id: 'early',
     label: 'Opt in',
     title: 'Choose a window',
-    body: 'In Likes, choose Best fit and opt in for up to 72 hours.',
+    body: 'In Likes, choose Best fit. You need a free chat slot to opt in for up to 72 hours.',
   },
   {
     id: 'steady',
@@ -115,29 +119,35 @@ const PATTERNS = [
 const WISHES = [
   {
     id: 'reader',
-    label: 'Calm reader',
-    ask: 'Someone calm who reads and makes real plans.',
-    result: 'A thoughtful reader who likes turning weekends into plans.',
+    label: 'Books',
+    ask: 'Someone who enjoys reading.',
+    evidence: {
+      Isha: 'Isha writes about books she’s trying to finish.',
+      Tara: 'Tara says she reads Hindi poetry.',
+    },
   },
   {
     id: 'outside',
-    label: 'Outdoorsy',
-    ask: 'Someone outdoorsy who wants something real.',
-    result: 'A person who would rather plan a trail than collect matches.',
+    label: 'Hiking',
+    ask: 'Someone who enjoys weekend hikes.',
+    evidence: { Isha: null, Tara: 'Tara mentions planning weekend hikes.' },
   },
   {
     id: 'music',
     label: 'Live music',
-    ask: 'Someone curious who loves live music.',
-    result: 'A curious gig-goer with something to talk about afterwards.',
+    ask: 'Someone to go to gigs with.',
+    evidence: { Isha: 'Isha lists live music as an interest.', Tara: null },
   },
 ] as const;
 
 const PROMISES = [
-  ['Words stay yours', 'Match chats are never read to match you.'],
-  ['Only what is needed', 'Your private goal and priorities stay off the other person’s card.'],
+  ['Words stay yours', 'We don’t use the words in your private match chats to rank introductions.'],
+  [
+    'Only what is needed',
+    'Your goal and priorities stay off your card. A person who requires a shared goal may still infer yours.',
+  ],
   ['You can stop', 'Leaving Best fit removes your active window, goal and priority settings.'],
-  ['A reason to look', 'Best fit explains what qualifies someone for your list.'],
+  ['A reason to look', 'You see a reason for each introduction. Your score stays private.'],
 ] as const;
 
 interface ProcessState {
@@ -151,8 +161,10 @@ interface ProcessState {
 }
 
 interface SceneProps extends ProcessState {
+  person?: Candidate;
   reduce: boolean;
-  onJump: (chapter: ScienceChapterId) => void;
+  chapters: readonly ChapterDef[];
+  onJump: (chapter: ScienceChapterId | 'science-overview' | 'research') => void;
   onMind: (mind: EngineId) => void;
 }
 
@@ -226,7 +238,7 @@ function routePath(engine: EngineId, end: number) {
  * 760px), so the drawing and its caption stay together as one centred group. */
 function useFittedWidth() {
   const ref = useRef<HTMLDivElement>(null);
-  const captionRef = useRef<HTMLParagraphElement>(null);
+  const captionRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -252,11 +264,12 @@ const uppercase = { letterSpacing: '0.12em' } as const;
 /** Stacked layout: the sticky diagram takes the drawing's natural height plus its caption, capped
  * so the step text below always keeps more than half of the screen. */
 const SCENE_VARS = {
-  '--scene-h': `min(44svh, calc((100vw - 2rem) * ${VIEW_H / VIEW_W} + 4rem))`,
+  '--scene-h': `min(39svh, calc((100vw - 2rem) * ${VIEW_H / VIEW_W} + 4rem))`,
 } as CSSProperties;
 
 /** One persistent diagram. Scrolling changes emphasis; it never remounts into another card. */
 function ProcessScene({
+  person,
   active,
   signal,
   mind,
@@ -265,11 +278,16 @@ function ProcessScene({
   pulse,
   erasing,
   reduce,
+  chapters,
   onJump,
   onMind,
 }: SceneProps) {
+  const position = chapters.findIndex((c) => c.id === active);
+  const previous = chapters[position - 1];
+  const next = chapters[position + 1];
   const targets = ROUTES[signal];
   const selectedWish = WISHES.find((w) => w.id === wish) ?? WISHES[0];
+  const suggestion = person && selectedWish.evidence[person.name] ? person : undefined;
   const patternIndex = PATTERNS.findIndex((p) => p.id === pattern);
   const sceneOpacity = erasing ? 0.08 : 1;
   const { ref: boxRef, captionRef, width: drawW } = useFittedWidth();
@@ -337,6 +355,21 @@ function ProcessScene({
               animate={{ opacity: sceneOpacity }}
               transition={{ duration: reduce ? 0 : 0.45 }}
             >
+              {/* Faint orbits carry the six colours from the hero into the diagram. */}
+              {[89, 112, 135].map((r, i) => (
+                <ellipse
+                  key={r}
+                  cx={SCENE_CX}
+                  cy={SCENE_CY}
+                  rx={r * 1.38}
+                  ry={r}
+                  fill="none"
+                  stroke={BRAND.navy}
+                  strokeOpacity={i === 1 ? 0.16 : 0.075}
+                  strokeDasharray={i === 1 ? '1 5' : undefined}
+                />
+              ))}
+
               {/* Input lane: A moment → Check → OneHook. Nothing else sits on this line. */}
               <path
                 d={`M${MOMENT.x + m.moment + 2} ${SCENE_CY} H${SCENE_CX - RING - 6}`}
@@ -351,8 +384,8 @@ function ProcessScene({
               {/* A moment. */}
               <motion.g
                 initial={false}
-                animate={{ opacity: active === 'signal' ? 1 : 0.55 }}
-                transition={{ duration: 0.3 }}
+                animate={{ opacity: active === 'signal' ? 1 : 0.72 }}
+                transition={{ duration: reduce ? 0 : 0.3 }}
               >
                 <circle
                   cx={MOMENT.x}
@@ -376,7 +409,9 @@ function ProcessScene({
                   fontSize={m.title}
                   fontWeight="600"
                 >
-                  A moment
+                  {active === 'signal'
+                    ? (MOMENTS.find((m) => m.id === signal)?.label ?? 'A view')
+                    : 'A moment'}
                 </text>
                 {m.showNotes && (
                   <text
@@ -386,7 +421,7 @@ function ProcessScene({
                     fill="rgba(10,11,16,0.48)"
                     fontSize={m.note}
                   >
-                    quietly noticed
+                    profile activity
                   </text>
                 )}
               </motion.g>
@@ -394,8 +429,8 @@ function ProcessScene({
               {/* Checked on the way in. */}
               <motion.g
                 initial={false}
-                animate={{ opacity: active === 'journey' ? 1 : 0.42 }}
-                transition={{ duration: 0.3 }}
+                animate={{ opacity: active === 'journey' ? 1 : 0.72 }}
+                transition={{ duration: reduce ? 0 : 0.3 }}
               >
                 <circle
                   cx={CHECK.x}
@@ -440,7 +475,15 @@ function ProcessScene({
                 fill="#FFFFFF"
                 stroke="rgba(10,11,16,0.18)"
               />
-              <image href={BRAND.logo} x={SCENE_CX - 34} y={SCENE_CY - 34} width="68" height="68" />
+              {active !== 'mr-onehook' && (
+                <image
+                  href={BRAND.logo}
+                  x={SCENE_CX - 34}
+                  y={SCENE_CY - 34}
+                  width="68"
+                  height="68"
+                />
+              )}
               {/* What happens on the way in: OneHook sorts the moment for the minds that need it.
                   Centred on the lane between Check and the centre, the word above and its note below. */}
               <text
@@ -469,17 +512,10 @@ function ProcessScene({
               {/* Six minds stay spatially stable: three above the centre, three below. */}
               {ENGINE_ORDER.map((id) => {
                 const p = MIND_POSITIONS[id];
-                const listens = targets.includes(id);
                 const selected =
-                  active === 'journey'
-                    ? listens
-                    : active === 'minds'
-                      ? mind === id
-                      : active === 'time'
-                        ? id === 'engagement' || id === 'rhythm'
-                        : active === 'mr-onehook'
-                          ? id === 'taste' || id === 'wish'
-                          : false;
+                  (active === 'journey' && targets.includes(id)) ||
+                  (active === 'minds' && mind === id) ||
+                  (active === 'mr-onehook' && ROUTES.ask.includes(id));
                 const above = LABEL_ABOVE.has(id);
                 return (
                   <motion.g
@@ -488,38 +524,40 @@ function ProcessScene({
                     animate={{
                       opacity:
                         active === 'mr-onehook' && !selected
-                          ? 0.28
+                          ? 0.72
                           : active === 'minds' && mind !== id
-                            ? 0.42
+                            ? 0.69
                             : 1,
                     }}
-                    transition={{ duration: 0.3 }}
+                    transition={{ duration: reduce ? 0 : 0.3 }}
                   >
                     <motion.path
                       d={routePath(id, nodeMax + 3)}
                       fill="none"
-                      stroke={selected ? ENGINE_META[id].deep : 'rgba(10,11,16,0.08)'}
+                      stroke={ENGINE_META[id].deep}
                       strokeWidth={selected ? 1.8 : 1}
                       strokeDasharray={selected ? undefined : '2 7'}
                       markerEnd={selected ? 'url(#process-arrow)' : undefined}
                       initial={false}
-                      animate={{ opacity: active === 'signal' ? 0.2 : selected ? 0.9 : 0.35 }}
+                      animate={{ opacity: selected ? 0.95 : 0.25 }}
                     />
                     <motion.circle
                       cx={p.x}
                       cy={p.y}
                       r={m.node}
                       fill={selected ? ENGINE_META[id].soft : '#FFFFFF'}
-                      stroke={selected ? ENGINE_META[id].deep : 'rgba(10,11,16,0.18)'}
+                      stroke={selected ? ENGINE_META[id].deep : ENGINE_META[id].color}
                       initial={false}
                       animate={{ r: selected ? nodeMax : m.node }}
-                      transition={{ type: 'spring', stiffness: 220, damping: 20 }}
+                      transition={
+                        reduce ? { duration: 0 } : { type: 'spring', stiffness: 220, damping: 20 }
+                      }
                     />
                     <motion.circle
                       cx={p.x}
                       cy={p.y}
                       r={m.node * 0.27}
-                      fill={selected ? ENGINE_META[id].deep : '#A8ADB5'}
+                      fill={selected ? ENGINE_META[id].deep : ENGINE_META[id].color}
                       initial={false}
                       animate={{ r: (selected ? 0.36 : 0.27) * m.node }}
                     />
@@ -527,7 +565,7 @@ function ProcessScene({
                       x={p.x}
                       y={above ? p.y - nodeMax - 6 : p.y + nodeMax + 6 + m.label * 0.72}
                       textAnchor="middle"
-                      fill={selected ? ENGINE_META[id].deep : 'rgba(10,11,16,0.5)'}
+                      fill={selected ? ENGINE_META[id].deep : '#414a5b'}
                       fontSize={m.label}
                       fontWeight="600"
                       style={uppercase}
@@ -538,11 +576,11 @@ function ProcessScene({
                 );
               })}
 
-              {/* Time: moments build into a pattern along the output lane. */}
+              {/* The opt-in timeline is independent of inferred activity. */}
               <motion.g
                 initial={false}
                 animate={{ opacity: active === 'time' ? 1 : 0 }}
-                transition={{ duration: 0.35 }}
+                transition={{ duration: reduce ? 0 : 0.35 }}
               >
                 <path
                   d={`M${SCENE_CX + RING + 4} ${SCENE_CY} H${AXIS.x0 + AXIS.step * (AXIS.count - 1)}`}
@@ -568,7 +606,7 @@ function ProcessScene({
                   fontWeight="600"
                   style={uppercase}
                 >
-                  ONE MOMENT
+                  OPT IN
                 </text>
                 <text
                   x={AXIS.x0 + AXIS.step * (AXIS.count - 1) + 7}
@@ -579,7 +617,7 @@ function ProcessScene({
                   fontWeight="600"
                   style={uppercase}
                 >
-                  A PATTERN
+                  LIKE BACK
                 </text>
               </motion.g>
 
@@ -590,7 +628,7 @@ function ProcessScene({
                   opacity: active === 'mr-onehook' ? 1 : 0,
                   x: active === 'mr-onehook' ? 0 : 18,
                 }}
-                transition={{ duration: 0.45, ease: EASE }}
+                transition={{ duration: reduce ? 0 : 0.45, ease: EASE }}
               >
                 <path
                   d={`M${SCENE_CX + RING + 4} ${SCENE_CY} H${CARD.x - 3}`}
@@ -617,27 +655,41 @@ function ProcessScene({
                   fontWeight="700"
                   style={uppercase}
                 >
-                  FOUND FOR YOU
+                  {suggestion ? 'IN PROFILE' : 'REQUEST'}
                 </text>
-                <image
-                  href="/media/profile-demo/profile-male-1.jpg"
-                  x={CARD.x + CARD.w / 2 - 18}
-                  y={CARD.y + 34}
-                  width="36"
-                  height="36"
-                  preserveAspectRatio="xMidYMid slice"
-                  clipPath="url(#process-profile)"
-                />
-                <text
-                  x={CARD.x + CARD.w / 2}
-                  y={CARD.y + 78 + m.cardName * 0.72}
-                  textAnchor="middle"
-                  fill={BRAND.ink}
-                  fontSize={m.cardName}
-                  fontWeight="600"
-                >
-                  Aarav · 29
-                </text>
+                {suggestion ? (
+                  <>
+                    <image
+                      href={suggestion.photo}
+                      x={CARD.x + CARD.w / 2 - (suggestion === isha ? 42 : 38)}
+                      y={CARD.y + (suggestion === isha ? 31 : 33)}
+                      width={suggestion === isha ? 84 : 56}
+                      height={suggestion === isha ? 84 : 56}
+                      preserveAspectRatio="xMidYMid slice"
+                      clipPath="url(#process-profile)"
+                    />
+                    <text
+                      x={CARD.x + CARD.w / 2}
+                      y={CARD.y + 78 + m.cardName * 0.72}
+                      textAnchor="middle"
+                      fill={BRAND.ink}
+                      fontSize={m.cardName}
+                      fontWeight="600"
+                    >
+                      {suggestion.name}
+                    </text>
+                  </>
+                ) : (
+                  <text
+                    x={CARD.x + CARD.w / 2}
+                    y={CARD.y + 78}
+                    textAnchor="middle"
+                    fontSize={m.cardName}
+                    fill="#515865"
+                  >
+                    {person ? 'No detail' : 'Search for'}
+                  </text>
+                )}
                 <text
                   x={CARD.x + CARD.w / 2}
                   y={CARD.y + CARD.h - 14}
@@ -654,7 +706,7 @@ function ProcessScene({
               <motion.g
                 initial={false}
                 animate={{ opacity: active === 'promises' ? 1 : 0 }}
-                transition={{ duration: 0.35 }}
+                transition={{ duration: reduce ? 0 : 0.35 }}
               >
                 <rect
                   x={BOUNDARY.x}
@@ -744,19 +796,32 @@ function ProcessScene({
                 fontSize={m.title}
                 fontWeight="600"
                 initial={{ opacity: 0 }}
-                animate={{ opacity: [0, 1, 1, 0] }}
+                animate={{ opacity: reduce ? 1 : [0, 1, 1, 0] }}
                 transition={{ duration: reduce ? 0 : 1.6 }}
               >
-                Forgotten
+                Preview cleared
               </motion.text>
             )}
           </svg>
 
+          {active === 'mr-onehook' && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute aspect-square -translate-x-1/2 -translate-y-1/2"
+              style={{
+                left: pct(SCENE_CX, VIEW_W),
+                top: pct(SCENE_CY, VIEW_H),
+                width: pct(84, VIEW_W),
+              }}
+            >
+              <AlienScanner bare portrait className="size-full" />
+            </div>
+          )}
           {/* Transparent HTML controls make the drawn nodes directly operable by mouse, touch and
               keyboard. They are sized from the drawn scale so neighbouring targets never stack. */}
           <button
             type="button"
-            aria-label="Go to A moment"
+            aria-label="Go to A profile view"
             title="A moment"
             onClick={() => onJump('signal')}
             {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'science_chapter' })}
@@ -770,8 +835,8 @@ function ProcessScene({
           />
           <button
             type="button"
-            aria-label="Go to The journey"
-            title="Follow the journey"
+            aria-label="Go to The signal"
+            title="Follow the signal"
             onClick={() => onJump('journey')}
             {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'science_chapter' })}
             className="absolute -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full bg-transparent transition-colors hover:bg-[#1F3A6B]/[0.035] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1F3A6B]/30"
@@ -805,8 +870,8 @@ function ProcessScene({
           {active === 'mr-onehook' && (
             <button
               type="button"
-              aria-label="Explore the introduction"
-              title="A considered introduction"
+              aria-label="Explore the profile request"
+              title="Explore the profile request"
               onClick={() => onJump('mr-onehook')}
               {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'science_chapter' })}
               className="absolute rounded-[16px] bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5B3F86]/30"
@@ -820,27 +885,39 @@ function ProcessScene({
           )}
         </div>
 
-        <p
+        <div
           ref={captionRef}
-          // Centred on the OneHook logo (not the box), like "Your boundary": as wide as the logo's
-          // distance to the nearer edge allows, then shifted onto the logo's x.
-          style={
-            drawW
-              ? {
-                  width: (2 * Math.min(SCENE_CX, VIEW_W - SCENE_CX) * drawW) / VIEW_W,
-                  transform: `translateX(${(SCENE_CX / VIEW_W - 0.5) * drawW}px)`,
-                }
-              : undefined
-          }
-          className="pointer-events-none flex h-[3.5rem] w-full items-center justify-center px-2 pb-2 pt-1 text-center text-[10px] font-semibold uppercase leading-relaxed tracking-[0.2em] sm:tracking-[0.24em] text-black/40"
+          className="flex h-14 w-full max-w-md shrink-0 items-center justify-between gap-2"
         >
-          {active === 'signal' && 'It begins with one moment · tap any node to explore'}
-          {active === 'journey' && 'Only the right minds listen'}
-          {active === 'minds' && `${ENGINE_META[mind].name} · ${MIND_COPY[mind].question}`}
-          {active === 'time' && PATTERNS[patternIndex].title}
-          {active === 'mr-onehook' && `“${selectedWish.ask}”`}
-          {active === 'promises' && 'You remain in control'}
-        </p>
+          <button
+            type="button"
+            className="science-step-button"
+            aria-label={previous ? `Previous chapter, ${previous.title}` : 'Back to chapter list'}
+            onClick={() => onJump(previous?.id ?? 'science-overview')}
+            {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'science_chapter' })}
+          >
+            <ArrowUp className="size-4" aria-hidden="true" />
+          </button>
+          <p className="text-center text-xs font-medium leading-snug text-slate-600 sm:text-sm">
+            {active === 'signal' && 'Choose a moment or tap a point'}
+            {active === 'journey' && 'Follow the highlighted paths'}
+            {active === 'minds' && MIND_COPY[mind].question}
+            {active === 'time' && PATTERNS[patternIndex].title}
+            {active === 'mr-onehook' &&
+              (suggestion ? 'A clue from the sample profile' : 'Look for details in the profile')}
+            {active === 'promises' &&
+              (erasing ? 'Your existing chats stay in place' : 'You control your settings')}
+          </p>
+          <button
+            type="button"
+            className="science-step-button"
+            aria-label={next ? `Next chapter, ${next.title}` : 'Continue to the research'}
+            onClick={() => onJump(next?.id ?? 'research')}
+            {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'science_chapter' })}
+          >
+            <ArrowDown className="size-4" aria-hidden="true" />
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -865,7 +942,7 @@ function FlatChoices<T extends string>({
     <div
       role="group"
       aria-label={label}
-      className="flex flex-wrap gap-x-5 gap-y-2 border-b border-black/[0.08]"
+      className="flex flex-wrap gap-x-5 gap-y-1 border-b border-black/15"
     >
       {options.map((option) => {
         const on = option.id === value;
@@ -876,7 +953,7 @@ function FlatChoices<T extends string>({
             aria-pressed={on}
             onClick={() => onChange(option.id)}
             {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: trackValue })}
-            className="relative min-h-11 pb-3 pt-2 text-left text-[10px] font-semibold uppercase tracking-[0.18em] text-black/40 transition-colors hover:text-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black/20"
+            className="relative min-h-11 pb-3 pt-2 text-left text-sm font-medium text-slate-600 transition-colors hover:text-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black/20"
             style={{ color: on ? color : undefined }}
           >
             {option.label}
@@ -895,72 +972,67 @@ function FlatChoices<T extends string>({
 
 function ProcessStep({
   chapter,
-  eyebrow,
   title,
   body,
   active,
-  onEnter,
   children,
 }: {
   chapter: ChapterDef;
-  eyebrow: string;
   title: ReactNode;
   body: string;
   active: boolean;
-  onEnter: (id: ScienceChapterId) => void;
   children: ReactNode;
 }) {
-  const ref = useRef<HTMLElement>(null);
-  // A section is current while it covers the middle of the screen. A visible-area ratio would never
-  // trigger for steps taller than the viewport (short landscape screens, long final step).
-  const inView = useInView(ref, { margin: '-50% 0px -49% 0px' });
-  useEffect(() => {
-    if (inView) onEnter(chapter.id);
-  }, [chapter.id, inView, onEnter]);
-
+  const reduce = useReducedMotion();
   return (
     <section
-      ref={ref}
+      tabIndex={-1}
       id={chapter.id}
       data-chapter={chapter.id}
       aria-labelledby={`${chapter.id}-title`}
-      className="relative flex min-h-[100svh] scroll-mt-[69px] items-start pb-16 pt-[calc(var(--scene-h)+2.5rem)] split:min-h-[82dvh] split:scroll-mt-24 split:items-center split:py-24"
+      className="relative flex min-h-[calc(88svh-var(--scene-h))] scroll-mt-[calc(69px+var(--scene-h))] items-start border-b border-black/10 px-1 pb-12 pt-9 last:border-none split:min-h-[76svh] split:scroll-mt-24 split:items-center split:py-20"
     >
       <motion.div
         className="w-full"
         initial={false}
-        animate={{ opacity: active ? 1 : 0.35, x: active ? 0 : 12 }}
-        transition={{ duration: 0.45, ease: EASE }}
+        animate={{ opacity: active || reduce ? 1 : 0.82, y: active || reduce ? 0 : 6 }}
+        transition={{ duration: reduce ? 0 : 0.45, ease: EASE }}
       >
         <div className="flex items-center gap-4">
-          <span className="font-mono text-xs text-black/30">{chapter.number}</span>
+          <span className="font-mono text-xs text-slate-600">{chapter.number}</span>
           <span className="h-px flex-1 bg-black/10" />
-          <span className="text-[10px] font-semibold uppercase tracking-[0.3em] text-black/40">
-            {eyebrow}
-          </span>
+          <span className="science-label text-slate-600">{chapter.title}</span>
         </div>
         <h2
           id={`${chapter.id}-title`}
-          className="mt-7 max-w-xl text-3xl font-light leading-[1.05] tracking-[-0.035em] sm:text-5xl"
+          className="mt-5 max-w-xl text-balance text-[2rem] font-light leading-[1.08] tracking-[-0.035em] sm:text-[clamp(2.25rem,3.5vw,3.5rem)]"
         >
           {title}
         </h2>
-        <p className="mt-4 max-w-lg text-base font-light leading-relaxed text-black/55">{body}</p>
-        <div className="mt-8">{children}</div>
+        <p className="mt-4 max-w-lg text-base leading-relaxed text-slate-600">{body}</p>
+        <div className="mt-5 sm:mt-7">{children}</div>
       </motion.div>
     </section>
   );
 }
 
-export function ScienceProcess({ chapters }: { chapters: readonly ChapterDef[] }) {
+export function ScienceProcess({
+  person,
+  chapters,
+  onNavigate,
+}: {
+  person?: Candidate;
+  chapters: readonly ChapterDef[];
+  onNavigate: (id: string, focusTarget?: boolean) => void;
+}) {
   const reduce = useReducedMotion() ?? false;
-  const navigate = useNavigate();
+  const steps = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<ProcessState>({
     active: 'signal',
     signal: 'view',
     mind: 'engagement',
-    pattern: 'steady',
-    wish: 'reader',
+    pattern: 'early',
+    wish: 'music',
     pulse: 0,
     erasing: false,
   });
@@ -969,23 +1041,54 @@ export function ScienceProcess({ chapters }: { chapters: readonly ChapterDef[] }
     (active: ScienceChapterId) => setState((s) => (s.active === active ? s : { ...s, active })),
     []
   );
+  // Read the chapter in the visible text area. On phones the pinned diagram covers
+  // the top of the viewport, so the midpoint of the whole screen is too high.
+  useLayoutEffect(() => {
+    const column: HTMLDivElement | null = steps.current;
+    if (!column) return;
+    const sections = column.querySelectorAll<HTMLElement>('[data-chapter]');
+    if (!sections.length) return;
+    let observer: IntersectionObserver;
+    const measure = () => {
+      observer?.disconnect();
+      const top = parseFloat(getComputedStyle(sections[0]).scrollMarginTop);
+      const line = Math.round(top + (window.innerHeight - top) * 0.4);
+      observer = new IntersectionObserver(
+        (entries) => {
+          const current = entries.find((e) => e.isIntersecting);
+          if (current) setActive(current.target.id as ScienceChapterId);
+        },
+        { rootMargin: `-${line}px 0px -${window.innerHeight - line - 1}px 0px` }
+      );
+      sections.forEach((el) => observer.observe(el));
+    };
+    measure();
+    const resize = new ResizeObserver(measure);
+    resize.observe(column);
+    window.addEventListener('resize', measure);
+    return () => {
+      resize.disconnect();
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [setActive]);
+
   const jump = useCallback(
-    (active: ScienceChapterId) => {
-      setActive(active);
-      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      document
-        .getElementById(active)
-        ?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+    (active: ScienceChapterId | 'science-overview' | 'research') => {
+      const leavingDiagram = active === 'science-overview' || active === 'research';
+      if (!leavingDiagram) setActive(active);
+      // Keep keyboard focus on the arrows while stepping between chapters.
+      onNavigate(active, leavingDiagram);
     },
-    [setActive]
+    [onNavigate, setActive]
   );
-  const focusMind = useCallback((mind: EngineId) => {
-    setState((s) => ({ ...s, active: 'minds', mind }));
-    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    document
-      .getElementById('minds')
-      ?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
-  }, []);
+  const focusMind = useCallback(
+    (mind: EngineId) => {
+      setState((s) => ({ ...s, active: 'minds', mind }));
+      onNavigate('minds', false);
+    },
+    [onNavigate]
+  );
   const selectSignal = (signal: SignalKind) =>
     setState((s) => ({ ...s, signal, pulse: s.pulse + 1 }));
   const eraseTimer = useRef<number | null>(null);
@@ -998,15 +1101,13 @@ export function ScienceProcess({ chapters }: { chapters: readonly ChapterDef[] }
   const erase = () => {
     setState((s) => ({ ...s, erasing: true }));
     if (eraseTimer.current !== null) window.clearTimeout(eraseTimer.current);
-    eraseTimer.current = window.setTimeout(
-      () => setState((s) => ({ ...s, erasing: false })),
-      reduce ? 80 : 1750
-    );
+    eraseTimer.current = window.setTimeout(() => setState((s) => ({ ...s, erasing: false })), 2000);
   };
 
   const activeMoment = MOMENTS.find((m) => m.id === state.signal) ?? MOMENTS[0];
   const activePattern = PATTERNS.find((p) => p.id === state.pattern) ?? PATTERNS[1];
   const activeWish = WISHES.find((w) => w.id === state.wish) ?? WISHES[0];
+  const evidence = person && activeWish.evidence[person.name];
   const targetNames = useMemo(
     () => ROUTES[state.signal].map((id) => ENGINE_META[id].name).join(' · '),
     [state.signal]
@@ -1024,26 +1125,47 @@ export function ScienceProcess({ chapters }: { chapters: readonly ChapterDef[] }
       <div
         {...hideMrOneHook}
         style={SCENE_VARS}
-        className="relative mx-auto max-w-[1380px] overflow-x-clip px-4 sm:px-8 split:grid split:grid-cols-[minmax(0,1.25fr)_minmax(280px,0.75fr)] split:gap-12 lg:gap-24 lg:px-12"
+        className="science-process relative mx-auto max-w-[1380px] overflow-x-clip px-4 sm:px-8 split:grid split:grid-cols-[minmax(0,1.25fr)_minmax(280px,0.75fr)] split:gap-12 lg:gap-24 lg:px-12"
       >
-        <div className="sticky top-[69px] z-20 flex h-[var(--scene-h)] flex-col border-b border-black/[0.06] bg-[#EEF0F3] split:top-20 split:h-[calc(100svh-6rem)] split:border-b-0 split:bg-transparent split:py-4">
-          <ProcessScene {...state} reduce={reduce} onJump={jump} onMind={focusMind} />
+        <div className="science-pin sticky top-[69px] z-20 flex h-[var(--scene-h)] flex-col border-b border-black/[0.06] bg-[#EEF0F3] split:top-20 split:h-[calc(100svh-6rem)] split:border-b-0 split:bg-transparent split:py-4">
+          <ProcessScene
+            person={person}
+            chapters={chapters}
+            {...state}
+            reduce={reduce}
+            onJump={jump}
+            onMind={focusMind}
+          />
         </div>
 
-        <div className="relative z-10 -mt-[var(--scene-h)] split:mt-0">
+        <div ref={steps} className="relative z-10">
           <ProcessStep
             chapter={chapters[0]}
-            eyebrow="A moment"
             title={
               <>
-                One profile makes you{' '}
-                <em className="font-serif text-[#1F3A6B]">pause</em>
+                A detail makes you <em className="font-serif text-[#1F3A6B]">pause</em>
               </>
             }
-            body="Viewing, liking and replying are different actions. Try each one to see what OneHook can learn."
+            body={
+              person
+                ? 'Imagine Aarav opens this profile. What can OneHook learn from each step?'
+                : 'What can OneHook learn when you open a profile, send a like or reply later?'
+            }
             active={state.active === 'signal'}
-            onEnter={setActive}
           >
+            {person && (
+              <figure className="mb-5 flex items-center gap-4">
+                <div className="science-avatar">
+                  <img src={person.photo} alt="" data-portrait={person.name} />
+                </div>
+                <figcaption>
+                  <p className="font-medium text-base">
+                    {person.name}, {person.age}
+                  </p>
+                  <p className="text-sm leading-relaxed text-slate-600">“{person.bio}”</p>
+                </figcaption>
+              </figure>
+            )}
             <FlatChoices
               label="Choose a moment"
               options={MOMENTS}
@@ -1052,7 +1174,7 @@ export function ScienceProcess({ chapters }: { chapters: readonly ChapterDef[] }
               color={ENGINE_META.engagement.deep}
               trackValue="science_signal_kind"
             />
-            <div className="mt-6 flex items-start gap-3 text-sm font-light leading-relaxed text-black/60">
+            <div className="mt-6 flex items-start gap-3 text-sm leading-relaxed text-slate-600">
               <activeMoment.Icon
                 className="mt-0.5 h-4 w-4 shrink-0"
                 style={{ color: ENGINE_META.engagement.deep }}
@@ -1064,16 +1186,13 @@ export function ScienceProcess({ chapters }: { chapters: readonly ChapterDef[] }
 
           <ProcessStep
             chapter={chapters[1]}
-            eyebrow="The journey"
             title={
               <>
-                Your moments should never become{' '}
-                <em className="font-serif text-[#1F3A6B]">noise</em>
+                Where does a <em className="font-serif text-[#1F3A6B]">like go?</em>
               </>
             }
-            body="This illustration groups the ways activity and profile details can be used. Choose an example to follow it."
+            body="A like can shape what you see next. Try each action to see which parts of Discover use it."
             active={state.active === 'journey'}
-            onEnter={setActive}
           >
             <FlatChoices
               label="Choose a signal"
@@ -1083,22 +1202,20 @@ export function ScienceProcess({ chapters }: { chapters: readonly ChapterDef[] }
               color={ENGINE_META.rhythm.deep}
               trackValue="science_signal_kind"
             />
-            <p className="mt-6 text-[10px] font-semibold uppercase tracking-[0.24em] text-black/40">
-              Heard by <span className="text-black/70">{targetNames}</span>
+            <p className="mt-6 text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-600">
+              Used by <span className="text-black/70">{targetNames}</span>
             </p>
           </ProcessStep>
 
           <ProcessStep
             chapter={chapters[2]}
-            eyebrow="Six minds"
             title={
               <>
-                No giant algorithm gets to <em className="font-serif text-[#1F3A6B]">define you</em>
+                What shapes your <em className="font-serif text-[#1F3A6B]">suggestions?</em>
               </>
             }
-            body="Explore six parts of OneHook. Regular Discover can also consider distance, recent activity, popularity and paid boosts. Best fit uses its own rules."
+            body="We call these six parts of Discover “minds”. Explore what each does. Distance, recent activity, popularity and paid boosts can also affect the order in Discover."
             active={state.active === 'minds'}
-            onEnter={setActive}
           >
             <FlatChoices
               label="Choose a mind"
@@ -1107,23 +1224,21 @@ export function ScienceProcess({ chapters }: { chapters: readonly ChapterDef[] }
               onChange={(mind) => setState((s) => ({ ...s, mind }))}
               color={ENGINE_META[state.mind].deep}
             />
-            <p className="mt-6 text-xl font-light">{MIND_COPY[state.mind].question}</p>
-            <p className="mt-2 max-w-md text-sm font-light leading-relaxed text-black/55">
+            <p className="mt-5 text-lg font-medium">{MIND_COPY[state.mind].question}</p>
+            <p className="mt-2 max-w-md text-sm leading-relaxed text-slate-600">
               {MIND_COPY[state.mind].answer}
             </p>
           </ProcessStep>
 
           <ProcessStep
             chapter={chapters[3]}
-            eyebrow="Time & intent"
             title={
               <>
                 You decide when you’re <em className="font-serif text-[#1F3A6B]">ready</em>
               </>
             }
-            body="In Best fit we ask both people directly. Taking your time on a profile never signs you up."
+            body="Only you can opt in. For up to 72 hours, Discover puts eligible people who opted in first. Best fit starts with people who already liked you."
             active={state.active === 'time'}
-            onEnter={setActive}
           >
             <FlatChoices
               label="Move through time"
@@ -1140,24 +1255,27 @@ export function ScienceProcess({ chapters }: { chapters: readonly ChapterDef[] }
               />
               <div>
                 <p className="text-sm font-semibold text-black/70">{activePattern.title}</p>
-                <p className="mt-1 text-sm font-light leading-relaxed text-black/55">
-                  {activePattern.body}
-                </p>
+                <p className="mt-1 text-sm leading-relaxed text-slate-600">{activePattern.body}</p>
               </div>
             </div>
+            <ResearchNote topic="Readiness" />
           </ProcessStep>
 
           <ProcessStep
             chapter={chapters[4]}
-            eyebrow="Mr OneHook"
             title={
               <>
-                Say what matters. See <em className="font-serif text-[#1F3A6B]">why they fit</em>
+                Ask in <em className="font-serif text-[#1F3A6B]">your own words</em>
               </>
             }
-            body="Tell Mr OneHook who you hope to meet. He can turn your request into a Discover suggestion. Here are some fictional examples."
+            body={
+              person
+                ? 'Mr.OneHook is your AI guide in Discover. Try a request and compare it with ' +
+                  person.name +
+                  '’s profile. What did she actually share?'
+                : 'Mr.OneHook is your AI guide in Discover. Try a request to see what he can look for in a profile.'
+            }
             active={state.active === 'mr-onehook'}
-            onEnter={setActive}
           >
             <FlatChoices
               label="Ask Mr OneHook"
@@ -1180,10 +1298,21 @@ export function ScienceProcess({ chapters }: { chapters: readonly ChapterDef[] }
                   className="mt-2 text-xs font-semibold uppercase tracking-[0.18em]"
                   style={{ color: ENGINE_META.wish.deep }}
                 >
-                  He looks for
+                  {person
+                    ? evidence
+                      ? 'In her profile'
+                      : 'No detail in her profile'
+                    : 'What to look for'}
                 </p>
-                <p className="mt-1 text-sm font-light leading-relaxed text-black/55">
-                  {activeWish.result}
+                <p className="mt-1 text-sm leading-relaxed text-slate-600">
+                  {person
+                    ? (evidence ??
+                      (person === isha
+                        ? 'Isha mentions long walks. You’d have to ask her about hiking.'
+                        : 'Tara’s profile says nothing about gigs. You’d have to ask her.'))
+                    : 'A mention of ' +
+                      activeWish.label.toLowerCase() +
+                      ' in someone’s profile or interests.'}
                 </p>
               </div>
             </div>
@@ -1191,15 +1320,13 @@ export function ScienceProcess({ chapters }: { chapters: readonly ChapterDef[] }
 
           <ProcessStep
             chapter={chapters[5]}
-            eyebrow="Promises"
             title={
               <>
-                Intelligence should <em className="font-serif text-[#1F3A6B]">earn your trust</em>
+                What stays <em className="font-serif text-[#1F3A6B]">private?</em>
               </>
             }
-            body="You control whether you participate in Best fit. Your private match messages stay out of the ranking."
+            body="You choose when to leave Best fit. Your existing chats and ordinary likes stay in place."
             active={state.active === 'promises'}
-            onEnter={setActive}
           >
             <ul className="divide-y divide-black/[0.07] border-y border-black/[0.08]">
               {PROMISES.map(([title, body]) => (
@@ -1210,7 +1337,7 @@ export function ScienceProcess({ chapters }: { chapters: readonly ChapterDef[] }
                   />
                   <div>
                     <p className="text-sm font-semibold text-black/75">{title}</p>
-                    <p className="mt-1 text-sm font-light leading-relaxed text-black/50">{body}</p>
+                    <p className="mt-1 text-sm leading-relaxed text-slate-600">{body}</p>
                   </div>
                 </li>
               ))}
@@ -1221,35 +1348,8 @@ export function ScienceProcess({ chapters }: { chapters: readonly ChapterDef[] }
               {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'science_erasure' })}
               className="mt-7 inline-flex min-h-11 items-center gap-3 border-b border-[#1F3A6B] pb-2 text-[10px] font-semibold uppercase tracking-[0.22em] text-[#1F3A6B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1F3A6B]/30"
             >
-              <Activity className="h-4 w-4" aria-hidden="true" /> Show how forgetting works
+              <Activity className="h-4 w-4" aria-hidden="true" /> Preview leaving Best fit
             </button>
-
-            <div className="mt-12 border-t border-black/[0.09] pt-8">
-              <p className="max-w-md text-2xl font-light leading-tight tracking-[-0.02em] text-black/80">
-                Dating can feel this <em className="font-serif text-[#1F3A6B]">considered</em>.
-              </p>
-              <p className="mt-3 max-w-md text-sm font-light leading-relaxed text-black/50">
-                Spend less time decoding the app, and more time getting to know one person.
-              </p>
-              <div className="mt-6 flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => navigate('/#get-app')}
-                  {...trackProps(UiElement.LANDING_OPEN_IN_APP)}
-                  className="inline-flex min-h-12 items-center gap-3 rounded-full bg-[#0A0B10] px-6 text-[10px] font-semibold uppercase tracking-[0.24em] text-white transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1F3A6B]/40 focus-visible:ring-offset-2"
-                >
-                  Get OneHook <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => navigate('/#philosophy')}
-                  {...trackProps(UiElement.LANDING_HOME_LINK)}
-                  className="inline-flex min-h-12 items-center rounded-full border border-black/15 px-6 text-[10px] font-semibold uppercase tracking-[0.24em] text-[#0A0B10] transition-[transform,border-color] hover:-translate-y-0.5 hover:border-black/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1F3A6B]/40 focus-visible:ring-offset-2"
-                >
-                  Our philosophy
-                </button>
-              </div>
-            </div>
           </ProcessStep>
         </div>
       </div>

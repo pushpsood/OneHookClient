@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { MascotReveal } from '../components/mascot/MascotReveal';
 import { ChatbotWidget } from '../components/Chatbot/ChatbotWidget';
+import { fitScienceDisc, SLANT_DEG } from '../components/science/ScienceHero';
 import { ORBITS } from '../components/science/ScienceDiagrams';
 
 const watches = new Map<Element, (visible: boolean) => void>();
@@ -30,6 +31,76 @@ afterEach(() => {
 });
 
 describe('Intelligence mascot', () => {
+  it('fits the same tilted Science disc on resize without stretching it on ultrawide screens', () => {
+    const measure = vi.spyOn(HTMLDivElement.prototype, 'getBoundingClientRect');
+    onTestFinished(() => measure.mockRestore());
+    let resize: () => void;
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private callback: () => void) {}
+      observe(el: HTMLElement) {
+        if (el.classList.contains('oh-galaxy')) resize = this.callback;
+      }
+      disconnect() {}
+    });
+
+    measure.mockReturnValue(new DOMRect(0, 0, 390, 312));
+    const { container } = render(<MascotReveal focusGalaxy={false} />);
+    const hub = container.querySelector<HTMLElement>('.oh-disc-hub')!;
+    const plane = container.querySelector<HTMLElement>('.oh-disc-plane')!;
+    const checkFit = (width: number, height: number) => {
+      const { tilt, orbitScale } = fitScienceDisc(width, height);
+      expect(plane.style.left).toBe(width / 2 + 'px');
+      expect(plane.style.top).toBe(height / 2 + 'px');
+      expect(plane.style.transform).toBe(`rotate(${SLANT_DEG}deg) scaleY(${tilt})`);
+      expect(hub.style.height).toBe(hub.style.width);
+      const rings = plane.querySelectorAll<HTMLElement>('.oh-spin');
+      expect(rings).toHaveLength(ORBITS.length);
+      rings.forEach((ring, i) => {
+        const orbit = ORBITS[i];
+        expect(ring.style.width).toBe(ring.style.height);
+        expect(parseFloat(ring.style.width)).toBeCloseTo(2 * (orbit.radius + 6) * orbitScale);
+        expect(ring.querySelectorAll('circle')).toHaveLength(orbit.points.length + 1);
+      });
+      return rings[0].style.width;
+    };
+
+    const phone = checkFit(390, 312);
+    const resizeTo = (width: number) => {
+      measure.mockReturnValue(new DOMRect(0, 0, width, 532));
+      act(() => resize());
+      return checkFit(width, 532);
+    };
+    const desktop = resizeTo(1600);
+    expect(desktop).not.toBe(phone);
+    // Both desktop widths are height-limited, so extra width only changes the margins.
+    expect(resizeTo(3200)).toBe(desktop);
+  });
+
+  it('keeps the Science rotation running across focus changes and pauses off screen', () => {
+    const { container, rerender } = render(<MascotReveal focusGalaxy={false} />);
+    const galaxy = container.querySelector<HTMLElement>('.oh-galaxy')!;
+    const rings = galaxy.querySelectorAll<HTMLElement>('.oh-spin');
+    const checkSpin = (state: string) => {
+      expect(rings).toHaveLength(ORBITS.length);
+      rings.forEach((ring, i) => {
+        expect(ring.style.animationPlayState).toBe(state);
+        expect(ring.style.animationDuration).toBe(`${ORBITS[i].duration}s`);
+        expect(ring.style.animationDirection).toBe(ORBITS[i].direction > 0 ? 'normal' : 'reverse');
+      });
+    };
+    expect(galaxy.querySelector('.oh-disc-layer .oh-disc-hub')).toBeNull();
+    checkSpin('paused');
+    act(() => watches.get(galaxy)!(true));
+    expect(galaxy.dataset.focused).toBe('false');
+    checkSpin('running');
+    rerender(<MascotReveal focusGalaxy />);
+    expect(galaxy.dataset.focused).toBe('true');
+    expect(galaxy.querySelector('.oh-spin')).toBe(rings[0]);
+    checkSpin('running');
+    act(() => watches.get(galaxy)!(false));
+    checkSpin('paused');
+  });
+
   it('shows the galaxy alone until the reveal point, then keeps the same portrait through playback', () => {
     const { container } = render(<MascotReveal focusGalaxy={false} />);
     const section = screen.getByRole('region', { name: 'Mr.OneHook' });

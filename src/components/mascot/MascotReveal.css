@@ -1,29 +1,64 @@
+.oh-science-link,
 .oh-stage {
-  height: clamp(300px, min(66vw, 53svh), 532px);
-  max-width: 1560px;
-  margin-inline: auto;
+  --reach: min(31vw, 33svh, 300px);
+  --badge: clamp(32px, 6vw, 44px);
+}
+
+/* The wrapper hugs the button, so 50% is half its width. Add clearance
+   when its edges extend past the inside edges of the upper icons. */
+.oh-science-link button {
+  --inner-edge: calc(var(--reach) - var(--badge) / 2);
+  margin-bottom: clamp(1.5rem, 1.5rem + 50% - var(--inner-edge), 2.25rem);
+}
+
+.oh-stage {
+  --rise: clamp(68px, min(15vw, 12svh), 148px);
+  --label-gap: 7px;
+  --center-y: calc(var(--rise) + var(--badge) / 2);
+  /* Allow the halo to extend past the arms, up to the space occupied by
+     the Explore button and its margins. The orbits fit inside that halo. */
+  --disc-height: min(80vw, max(13rem, 55svh), 2 * (var(--center-y) + 8rem));
+
+  /* Keep the heading 1px below the single line of lower labels.
+     The full-sized disc extends behind the science button and introduction. */
+  font-size: clamp(10px, 2.8vw, 14px);
+  line-height: 1.5;
+  height: calc(2 * var(--center-y) + var(--label-gap) + 1lh + 1px);
+}
+
+.oh-galaxy {
+  height: var(--disc-height);
+  top: calc(var(--center-y) - var(--disc-height) / 2);
 }
 
 /* Allow the bottom bar to clear the orbits before the reveal. */
 .oh-reveal-marker {
-  top: calc(50% + min(46svh, 50% + 6rem));
+  top: calc(var(--center-y) + min(46svh, var(--disc-height) / 2 + 6rem));
+}
+
+.oh-introduction :is(h3, p) {
+  text-shadow:
+    0 0 4px black,
+    0 0 10px black,
+    0 0 18px black;
 }
 
 .oh-galaxy .oh-aurora {
   mask-image: radial-gradient(closest-side, black, transparent);
 }
 
-.oh-galaxy :is(.oh-aurora, .oh-disc-plane, .oh-disc-logo) {
+.oh-galaxy :is(.oh-aurora, .oh-disc-layer, .oh-disc-logo) {
   opacity: 0.6;
   pointer-events: none;
 }
 
-.oh-galaxy[data-focused='true'] :is(.oh-aurora, .oh-disc-plane, .oh-disc-logo) {
+.oh-galaxy[data-focused='true'] :is(.oh-aurora, .oh-disc-layer, .oh-disc-logo) {
   opacity: 1;
 }
 
-.oh-galaxy[data-focused='false'] .oh-spin {
-  will-change: auto;
+/* Blur the projected galaxy in screen pixels, leaving the upright hub and arms crisp. */
+.oh-galaxy[data-focused='false'] .oh-disc-layer {
+  filter: blur(clamp(1.75px, 0.22vw, 4px));
 }
 
 /* The science hub is upright. Its own surface hides the roots of the paths. */
@@ -44,9 +79,6 @@
 }
 
 .oh-signals {
-  --reach: min(31vw, 33svh, 300px);
-  --rise: clamp(68px, min(11vw, 10.5svh), 104px);
-  --badge: clamp(32px, 6vw, 44px);
   z-index: -2;
   perspective: 720px;
 }
@@ -99,7 +131,7 @@
   translate: -50% calc(var(--badge) / -2);
   display: grid;
   justify-items: center;
-  gap: 7px;
+  gap: var(--label-gap);
   color: #edf0f7;
   text-shadow:
     0 0 6px black,
@@ -121,11 +153,11 @@
 
 @media (max-height: 500px) and (orientation: landscape) {
   .oh-stage {
-    height: 82svh;
-  }
-  .oh-signals {
-    --reach: min(30vw, 52svh);
     --rise: 18svh;
+  }
+  .oh-science-link,
+  .oh-stage {
+    --reach: min(30vw, 52svh);
     --badge: 32px;
   }
 }
@@ -140,8 +172,8 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .oh-galaxy :is(.oh-disc-plane, .oh-aurora) {
-    transition: opacity 500ms ease-out;
+  .oh-galaxy :is(.oh-disc-layer, .oh-aurora) {
+    transition: opacity 500ms ease-out, filter 400ms ease-out;
   }
 
   .oh-intro[data-instant='false'][data-visible='true'] {

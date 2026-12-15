@@ -1,109 +1,84 @@
-import { motion, useReducedMotion } from 'motion/react';
+import { ArrowDownRight } from 'lucide-react';
 import { hideMrOneHook } from '../Chatbot/ChatbotWidget';
+import type { Candidate } from './science-example';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
-import {
-  Accent,
-  ENGINE_META,
-  Kicker,
-  type ChapterDef,
-  type ScienceChapterId,
-} from './ScienceUi';
+import { Accent, ENGINE_META, type ChapterDef, type ScienceChapterId } from './ScienceUi';
 
 const OVERVIEW_DETAILS: Record<ScienceChapterId, { body: string; color: string }> = {
-  signal: { body: 'A quiet moment becomes a signal.', color: ENGINE_META.engagement.deep },
-  journey: { body: 'It travels only where it belongs.', color: ENGINE_META.rhythm.deep },
-  minds: { body: 'What shapes Discover?', color: ENGINE_META.meaning.deep },
-  time: { body: 'You decide when you’re ready.', color: ENGINE_META.rhythm.deep },
-  'mr-onehook': { body: 'A request becomes an introduction.', color: ENGINE_META.wish.deep },
-  promises: { body: 'Your boundaries hold around it all.', color: '#5E6670' },
+  signal: { body: 'What does a view tell us?', color: ENGINE_META.engagement.color },
+  journey: { body: 'Where does a like go?', color: ENGINE_META.rhythm.color },
+  minds: { body: 'What shapes Discover?', color: ENGINE_META.meaning.color },
+  time: { body: 'Who decides you’re ready?', color: ENGINE_META.rhythm.color },
+  'mr-onehook': { body: 'How can Mr.OneHook help?', color: ENGINE_META.wish.color },
+  promises: { body: 'What stays private?', color: ENGINE_META.taste.color },
 };
 
-/** A connected story index, not a second set of chapter cards. */
 export function ScienceOverview({
+  person,
   chapters,
   onSelect,
 }: {
+  person?: Candidate;
   chapters: readonly ChapterDef[];
   onSelect: (id: ScienceChapterId) => void;
 }) {
-  const reduce = useReducedMotion();
-
   return (
     <section
       {...hideMrOneHook}
+      tabIndex={-1}
       id="science-overview"
       aria-labelledby="science-overview-title"
-      className="relative isolate scroll-mt-[69px] overflow-hidden px-5 pb-[6.5rem] pt-14 sm:px-6 sm:pb-36 sm:pt-20 lg:pb-40"
+      className="science-index scroll-mt-[69px] px-5 pb-28 pt-16 sm:px-10 md:pb-40 md:pt-24"
     >
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute left-1/2 top-0 h-72 w-[42rem] max-w-[120vw] -translate-x-1/2 -translate-y-1/2 rounded-full blur-3xl"
-        style={{
-          background:
-            'radial-gradient(circle, rgba(159,177,232,0.16), rgba(227,166,174,0.08) 45%, transparent 72%)',
-        }}
-      />
-
-      <motion.div
-        initial={reduce ? false : { opacity: 0, y: 20 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, margin: '-80px' }}
-        transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
-        className="relative mx-auto max-w-6xl"
-      >
-        <div className="relative text-center">
-          <Kicker>The complete story</Kicker>
-          <h2
-            id="science-overview-title"
-            className="mt-4 text-3xl font-light leading-[1.1] tracking-[-0.025em] sm:text-5xl"
-          >
-            How <Accent>Discover</Accent> works
+      <img src="/media/aerial-view-of-the-city-in-the-fog-5ZBZNUT-1600.jpg" alt="" loading="lazy" />
+      <div className="mx-auto grid max-w-[1100px] items-center gap-12 md:grid-cols-[1fr_1fr] md:gap-[9%]">
+        <div>
+          <p className="science-label text-white/75">Inside Discover</p>
+          <h2 id="science-overview-title" className="science-title">
+            Before the <br className="hidden md:block" />
+            <Accent dark>first like</Accent>
           </h2>
-          <p className="mx-auto mt-3 max-w-2xl text-base font-light leading-relaxed text-black/55">
-            Start at the beginning, or enter wherever you are curious.
+          <p className="science-lede">
+            {person ? (
+              <>In a city of strangers, how might {person.name} and Aarav find each other?</>
+            ) : (
+              'No likes fit Aarav’s limits right now.'
+            )}{' '}
+            Discover can suggest a profile before either person sends a like.
           </p>
         </div>
-
-        <div className="relative mt-10">
-          <ol className="relative mx-auto grid max-w-4xl grid-cols-2 sm:grid-cols-3 gap-y-2 py-2">
+        <nav aria-label="How matching works">
+          <ol className="divide-y divide-white/20 border-y border-white/20">
             {chapters.map((chapter) => {
               const details = OVERVIEW_DETAILS[chapter.id];
               return (
-                <li key={chapter.id} className="relative min-w-0">
+                <li key={chapter.id}>
                   <button
                     type="button"
                     onClick={() => onSelect(chapter.id)}
                     {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'science_chapter' })}
-                    className="group relative flex h-full min-h-36 w-full flex-col items-center rounded-2xl px-1.5 py-5 text-center transition-colors hover:bg-black/[0.018] sm:px-4 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1F3A6B]/35 sm:min-h-40"
-                    aria-label={`Chapter ${chapter.number}, ${chapter.title}: ${details.body}`}
+                    className="group flex h-full min-h-14 w-full items-center gap-3 py-3 text-left sm:gap-5 sm:py-[1.1rem]"
+                    aria-label={`Chapter ${chapter.number}, ${chapter.title}. ${details.body}`}
                   >
-                    <span
-                      className="relative z-10 grid h-8 w-8 place-items-center rounded-full border bg-white font-mono text-[10px] transition-transform duration-300 group-hover:scale-110"
-                      style={{ borderColor: `${details.color}66`, color: details.color }}
-                      aria-hidden="true"
-                    >
+                    <span className="font-mono text-xs" style={{ color: details.color }}>
                       {chapter.number}
                     </span>
-                    <h3 className="mt-4 text-sm font-light tracking-[-0.01em] text-[#0A0B10] sm:text-base">
-                      <span className="sr-only">Chapter {chapter.number}: </span>
-                      {chapter.title}
-                    </h3>
-                    <p className="mt-1.5 max-w-[13rem] text-[11px] sm:text-xs font-light leading-relaxed text-black/45">
-                      {details.body}
-                    </p>
-                    <motion.span
+                    <span className="flex-1">
+                      <span className="block text-[15px] tracking-tight sm:text-lg">
+                        {details.body}
+                      </span>
+                    </span>
+                    <ArrowDownRight
                       aria-hidden="true"
-                      className="mt-auto h-1 w-1 rounded-full"
-                      style={{ background: details.color }}
-                      whileHover={reduce ? undefined : { scale: 2.2 }}
+                      className="size-4 shrink-0 text-white/75 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5 motion-safe:group-hover:translate-y-0.5"
                     />
                   </button>
                 </li>
               );
             })}
           </ol>
-        </div>
-      </motion.div>
+        </nav>
+      </div>
     </section>
   );
 }

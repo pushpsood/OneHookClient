@@ -1,10 +1,8 @@
 /**
  * Story timeline for the Messenger page: scroll picks the screen, time plays it — once.
  *
- * The page always scrolls natively; nothing here moves the page or intercepts input.
- *
- * 1. The story track is split into equal bands, one per screen; the scroll position decides which
- *    screen the stage is heading for.
+ * 1. Each move between screens takes one viewport. The last scene begins at the end of
+ *    the track, with no extra scroll distance to cross after the heart disappears.
  * 2. The stage only ever moves FORWARD, onto screens that have not played yet, one at a time. The
  *    first time a screen arrives, its choreography plays at its own authored pace (a 0..1 playhead
  *    animated over the screen's seconds), and the stage stays on it until that is done (at least
@@ -33,8 +31,6 @@ import {
 
 /** A screen that is playing for the first time stays at least this long (its animation usually longer). */
 export const MIN_SHOW_MS = 2000;
-/** After the last screen's first play, the footer opens no sooner than this, so it is seen finished. */
-export const SHOW_MIN_MS = 700;
 /** Stopped scroll attempts spread over at least this long count as "trying repeatedly". */
 export const NUDGE_AFTER_MS = 600;
 /** Attempts further apart than this start a new count. */
@@ -60,35 +56,23 @@ export const ANIMATION_SHARE = 0.7;
 
 export type Bands = { start: readonly number[]; len: readonly number[] };
 
-/** Bands proportional to `weights`, summing to 1. */
-export function makeBands(weights: readonly number[]): Bands {
-  const total = weights.reduce((a, b) => a + b, 0) || 1;
-  const len = weights.map((w) => w / total);
-  const start: number[] = [];
-  len.reduce((acc, l) => {
-    start.push(acc);
-    return acc + l;
-  }, 0);
-  return { start, len };
-}
-
-/** Equal progress bands ensure every screen receives exactly the same scroll exposure. */
-export function makeEqualBands(sceneCount: number): Bands {
-  if (!Number.isInteger(sceneCount) || sceneCount < 1) {
-    throw new RangeError('sceneCount must be a positive integer');
+/** The last screen occupies the sticky viewport itself, without another empty band. */
+export function makeStoryBands(sceneCount: number): Bands {
+  if (!Number.isInteger(sceneCount) || sceneCount < 2) {
+    throw new RangeError('A story needs at least two scenes');
   }
-  return makeBands(Array.from({ length: sceneCount }, () => 1));
+  const steps = sceneCount - 1;
+  return {
+    start: Array.from({ length: sceneCount }, (_, i) => i / steps),
+    len: Array.from({ length: sceneCount }, (_, i) => (i === steps ? 0 : 1 / steps)),
+  };
 }
 
-/**
- * One stable large-viewport scroll length per scene, plus the sticky stage itself. With a stage of
- * `100lvh - headerHeight`, the resulting scrollable distance is exactly `sceneCount * 100lvh`.
- */
 export function storyTrackHeight(sceneCount: number, headerHeight: number): string {
   if (!Number.isInteger(sceneCount) || sceneCount < 1) {
     throw new RangeError('sceneCount must be a positive integer');
   }
-  return `calc(${(sceneCount + 1) * 100}lvh - ${Math.max(0, Math.round(headerHeight))}px)`;
+  return `calc(${sceneCount * 100}lvh - ${Math.max(0, Math.round(headerHeight))}px)`;
 }
 
 /** The reader has reached the end of the story track (tiny tolerance for sub-pixel scroll). */
@@ -98,6 +82,7 @@ export function isStoryComplete(progress: number): boolean {
 
 /** Which band a progress value falls in (the last band includes 1). */
 export function bandIndex(bands: Bands, p: number) {
+  if (isStoryComplete(p)) return bands.start.length - 1;
   for (let i = bands.start.length - 1; i >= 0; i -= 1) if (p >= bands.start[i]) return i;
   return 0;
 }
@@ -164,7 +149,7 @@ export function createStoryPlayer(d: StoryPlayerDeps) {
     if (!(duration > 0)) return finish(i);
     play[i].set(0);
     line[i].set(0);
-    const stopLine = d.run(line[i], duration / ANIMATION_SHARE);
+    const stopLine = d.run(line[i], i === seconds.length - 1 ? duration : duration / ANIMATION_SHARE);
     const stopPlay = d.run(play[i], duration, () => {
       if (playing?.scene !== i) return;
       playing = null;
@@ -251,7 +236,7 @@ export function useStoryPlayback(
   scroll: MotionValue<number>,
   bands: Bands,
   seconds: readonly number[],
-  reduce: boolean
+  finished: boolean
 ) {
   const n = bands.start.length;
   const play = useMemo(() => Array.from({ length: n }, () => motionValue(0)), [n]);
@@ -259,13 +244,10 @@ export function useStoryPlayback(
   const [state, setState] = useState(() => ({ index: bandIndex(bands, scroll.get()), instant: false }));
 
   useEffect(() => {
-    if (reduce) {
-      play.forEach((v) => v.set(1));
-      line.forEach((v) => v.set(1));
-      return scroll.on('change', (p) => {
-        const band = bandIndex(bands, p);
-        setState((s) => (s.index === band ? s : { index: band, instant: false }));
-      });
+    if (finished) {
+      // Stop even progress lines that outlived their scene's choreography.
+      for (const value of [...play, ...line]) value.jump(1);
+      return;
     }
     let skipTimer = 0;
     const player = createStoryPlayer({
@@ -296,20 +278,20 @@ export function useStoryPlayback(
       window.clearTimeout(skipTimer);
       MotionGlobalConfig.skipAnimations = false;
     };
-  }, [scroll, bands, seconds, reduce, play, line]);
+  }, [scroll, bands, seconds, finished, play, line]);
 
-  return { index: state.index, instant: state.instant, play, line };
+  return { index: finished ? n - 1 : state.index, instant: finished || state.instant, play, line };
 }
 
 /**
  * The furthest the page may scroll (story progress) while screen `index` is on stage (the stage is
  * always on the furthest screen reached): the end of the NEXT screen's section. Loaded screens above
  * scroll freely; the reader can scroll ahead into the next section while a screen plays, but not past
- * it, so the page never runs screens ahead of the stage. Null on the last screen (no cap).
+ * it. The end of the document already stops scrolling when the finale is next.
  */
 export function scrollLimit(bands: Bands, index: number): number | null {
   const next = index + 1;
-  if (next >= bands.start.length) return null;
+  if (next >= bands.start.length || bands.len[next] === 0) return null;
   return Math.min(1, bands.start[next] + bands.len[next]) - LIMIT_EPSILON;
 }
 
@@ -349,14 +331,9 @@ export function useScrollLimit({
     // whenever progress runs past it.
     let lastGoodY = window.scrollY;
     const clamp = () => {
-      if (scroll.get() > cap) {
-        if (window.scrollY !== lastGoodY) {
-          window.scrollTo(0, lastGoodY);
-          blocked.current?.();
-        }
-      } else {
-        lastGoodY = window.scrollY;
-      }
+      if (scroll.get() <= cap || window.scrollY === lastGoodY) return;
+      window.scrollTo(0, lastGoodY);
+      blocked.current?.();
     };
     // No wheel listener on purpose. A non-passive `wheel` listener makes Safari wait for the main
     // thread on EVERY mouse-wheel tick (unphased events; trackpad gestures only block on their first
@@ -380,6 +357,7 @@ export function useScrollLimit({
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if ((e.key === ' ' || e.key === 'Spacebar') && target?.closest('button')) return;
       if (DOWN_KEYS.has(e.key) && !e.shiftKey && atLimit()) {
         e.preventDefault();
         blocked.current?.();
@@ -388,7 +366,12 @@ export function useScrollLimit({
     clamp();
     // Driven by the progress MotionValue's own change event (fired after Motion reads the fresh scroll
     // position), plus the raw scroll event as a backstop for scrollbar drags.
-    const offProgress = scroll.on('change', clamp);
+    // A raw scroll event can arrive before Motion measures it. Only accept a new
+    // resting position once the corresponding progress is known to be in bounds.
+    const offProgress = scroll.on('change', (progress) => {
+      if (progress <= cap) lastGoodY = window.scrollY;
+      else clamp();
+    });
     window.addEventListener('scroll', clamp, { passive: true });
     window.addEventListener('touchstart', onTouchStart, { passive: true });
     window.addEventListener('touchmove', onTouchMove, { passive: false });

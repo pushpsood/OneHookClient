@@ -5,33 +5,35 @@ import { SiteFooter } from '../common/SiteFooter';
 import { Seo } from '../common/Seo';
 import { ROUTE_SEO } from '../../config/seo-routes';
 import { BRAND, ENGINE_META, type ChapterDef } from './ScienceUi';
-import { ScienceBestFit, ScienceEvidence } from './ScienceBestFit';
+import { ScienceBestFit, useBestFitExample } from './ScienceBestFit';
+import { ScienceEvidence } from './ScienceEvidence';
 import { ScienceHero } from './ScienceHero';
 import { ScienceOverview } from './ScienceOverview';
 import { ScienceProcess } from './ScienceProcess';
+import './ScienceStory.css';
 
 /**
  * /science: one moment moving through the complete OneHook process.
  *
- * The interactive example separates Best fit from regular Discover. The overview provides direct chapter links. From "A moment"
+ * A fictional shortlist leads into Discover, then the evidence behind our choices. From the first profile view
  * onward, one persistent diagram changes emphasis while the six semantic chapter sections scroll
  * beside it. The process stays spatially stable; only its state and annotations change.
  */
 
 const CHAPTERS: ChapterDef[] = [
-  { id: 'signal', number: '01', title: 'A moment' },
-  { id: 'journey', number: '02', title: 'The journey' },
+  { id: 'signal', number: '01', title: 'A profile view' },
+  { id: 'journey', number: '02', title: 'The signal' },
   { id: 'minds', number: '03', title: 'Six minds' },
   { id: 'time', number: '04', title: 'Time & intent' },
-  { id: 'mr-onehook', number: '05', title: 'Mr OneHook' },
-  { id: 'promises', number: '06', title: 'Promises' },
+  { id: 'mr-onehook', number: '05', title: 'Mr.OneHook' },
+  { id: 'promises', number: '06', title: 'Privacy' },
 ];
 
-function scrollToId(id: string) {
+function scrollToId(id: string, focusTarget = true) {
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  document
-    .getElementById(id)
-    ?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  const target = document.getElementById(id);
+  if (focusTarget) target?.focus({ preventScroll: true });
+  target?.scrollIntoView({ behavior: reduce ? 'instant' : 'smooth', block: 'start' });
 }
 
 /** Thin reading-progress bar, also shared by the Messenger page. */
@@ -52,10 +54,23 @@ export function ProgressBar({ background }: { background?: string } = {}) {
   );
 }
 
+function Walkthrough() {
+  const example = useBestFitExample();
+  return (
+    <>
+      <ScienceBestFit example={example} />
+      <ScienceOverview person={example.first} chapters={CHAPTERS} onSelect={scrollToId} />
+      <ScienceProcess person={example.first} chapters={CHAPTERS} onNavigate={scrollToId} />
+    </>
+  );
+}
+
 export function Science() {
   useEffect(() => {
-    if (window.location.hash !== '#best-fit') return;
-    const frame = requestAnimationFrame(() => scrollToId('best-fit'));
+    const id = window.location.hash.slice(1);
+    if (!['best-fit', 'research', 'science-overview', ...CHAPTERS.map((c) => c.id)].includes(id))
+      return;
+    const frame = requestAnimationFrame(() => scrollToId(id));
     return () => cancelAnimationFrame(frame);
   }, []);
 
@@ -65,11 +80,12 @@ export function Science() {
       <ProgressBar />
       <SiteHeader pageTitle="Science" fitTitles={STORY_PAGE_TITLES} />
 
-      <main>
-        <ScienceHero onFollow={() => scrollToId('best-fit')} />
-        <ScienceBestFit />
-        <ScienceOverview chapters={CHAPTERS} onSelect={scrollToId} />
-        <ScienceProcess chapters={CHAPTERS} />
+      <main className="science-story">
+        <ScienceHero
+          onFollow={() => scrollToId('best-fit')}
+          onResearch={() => scrollToId('research')}
+        />
+        <Walkthrough />
         <ScienceEvidence />
       </main>
 
