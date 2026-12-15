@@ -1,4 +1,4 @@
-import { MrOneHookActions } from './MrOneHookActions';
+import { MrOneHookActions, MrOneHookReply, DiscoverDecision, previewCode } from './MrOneHookActions';
 import { trackConversationOpened, trackProfileRevisit, trackSafetyUiOpen, Screen, UiElement, trackProps, trackUi } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
@@ -1112,7 +1112,9 @@ export function Composer({
   sendLabel,
   sendEnabled,
   sendUpsell,
+  compact,
 }: {
+  compact?: boolean;
   value: string;
   onChange: (v: string) => void;
   onSend: () => void;
@@ -1137,11 +1139,11 @@ export function Composer({
   const canSend = sendEnabled ?? (!disabled && !readOnlyReason && Boolean(value.trim()));
   return (
     // data-call-widget-floor: a minimized call widget stays above the composer (InCallScreen).
-    <div className="p-3 sm:p-4 md:p-6 border-t border-border bg-surface-card shrink-0" data-call-widget-floor="">
+    <div className={'border-t border-border bg-surface-card shrink-0 ' + (compact ? 'px-3 md:px-5 py-1.5' : 'p-3 sm:p-4 md:p-6')} data-call-widget-floor="">
       {above}
-      <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+      <div className={'flex items-center ' + (compact ? 'flex-nowrap gap-1' : 'flex-wrap sm:flex-nowrap gap-2')}>
         {leading && <div className="flex items-center gap-1 shrink-0 max-w-full">{leading}</div>}
-        <div className="flex flex-1 min-w-[9rem] items-center gap-2 border-b border-border focus-within:border-accent transition-colors">
+        <div className={'flex flex-1 items-center gap-2 border-b border-border focus-within:border-accent transition-colors ' + (compact ? 'min-w-0' : 'min-w-[9rem]')}>
           <input
             value={readOnlyReason ? '' : value}
             onChange={(e) => onChange(e.target.value)}
@@ -3190,7 +3192,7 @@ export function MrOneHookConversation({
   return (
     <>
       {pro.proVisible && (
-        <div className="shrink-0 px-4 md:px-6 pt-3 pb-2 border-b border-border/60 bg-surface-card/60 flex items-center justify-end">
+        <div className="shrink-0 px-4 md:px-6 py-1.5 border-b border-border/60 bg-surface-card/60 flex items-center justify-end">
           <button
             type="button"
             onClick={openMrOneHookPro}
@@ -3458,6 +3460,8 @@ export function MrOneHookChatBody({
   const action = composerAction(pro.plan, attachments.items, input);
   // Out of today's free messages: the composer offers Pro instead of sending.
   const limitUpsell = availability === 'LIMIT_REACHED' && pro.proVisible;
+  const idle = !input && !loading && !pendingReview && !unavailable && !limitUpsell && !askContext && !attachments.items.length;
+  const code = scopeType === 'product' ? previewCode(messages[messages.length - 1]) : undefined;
 
   const handleSend = async () => {
     if (limitUpsell || action === 'GET_PRO') {
@@ -3515,7 +3519,7 @@ export function MrOneHookChatBody({
       <div className="flex-1 relative min-h-0">
         <ChatBackdrop wallpaper={wallpaper} />
         {/* The chat tabs float at the top of the conversation, on the wallpaper (not part of the header). */}
-        <div className="absolute top-0 inset-x-0 z-10 px-4 md:px-6 pt-3 pointer-events-none">
+        <div className="absolute top-0 inset-x-0 z-10 px-4 md:px-6 py-1.5 pointer-events-none">
           <div className="pointer-events-auto max-w-3xl mx-auto space-y-2">
             <MrOneHookTabs
               tabs={tabs}
@@ -3597,7 +3601,7 @@ export function MrOneHookChatBody({
             }}
           />
         )}
-        <div className="relative h-full px-4 sm:px-6 md:px-8 pb-6 md:pb-8 pt-20 space-y-6 overflow-y-auto min-h-0">
+        <div className="relative h-full px-4 sm:px-6 md:px-8 pb-3 pt-16 space-y-4 overflow-y-auto min-h-0">
           {messages.length === 0 && !loading ? (
             <div className="flex flex-col items-center justify-center min-h-full py-4 text-center space-y-4">
               <div className="space-y-2 opacity-80">
@@ -3608,33 +3612,6 @@ export function MrOneHookChatBody({
                     : 'Share what’s on your mind, ask me anything about OneHook, or just say hi.'}
                 </p>
               </div>
-              {!unavailable && (
-                <div className="flex flex-wrap justify-center gap-2 max-w-md">
-                  {(scopeType === 'connection'
-                    ? [
-                        `Suggest a thoughtful reply to ${matchName ?? 'my match'}`,
-                        'Ideas for a first meetup',
-                        'Help me keep the conversation flowing',
-                      ]
-                    : [
-                        'How does OneHook matching work?',
-                        'Help me improve my prompts',
-                        'How do archives and unhooks work?',
-                      ]
-                  ).map((suggestion) => (
-                    <button
-                      key={suggestion}
-                      type="button"
-                      onClick={() => void send(suggestion)}
-                      // TODO(telemetry-parity): switch to UiElement.CHAT_MR_ONEHOOK_OPEN once prompt cards have dedicated ID.
-                      data-track-exempt="disabled: pending telemetry web parity enablement for chat.mr_onehook_open"
-                      className="px-3 py-1.5 rounded-full border border-border bg-surface hover:bg-surface-hover text-xs text-text transition-colors cursor-pointer"
-                    >
-                      {suggestion}
-                    </button>
-                  ))}
-                </div>
-              )}
             </div>
           ) : (
             messages.map((m: MrOneHookMessage, i) => (
@@ -3647,7 +3624,7 @@ export function MrOneHookChatBody({
                   {m.role === 'user' ? 'You' : 'Mr.OneHook'}
                 </div>
                 <div
-                  className={`p-4 md:p-5 rounded-2xl text-sm leading-relaxed break-words [overflow-wrap:anywhere] ${
+                  className={`px-4 py-2.5 rounded-2xl text-sm leading-relaxed break-words [overflow-wrap:anywhere] ${
                     m.role === 'user'
                       ? 'bg-ig-blue text-white shadow-sm rounded-br-sm'
                       : m.isError
@@ -3655,7 +3632,8 @@ export function MrOneHookChatBody({
                         : 'bg-surface text-text border border-border/60 rounded-bl-sm'
                   }`}
                 >
-                  <span className="whitespace-pre-wrap">{m.content}</span>
+                  {m.role === 'assistant' && !m.isError ? <MrOneHookReply text={m.content} /> :
+                    <span className="whitespace-pre-wrap">{m.content}</span>}
                   {m.attachments && m.attachments.length > 0 && (
                     <SentAttachmentChips
                       refs={m.attachments}
@@ -3694,21 +3672,14 @@ export function MrOneHookChatBody({
       </div>
 
       <Composer
+        compact
         value={input}
         onChange={setInput}
         onSend={() => void handleSend()}
         disabled={loading || pendingReview !== null || unavailable}
         above={
           <>
-            {!input && !loading && !pendingReview && !unavailable && !limitUpsell && !askContext && !attachments.items.length && (
-              <div key={scopeType + (chat.currentSessionId ?? '')}>
-                <MrOneHookActions
-                  personal={scopeType === 'product'}
-                  last={messages[messages.length - 1]}
-                  send={(text) => void send(text)}
-                />
-              </div>
-            )}
+            {idle && code && <DiscoverDecision code={code} send={text => void send(text)} />}
             <AskingAboutBar excerpts={askExcerpts} matchName={matchName} onRemove={clearAsk} />
             <PendingAttachmentChips items={attachments.items} onRemove={attachments.remove} />
             {composerNotice && (
@@ -3718,8 +3689,9 @@ export function MrOneHookChatBody({
             )}
           </>
         }
-        leading={
-          pro.proVisible && !unavailable ? (
+        leading={<div key={scopeType + (chat.currentSessionId ?? '')} className="flex items-center">
+          {idle && !code && <MrOneHookActions personal={scopeType === 'product'} send={text => void send(text)} />}
+          {pro.proVisible && !unavailable ? (
             <MrOneHookAttachButton
               disabled={loading || pendingReview !== null}
               onFiles={(files) => {
@@ -3727,8 +3699,8 @@ export function MrOneHookChatBody({
                 setComposerNotice(rejected.length ? rejectionCopy(rejected, pro.limits) : null);
               }}
             />
-          ) : undefined
-        }
+          ) : null}
+        </div>}
         sendUpsell={limitUpsell ? 'daily_limit' : action === 'GET_PRO' ? 'composer' : undefined}
         sendLabel={limitUpsell ? 'Get Mr OneHook Pro' : composerSendLabel(action)}
         sendEnabled={

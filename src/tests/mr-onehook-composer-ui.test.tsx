@@ -16,6 +16,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AttachmentKind, AttachmentStatus, MrOneHookPlan } from 'onehook-mr-onehook-client';
 import { mrOneHookClient } from '../api/external-sdk-clients';
+import { MrOneHookReply } from '../features/chat/MrOneHookActions';
+import { sdkClient } from '../api/sdk-client';
 import { MrOneHookChatBody, MrOneHookConversation } from '../features/chat/ChatView';
 import { SettingsView } from '../features/settings/SettingsView';
 import type { UserProfile } from '../types';
@@ -71,9 +73,9 @@ const FREE: MrOneHookPlanContext = {
   proVisible: true,
 };
 
-function Harness({ pro }: { pro: MrOneHookPlanContext }) {
+function Harness({ pro, userId = '' }: { pro: MrOneHookPlanContext; userId?: string }) {
   // userId '' : no saved chats (no session list calls); every turn goes through ProductConnectionChat.
-  const chat = useMrOneHookChat({ userId: '', scope: { type: 'product' } });
+  const chat = useMrOneHookChat({ userId, scope: { type: 'product' } });
   return (
     <MrOneHookChatBody chat={chat} wallpaper={CHAT_WALLPAPERS[0]} pro={pro} scopeType="product" />
   );
@@ -394,17 +396,70 @@ describe('Mr OneHook Pro entry points report their catalog id', () => {
 });
 
 describe('Mr OneHook shortcuts', () => {
+  beforeEach(() => {
+    HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+    HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
+  });
   it('sends a date request only after a city is chosen and stays out of a draft', async () => {
     renderComposer();
     const input = screen.getByRole('textbox', { name: 'Message' });
     fireEvent.change(input, { target: { value: 'My own question' } });
-    expect(screen.queryByText('Date now')).toBeNull();
+    expect(screen.queryByLabelText('Mr OneHook tools')).toBeNull();
     fireEvent.change(input, { target: { value: '' } });
-    fireEvent.click(screen.getByText('Date now'));
+    fireEvent.click(screen.getByLabelText('Mr OneHook tools'));
+    fireEvent.click(screen.getByText('Plan a date'));
+    fireEvent.change(screen.getByLabelText('City or town'), { target: { value: 'Kyoto, Japan' } });
+    fireEvent.change(screen.getByLabelText('Time and preferences'), { target: { value: 'quiet art tomorrow' } });
     expect(chatSpy).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByText('London'));
+    fireEvent.click(screen.getByText('Plan here'));
     await screen.findByText('It is a boarding pass for Delhi.');
-    expect(chatSpy.mock.calls[0][0]).toMatchObject({ message: 'Plan a date in London now' });
+    expect(chatSpy.mock.calls[0][0]).toMatchObject({ message: 'Plan a date in Kyoto, Japan with quiet art tomorrow' });
+  });
+
+  it('replays the identical saved turn once when the response is lost', async () => {
+    const sessions = vi.spyOn(mrOneHookClient, 'listChatSessions').mockResolvedValue({ sessions: [], $metadata: {} } as never);
+    chatSpy.mockRejectedValueOnce(new TypeError('Network interrupted') as never);
+    render(<ToastProvider><Harness pro={PRO} userId="member" /></ToastProvider>);
+    await waitFor(() => expect(sessions).toHaveBeenCalled());
+    fireEvent.click(screen.getByLabelText('Mr OneHook tools'));
+    fireEvent.click(screen.getByText('Discover by interest'));
+    fireEvent.click(screen.getByText('Preview saved interests'));
+    await screen.findByText('It is a boarding pass for Delhi.');
+    expect(chatSpy).toHaveBeenCalledTimes(2);
+    expect(chatSpy.mock.calls[0][0]).toMatchObject({
+      idempotencyKey: expect.stringMatching(/^[a-f0-9-]{36}$/), message: 'Preview my saved interests for Discover',
+    });
+    expect(chatSpy.mock.calls[1][0]).toEqual(chatSpy.mock.calls[0][0]);
+  });
+
+  it('lets the member edit a lookup, and never passes date details to place search', async () => {
+    // The SDK also declares a callback overload. The hook always uses the promise form.
+    const lookup = vi.spyOn(sdkClient, 'searchPlaces').mockResolvedValue({
+      places: [{ label: 'Kyoto, Japan, Japan', placeId: 'place' }], $metadata: {},
+    } as never);
+    renderComposer();
+    fireEvent.click(screen.getByLabelText('Mr OneHook tools'));
+    fireEvent.click(screen.getByText('Plan a date'));
+    const input = screen.getByLabelText('City or town');
+    fireEvent.change(input, { target: { value: 'Kyoto' } });
+    fireEvent.change(screen.getByLabelText('Time and preferences'), { target: { value: 'quiet art tomorrow' } });
+    fireEvent.click(await screen.findByText('Kyoto, Japan'));
+    expect(input).toHaveProperty('value', 'Kyoto, Japan');
+    expect(lookup.mock.calls).toEqual([[{ q: 'Kyoto', lang: navigator.language.slice(0, 2) }]]);
+    expect(chatSpy).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: 'Nara, Japan' } });
+    fireEvent.click(screen.getByText('Plan here'));
+    await screen.findByText('It is a boarding pass for Delhi.');
+    expect(chatSpy.mock.calls[0][0]).toMatchObject({ message: 'Plan a date in Nara, Japan with quiet art tomorrow' });
+  });
+
+  it('turns attributed planner links into compact citations and leaves unrelated text inert', () => {
+    const credit = '\n\nGeoNames · https://www.geonames.org/123\nAdapted from MET Norway · updated 16 Dec, 15:00 local time\nhttps://api.met.no/weatherapi/locationforecast/2.0/compact?lat=35.0211&lon=135.7538\nCC BY 4.0 · https://creativecommons.org/licenses/by/4.0/';
+    const { rerender } = render(<MrOneHookReply text={'Kyoto' + credit} />);
+    expect(screen.getAllByRole('link')).toHaveLength(3);
+    expect(screen.getByText('MET Norway').getAttribute('referrerpolicy')).toBe('no-referrer');
+    rerender(<MrOneHookReply text={credit.replace('api.met.no', 'untrusted.example')} />);
+    expect(screen.queryAllByRole('link')).toHaveLength(0);
   });
 
   it.each(['Confirm', 'Cancel'])('requires an explicit %s on the latest Discover preview', async (verb) => {
@@ -413,8 +468,10 @@ describe('Mr OneHook shortcuts', () => {
       mood: 'Happy', needsMoreContext: false, plan: MrOneHookPlan.PRO,
     } as never);
     renderComposer();
+    fireEvent.click(screen.getByLabelText('Mr OneHook tools'));
     fireEvent.click(screen.getByText('Discover by interest'));
-    fireEvent.click(screen.getByText('hiking'));
+    fireEvent.change(screen.getByLabelText('What would you like to share?'), { target: { value: 'hiking' } });
+    fireEvent.click(screen.getByText('Preview preference'));
     const action = await screen.findByText(verb === 'Confirm' ? 'Confirm Discover' : 'Cancel');
     expect(chatSpy).toHaveBeenCalledTimes(1);
     expect(chatSpy.mock.calls[0][0]).toMatchObject({ message: 'Find me someone who enjoys hiking' });

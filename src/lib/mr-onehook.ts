@@ -558,7 +558,13 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
             : {}),
         });
         try {
-          const out = await mrOneHookClient.productConnectionChat(body);
+          // Only replay the same saved request. Recertification and a change of session create new bodies.
+          const turn = { ...body, idempotencyKey: crypto.randomUUID() };
+          const post = () => mrOneHookClient.productConnectionChat(turn);
+          const out = await post().catch(error => {
+            if (!useSession || !(error instanceof TypeError) || sdkFailure(error) || navigator.onLine === false) throw error;
+            return post();
+          });
           return { ok: true, data: withoutMetadata(out) };
         } catch (err) {
           const failure = sdkFailure(err);
