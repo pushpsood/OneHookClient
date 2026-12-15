@@ -304,7 +304,7 @@ export function LikesYouView({
   onMatched?: (matchId?: string) => Promise<void> | void;
 } = {}) {
   const [sort, setSort] = useState<ReceivedLikesSort>(ReceivedLikesSort.NEWEST);
-  const { likes, count, readyUntil, windowGoal, loading, error, refresh } = useReceivedLikes(true, sort);
+  const { likes, count, readyUntil, windowGoal, loading, error, refresh, hasMore, loadMore, loadingMore } = useReceivedLikes(true, sort);
   const focused = sort === ReceivedLikesSort.BEST_FIT;
   const [expanded, setExpanded] = useState(false);
   const list = useRef<HTMLDivElement>(null);
@@ -658,7 +658,7 @@ export function LikesYouView({
               />
               </div>
             ))}
-            {focused && !expanded && sortedLikes.length > 3 && (
+            {focused && !expanded && !hasMore && sortedLikes.length > 3 && (
               <button type="button" className="w-full text-center py-3 font-semibold text-sm"
                 data-track-exempt="disabled: no web telemetry event for this control, viewing a private introduction list"
                 onClick={() => { observeIntroductions('EXPANDED'); setExpanded(true); }}
@@ -673,6 +673,20 @@ export function LikesYouView({
             {renderSection('This Week', thisWeek)}
             {renderSection('Earlier', earlier)}
           </div>
+        )}
+        {hasMore && (!focused || readyUntil) && (
+          <button type="button" disabled={loadingMore}
+            className="w-full text-center py-3 font-semibold text-sm disabled:opacity-50"
+            data-track-exempt="disabled: no web telemetry event for this control, viewing a private introduction list"
+            onClick={() => {
+              if (focused && !expanded) {
+                observeIntroductions('EXPANDED');
+                setExpanded(true);
+              }
+              void loadMore();
+            }}>
+            {loadingMore ? 'Loading…' : focused ? 'See more introductions' : 'See more likes'}
+          </button>
         )}
       </div>
 

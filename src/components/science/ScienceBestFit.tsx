@@ -320,8 +320,9 @@ export function ScienceEvidence() {
           ))}
         </div>
         <p className="mt-12 text-[#D3DBEA] max-w-3xl text-sm leading-6">
-          Best fit compares each person’s known preferences with the other’s answers. Important
-          preferences carry twice the weight. A harmonic mean combines the two results, so a strong
+          We rank everyone who qualifies before showing you the first three. You can ask for more.
+          Best fit compares each person’s known preferences with the other’s answers. By default,
+          important preferences count twice. A harmonic mean combines the two results, so a strong
           fit in one direction cannot hide a weak one in the other. These settings are our starting
           point. We have no evidence yet that this ordering leads to lasting relationships.
         </p>

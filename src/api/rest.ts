@@ -225,6 +225,7 @@ export interface ReceivedLike {
 }
 
 export interface ReceivedLikesResponse {
+  nextPageToken?: string;
   datingGoalMode?: string;
   datingGoal?: string;
   readyUntil?: string;
@@ -302,9 +303,11 @@ export const ReceivedLikesApi = {
   /**
    * The caller's still-pending received likes (not yet reciprocated or passed on).
    */
-  list: (sort?: ReceivedLikesSort): Promise<ReceivedLikesResponse> =>
+  list: (sort?: ReceivedLikesSort, pageToken?: string): Promise<ReceivedLikesResponse> =>
     callSdk(async () =>
-      body<ReceivedLikesResponse>(await sdkClient.getReceivedLikes(sort ? { sort } : {}))
+      body<ReceivedLikesResponse>(await sdkClient.getReceivedLikes({
+        sort, pageToken, pageSize: sort === 'BEST_FIT' && !pageToken ? 3 : 20,
+      }))
     ),
 };
 

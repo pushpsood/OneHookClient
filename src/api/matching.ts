@@ -122,8 +122,8 @@ export const MatchingApi = {
   },
 
   /** The caller's received likes, optionally sorted, with a pass for the likers' matching profiles. */
-  getReceivedLikes: async (sort?: ReceivedLikesSort): Promise<ReceivedLikesResponse> => {
-    const res = await ReceivedLikesApi.list(sort);
+  getReceivedLikes: async (sort?: ReceivedLikesSort, pageToken?: string): Promise<ReceivedLikesResponse> => {
+    const res = await ReceivedLikesApi.list(sort, pageToken);
     viewPasses.add(res?.viewPass);
     return res;
   },
