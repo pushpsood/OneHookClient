@@ -1,0 +1,136 @@
+// Run with a short-lived synthetic gamma fixture, a live pair and Chrome.
+// Render the real composer and hook. Inject only the sign-in result. The
+// generated SDK sends every turn to gamma, including personal session cleanup.
+import assert from 'node:assert/strict';
+import { readFile, stat } from 'node:fs/promises';
+import { createServer } from 'vite';
+import { chromium } from 'playwright-core';
+
+const path = process.env.ONEHOOK_GAMMA_TEST_FILE;
+assert.ok(path && ((await stat(path)).mode & 0o077) === 0, 'Private gamma fixture required');
+const { token, match } = JSON.parse(await readFile(path, 'utf8'));
+const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url'));
+assert.ok(/^mr-onehook-qa-[a-f0-9]{26}$/.test(claims['cognito:username']) &&
+  claims.iss?.endsWith('/ap-south-1_7cHT1Kxr6') && claims.exp > Date.now() / 1000 && /^[a-f0-9-]{36}$/i.test(match));
+
+const app = `
+  import React from 'react';
+  import { createRoot } from 'react-dom/client';
+  import { MrOneHookChatBody } from '/src/features/chat/ChatView';
+  import { BrowseInterests } from '/src/features/chat/MrOneHookActions';
+  import { ToastProvider } from '/src/components/common/Toast';
+  import { useMrOneHookChat } from '/src/lib/mr-onehook';
+  import { CHAT_WALLPAPERS } from '/src/lib/chat-appearance';
+  import { MrOneHookPlan } from 'onehook-mr-onehook-client';
+  const scope = location.hash === '#pair' ? {type:'match', matchId:window.fixture.match} : {type:'product'};
+  function Conversation() {
+    const chat = useMrOneHookChat({userId: window.fixture.userId, scope});
+    window.journey = chat;
+    return <BrowseInterests.Provider value={items => window.chosen = items}>
+      <MrOneHookChatBody chat={chat} wallpaper={CHAT_WALLPAPERS[0]} pro={{
+        plan: MrOneHookPlan.FREE, proVisible:true, limits:{maxSessions:1,attachmentsAllowed:false}
+      }} scopeType={scope.type === 'product' ? 'product' : 'connection'} />
+    </BrowseInterests.Provider>
+  }
+  createRoot(document.getElementById('root')).render(<ToastProvider><Conversation /></ToastProvider>);
+`;
+const server = await createServer({
+  configFile: false, logLevel: 'error', appType: 'custom', envFile: false,
+  esbuild: { jsx: 'automatic' },
+  server: { host: '127.0.0.1', port: 0, hmr: false, proxy: {
+    '/api/member/': { target: 'https://chatbot.gamma.onehook.club', changeOrigin: true,
+      configure(proxy) { proxy.on('proxyReq', req => req.removeHeader('origin')); } },
+  } },
+  plugins: [{
+    name: 'gamma-member', enforce: 'pre',
+    configureServer(instance) {
+      instance.middlewares.use((req, res, next) => {
+        if (req.url !== '/') return next();
+        res.setHeader('Content-Type', 'text/html');
+        res.end('<div id="root"></div><script type="module" src="/journey.jsx"></script>');
+      });
+    },
+    resolveId(id) { if (id === '/journey.jsx') return id; },
+    load(id) { if (id === '/journey.jsx') return app; },
+    transform(source, id) {
+      if (id.endsWith('/src/api/external-sdk-clients.ts')) return source
+        .replace("const session = await fetchAuthSession();", "const session = {tokens:{idToken:window.fixture.token}};")
+        .replace('absolute(chatbotUrl)', 'window.location.origin');
+    },
+  }],
+});
+let browser;
+try {
+  await server.listen();
+  const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
+  browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const page = await browser.newPage();
+  page.setDefaultTimeout(25000);
+  await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+  await page.addInitScript(fixture => { if (location.origin === fixture.origin) window.fixture = fixture; },
+    { token, match, userId: claims.sub, origin });
+  page.on('response', response => {
+    if (response.url().startsWith(origin + '/api/') && response.status() >= 400) console.log('Gamma HTTP', response.status());
+  });
+  page.on('pageerror', err => console.error('Browser error', err.name, err.message.replace(/[A-Za-z0-9_-]{30,}/g,'…').slice(0,140)));
+  const input = page.getByPlaceholder('Ask Mr.OneHook…');
+  const button = name => page.getByRole('button', { name, exact: true });
+  async function send(text, action) {
+    const count = await page.evaluate(() => window.journey.messages.length);
+    const start = performance.now();
+    const result = page.waitForResponse(res => res.url().endsWith('/product-connection-chat') && res.request().method() === 'POST');
+    if (action) await action();
+    else { await input.fill(text); await input.press('Enter'); }
+    const response = await result;
+    assert.equal(response.status(), 200);
+    assert.ok(response.headers()['x-onehook-revision']);
+    await page.waitForFunction(n => window.journey.messages.length > n && !window.journey.loading &&
+      window.journey.messages.at(-1)?.role === 'assistant', count);
+    const turn = await page.evaluate(() => window.journey.messages.at(-1));
+    assert.ok(!turn.isError);
+    console.log(turn.nextStep?.kind || 'reply', Math.round(performance.now() - start), 'ms');
+    return turn;
+  }
+  for (const pair of [false, true]) {
+    if (pair) await page.goto('about:blank');
+    await page.goto(origin + '/' + (pair ? '#pair' : ''));
+    await input.waitFor();
+    await page.waitForFunction(() => !!window.journey);
+    try {
+      if (pair) {
+        const shared = await send('What do we have in common?');
+        assert.ok(/hiking/i.test(shared.content) && /music/i.test(shared.content));
+        const intro = await send('', () => button('Give me an icebreaker').click());
+        assert.ok(/hiking|music/i.test(intro.content));
+      } else {
+        await button('Mr OneHook tools').click();
+        await button('Discover by interest').click();
+        await page.getByPlaceholder('Add one or more interests').fill('icecreams');
+        const first = await send('', () => page.locator('dialog button[type=submit]').click());
+        assert.deepEqual(first.nextStep?.topics, ['ice cream']);
+        await button('Show profiles').click();
+        assert.deepEqual(await page.evaluate(() => window.chosen), ['ice cream']);
+        assert.equal((await send('Hiking')).nextStep?.kind, 'refine');
+        const both = await send('', () => button('Both').click());
+        assert.deepEqual(both.nextStep?.topics, ['ice cream', 'hiking']);
+        assert.ok(/unchanged/.test((await send('', () => button('Cancel').click())).content));
+        assert.ok(/city or town/.test((await send('Plan a quiet date')).content));
+        assert.ok(/Kyoto/.test((await send('Kyoto, Japan')).content));
+        assert.ok(/Kyoto/.test((await send('Something cheaper')).content));
+        await send('What is a hook?');
+        assert.ok(/deletes/.test((await send('What about unhooking?')).content));
+        assert.equal((await send('Help me reflect')).nextStep?.kind, 'reflection');
+        assert.ok((await send('I felt ignored when they kept checking their phone')).content.length > 20);
+      }
+    } finally {
+      await page.evaluate(async () => {
+        const chat = window.journey;
+        if (chat?.currentSessionId) await chat.deleteSession(chat.currentSessionId);
+      });
+    }
+  }
+  console.log('Chrome gamma conversations passed');
+} finally {
+  await browser?.close();
+  await server.close();
+}

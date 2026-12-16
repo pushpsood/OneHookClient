@@ -31,7 +31,31 @@ export const MR_ONEHOOK_MOODS: readonly MrOneHookMood[] = [
 ];
 
 /** A single rendered turn in the local Mr.OneHook transcript. */
+export interface ChatNextStep {
+  kind: string;
+  expiresAt: string;
+  topics?: string[];
+  alternative?: string[];
+  replies?: string[];
+  code?: string;
+}
+
+function parseNextStep(value: unknown): ChatNextStep | undefined {
+  if (!isRecord(value) || typeof value.kind !== 'string' || typeof value.expiresAt !== 'string' ||
+      !(Date.parse(value.expiresAt) > Date.now())) return;
+  const result: ChatNextStep = { kind: value.kind, expiresAt: value.expiresAt };
+  for (const key of ['topics', 'alternative', 'replies'] as const) {
+    const items = value[key];
+    if (Array.isArray(items) && items.length <= 4 && items.every(s => typeof s === 'string' && s.length <= 100)) {
+      result[key] = items;
+    }
+  }
+  if (value.kind === 'discover' && typeof value.code === 'string' && /^[0-9A-F]{10}$/.test(value.code)) result.code = value.code;
+  return result;
+}
+
 export interface MrOneHookMessage {
+  nextStep?: ChatNextStep;
   role: 'user' | 'assistant';
   content: string;
   /** Transient inline error bubble — styled distinctly and never persisted. */
@@ -258,6 +282,7 @@ export function matchSuggestionNote(suggestion: MemberMatchSuggestion): string {
 }
 
 export interface MemberChatResponse {
+  nextStep?: ChatNextStep;
   reply: string;
   mood: MrOneHookMood;
   needsMoreContext: boolean;
@@ -339,6 +364,8 @@ export function parseMemberChatResponse(data: unknown): MemberChatResponse {
     mood: isMood(data.mood) ? data.mood : 'Neutral',
     needsMoreContext: data.needsMoreContext === true,
   };
+  const step = parseNextStep(data.nextStep);
+  if (step) response.nextStep = step;
   if (response.needsMoreContext) {
     const contextRequest = parseContextRequest(data.contextRequest);
     if (contextRequest) response.contextRequest = contextRequest;
@@ -423,6 +450,7 @@ export function parseSessionDetail(value: unknown): SessionDetail | undefined {
     .map((m) => {
       const attachments = parseAttachmentRefs(m.attachments);
       return {
+        ...(m.role === 'assistant' && m.nextStep ? { nextStep: parseNextStep(m.nextStep) } : {}),
         role: m.role as 'user' | 'assistant',
         content: m.content as string,
         createdAt: typeof m.createdAt === 'string' ? m.createdAt : '',
@@ -440,6 +468,7 @@ export function parseSessionDetail(value: unknown): SessionDetail | undefined {
 }
 
 export interface SessionTurn {
+  nextStep?: ChatNextStep;
   role: 'user' | 'assistant';
   content: string;
   createdAt: string;

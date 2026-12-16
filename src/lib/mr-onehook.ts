@@ -422,7 +422,7 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
   const [evictionNoticeText, setEvictionNoticeText] = useState<string | null>(null);
   const [replacing, setReplacing] = useState(false);
   /** Bumped when a reply saves a chat, so the tabs reload the list. */
-  const [sessionsVersion, setSessionsVersion] = useState(0);
+  const sessionRevision = useRef(0);
   const hydratedKeyRef = useRef<string | undefined>(undefined);
   const replacingRef = useRef(false);
   replacingRef.current = replacing;
@@ -651,7 +651,17 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
         setSession(result.session);
         setCurrentSessionId(result.session.sessionId);
         setReplacing(false);
-        setSessionsVersion((v) => v + 1);
+        // The reply includes the authoritative summary and any evictions. Avoid
+        // another round trip and a second rate-limit charge for every message.
+        sessionRevision.current++;
+        const saved = result.session;
+        setSessions(previous => {
+          const prior = previous.find(s => s.sessionId === saved.sessionId);
+          const updated: SessionListItem = {
+            ...saved, scope: matchId ? 'connection' : 'product', createdAt: prior?.createdAt ?? saved.updatedAt,
+          };
+          return [updated, ...previous.filter(s => s.sessionId !== saved.sessionId)];
+        });
       }
       // eslint-disable-next-line react-hooks/exhaustive-deps
     },
@@ -694,7 +704,7 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
       const content = result.matchSuggestion
         ? `${result.reply}\n\n${matchSuggestionNote(result.matchSuggestion)}`
         : result.reply;
-      setMessages((prev) => [...prev, { role: 'assistant', content }]);
+      setMessages((prev) => [...prev, { role: 'assistant', content, ...(result.nextStep && { nextStep: result.nextStep }) }]);
       setMood(result.mood || 'Happy');
       setRemainingMessages(result.remainingMessages);
     },
@@ -924,8 +934,9 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
     let cancelled = false;
     void (async () => {
       try {
+        const revision = sessionRevision.current;
         const response = await listSessions();
-        if (response.ok === false || cancelled) return;
+        if (response.ok === false || cancelled || sessionRevision.current !== revision) return;
         const list = parseSessionList(response.data);
         if (cancelled) return;
         setSessions(list);
@@ -936,7 +947,7 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
           persistSessionId(userId, scope, undefined);
         }
         setCurrentSessionId(sessionIdRef.current);
-        // Load a chat's turns once per scope; later runs (after a reply saved) only refresh the list.
+        // Load the saved transcript once per scope. New turns carry their own session summary.
         const hydrateKey = `${userId}|${key}`;
         if (hydratedKeyRef.current === hydrateKey) return;
         hydratedKeyRef.current = hydrateKey;
@@ -962,7 +973,7 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
     };
     // scope is reconstructed each render; key is its stable identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId, key, persistAllowed, listSessions, getSession, sessionsVersion]);
+  }, [userId, key, persistAllowed, listSessions, getSession]);
 
   return {
     messages,
@@ -990,10 +1001,11 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
 }
 
 /** Saved turns to transcript messages (with their files as chips). */
-function sessionTurnsToMessages(turns: { role: 'user' | 'assistant'; content: string; attachments?: ChatAttachmentRef[] }[]): MrOneHookMessage[] {
+function sessionTurnsToMessages(turns: MrOneHookMessage[]): MrOneHookMessage[] {
   return turns.map((m) => ({
     role: m.role,
     content: m.content,
+    ...(m.nextStep && { nextStep: m.nextStep }),
     ...(m.attachments && m.attachments.length > 0 ? { attachments: m.attachments } : {}),
   }));
 }

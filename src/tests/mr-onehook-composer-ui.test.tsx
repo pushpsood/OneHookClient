@@ -416,6 +416,22 @@ describe('Mr OneHook shortcuts', () => {
     expect(chatSpy.mock.calls[0][0]).toMatchObject({ message: 'Plan a date in Kyoto, Japan with quiet art tomorrow' });
   });
 
+  it('updates saved tabs from the reply without reloading every session', async () => {
+    const sessions = vi.spyOn(mrOneHookClient, 'listChatSessions').mockResolvedValue({ sessions: [], $metadata: {} } as never);
+    chatSpy.mockResolvedValueOnce({
+      reply: 'What happened this week?', mood: 'Neutral',
+      session: { sessionId: 'example', updatedAt: '2026-12-16T10:15:00Z', expiresAt: '2026-12-17T10:15:00Z', messageCount: 2 },
+      nextStep: { kind: 'checkIn', expiresAt: new Date(Date.now() + 60_000).toISOString(), replies: ['Help me get started'] },
+      $metadata: {},
+    } as never);
+    render(<ToastProvider><Harness pro={PRO} userId="qa" /></ToastProvider>);
+    await waitFor(() => expect(sessions).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByLabelText('Mr OneHook tools'));
+    fireEvent.click(screen.getByText('Weekly check-in'));
+    await screen.findByText('Help me get started');
+    expect(sessions).toHaveBeenCalledTimes(1);
+  });
+
   it('replays the identical saved turn once when the response is lost', async () => {
     const sessions = vi.spyOn(mrOneHookClient, 'listChatSessions').mockResolvedValue({ sessions: [], $metadata: {} } as never);
     chatSpy.mockRejectedValueOnce(new TypeError('Network interrupted') as never);

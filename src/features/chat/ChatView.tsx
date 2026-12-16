@@ -1,4 +1,4 @@
-import { MrOneHookActions, MrOneHookReply, DiscoverDecision, previewCode } from './MrOneHookActions';
+import { MrOneHookActions, MrOneHookReply, DiscoverDecision, SuggestedReplies, previewCode } from './MrOneHookActions';
 import { trackConversationOpened, trackProfileRevisit, trackSafetyUiOpen, Screen, UiElement, trackProps, trackUi } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
@@ -3632,8 +3632,12 @@ export function MrOneHookChatBody({
                         : 'bg-surface text-text border border-border/60 rounded-bl-sm'
                   }`}
                 >
-                  {m.role === 'assistant' && !m.isError ? <MrOneHookReply text={m.content} /> :
-                    <span className="whitespace-pre-wrap">{m.content}</span>}
+                  {m.role === 'assistant' && !m.isError ? <MrOneHookReply text={m.nextStep?.kind === 'discover' && m.nextStep.topics?.length
+                    ? 'Look for ' + m.nextStep.topics.join(', ') + ' in this batch of Discover profiles. Saving replaces your preference. Nothing has changed yet.'
+                    : m.content} /> :
+                    <span className="whitespace-pre-wrap">{m.role === 'user' && /^(Confirm|Cancel) [0-9A-F]{10}$/.test(m.content)
+                      ? m.content.startsWith('Confirm') ? 'Save for Discover' : 'Cancel'
+                      : m.content}</span>}
                   {m.attachments && m.attachments.length > 0 && (
                     <SentAttachmentChips
                       refs={m.attachments}
@@ -3679,7 +3683,8 @@ export function MrOneHookChatBody({
         disabled={loading || pendingReview !== null || unavailable}
         above={
           <>
-            {idle && code && <DiscoverDecision code={code} send={text => void send(text)} />}
+            {idle && code && <DiscoverDecision code={code} topics={messages.at(-1)?.nextStep?.topics} send={text => void send(text)} />}
+            {idle && !code && <SuggestedReplies personal={scopeType === 'product'} last={messages.at(-1)} send={text => void send(text)} />}
             <AskingAboutBar excerpts={askExcerpts} matchName={matchName} onRemove={clearAsk} />
             <PendingAttachmentChips items={attachments.items} onRemove={attachments.remove} />
             {composerNotice && (

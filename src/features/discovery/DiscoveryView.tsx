@@ -44,6 +44,8 @@ import { ICON_SECTION } from '../../lib/icon-tokens';
  */
 export function DiscoveryView({
   candidate: currentCandidate,
+  topics,
+  onClearTopics,
   onUndo,
   swipePending,
   loading,
@@ -60,6 +62,8 @@ export function DiscoveryView({
 }: {
   key?: string;
   candidate?: DiscoveryCandidate;
+  topics?: string[];
+  onClearTopics?: () => void;
   onUndo?: () => void;
   swipePending?: boolean;
   loading: boolean;
@@ -299,15 +303,22 @@ export function DiscoveryView({
     );
   }
 
+  const search = topics?.length ? <div className="mx-auto flex max-w-lg items-center justify-between gap-2 px-4 text-sm">
+    <span className="truncate">{topics.join(' · ')}</span>
+    <button type="button" {...trackProps(UiElement.DISCOVER_CATEGORY_SELECT)} onClick={onClearTopics}
+      className="min-h-11 shrink-0 text-accent font-medium cursor-pointer">Show all profiles</button>
+  </div> : null;
+
   if (!currentCandidate) {
     return (
       <div className="h-full flex flex-col bg-bg text-text overflow-y-auto">
         {headerBar}
         <div className="flex-1">
+          {search}
           <DiscoveryEmptyState
             chips={selector}
-            title={DISCOVER_EMPTY_COPY.title}
-            message={DISCOVER_EMPTY_COPY.message}
+            title={search ? 'No more profiles with these interests' : DISCOVER_EMPTY_COPY.title}
+            message={search ? 'No other visible profiles in this batch list ' + topics?.join(' or ') + '. Try another interest or clear this search.' : DISCOVER_EMPTY_COPY.message}
           />
         </div>
         {sharedDialogs}
@@ -318,6 +329,7 @@ export function DiscoveryView({
   return (
     <div ref={scroller} className="h-full overflow-y-auto bg-bg text-text">
       {headerBar}
+      {search}
       <div className={discoveryCardColumn}>
         {selector && <div className="px-4 sm:px-0 pb-3">{selector}</div>}
         <AnimatePresence mode="wait">

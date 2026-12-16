@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { CalendarDays, ChevronRight, Search, Sparkles, X } from 'lucide-react';
 import { searchDateCities } from '../../api/date-cities';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
@@ -6,18 +6,42 @@ import type { MrOneHookMessage } from '../../lib/mr-onehook-contract';
 
 const preview = /^You mentioned [a-z, -]+\. Replace your current Discover preference with this one\? Nothing has changed yet\.\n\nReply “Confirm ([0-9A-F]{10})” or “Cancel \1” in this chat within five minutes\.$/;
 
+export const BrowseInterests = createContext<((topics: string[]) => void) | undefined>(undefined);
+
 export function previewCode(last?: MrOneHookMessage) {
-  return last?.role === 'assistant' && !last.isError ? preview.exec(last.content)?.[1] : undefined;
+  if (last?.role !== 'assistant' || last.isError) return;
+  if (last.nextStep) return Date.parse(last.nextStep.expiresAt) > Date.now() ? last.nextStep.code : undefined;
+  return preview.exec(last.content)?.[1];
 }
 
-export function DiscoverDecision({ code, send }: { code: string; send: (text: string) => void }) {
-  return <div role="group" aria-label="Review Discover preference" className="flex items-center gap-2 py-1">
+export function DiscoverDecision({ code, send, topics }: { code: string; send: (text: string) => void; topics?: string[] }) {
+  const browse = useContext(BrowseInterests);
+  return <div role="group" aria-label="Review Discover preference" className="flex items-center gap-2 py-1 overflow-x-auto whitespace-nowrap">
+    {browse && !!topics?.length && <button type="button" {...trackProps(UiElement.DISCOVER_CATEGORY_SELECT)}
+      className="min-h-11 rounded-full px-4 text-sm font-medium cursor-pointer bg-ig-blue text-white"
+      onClick={() => browse(topics)}>Show profiles</button>}
     {['Confirm', 'Cancel'].map((verb, index) =>
       <button type="button" key={verb} {...trackProps(UiElement.CHAT_SEND_BUTTON)}
         onClick={() => send(verb + ' ' + code)}
-        className={'min-h-11 rounded-full px-4 text-sm font-medium cursor-pointer ' + (index ? 'text-text' : 'bg-ig-blue text-white')}>
-        {index ? 'Cancel' : 'Confirm Discover'}
+        className={'min-h-11 rounded-full px-4 text-sm font-medium cursor-pointer ' + (index || topics?.length ? 'text-text' : 'bg-ig-blue text-white')}>
+        {index ? 'Cancel' : topics?.length ? 'Save for Discover' : 'Confirm Discover'}
       </button>)}
+  </div>;
+}
+
+export function SuggestedReplies({ last, send, personal }: { last?: MrOneHookMessage; send: (text: string) => void; personal: boolean }) {
+  const browse = useContext(BrowseInterests);
+  const step = last?.role === 'assistant' && !last.isError && last.nextStep;
+  if (!step || !(Date.parse(step.expiresAt) > Date.now())) return null;
+  if (personal && browse && step.kind === 'browse' && step.topics?.length) {
+    return <button type="button" {...trackProps(UiElement.DISCOVER_CATEGORY_SELECT)}
+      onClick={() => browse(step.topics!)} className="min-h-11 rounded-full bg-surface-hover text-accent px-4">Show profiles</button>;
+  }
+  if (!step.replies?.length) return null;
+  return <div className="flex gap-2 py-1 overflow-x-auto whitespace-nowrap" aria-label="Suggested replies">
+    {step.replies.map(text => <button type="button" key={text} {...trackProps(UiElement.CHAT_SEND_BUTTON)}
+      className="min-h-11 rounded-full bg-surface-hover text-accent text-sm px-4 cursor-pointer"
+      onClick={() => send(text)}>{text}</button>)}
   </div>;
 }
 

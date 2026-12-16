@@ -72,6 +72,32 @@ export const mrOneHookClient = new MrOneHookService({
 });
 stripSdkHeaders(mrOneHookClient as unknown as StrippableClient);
 
+// The 3.0 SDK whitelists top-level fields. Preserve the additive nextStep from
+// this response until the npm client includes it. Never share state across turns.
+const steps = new WeakMap<object, Promise<unknown>>();
+mrOneHookClient.middlewareStack.addRelativeTo(
+  (next, context) => async args => {
+    const result = await next(args);
+    const response = result.response as { statusCode?: number; body?: ReadableStream<Uint8Array> };
+    if (context.commandName === 'ProductConnectionChatCommand' && response.statusCode === 200 && response.body?.tee) {
+      const [body, copy] = response.body.tee();
+      response.body = body;
+      steps.set(response, new Response(copy).json().then(data => data.nextStep).catch(() => undefined));
+    }
+    return result;
+  },
+  { name: 'captureNextStep', relation: 'after', toMiddleware: 'deserializerMiddleware' }
+);
+mrOneHookClient.middlewareStack.addRelativeTo(
+  next => async args => {
+    const result = await next(args);
+    const step = await steps.get(result.response as object);
+    if (step && result.output && !('nextStep' in result.output)) Object.assign(result.output, { nextStep: step });
+    return result;
+  },
+  { name: 'restoreNextStep', relation: 'before', toMiddleware: 'deserializerMiddleware' }
+);
+
 /** The OneHook tenant's moderation-evidence API: `presignEvidence` / `completeEvidence` with the tenant bound. */
 export type EvidenceClient = PortalClient['moderationEvidence'];
 
