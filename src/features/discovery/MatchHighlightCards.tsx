@@ -114,7 +114,7 @@ export function MatchHighlightCards({ highlights }: { highlights?: MatchHighligh
       </div>
       {highlights.length > 1 && (
         <div className="flex justify-center gap-1 pb-2" aria-hidden>
-          {highlights.map((h, i) => (
+          {highlights.map((_, i) => (
             <span
               key={i}
               className={`h-1.5 rounded-full transition-all ${i === index ? 'w-4 bg-ig-blue' : 'w-1.5 bg-border'}`}

@@ -104,5 +104,3 @@ export const REPORT_STRINGS = {
   rateLimited: "You've sent a lot of reports recently. Please try again in a little while.",
   submitError: "We couldn't send your report just now. Please try again.",
 } as const;
-
-export type ReportStrings = typeof REPORT_STRINGS;

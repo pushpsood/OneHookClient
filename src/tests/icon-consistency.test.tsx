@@ -254,7 +254,7 @@ describe('Icon size and thickness consistency per UI section', () => {
     const { container } = render(
       wrap(
         <>
-          <TopBar activeTab="LIKES" onBack={noop} onNavigateToDiscovery={noop} />
+          <TopBar activeTab="LIKES" onNavigateToDiscovery={noop} />
           <LikesYouView />
         </>
       )
@@ -263,10 +263,10 @@ describe('Icon size and thickness consistency per UI section', () => {
 
     const header = container.querySelector('header')!;
     await waitFor(() => {
-      expect(header.querySelectorAll('button svg').length).toBe(3);
+      expect(header.querySelectorAll('button svg').length).toBe(2);
     });
     const headerActionSvgs = Array.from(header.querySelectorAll('button svg'));
-    // Back arrow, RefreshCw (injected portal), Theme trigger icon
+    // RefreshCw (injected portal), Theme trigger icon
     expectUniformSectionIcons(headerActionSvgs, { size: 'w-5/h-5', stroke: '1.75' });
 
     // Open theme dropdown menu and ensure menu item icons match each other
@@ -292,7 +292,6 @@ describe('Icon size and thickness consistency per UI section', () => {
           activeTab="DISCOVERY"
           tabs={tabs}
           onTabChange={noop}
-          currentUser={sampleUser}
           likesCount={3}
           unreadCount={2}
           onLogout={noop}
@@ -345,13 +344,12 @@ describe('Icon size and thickness consistency per UI section', () => {
 
     const nav = container.querySelector('nav[aria-label="Mobile Navigation"]')!;
     const navButtons = Array.from(nav.querySelectorAll('button'));
-    // Home, Search, Reels, Messages, Profile (avatar svg), Settings = 6 buttons
-    expect(navButtons.length).toBe(6);
+    expect(navButtons.length).toBe(tabs.length);
 
     const mainTabSvgs = navButtons
       .filter((b) => b.getAttribute('aria-label') !== 'Profile')
       .map((b) => b.querySelector('svg')!);
-    expect(mainTabSvgs.length).toBe(5);
+    expect(mainTabSvgs.length).toBe(3);
 
     for (const svg of mainTabSvgs) {
       const spec = parseSvgSpec(svg);
@@ -361,7 +359,7 @@ describe('Icon size and thickness consistency per UI section', () => {
 
     const activeMessagesBtn = screen.getByRole('button', { name: 'Messages' });
     expect(parseSvgSpec(activeMessagesBtn.querySelector('svg')!).stroke).toBe('2.25');
-    for (const label of ['Home', 'Search', 'Reels', 'Settings']) {
+    for (const label of ['Discover', 'Settings']) {
       const btn = screen.getByRole('button', { name: label });
       expect(parseSvgSpec(btn.querySelector('svg')!).stroke).toBe('1.75');
     }
@@ -396,31 +394,31 @@ describe('Icon size and thickness consistency per UI section', () => {
     const { container } = render(
       wrap(
         <DiscoveryView
-          candidates={[
-            {
-              id: 'c1',
-              displayName: 'Anya',
-              name: 'Anya',
-              age: 27,
-              pictures: ['https://example.com/p.jpg'],
-              prompts: [],
-            } as never,
-          ]}
+          candidate={{
+            id: 'c1',
+            userId: 'c1',
+            name: 'Anya',
+            age: 27,
+            photos: ['https://example.com/p.jpg'],
+            distanceKm: 5,
+            score: 0.9,
+            matchFinder: 'ONEHOOK_INTELLIGENCE',
+            matchFinderLabel: 'OneHook Intelligence',
+            reasoning: 'Shared interests.',
+          }}
           loading={false}
           error={null}
           onRetry={noop}
           onPass={async () => undefined}
           onLike={async () => undefined}
-          onOpenPreferences={noop}
         />
       )
     );
 
-    const tablist = container.querySelector('[role="tablist"][aria-label="Discover mode"]')!;
-    const headerBar = tablist.parentElement!;
-    const svgs = Array.from(headerBar.querySelectorAll('svg'));
-    // Matches + Likes + Pending + Boost + Preferences = 5 icons
-    expect(svgs.length).toBe(5);
+    const controls = container.querySelector('[role="group"][aria-label="Discovery controls"]')!;
+    const svgs = Array.from(controls.querySelectorAll('svg'));
+    // Pending requests, Boost and Preferences
+    expect(svgs.length).toBe(3);
     expectUniformSectionIcons(svgs, { size: 'w-3.5/h-3.5', stroke: '1.75' });
   });
 

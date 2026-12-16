@@ -4,7 +4,6 @@ import React, {
   useState,
   useRef,
   type ReactNode,
-  type ChangeEvent,
 } from 'react';
 import { subscriptionTierDisplayName } from 'onehook-api-client/membership';
 import { motion } from 'motion/react';
@@ -355,7 +354,6 @@ export function ProfileView({
   const [audioDuration, setAudioDuration] = useState(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const audioInputRef = useRef<HTMLInputElement | null>(null);
   const initialUserLoadedRef = useRef(false);
   const lastUserIdRef = useRef(user.id);
 

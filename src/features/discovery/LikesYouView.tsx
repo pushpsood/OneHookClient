@@ -38,6 +38,7 @@ import { useAppStore } from '../../store/app-store';
 import { ICON_SECTION } from '../../lib/icon-tokens';
 import { totalPendingCount } from '../../lib/hook-forming-guard';
 import type { MatchingProfile } from '../../types';
+import { MembershipCompareModal } from '../profile/MembershipCompareModal';
 import { LikesCompareDialog } from './LikesCompareDialog';
 import { LikerProfileDialog } from './LikerProfileDialog';
 
@@ -296,16 +297,12 @@ function LikeRow({
 }
 
 export function LikesYouView({
-  embedded = false,
   onOpenRequests,
   onOpenArchives,
-  onOpenUpgrade,
   onMatched,
 }: {
-  embedded?: boolean;
   onOpenRequests?: () => void;
   onOpenArchives?: () => void;
-  onOpenUpgrade?: () => void;
   onMatched?: (matchId?: string) => Promise<void> | void;
 } = {}) {
   const [sort, setSort] = useState<ReceivedLikesSort>(ReceivedLikesSort.NEWEST);
@@ -337,20 +334,13 @@ export function LikesYouView({
   const [compareMode, setCompareMode] = useState(false);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
+  const [plansOpen, setPlansOpen] = useState(false);
   const [inspectedUserId, setInspectedUserId] = useState<string | null>(null);
 
-  const [portalNode, setPortalNode] = useState<HTMLElement | null>(() => {
-    if (!embedded && typeof document !== 'undefined') {
-      return document.getElementById('topbar-center-slot');
-    }
-    return null;
-  });
-
+  const [portalNode, setPortalNode] = useState<HTMLElement | null>(null);
   useEffect(() => {
-    if (!embedded && !portalNode && typeof document !== 'undefined') {
-      setPortalNode(document.getElementById('topbar-center-slot'));
-    }
-  }, [embedded, portalNode]);
+    setPortalNode(document.getElementById('topbar-center-slot'));
+  }, []);
 
   useEffect(() => {
     if (!loading && !focused && !error) trackLikesYouView({ count });
@@ -509,7 +499,7 @@ export function LikesYouView({
 
   return (
     <div className="h-full bg-bg text-text overflow-y-auto">
-      {!embedded && portalNode &&
+      {portalNode &&
         createPortal(
           <div className="relative group/refresh flex items-center">
             <button
@@ -531,6 +521,7 @@ export function LikesYouView({
         )}
 
       <div className="max-w-[600px] mx-auto py-4 space-y-4">
+        <h1 className="px-4 text-2xl font-semibold tracking-tight">Likes</h1>
         {/* Hub cards for held hook & unarchive requests */}
         {(pendingReqCount > 0 || pendingArchiveCount > 0) && (
           <div className="px-4 flex flex-wrap gap-2">
@@ -560,7 +551,7 @@ export function LikesYouView({
           </div>
         )}
 
-        {/* Controls bar: Sort + Compare + inline refresh when embedded */}
+        {/* Controls bar: Sort + Compare + inline refresh without a header */}
         <div className="px-4 flex items-center justify-between gap-2 flex-wrap">
           <label className="inline-flex items-center gap-2 text-xs text-text-secondary">
             <span>Sort</span>
@@ -575,7 +566,7 @@ export function LikesYouView({
               }}
               aria-label="Sort likes"
               {...trackProps(UiElement.LIKES_YOU_SORT_SELECT)}
-              className="px-2.5 py-1.5 rounded-lg border border-border bg-surface text-xs text-text font-medium outline-none focus:border-accent"
+              className="px-2.5 min-h-10 rounded-lg border border-border bg-surface text-xs text-text font-medium focus:border-accent cursor-pointer"
             >
               {LIKES_SORT_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -603,7 +594,7 @@ export function LikesYouView({
                 {compareMode ? 'Done comparing' : 'Compare'}
               </button>
             )}
-            {embedded && (
+            {!portalNode && (
               <button
                 type="button"
                 onClick={refresh}
@@ -714,8 +705,9 @@ export function LikesYouView({
         tier={tier}
         onRemove={(uid) => setCompareIds((prev) => prev.filter((id) => id !== uid))}
         onInspect={(uid) => setInspectedUserId(uid)}
-        onUpgrade={() => onOpenUpgrade?.()}
+        onUpgrade={() => setPlansOpen(true)}
       />
+      {plansOpen && <MembershipCompareModal open onClose={() => setPlansOpen(false)} />}
     </div>
   );
 }

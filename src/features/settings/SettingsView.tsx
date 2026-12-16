@@ -106,18 +106,13 @@ export function SettingsView({
       animate={{ opacity: 1, y: 0 }}
       className="max-w-4xl mx-auto space-y-6 pb-20"
     >
-      <header className="pt-4 space-y-4">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-bold text-text">Settings</h1>
-          <p className="text-sm text-text-secondary">
-            Manage General preferences, Account &amp; security, Privacy, or Mr.OneHook personalization.
-          </p>
-        </div>
+      <header className="space-y-4">
+        <h1 className="text-2xl font-semibold tracking-tight text-text">Settings</h1>
 
         <div
           role="tablist"
           aria-label="Settings sections"
-          className="grid grid-cols-4 gap-1.5 p-1.5 rounded-2xl bg-surface-card border border-border"
+          className="grid grid-cols-2 min-[560px]:grid-cols-4 gap-1.5 p-1.5 rounded-2xl bg-surface-card border border-border"
         >
           {SETTINGS_TABS.map((tab) => {
             const Icon = tab.icon;
@@ -132,14 +127,14 @@ export function SettingsView({
                 aria-controls={`settings-panel-${tab.id}`}
                 onClick={() => setActiveSection(tab.id)}
                 data-track-exempt="disabled: local client settings section selector tab (no web catalog element)"
-                className={`flex items-center justify-center gap-1.5 sm:gap-2 py-2.5 px-1.5 sm:px-3 rounded-xl text-[11px] sm:text-sm font-semibold transition-all cursor-pointer min-w-0 ${
+                className={`flex items-center justify-center gap-1.5 min-h-11 px-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer min-w-0 ${
                   selected
                     ? 'bg-accent text-bg shadow-sm'
                     : 'text-text-secondary hover:text-text hover:bg-surface-hover'
                 }`}
               >
                 <Icon className={`${ICON_SECTION.section.actionIcon} shrink-0`} aria-hidden="true" />
-                <span className="truncate">{tab.label}</span>
+                <span>{tab.label}</span>
               </button>
             );
           })}

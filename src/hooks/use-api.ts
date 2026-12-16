@@ -3,7 +3,6 @@ import { discoveryDistanceLabel } from '../features/discovery/discovery-distance
 import { ApiError } from '../lib/api-client';
 import { useAppStore } from '../store/app-store';
 import {
-  ChatMessageDTO,
   ChatMessageView,
   DiscoveryCandidate,
   UserPreferences,
@@ -17,8 +16,8 @@ import { MessageStatus } from 'onehook-api-client/graphql';
 import { PreferencesApi } from '../api/preferences';
 import { StateApi } from '../api/state';
 import { ProfileApi } from '../api/profile';
-import { MatchingApi, type DiscoveryCategory, type ProfileSection } from '../api/matching';
-import { ChatSettingsApi, type LikeTargetType, type ReceivedLike } from '../api/rest';
+import { MatchingApi, type DiscoveryCategory } from '../api/matching';
+import { ChatSettingsApi, type ReceivedLike } from '../api/rest';
 import type { ReceivedLikesSort } from 'onehook-api-client';
 import { ChatMessagingApi, type PresenceUpdate, type SendMessageOptions } from '../api/chat';
 import { chatReceipts } from '../api/chat-receipts';
@@ -236,7 +235,7 @@ export function useCandidates(
   activeCoords: Coordinates | undefined,
   options: { enabled: boolean; hooks?: readonly Hook[]; onRefused?: () => void }
 ) {
-  const { currentUser, setCandidates } = useAppStore();
+  const currentUser = useAppStore((s) => s.currentUser);
   const { enabled, hooks, onRefused } = options;
   const [candidatesList, setCandidatesList] = useState<DiscoveryCandidate[]>([]);
   // Discovery category (Super+ may narrow the feed). availableCategories comes from the backend, so the
@@ -269,7 +268,6 @@ export function useCandidates(
     let active = true;
     if (!enabled) {
       setCandidatesList([]);
-      setCandidates([]);
       setError(null);
       setLoading(false);
       return;
@@ -316,14 +314,12 @@ export function useCandidates(
         );
         if (active) {
           setCandidatesList(mapped);
-          setCandidates(mapped);
           setError(null);
         }
       } catch (err: any) {
         console.error('Matching discover error:', err);
         if (active) {
           setCandidatesList([]);
-          setCandidates([]);
           const code = errorCode(err);
           // PREMIUM_REQUIRED without a category: the server's web rule (Discover on the web is
           // Infinity only) refused a tier we hold as Infinity, so the tier changed (a downgrade).
@@ -355,7 +351,7 @@ export function useCandidates(
     return () => {
       active = false;
     };
-  }, [enabled, lat, lon, refreshKey, category, setCandidates]);
+  }, [enabled, lat, lon, refreshKey, category]);
 
   const refresh = useCallback(() => {
     setRefreshKey((prev) => prev + 1);
@@ -376,60 +372,27 @@ export function useCandidates(
   };
 }
 
+/** Pass and like share the same pending state and mode-change recovery. */
 export function useSwipe() {
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<ApiError | null>(null);
 
-  /**
-   * PASS (LEFT). Liking by swipe/button is gone — a like now always carries a comment on a specific
-   * element and goes through {@link like} below.
-   */
-  const pass = useCallback(
-    async (targetId: string, viewedSection?: ProfileSection) => {
-      try {
-        setLoading(true);
-        setError(null);
-        return await MatchingApi.pass(targetId, viewedSection);
-      } catch (err) {
-        setError(err as ApiError);
-        refreshStateOnDeckRefusal(err);
-        throw err;
-      } finally {
-        setLoading(false);
-      }
-    },
-    []
-  );
+  async function submit<T>(action: () => Promise<T>) {
+    setLoading(true);
+    try {
+      return await action();
+    } catch (error) {
+      refreshStateOnDeckRefusal(error);
+      throw error;
+    } finally {
+      setLoading(false);
+    }
+  }
 
-  /**
-   * LIKE (RIGHT) — Hinge-style comment-to-like. Errors propagate so the caller can show the message
-   * and NOT advance the deck.
-   */
-  const like = useCallback(
-    async (input: {
-      targetId: string;
-      comment: string;
-      likeTargetType: LikeTargetType;
-      likeTargetRef?: string;
-      viewedSection?: ProfileSection;
-      likeKind?: 'LIKE' | 'ROSE';
-    }) => {
-      try {
-        setLoading(true);
-        setError(null);
-        return await MatchingApi.like(input);
-      } catch (err) {
-        setError(err as ApiError);
-        refreshStateOnDeckRefusal(err);
-        throw err;
-      } finally {
-        setLoading(false);
-      }
-    },
-    []
-  );
-
-  return { pass, like, loading, error };
+  return {
+    loading,
+    pass: (id: string) => submit(() => MatchingApi.pass(id)),
+    like: (input: Parameters<typeof MatchingApi.like>[0]) => submit(() => MatchingApi.like(input)),
+  };
 }
 
 /**

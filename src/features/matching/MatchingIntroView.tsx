@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { ModalDialog } from '../../components/common/ModalDialog';
 import type { DiscoveryCategory } from '../../api/matching';
 import { useToast } from '../../components/common/Toast';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
@@ -15,16 +16,18 @@ export const MATCHING_INTRO_COPY = {
   hidden: 'Matching hidden. You can show it again in Settings > General.',
   hideFailed: 'We couldn’t hide Matching. Please try again.',
   guideTitle: 'Should I sign up for matching?',
-  guideBody: 'We’re building a short guide to help you decide. Coming soon.',
+  guideBody:
+    'Turn on matching if you want introductions. You’ll create a separate dating profile and choose your preferences. When you have a free connection slot, your profile can appear in Discover.',
+  chatOnly:
+    'Prefer to chat with people you know? Leave matching off. You can still add someone by username, message them and make calls.',
 } as const;
 
 /** The categories Discover shows a member without a deck of their own: "For you" plus locked chips. */
 const PREVIEW_CATEGORY: DiscoveryCategory = 'ALL';
 const PREVIEW_AVAILABLE: DiscoveryCategory[] = ['ALL'];
 
-/** The app's standard black, square-cornered primary button (same width for every action). */
 const PRIMARY_BUTTON =
-  'w-full py-4 bg-accent text-bg text-[11px] font-black uppercase tracking-[0.3em] rounded-none hover:opacity-90 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer';
+  'w-full min-h-12 rounded-xl bg-accent text-bg text-sm font-semibold hover:opacity-90 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer';
 
 /**
  * Discover's category chips as this member would see them ("For you" selected, the rest locked), but
@@ -66,17 +69,14 @@ export function MatchingIntroView({
   const [guideOpen, setGuideOpen] = useState(false);
   const { showToast } = useToast();
 
-  useEffect(() => {
-    if (!guideOpen) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setGuideOpen(false);
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [guideOpen]);
-
   const locked = () => showToast(MATCHING_INTRO_COPY.locked, 'info');
 
   return (
-    <section aria-labelledby="matching-intro-title" className="h-full overflow-y-auto" data-testid="matching-intro">
+    <section
+      aria-labelledby="matching-intro-title"
+      className="h-full overflow-y-auto"
+      data-testid="matching-intro"
+    >
       <DiscoveryEmptyState
         titleId="matching-intro-title"
         chips={<LockedDiscoverChips onLocked={locked} />}
@@ -102,7 +102,8 @@ export function MatchingIntroView({
             type="button"
             onClick={() => setGuideOpen(true)}
             {...trackProps(UiElement.MATCHING_INTRO_SHOULD_I_JOIN)}
-            className={PRIMARY_BUTTON}
+            aria-haspopup="dialog"
+            className="w-full min-h-12 rounded-xl border border-border text-sm font-medium hover:bg-surface-hover transition-colors cursor-pointer"
           >
             {MATCHING_INTRO_COPY.shouldIJoin}
           </button>
@@ -110,43 +111,40 @@ export function MatchingIntroView({
             type="button"
             onClick={onHide}
             {...trackProps(UiElement.MATCHING_INTRO_HIDE)}
-            className={PRIMARY_BUTTON}
+            className="w-full min-h-11 text-sm font-medium text-text-secondary hover:text-text hover:underline cursor-pointer"
           >
             {MATCHING_INTRO_COPY.hide}
           </button>
         </div>
       </DiscoveryEmptyState>
 
-      {guideOpen && (
-        <div
-          className="fixed inset-0 z-[80] bg-black/50 backdrop-blur-sm flex items-center justify-center p-6"
-          onClick={() => setGuideOpen(false)}
-          data-track-exempt="backdrop: click-away that closes the matching guide; the OK control (matching_intro.should_i_join dismiss) is tracked."
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="matching-guide-title"
-            className="max-w-sm w-full max-h-[90dvh] overflow-y-auto bg-surface-card text-text border border-border p-5 sm:p-6 space-y-4 shadow-2xl rounded-2xl"
-            onClick={(e) => e.stopPropagation()}
-            data-track-exempt="backdrop: modal container; stops backdrop dismissal, not an interactive control."
+      <ModalDialog
+        open={guideOpen}
+        onClose={() => setGuideOpen(false)}
+        labelledBy="matching-guide-title"
+        className="max-w-sm"
+      >
+        <div className="overflow-y-auto p-5 sm:p-6 space-y-4">
+          <h2 id="matching-guide-title" className="text-lg font-bold">
+            {MATCHING_INTRO_COPY.guideTitle}
+          </h2>
+          <p className="text-sm text-text-secondary leading-relaxed">
+            {MATCHING_INTRO_COPY.guideBody}
+          </p>
+          <p className="text-sm text-text-secondary leading-relaxed">
+            {MATCHING_INTRO_COPY.chatOnly}
+          </p>
+          <button
+            type="button"
+            autoFocus
+            onClick={() => setGuideOpen(false)}
+            {...trackProps(UiElement.MATCHING_INTRO_SHOULD_I_JOIN, { action: 'dismiss' })}
+            className={PRIMARY_BUTTON}
           >
-            <h2 id="matching-guide-title" className="text-lg font-bold">
-              {MATCHING_INTRO_COPY.guideTitle}
-            </h2>
-            <p className="text-sm text-text-secondary leading-relaxed">{MATCHING_INTRO_COPY.guideBody}</p>
-            <button
-              type="button"
-              autoFocus
-              onClick={() => setGuideOpen(false)}
-              {...trackProps(UiElement.MATCHING_INTRO_SHOULD_I_JOIN, { action: 'dismiss' })}
-              className={PRIMARY_BUTTON}
-            >
-              OK
-            </button>
-          </div>
+            OK
+          </button>
         </div>
-      )}
+      </ModalDialog>
     </section>
   );
 }

@@ -74,11 +74,12 @@ describe('Responsive & cross-viewport layout invariants', () => {
     );
   });
 
-  it('TopBar keeps center slot inline below lg so narrow headers never overlap controls', () => {
+  it('TopBar reserves a separate row for chat controls on small screens', () => {
     const { container } = render(
       <TopBar
         paidTierName="Pro Tier"
-        centerContent={<div data-testid="header-center">Active Chat Partner</div>}
+        activeTab="MATCHES"
+        onNavigateToDiscovery={() => {}}
       />
     );
 
@@ -88,25 +89,28 @@ describe('Responsive & cross-viewport layout invariants', () => {
     expect(centerSlot?.className).toContain('min-w-0');
     expect(centerSlot?.className).toContain('lg:absolute');
 
-    const tierBadge = screen.getByText('Pro Tier');
-    expect(tierBadge.className).toContain('hidden');
-    expect(tierBadge.className).toContain('sm:inline-flex');
+    expect(centerSlot?.className).toContain('max-md:basis-full');
+    expect(screen.getByText('Pro Tier')).toBeTruthy();
   });
 
   it('BottomTabBar supports maximum tab density cleanly at 320px width with compact cells and anchored badges', () => {
     const { container } = render(
       <BottomTabBar
         activeTab="MATCHES"
-        tabs={['DISCOVERY', 'LIKES', 'MATCHING_INTRO', 'MATCHES', 'PROFILE', 'SETTINGS']}
+        tabs={['DISCOVERY', 'LIKES', 'MATCHES', 'PROFILE', 'SETTINGS']}
         onTabChange={() => {}}
         unreadCount={4}
         likesCount={7}
-        onOpenSearch={() => {}}
       />
     );
 
     const buttons = Array.from(container.querySelectorAll('nav button'));
-    expect(buttons.length).toBeGreaterThanOrEqual(7);
+    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual([
+      'Discover', 'Likes', 'Messages', 'Profile', 'Settings',
+    ]);
+    expect(buttons.filter((button) => button.hasAttribute('aria-current'))).toEqual([buttons[2]]);
+    expect(buttons[1].getAttribute('aria-description')).toBe('7 pending likes');
+    expect(buttons[2].getAttribute('aria-description')).toBe('4 unread conversations');
     for (const btn of buttons) {
       expect(btn.className).toContain('min-w-0');
       expect(btn.className).toContain('px-1');

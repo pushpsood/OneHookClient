@@ -102,11 +102,6 @@ export function stepForCategory(meta: CategoryMeta): Extract<Step, 'self_harm' |
   return meta.selfHarm ? 'self_harm' : 'form';
 }
 
-/** The default for the "Also block this person" toggle for a category. */
-export function alsoBlockDefaultFor(meta: CategoryMeta): boolean {
-  return meta.alsoBlockDefault;
-}
-
 export type NudgeMode = 'static' | 'animated';
 
 /** prefers-reduced-motion renders the shield as a static icon; otherwise it animates once (~1s). */

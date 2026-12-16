@@ -43,10 +43,9 @@ describe('removed routes are not called', () => {
 describe('nothing calling /matching/* mounts for a chat-only member', () => {
   const app = read('app/AppContent.tsx');
 
-  it('Discover, Likes and Search mount only when matching is on (and Discovery requires Infinity)', () => {
+  it('Live Discover and Likes mount only when matching is on (and Discovery requires Infinity)', () => {
     expect(app).toMatch(/appState === 'DISCOVERY' && matchingOn && hasDiscoveryAccess\(userState\)/);
     expect(app).toMatch(/appState === 'LIKES' && matchingOn/);
-    expect(app).toMatch(/\{canUseDiscovery && \(\s*<SearchDrawer/);
   });
 
   it('the deck, location and preferences are gated on the mode and match preferences live outside Profile', () => {

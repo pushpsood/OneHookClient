@@ -53,7 +53,7 @@ function showLikes() {
   render(
     <MemoryRouter>
       <ToastProvider>
-        <LikesYouView embedded />
+        <LikesYouView />
       </ToastProvider>
     </MemoryRouter>
   );
