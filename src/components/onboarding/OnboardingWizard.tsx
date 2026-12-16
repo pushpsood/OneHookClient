@@ -45,7 +45,9 @@ import { passkeysFollowUsername } from '../../lib/remember-signed-in-account';
 import { useSessionEnded } from '../../hooks/use-session-ended';
 import { useAccountClosedNotifications } from '../../hooks/use-app-notifications';
 import { DeleteAccountSection } from '../profile/DeleteAccountSection';
-import { AGE_GATE_COPY, isAgeBlocked, isUnderAgeRefusal, recordAgeBlocked } from '../../lib/age-gate';
+import { UNDER_AGE_SIGN_UP_CANCELLED, forgetLegacyAgeLocks, isUnderAgeRefusal } from '../../lib/under-age';
+import { forgetAccountDeletedByServer, signOutDeletedAccount } from '../../lib/delete-account';
+import { setSignedOutNotice } from '../../lib/session-ended';
 
 type Step = OnboardingStep;
 
@@ -81,8 +83,8 @@ export const ONBOARDING_COPY = {
  *
  * Like the app shell, the wizard ends the session when the account is deleted elsewhere
  * (`ACCOUNT_CLOSED`, hooks/use-session-ended.ts), offers Delete account on every step (Apple requires
- * it wherever an account can be created; lib/delete-account.ts), and treats a refused date of birth
- * as final (lib/age-gate.ts).
+ * it wherever an account can be created; lib/delete-account.ts). A date of birth under 18 ends the
+ * sign-up: the backend deletes the account and the wizard signs out (lib/under-age.ts).
  */
 export function OnboardingWizard() {
   const navigate = useNavigate();
@@ -126,24 +128,15 @@ export function OnboardingWizard() {
   const steps = onboardingSteps(hasPassword);
   const [loggingOut, setLoggingOut] = useState(false);
   const [uploading, setUploading] = useState(false);
-  /** The signed-in account (`sub`), once known: session notifications and the age record use it. */
+  /** The signed-in account (`sub`), once known: session notifications use it. */
   const [accountId, setAccountId] = useState<string | undefined>(
     currentUser?.id && currentUser.id !== 'me' ? currentUser.id : undefined
   );
-  /** The age check refused this account's date of birth: the wizard cannot continue. */
-  const [ageBlocked, setAgeBlocked] = useState(() => isAgeBlocked(accountId));
 
   useSessionEnded(accountId);
   useAccountClosedNotifications(accountId);
-  useEffect(() => {
-    if (isAgeBlocked(accountId)) setAgeBlocked(true);
-  }, [accountId]);
-
-  /** The age check said no: remembered for the account, and the wizard stops here. */
-  const blockForAge = (uid: string | undefined) => {
-    recordAgeBlocked(uid);
-    setAgeBlocked(true);
-  };
+  // Nothing about an age refusal is kept: drop the lock older versions stored on this browser.
+  useEffect(() => forgetLegacyAgeLocks(), []);
   const [confirmRemove, setConfirmRemove] = useState(false);
 
   // Analytics: the onboarding wizard was shown (one screen_view on mount).
@@ -258,9 +251,12 @@ export function OnboardingWizard() {
       return;
     }
     const dobError = validateDob(birthDate);
-    // A date the member confirmed is their answer: under the minimum age, it is not asked again.
+    // A date the member confirmed is their answer: under the minimum age it goes to the server now,
+    // which refuses it and cancels the sign-up (the account is deleted, not left behind).
     if (dobConfirmed && (ageOn(birthDate) ?? MIN_AGE) < MIN_AGE) {
-      void getResolvedUserId().then(blockForAge);
+      void saveChatProfile().then((saved) => {
+        if (saved) advance('basics');
+      });
       return;
     }
     if (dobError) {
@@ -293,6 +289,11 @@ export function OnboardingWizard() {
    * wizard keeps it (the prefill above reads it back). `PUT /profile/chat` is idempotent.
    */
   const handleNextFromPhoto = async () => {
+    if (await saveChatProfile()) advance('photo');
+  };
+
+  /** `PUT /profile/chat` with the wizard's values; true when saved. */
+  const saveChatProfile = async (): Promise<boolean> => {
     setStepBusy(true);
     setStepError(null);
     try {
@@ -305,21 +306,48 @@ export function OnboardingWizard() {
       // The date of birth is on file now and cannot change.
       setStoredDob(birthDate);
       setDobConfirmed(true);
-      advance('photo');
+      return true;
     } catch (err) {
       const status = errorStatus(err);
       const message = errorMessage(err, '');
       if (isUnderAgeRefusal(err)) {
-        // The server's answer stands: no going back to try another date.
-        blockForAge(await getResolvedUserId());
+        await cancelSignUpForAge();
       } else if (status === 400 && /birthDetails/.test(message)) {
         showToast(message, 'error');
         setStep('basics');
       } else {
         showToast('Could not save profile. Please try again.', 'error');
       }
+      return false;
     } finally {
       setStepBusy(false);
+    }
+  };
+
+  /**
+   * Under 18: the backend refused the date and is deleting the account. Sign out, remove every local
+   * trace of the account (as after Delete account) and tell the person why on the sign-in screen.
+   */
+  const cancelSignUpForAge = async () => {
+    setLoggingOut(true);
+    try {
+      const uid = await getResolvedUserId().catch(() => '');
+      if (uid) {
+        const session = await forgetAccountDeletedByServer({
+          userId: uid,
+          identifiers: [accountPhone, accountEmail, currentUsername],
+        });
+        await signOutDeletedAccount(session);
+      } else {
+        await getCognitoAuth()
+          .logout({ keysAlreadyGone: true })
+          .catch((e) => console.error('Logout error', e));
+      }
+    } finally {
+      logout();
+      setSignedOutNotice(UNDER_AGE_SIGN_UP_CANCELLED);
+      setLoggingOut(false);
+      navigate('/login', { replace: true });
     }
   };
 
@@ -567,28 +595,6 @@ export function OnboardingWizard() {
       />
     </div>
   );
-
-  if (ageBlocked) {
-    return (
-      <div className="min-h-dvh bg-[#F7F7F7] flex items-center justify-center p-3 sm:p-12">
-        <div className="max-w-2xl w-full bg-white border border-border p-5 sm:p-12 space-y-8 shadow-sm" role="alert">
-          <h1 className="text-3xl sm:text-5xl font-serif italic tracking-tighter uppercase">{AGE_GATE_COPY.title}</h1>
-          <p className="text-sm text-muted-foreground leading-relaxed">{AGE_GATE_COPY.body}</p>
-          <button
-            type="button"
-            onClick={() => void handleSkipAndLogout('You\u2019re signed out.')}
-            disabled={loggingOut}
-            {...trackProps(UiElement.ONBOARDING_SKIP_SIGN_OUT)}
-            className="flex items-center gap-2 px-4 py-2 text-xs border border-border hover:border-accent transition-all disabled:opacity-40"
-          >
-            <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-            <span className="font-bold uppercase tracking-wider">Sign out</span>
-          </button>
-          {deleteAccount}
-        </div>
-      </div>
-    );
-  }
 
   const stepIndex = Math.max(0, steps.indexOf(step));
 

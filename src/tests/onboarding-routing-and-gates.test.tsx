@@ -57,8 +57,8 @@ import * as cognitoMod from '../lib/cognito-auth';
 import { useAppStore } from '../store/app-store';
 import { UserState } from '../types';
 import { isPermanentOnboardingGate, onboardingGate, onboardingGateMessage } from '../utils/dob';
-import { AGE_GATE_COPY, isAgeBlocked } from '../lib/age-gate';
-import { resetSessionEndedForTests } from '../lib/session-ended';
+import { UNDER_AGE_SIGN_UP_CANCELLED, isUnderAgeRefusal } from '../lib/under-age';
+import { peekSignedOutNotice, resetSessionEndedForTests } from '../lib/session-ended';
 
 /** What the Smithy SDK throws for a OneHook error body: `message` is the "UnknownError" placeholder. */
 const sdkError = (status: number, code: string, error: string) =>
@@ -261,24 +261,56 @@ describe('onboarding wizard', () => {
     vi.clearAllTimers();
   });
 
-  it('treats the server refusing the date of birth as final', async () => {
-    vi.spyOn(ProfileApi, 'upsertChat').mockRejectedValue(
-      sdkError(400, 'BAD_REQUEST', 'You must be at least 18 to use OneHook')
+  const underAge = () =>
+    sdkError(400, 'AGE_REQUIREMENT_NOT_MET', 'OneHook is for adults (18+) only.');
+
+  /** Signed out to the sign-in screen with the reason, the account's local data gone, nothing kept. */
+  async function expectSignUpCancelled() {
+    expect(await screen.findByText('LOGIN')).toBeTruthy();
+    expect(auth.logout).toHaveBeenCalledWith({ keysAlreadyGone: true });
+    expect(useAppStore.getState().isAuthenticated).toBe(false);
+    expect(peekSignedOutNotice()).toBe(UNDER_AGE_SIGN_UP_CANCELLED);
+    expect(UNDER_AGE_SIGN_UP_CANCELLED).toBe(
+      'OneHook is for adults (18+) only. Your sign-up was cancelled and nothing was kept.'
     );
+    for (let i = 0; i < localStorage.length; i += 1) {
+      expect(localStorage.key(i)).not.toMatch(/ageBlocked|sub-asha/);
+    }
+  }
+
+  it('signs out when the server refuses the date of birth as under 18 (the backend deletes the account)', async () => {
+    const del = vi.spyOn(ProfileApi, 'delete').mockResolvedValue({} as never);
+    vi.spyOn(ProfileApi, 'upsertChat').mockRejectedValue(underAge());
     renderWizard();
     await waitFor(() => expect(IdentityApi.getUser).toHaveBeenCalled());
     const next = () => screen.getByRole('button', { name: /^(Continue|Skip photo & continue)$/ });
     await act(async () => fireEvent.click(next())); // basics
     await act(async () => fireEvent.click(next())); // photo: the server says no
-    expect(await screen.findByText(AGE_GATE_COPY.title)).toBeTruthy();
-    expect(screen.queryByText('Create Your Profile')).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Continue$/ })).toBeNull();
-    expect(screen.getByRole('button', { name: /Delete account/ })).toBeTruthy();
-    expect(isAgeBlocked('sub-asha')).toBe(true);
+    await expectSignUpCancelled();
+    // The server already deletes the account; the browser does not ask again.
+    expect(del).not.toHaveBeenCalled();
+  });
 
-    // Coming back later does not reopen the date of birth.
-    cleanup();
+  it('sends a confirmed under-18 date to the server at once, so the sign-up is cancelled there too', async () => {
+    const upsert = vi.spyOn(ProfileApi, 'upsertChat').mockRejectedValue(underAge());
+    renderWizard('2015-01-01');
+    await waitFor(() => expect(IdentityApi.getUser).toHaveBeenCalled());
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /^Continue$/ })));
+    expect(upsert).toHaveBeenCalledWith(expect.objectContaining({ birthDetails: { date: '2015-01-01' } }));
+    await expectSignUpCancelled();
+  });
+
+  it('removes the per-account age lock older versions stored', async () => {
+    localStorage.setItem('onehook.onboarding.ageBlocked.sub-asha', '1');
     renderWizard();
-    expect(await screen.findByText(AGE_GATE_COPY.title)).toBeTruthy();
+    await waitFor(() => expect(localStorage.getItem('onehook.onboarding.ageBlocked.sub-asha')).toBeNull());
+    expect(screen.getByText('Create Your Profile')).toBeTruthy();
+  });
+
+  it('recognises the refusal by its code, and by the new text only as a fallback', () => {
+    expect(isUnderAgeRefusal(underAge())).toBe(true);
+    expect(isUnderAgeRefusal(sdkError(400, 'BAD_REQUEST', 'OneHook is for adults (18+) only.'))).toBe(true);
+    expect(isUnderAgeRefusal(sdkError(400, 'BAD_REQUEST', 'birthDetails.date must be yyyy-MM-dd'))).toBe(false);
+    expect(isUnderAgeRefusal(sdkError(409, 'AGE_REQUIREMENT_NOT_MET', 'x'))).toBe(false);
   });
 });

@@ -20,7 +20,7 @@ describe('date of birth', () => {
 
   it('accepts adults only, exactly from the 18th birthday', () => {
     expect(validateDob('2008-10-27', TODAY)).toBeNull();
-    expect(validateDob('2008-10-28', TODAY)).toMatch(/at least 18/);
+    expect(validateDob('2008-10-28', TODAY)).toBe('OneHook is for adults (18+) only.');
     expect(validateDob('', TODAY)).toMatch(/enter your date of birth/);
     expect(validateDob('1890-01-01', TODAY)).toMatch(/check the year/);
     expect(latestAllowedDob(TODAY)).toBe('2008-10-27');

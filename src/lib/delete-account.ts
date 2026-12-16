@@ -40,6 +40,34 @@ export interface DeletedAccountSession {
  * failed (nothing is changed then); the caller signs out with {@link signOutDeletedAccount}.
  */
 export async function requestAccountDeletion(account: AccountToDelete): Promise<DeletedAccountSession> {
+  const known = await readAccountBeforeDeletion(account);
+  // This browser signs itself out; an ACCOUNT_CLOSED notification or the revoked session must not
+  // sign it out a second time (lib/session-ended.ts).
+  markAccountDeletionRequestedHere();
+  try {
+    await ProfileApi.delete(account.userId);
+  } catch (err) {
+    clearAccountDeletionRequestedHere();
+    throw err;
+  }
+  return forgetDeletedAccount(account, known);
+}
+
+/**
+ * The backend already started deleting the account (an under-18 sign-up, lib/under-age.ts): forgets
+ * it on this browser exactly as {@link requestAccountDeletion} does after its delete. Never throws;
+ * the caller signs out with {@link signOutDeletedAccount}.
+ */
+export async function forgetAccountDeletedByServer(account: AccountToDelete): Promise<DeletedAccountSession> {
+  const known = await readAccountBeforeDeletion(account);
+  markAccountDeletionRequestedHere();
+  return forgetDeletedAccount(account, known);
+}
+
+/** The passkey user handle and Cognito username, read while the session can still ask. Never throws. */
+async function readAccountBeforeDeletion(
+  account: AccountToDelete
+): Promise<{ passkeyUserHandle: string | null; usernames: string[] }> {
   const auth = getCognitoAuth();
   // Read before the delete, while the session can still ask Cognito. Never throws.
   let passkeyUserHandle: string | null = null;
@@ -55,15 +83,13 @@ export async function requestAccountDeletion(account: AccountToDelete): Promise<
   } catch {
     /* Amplify's keys are still found by the remembered entry or the sub */
   }
-  // This browser signs itself out; an ACCOUNT_CLOSED notification or the revoked session must not
-  // sign it out a second time (lib/session-ended.ts).
-  markAccountDeletionRequestedHere();
-  try {
-    await ProfileApi.delete(account.userId);
-  } catch (err) {
-    clearAccountDeletionRequestedHere();
-    throw err;
-  }
+  return { passkeyUserHandle, usernames };
+}
+
+function forgetDeletedAccount(
+  account: AccountToDelete,
+  { passkeyUserHandle, usernames }: { passkeyUserHandle: string | null; usernames: string[] }
+): DeletedAccountSession {
   // The account is gone: don't offer it on this browser's sign-in screen any more, and ask the
   // password manager to hide its passkeys.
   forgetRememberedAccount(account.userId);

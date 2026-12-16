@@ -46,7 +46,7 @@ export function validateDob(isoDate: string, today: Date = new Date()): string |
   if (!isoDate) return 'Please enter your date of birth.';
   const age = ageOn(isoDate, today);
   if (age === null) return 'Please enter a valid date of birth.';
-  if (age < MIN_AGE) return `You must be at least ${MIN_AGE} to use OneHook.`;
+  if (age < MIN_AGE) return `OneHook is for adults (${MIN_AGE}+) only.`;
   if (age > MAX_AGE) return 'Please check the year of your date of birth.';
   return null;
 }
