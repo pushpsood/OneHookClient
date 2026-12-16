@@ -2920,13 +2920,7 @@ export function Landing() {
       </section>
 
       {/* Bring back the soft silver of How it works below the white app section. */}
-      <section className="py-20 sm:py-24 px-6 bg-[#EEF0F3] relative">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-full h-3 sm:h-5 bg-[#EEF0F3]"
-          style={{ clipPath: 'ellipse(56% 100% at 50% 100%)' }}
-        />
-
+      <section className="py-20 sm:py-24 px-6 border-t border-border bg-[#EEF0F3]">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
