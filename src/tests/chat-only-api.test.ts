@@ -25,7 +25,7 @@ const sdk = vi.hoisted(() => ({
   upsertMatchingProfile: vi.fn(),
   getMyProfile: vi.fn(),
   discover: vi.fn(),
-  send: vi.fn(),
+  searchDiscover: vi.fn(),
   issueViewPasses: vi.fn(),
   indexLocation: vi.fn(),
 }));
@@ -221,9 +221,9 @@ describe('ProfileApi', () => {
 describe('MatchingApi', () => {
   it('sends the unsaved interests only to search and honors the returned access pass', async () => {
     const page = pass('profile.matching', ['outside']);
-    sdk.send.mockResolvedValue({ candidates: [{ userId: 'outside' }], viewPass: page });
+    sdk.searchDiscover.mockResolvedValue({ candidates: [{ userId: 'outside' }], viewPass: page });
     await MatchingApi.discover(1, 2, 'ALL', ['ice cream']);
-    expect(sdk.send.mock.calls[0][0].constructor.name).toBe('SearchDiscoverCommand');
+    expect(sdk.searchDiscover).toHaveBeenCalledWith({ lat: 1, lon: 2, topics: ['ice cream'] });
     expect(sdk.discover).not.toHaveBeenCalled();
     expect(viewPasses.passFor('profile.matching', 'outside')).toBe(page);
   });

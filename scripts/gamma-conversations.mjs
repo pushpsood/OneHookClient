@@ -133,10 +133,13 @@ try {
       if (target) {
         const reply = await send(query);
         assert.ok(reply.nextStep?.topics?.length);
+        const show = button('Show profiles');
+        await show.waitFor({state: 'visible'});
         const started = performance.now();
-        const search = page.waitForResponse(res => res.url() === origin + '/matching/discover' && res.request().method() === 'POST');
-        await button('Show profiles').click();
-        const response = await search;
+        const [response] = await Promise.all([
+          page.waitForResponse(res => res.url() === origin + '/matching/discover' && res.request().method() === 'POST'),
+          show.click(),
+        ]);
         assert.equal(response.status(), 200);
         const deck = await response.json();
         assert.equal(deck.algorithm, 'SemanticSearch-v1');
@@ -144,10 +147,12 @@ try {
         await page.waitForFunction(() => window.firstProfile === window.fixture.target &&
           window.firstName && document.body.innerText.includes(window.firstName));
         console.log('Chrome click to authorized profile', Math.round(performance.now()-started), 'ms');
-        const reset = page.waitForResponse(res => new URL(res.url()).pathname === '/matching/discover' && res.request().method() === 'GET');
-        await button('Show all profiles').click();
+        const [reset] = await Promise.all([
+          page.waitForResponse(res => new URL(res.url()).pathname === '/matching/discover' && res.request().method() === 'GET'),
+          button('Show all profiles').click(),
+        ]);
         await button('Show all profiles').waitFor({ state: 'hidden' });
-        assert.equal((await reset).status(), 200);
+        assert.equal(reset.status(), 200);
       } else if (pair) {
         const shared = await send('What do we have in common?');
         assert.ok(/hiking/i.test(shared.content) && /music/i.test(shared.content));
