@@ -206,8 +206,10 @@ In an active Discovery chat under 30 days old, [contact info](src/features/chat/
   `clientMetadata.authStrategy` set to `email` or `phone`. The first challenge (`CHOOSE_DELIVERY`)
   is answered with `{"send":"email"|"phone"}`, which sends the code; the code is then answered with
   `confirmSignIn`.
-- **Password**: `USER_AUTH` with `PASSWORD_SRP`. Phone, email or username (`preferred_username`
-  alias) can sign in with a password; a username has no code flow.
+- **Password**: `USER_PASSWORD_AUTH`. Phone, email or username (`preferred_username`
+  alias) can sign in with a password; a username has no code flow. No USER_AUTH first-factor probe
+  of a typed identifier (it showed whether an account exists); passkeys only for "Use a Passkey" or
+  a remembered account.
 - **Set or reset a password**: Cognito `resetPassword` / `confirmResetPassword`.
 - **Google**: Google Identity Services returns an ID token in-page, `POST /identity/auth/social`
   returns the linked account's Cognito username (`signInUsername`), then the first Cognito

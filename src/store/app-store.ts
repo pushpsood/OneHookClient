@@ -25,6 +25,15 @@ interface AppState {
    */
   requestsVersion: number;
 
+  /**
+   * Conversations Chat says are over (lib/chat-refusals.ts), for this session. `erasedMatchIds`:
+   * erased (CONVERSATION_ERASED), so they are dropped from `userState.hooks` even if a State read still
+   * lists them; `endedMatchIds`: ended because the other member is deleting their account
+   * (CONVERSATION_ENDED), shown read-only until erased.
+   */
+  erasedMatchIds: ReadonlySet<string>;
+  endedMatchIds: ReadonlySet<string>;
+
   // UI state
   error: string | null;
 
@@ -36,12 +45,22 @@ interface AppState {
   setCandidates: (candidates: DiscoveryCandidate[]) => void;
   setCurrentCandidate: (candidate: DiscoveryCandidate | null) => void;
   bumpRequests: () => void;
+  /** Records an erased conversation and drops it from the hooks. False when it was already recorded. */
+  markConversationErased: (matchId: string) => boolean;
+  markConversationEnded: (matchId: string) => void;
   setError: (error: string | null) => void;
   clearError: () => void;
   logout: () => void;
 }
 
-export const useAppStore = create<AppState>((set) => ({
+/** The snapshot without the hooks of erased conversations. */
+function withoutErased(state: UserStateSnapshot | null, erased: ReadonlySet<string>): UserStateSnapshot | null {
+  if (!state || erased.size === 0 || !Array.isArray(state.hooks)) return state;
+  const hooks = state.hooks.filter((h) => !erased.has(h.matchId));
+  return hooks.length === state.hooks.length ? state : { ...state, hooks };
+}
+
+export const useAppStore = create<AppState>((set, get) => ({
   // Initial state
   currentUser: null,
   userState: null,
@@ -50,12 +69,14 @@ export const useAppStore = create<AppState>((set) => ({
   candidates: [],
   currentCandidate: null,
   requestsVersion: 0,
+  erasedMatchIds: new Set<string>(),
+  endedMatchIds: new Set<string>(),
   error: null,
 
   // Actions
   setCurrentUser: (user) => set({ currentUser: user }),
 
-  setUserState: (userState) => set({ userState }),
+  setUserState: (userState) => set((s) => ({ userState: withoutErased(userState, s.erasedMatchIds) })),
 
   setAuthenticated: (isAuth) => set({ isAuthenticated: isAuth }),
 
@@ -66,6 +87,20 @@ export const useAppStore = create<AppState>((set) => ({
   setCurrentCandidate: (candidate) => set({ currentCandidate: candidate }),
 
   bumpRequests: () => set((s) => ({ requestsVersion: s.requestsVersion + 1 })),
+
+  markConversationErased: (matchId) => {
+    if (!matchId || get().erasedMatchIds.has(matchId)) return false;
+    set((s) => {
+      const erasedMatchIds = new Set(s.erasedMatchIds).add(matchId);
+      return { erasedMatchIds, userState: withoutErased(s.userState, erasedMatchIds) };
+    });
+    return true;
+  },
+
+  markConversationEnded: (matchId) => {
+    if (!matchId || get().endedMatchIds.has(matchId)) return;
+    set((s) => ({ endedMatchIds: new Set(s.endedMatchIds).add(matchId) }));
+  },
 
   setError: (error) => set({ error }),
 
@@ -82,6 +117,8 @@ export const useAppStore = create<AppState>((set) => ({
       isAuthenticated: false,
       candidates: [],
       currentCandidate: null,
+      erasedMatchIds: new Set<string>(),
+      endedMatchIds: new Set<string>(),
       error: null,
     });
   },

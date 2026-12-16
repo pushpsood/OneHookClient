@@ -4,9 +4,11 @@ import {
   NotificationDedupStore,
   notificationEffect,
   type AppNotificationDestination,
+  type NotificationEffect,
 } from '../lib/notification-effects';
 import { useAppStore } from '../store/app-store';
-import { noteChatActivity, refreshArchives } from '../store/archive-store';
+import { clearChatActivity, noteChatActivity, refreshArchives } from '../store/archive-store';
+import { onConversationClosed } from '../lib/chat-refusals';
 import { useOptionalToast } from '../components/common/Toast';
 import { refreshUserStateInStore } from './use-api';
 import { requestSessionEnd } from '../lib/session-ended';
@@ -19,6 +21,12 @@ import { applyDeviceRemoved } from '../lib/device-removed';
  * `ACCOUNT_CLOSED` ends the session instead (lib/session-ended.ts, hooks/use-session-ended.ts);
  * `DEVICE_REMOVED` signs this browser out when it names it, else re-reads the device list
  * (lib/device-removed.ts).
+ *
+ * A conversation Chat says was erased (CONVERSATION_ERASED from getMessages, a match subscription or
+ * the peer registry; lib/chat-refusals.ts) is handled exactly like a `HOOK_ENDED` this device missed:
+ * it is dropped from the hooks at once (and from any later State read this session), its unread badge
+ * is cleared, and the HOOK_ENDED effects run once. One the other member is deleting
+ * (CONVERSATION_ENDED) is marked read-only.
  */
 export function useAppNotifications(
   userId: string | undefined,
@@ -38,6 +46,23 @@ export function useAppNotifications(
 
   useEffect(() => {
     if (!userId) return;
+    const apply = (effect: NotificationEffect, matchId: string | undefined) => {
+      if (effect.refreshState) void refreshUserStateInStore();
+      if (effect.refreshRequests) bumpRequests();
+      if (effect.refreshArchives) void refreshArchives();
+      if (effect.refreshLikes && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('onehook:likes-updated'));
+      }
+      if (effect.noteChatActivity) noteChatActivity(matchId);
+      if (effect.refreshProfile) void refetchProfileRef.current();
+      if (effect.toast) showToast(effect.toast.message, effect.toast.type);
+      if (effect.destination && effect.destination.kind !== 'none' && effect.toast?.message) {
+        onActionableRef.current?.({
+          message: effect.toast.message,
+          destination: effect.destination,
+        });
+      }
+    };
     let unsubscribe: (() => void) | undefined;
     try {
       unsubscribe = NotificationsApi.subscribe(userId, (n) => {
@@ -59,27 +84,29 @@ export function useAppNotifications(
           }
           return;
         }
-        if (effect.refreshState) void refreshUserStateInStore();
-        if (effect.refreshRequests) bumpRequests();
-        if (effect.refreshArchives) void refreshArchives();
-        if (effect.refreshLikes && typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('onehook:likes-updated'));
-        }
-        if (effect.noteChatActivity) noteChatActivity(n.matchId ?? undefined);
-        if (effect.refreshProfile) void refetchProfileRef.current();
-        if (effect.toast) showToast(effect.toast.message, effect.toast.type);
-        if (effect.destination && effect.destination.kind !== 'none' && effect.toast?.message) {
-          onActionableRef.current?.({
-            message: effect.toast.message,
-            destination: effect.destination,
-          });
-        }
+        apply(effect, n.matchId ?? undefined);
       });
     } catch (err) {
       // Live notifications are a convenience; the app re-reads state on its own when it matters.
       console.warn('Notifications unavailable:', err);
     }
-    return () => unsubscribe?.();
+    const offClosed = onConversationClosed((matchId, reason) => {
+      const store = useAppStore.getState();
+      if (reason === 'ENDED') {
+        store.markConversationEnded(matchId);
+        return;
+      }
+      if (!store.markConversationErased(matchId)) return;
+      clearChatActivity(matchId);
+      apply(
+        notificationEffect({ id: '', userId, kind: 'HOOK_ENDED', title: '', body: '', matchId, createdAt: Date.now() }),
+        matchId
+      );
+    });
+    return () => {
+      unsubscribe?.();
+      offClosed();
+    };
   }, [userId, bumpRequests, showToast]);
 
   // Back in front after a while: re-read what could have changed while no notification reached this tab

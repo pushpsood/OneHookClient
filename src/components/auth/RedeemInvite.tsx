@@ -12,8 +12,18 @@ import { SOCIALS } from '../common/socials';
 import { WEB_SIGNUP_ENABLED } from '../../config/signup.config';
 import { SignupInAppNotice } from './SignupInAppNotice';
 import { errorCode, errorMessage } from '../../lib/api-errors';
-import { inviteUnavailableCopy, inviteUnavailableReason } from '../../lib/invitation';
-import { codeRefusal, codeRefusalReason } from '../../lib/registration-code';
+import {
+  PHONE_BOUND_INVITE_NOTE,
+  inviteUnavailableCopy,
+  inviteUnavailableReason,
+  invitePhoneBound,
+} from '../../lib/invitation';
+import {
+  REGISTRATION_REFUSAL_COPY,
+  codeRefusal,
+  codeRefusalReason,
+  registrationRefusalReason,
+} from '../../lib/registration-code';
 import { lockedLabel, smsCodeRefusal } from '../../lib/sms-code-request';
 import { useSendLock } from '../../hooks/use-send-lock';
 import { PhoneNumberInput } from '../common/PhoneNumberInput';
@@ -38,8 +48,9 @@ type Step = 'invite' | 'phone' | 'otp' | 'welcome';
  *   1. validates their invite code           (GET  /identity/invite/validate/{code})
  *   2. requests an SMS OTP for their phone    (POST /identity/auth/register/phone/request-otp)
  *   3. registers with phone + otp + invite    (POST /identity/auth/register/phone)
- * Registration returns a user in ONBOARDING; the member then logs in via
- * Cognito (the Login screen) and completes their profile.
+ * Registration returns a user in ONBOARDING with a single-use sign-in ticket, so the member is signed
+ * in without a second code and goes on to complete their profile (without a ticket, or if it is
+ * refused, they sign in on the Login screen).
  */
 export function RedeemInvite() {
   // Accounts are created in the app, so the first device can put the history key into platform
@@ -67,6 +78,8 @@ function RedeemInviteFlow() {
 
   const [step, setStep] = useState<Step>('invite');
   const [inviteCode, setInviteCode] = useState('');
+  /** ValidateInvite said the invite works only for the number it was sent to (never which number). */
+  const [phoneBound, setPhoneBound] = useState(false);
   const [phoneDraft, setPhoneDraft] = useState<{ e164: string; isValid: boolean }>({ e164: '', isValid: false });
   /** The number to send the code to (E.164), once the field holds a complete one. */
   const phone = phoneDraft.isValid ? phoneDraft.e164 : '';
@@ -116,7 +129,8 @@ function RedeemInviteFlow() {
       if (!inviteCode.trim()) {
         throw new Error('Please enter your invite code');
       }
-      await IdentityApi.validateInvite(inviteCode.trim());
+      const validated = await IdentityApi.validateInvite(inviteCode.trim());
+      setPhoneBound(invitePhoneBound(validated));
       showToast('Invite valid! Verify your phone to continue.', 'success');
       setStep('phone');
     } catch (err) {
@@ -195,7 +209,10 @@ function RedeemInviteFlow() {
       );
       const outcome = registrationOutcome(response);
       if (outcome.kind === 'unavailable') {
-        setError(accountUnavailableMessage(outcome.retryAt));
+        // The number's account is being deleted: nothing more to do with this code (no time is shown).
+        setError(accountUnavailableMessage());
+        setOtp('');
+        setStep('phone');
         return;
       }
       if (outcome.kind === 'existing') {
@@ -214,6 +231,18 @@ function RedeemInviteFlow() {
         setStep('welcome');
         return;
       }
+      if (outcome.signIn) {
+        // The new account came with a sign-in ticket: sign in to it now (no second code).
+        try {
+          await getCognitoAuth().signInWithTicket(outcome.signIn.username, outcome.signIn.ticket);
+          showToast('Account created!', 'success');
+          setAuthenticated(true);
+          navigate('/auth/setup', { replace: true });
+          return;
+        } catch {
+          // Fall through to signing in with a code.
+        }
+      }
       showToast('Account created! Please sign in to continue.', 'success');
       navigate('/login', { replace: true });
     } catch (err) {
@@ -230,6 +259,15 @@ function RedeemInviteFlow() {
           setResendCooldown(0);
           setCodeRefused('resend');
         }
+        return;
+      }
+      const refused = registrationRefusalReason(errorCode(err));
+      if (refused) {
+        // The code was accepted and is still valid: the same code can be sent again.
+        const message = REGISTRATION_REFUSAL_COPY[refused];
+        setError(message);
+        showToast(message, 'error');
+        setCodeRefused('retype');
         return;
       }
       const message = inviteErrorMessage(err) ?? errorMessage(err, 'Registration failed. Please try again.');
@@ -351,6 +389,12 @@ function RedeemInviteFlow() {
                 disabled={loading}
                 autoComplete="tel-national"
               />
+            )}
+
+            {step === 'phone' && phoneBound && (
+              <p className="text-center text-xs opacity-70" data-testid="invite-phone-bound">
+                {PHONE_BOUND_INVITE_NOTE}
+              </p>
             )}
 
             {step === 'otp' && (

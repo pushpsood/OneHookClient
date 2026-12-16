@@ -1417,7 +1417,10 @@ export function MatchConversation({
   const [archived, setArchived] = useState(false);
   // A write refused as ENDED: the other member is deleting their account (account deletion stage 1). The
   // HOOK_ENDED notification or the next state refresh removes the chat; until then it is read-only.
-  const [ended, setEnded] = useState(false);
+  // Chat can also say so on a read (the peer registry's 403 CONVERSATION_ENDED, lib/chat-refusals.ts).
+  const [endedByWrite, setEnded] = useState(false);
+  const endedByChat = useAppStore((s) => s.endedMatchIds.has(matchId));
+  const ended = endedByWrite || endedByChat;
   const suspended = Boolean(suspendedByState) || archived || ended;
   const readOnly = readOnlyCopy(archived ? 'ARCHIVED' : ended ? 'ENDED' : 'PAUSED');
   /** True (and reported) when `err` is a CONVERSATION_SUSPENDED refusal. */

@@ -142,15 +142,6 @@ const EXCEPTIONS: readonly Exception[] = [
     reason:
       'Cognito user pool StartWebAuthnRegistration (AWS JSON API, access token in the body) to read the WebAuthn user handle for the remembered-account passkey shortcut; Amplify does not expose it on its own. It goes to Cognito, not to a OneHook API.',
   },
-  {
-    kind: 'site',
-    file: 'src/lib/cognito-auth.ts',
-    owner: 'getAvailableFirstFactors',
-    target: 'this.idpEndpoint',
-    count: 1,
-    reason:
-      'Cognito user pool InitiateAuth USER_AUTH without PREFERRED_CHALLENGE (AWS JSON API) to read which first factors (WEB_AUTHN or not) an account has before sign-in; nothing is sent to the member and the Session is discarded. Amplify signIn would keep that flow as its active sign-in. It goes to Cognito, not to a OneHook API.',
-  },
 ];
 
 /**

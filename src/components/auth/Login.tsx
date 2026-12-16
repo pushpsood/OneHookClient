@@ -49,7 +49,12 @@ import { classifySignInSecret, showsSignInSecretAsCode } from '../../lib/sign-in
 import { dialCodeDisplay, groupDigits, splitE164 } from '../../lib/phone-numbers';
 import { NEW_PASSWORD_AUTOFILL } from '../../lib/password-autofill';
 import { clearSignedOutNotice, peekSignedOutNotice } from '../../lib/session-ended';
-import { accountDeletingMessage, signInRefusalMessage } from '../../lib/existing-account';
+import {
+  accountDeletingMessage,
+  isTriggerFailureText,
+  signInRefusalCode,
+  signInRefusalMessage,
+} from '../../lib/existing-account';
 import { clearDeletedAccountLocalData } from '../../lib/deleted-account-cleanup';
 import { SMS_CODE_COPY, lockedLabel, smsCodeRefusal } from '../../lib/sms-code-request';
 import { useSendLock } from '../../hooks/use-send-lock';
@@ -64,15 +69,15 @@ import {
 } from '../../lib/saved-password';
 
 /**
- * Sign in with a phone number, an email or a username. For a phone number or email, "Sign in" first
- * asks Cognito which first factors the account has (no message is sent): with a passkey it tries the
- * passkey sign-in only when this browser can have it (Chrome's Immediate UI mode, which shows nothing
- * without a local passkey, or a remembered account with a passkey), otherwise (or if the passkey is
- * cancelled or fails) it sends a one-time code. The
- * code step then takes the code or, for members who set one, the password. A username signs in with
- * a password only (it is a Cognito sign-in alias, `preferred_username`, with nowhere to send a code).
- * All of this is handled directly by Cognito's USER_AUTH / custom auth flows (no backend call); only
- * social sign-in uses the federated redirect.
+ * Sign in with a phone number, an email or a username. For a phone number or email, "Sign in" never
+ * asks Cognito about the typed identifier (USER_AUTH's answers showed whether an account exists): it
+ * tries a passkey only for an account remembered on this browser with one (signing in as its Cognito
+ * username), otherwise (or if the passkey is cancelled or fails) it sends a one-time code. The
+ * code step then takes the code or, for members who set one, the password (USER_PASSWORD_AUTH). A
+ * username signs in with a password only (it is a Cognito sign-in alias, `preferred_username`, with
+ * nowhere to send a code). "Use a Passkey" is the only passkey sign-in for a typed identifier. All of
+ * this is handled directly by Cognito (no backend call); only social sign-in uses the federated
+ * redirect.
  */
 type IdentifierMode = 'phone' | 'email' | 'username';
 
@@ -98,11 +103,17 @@ type TypedPasskeyIdentifier =
 
 /**
  * What a failed sign-in step tells the member: the sign-in gate's refusal (the account is being
- * deleted, paused or banned; lib/existing-account.ts) when it is one, else the error's text
- * ({@link errorMessage}: an SDK error's `error`, never its "UnknownError" placeholder), else `fallback`.
+ * deleted, paused, banned or not a member, or too many wrong codes; lib/existing-account.ts) when it
+ * is one, else the error's text ({@link errorMessage}: an SDK error's `error`, never its "UnknownError"
+ * placeholder), else `fallback`. A Lambda trigger's raw text ("… failed with error CODE.") with a code
+ * this app does not know is never shown: `fallback` instead.
  */
 export function signInFailureMessage(err: unknown, fallback: string): string {
-  return signInRefusalMessage(err) ?? errorMessage(err, fallback);
+  return signInRefusalMessage(err) ?? readableErrorMessage(err, fallback);
+}
+
+function readableErrorMessage(err: unknown, fallback: string): string {
+  return isTriggerFailureText(err) ? fallback : errorMessage(err, fallback);
 }
 
 /**
@@ -111,7 +122,9 @@ export function signInFailureMessage(err: unknown, fallback: string): string {
  * lib/sms-code-request.ts). Google and Apple sign-in keep {@link signInFailureMessage}.
  */
 export function codeRequestFailureMessage(err: unknown, fallback: string): string {
-  return signInRefusalMessage(err) ?? smsCodeRefusal(err, { cognito: true })?.message ?? errorMessage(err, fallback);
+  return (
+    signInRefusalMessage(err) ?? smsCodeRefusal(err, { cognito: true })?.message ?? readableErrorMessage(err, fallback)
+  );
 }
 
 /** A phone number grouped the way it is typed ("+91 81309 28886"); anything else as is. */
@@ -411,23 +424,12 @@ export function Login() {
         return;
       }
 
-      // Phone or email. Ask Cognito which first factors the account has (nothing is sent). Any probe
-      // failure, including "user does not exist", goes on to the code request, which reports it.
-      // Passkeys can't run on localhost (lib/local-dev.ts), so there it goes straight to the code.
-      const probeFactors = async (): Promise<string[]> => {
-        try {
-          return localDev ? [] : await cognitoAuth.getAvailableFirstFactors(submitted);
-        } catch {
-          return [];
-        }
-      };
-      // Only that exact account's passkey, and only when this browser knows the account has one here:
-      // its passkeys are the only ones the browser is asked for. Otherwise straight to the code.
-      const factors = await probeFactors();
-      const tryPasskey =
-        factors.includes('WEB_AUTHN') && rememberedPasskeyAccountFor(submitted, loadRememberedAccounts())
-          ? () => cognitoAuth.loginWithPasskey(submitted)
-          : null;
+      // Phone or email. Cognito is never asked about what was typed (its USER_AUTH answers showed
+      // whether an account exists). A passkey is tried only for an account this browser remembers with
+      // one, as its Cognito username: its passkeys are the only ones the browser is asked for.
+      // Otherwise straight to the code. Passkeys can't run on localhost (lib/local-dev.ts).
+      const rememberedAccount = localDev ? null : rememberedPasskeyAccountFor(submitted, loadRememberedAccounts());
+      const tryPasskey = rememberedAccount ? () => cognitoAuth.loginWithPasskey(rememberedAccount.username) : null;
       if (tryPasskey) {
         try {
           const passkey = await tryPasskey();
@@ -630,6 +632,12 @@ export function Login() {
         throw new Error('Invalid verification code. Please try again.');
       }
     } catch (err) {
+      if (signInRefusalCode(err) === 'OTP_ATTEMPTS_EXCEEDED') {
+        // The code was deleted after too many wrong tries: only a new one works (Resend at once).
+        setCodeSessionLive(false);
+        setResendCooldown(0);
+        setCode('');
+      }
       const message = signInFailureMessage(err, 'Verification failed. Please try again.');
       setError(message);
       showToast(message, 'error');
@@ -811,55 +819,39 @@ export function Login() {
     }
     const target = typed.value;
     setSubmittedIdentifier(target);
+    // The member asked for a passkey sign-in: no first-factor probe of what was typed. A remembered
+    // account signs in as its Cognito username; anything else as typed.
+    const rememberedAccount = rememberedPasskeyAccountFor(target, remembered);
+    await typedPasskeyFlow(target, rememberedAccount?.username ?? target);
+  };
+
+  const typedPasskeyFlow = async (target: string, signInAs: string) => {
+    const who = displayIdentifier(target);
     setLoading(true);
-    let factors: string[];
+    let outcome;
     try {
-      factors = await getCognitoAuth().getAvailableFirstFactors(target);
-    } catch (err) {
-      const name = (err as { name?: string } | null)?.name;
-      // error-message-guard: matches Cognito's text, never shown
-      const message = err instanceof Error ? err.message : '';
-      if (name === 'UserNotFoundException' || /User does not exist/i.test(message)) {
-        factors = [];
-      } else {
-        showFailure(signInRefusalMessage(err) ?? errorMessage(err, PASSKEY_SIGN_IN_COPY.failed));
-        return;
-      }
+      outcome = await runPasskeyPrompt(() => getCognitoAuth().loginWithPasskey(signInAs));
     } finally {
       setLoading(false);
     }
-    await typedPasskeyFlow(target, factors.includes('WEB_AUTHN'));
-  };
-
-  const typedPasskeyFlow = async (target: string, accountHasPasskey: boolean) => {
-    const who = displayIdentifier(target);
-    let promptEnded = 0;
-    if (accountHasPasskey) {
-      setLoading(true);
-      let outcome;
-      try {
-        outcome = await runPasskeyPrompt(() => getCognitoAuth().loginWithPasskey(target));
-      } finally {
-        setLoading(false);
-      }
-      promptEnded = Date.now();
-      if (outcome.kind === 'ok' && isSignedInStep(outcome.value)) {
-        setAuthenticated(true);
-        navigate('/auth/setup', { replace: true });
-        return;
-      }
-      if (outcome.kind === 'not_shown') {
-        offerPasskeyTap(PASSKEY_SIGN_IN_COPY.useTypedPasskey(who), 'identifier', () => typedPasskeyFlow(target, true));
-        return;
-      }
-      if (outcome.kind === 'error') {
-        const failure = describePasskeySignInError(outcome.error);
-        showFailure(failure.message);
-        return;
-      }
-      // Cancelled (the account's passkey isn't here and no other device was used): the device's others.
+    const promptEnded = Date.now();
+    if (outcome.kind === 'ok' && isSignedInStep(outcome.value)) {
+      setAuthenticated(true);
+      navigate('/auth/setup', { replace: true });
+      return;
     }
-    const noneForAccount = accountHasPasskey ? null : PASSKEY_SIGN_IN_COPY.noPasskeyForAccount;
+    if (outcome.kind === 'not_shown') {
+      offerPasskeyTap(PASSKEY_SIGN_IN_COPY.useTypedPasskey(who), 'identifier', () => typedPasskeyFlow(target, signInAs));
+      return;
+    }
+    if (outcome.kind === 'error') {
+      const failure = describePasskeySignInError(outcome.error);
+      showFailure(failure.message);
+      return;
+    }
+    // Cancelled (the account's passkey isn't here and no other device was used), or Cognito offered
+    // no passkey step: the device's others.
+    const noneForAccount = outcome.kind === 'ok' ? PASSKEY_SIGN_IN_COPY.noPasskeyForAccount : null;
     // Without Chrome's silent check, the only sign of OneHook passkeys here is a remembered one.
     if (!immediateSupported.current && !remembered.some((account) => account.hasPasskey)) {
       passkeyBackToMain(noneForAccount);

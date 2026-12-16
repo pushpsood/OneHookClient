@@ -177,7 +177,8 @@ export function hideRememberedAccount(sub: string): RememberedAccount[] {
  * The remembered account with a passkey that "Sign in" may try a passkey for, given the identifier
  * typed (E.164 phone or email), or null. Only the masked phone is stored (no full number, no email),
  * so a phone matches on {@link maskPhone} (calling code, number length and last four digits) and an
- * email never matches.
+ * email never matches. Only an account remembered under a real Cognito username
+ * ({@link isCognitoUsername}); its passkey sign-in uses that username, never what was typed.
  */
 export function rememberedPasskeyAccountFor(
   identifier: string,
@@ -185,7 +186,16 @@ export function rememberedPasskeyAccountFor(
 ): RememberedAccount | null {
   const masked = identifier.startsWith('+') ? maskPhone(identifier) : null;
   if (!masked) return null;
-  return accounts.find((a) => a.hasPasskey && a.maskedPhone === masked) ?? null;
+  return accounts.find((a) => a.hasPasskey && a.maskedPhone === masked && isCognitoUsername(a.username)) ?? null;
+}
+
+/**
+ * A OneHook Cognito username: 64 hex characters (Identity mints them; never the phone, email or `sub`).
+ * Only such a remembered username may start a passkey sign-in on its own: it names an account this
+ * browser already signed in to, so asking Cognito about it reveals nothing.
+ */
+export function isCognitoUsername(value: string | null | undefined): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{64}$/i.test(value);
 }
 
 /** What the sign-in screen calls the account. */

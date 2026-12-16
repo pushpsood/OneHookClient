@@ -43,7 +43,6 @@ const CREDENTIAL_ID = new Uint8Array([1, 2, 3, 4]);
 
 const auth = {
   loginWithPasskey: vi.fn(),
-  getAvailableFirstFactors: vi.fn(),
   requestOtp: vi.fn(),
   getSignedInAccount: vi.fn(),
   listPasskeys: vi.fn(),
@@ -94,7 +93,6 @@ beforeEach(() => {
   useAppStore.setState({ isAuthenticated: false, currentUser: null });
   vi.spyOn(cognitoMod, 'getCognitoAuth').mockReturnValue(auth as never);
   auth.loginWithPasskey.mockResolvedValue({ isSignedIn: true, nextStep: { signInStep: 'DONE' } });
-  auth.getAvailableFirstFactors.mockResolvedValue(['PASSWORD', 'EMAIL_OTP', 'WEB_AUTHN']);
   resolveAccount = vi.spyOn(IdentityApi, 'resolvePasskeyAccount').mockResolvedValue({ signInUsername: JAMIR_USERNAME } as never);
   signalUnknownCredential.mockResolvedValue(undefined);
 });
@@ -326,14 +324,26 @@ describe('Use a Passkey with an identifier in the box', () => {
     fireEvent.change(screen.getByLabelText(tab), { target: { value } });
   };
 
-  it('a phone number with WEB_AUTHN: first factors, then the passkey sign-in for that number', async () => {
+  // Cognito offered no passkey step for what was typed (no passkey on that account, or no account).
+  const NO_PASSKEY_STEP = { isSignedIn: false, nextStep: { signInStep: 'CONTINUE_SIGN_IN_WITH_FIRST_FACTOR_SELECTION' } };
+
+  it('a phone number: no first-factor probe, straight to the passkey sign-in for that number', async () => {
     render(wrap(<Login />));
     fireEvent.change(screen.getByLabelText('Phone number, without the country code'), { target: { value: '9876543210' } });
     await usePasskey();
     // The field opens on India (+91): codes only go to Indian numbers.
-    expect(auth.getAvailableFirstFactors).toHaveBeenCalledWith('+919876543210');
+    expect(auth.loginWithPasskey).toHaveBeenCalledTimes(1);
     expect(auth.loginWithPasskey).toHaveBeenCalledWith('+919876543210');
     expect(credentialsGet).not.toHaveBeenCalled();
+    expect(useAppStore.getState().isAuthenticated).toBe(true);
+  });
+
+  it('a typed number of an account remembered here signs in as its Cognito username', async () => {
+    recordSignIn({ username: JAMIR_USERNAME, sub: JAMIR_SUB, maskedPhone: '+91 ••••• •4242', hasPasskey: true }, 1_000);
+    render(wrap(<Login />));
+    fireEvent.change(screen.getByLabelText('Phone number, without the country code'), { target: { value: '+919876544242' } });
+    await usePasskey();
+    expect(auth.loginWithPasskey).toHaveBeenCalledWith(JAMIR_USERNAME);
     expect(useAppStore.getState().isAuthenticated).toBe(true);
   });
 
@@ -349,12 +359,12 @@ describe('Use a Passkey with an identifier in the box', () => {
     expect(forWhom()).toBe('asha.rao');
   });
 
-  it('without WEB_AUTHN and no OneHook passkey known here: an inline note and no passkey prompt', async () => {
-    auth.getAvailableFirstFactors.mockResolvedValue(['PASSWORD', 'EMAIL_OTP']);
+  it('no passkey step and no OneHook passkey known here: an inline note and no device prompt', async () => {
+    auth.loginWithPasskey.mockResolvedValue(NO_PASSKEY_STEP);
     render(wrap(<Login />));
     typeIn('Email', 'asha@onehook.club');
     await usePasskey();
-    expect(auth.loginWithPasskey).not.toHaveBeenCalled();
+    expect(auth.loginWithPasskey).toHaveBeenCalledWith('asha@onehook.club');
     expect(credentialsGet).not.toHaveBeenCalled();
     expect(screen.getByRole('status').textContent).toBe(
       'No passkey for this account. Tap Sign in for a code, or use your password.'
@@ -362,9 +372,9 @@ describe('Use a Passkey with an identifier in the box', () => {
     expect(useAppStore.getState().isAuthenticated).toBe(false);
   });
 
-  it('without WEB_AUTHN, the passkeys on this device are offered under a headline; picking one signs in to it', async () => {
+  it('no passkey step: the passkeys on this device are offered under a headline; picking one signs in to it', async () => {
     rememberAsha();
-    auth.getAvailableFirstFactors.mockResolvedValue(['PASSWORD', 'EMAIL_OTP']);
+    auth.loginWithPasskey.mockResolvedValueOnce(NO_PASSKEY_STEP);
     let shownHeadline = '';
     credentialsGet.mockImplementation(async () => {
       shownHeadline = screen.getByRole('status').textContent ?? '';
@@ -403,7 +413,6 @@ describe('Use a Passkey with an identifier in the box', () => {
     render(wrap(<Login />));
     typeIn('Username', 'Asha.Rao');
     await usePasskey();
-    expect(auth.getAvailableFirstFactors).toHaveBeenCalledWith('asha.rao');
     expect(auth.loginWithPasskey).toHaveBeenCalledWith('asha.rao');
     expect(credentialsGet).not.toHaveBeenCalled();
   });
@@ -413,7 +422,7 @@ describe('Use a Passkey with an identifier in the box', () => {
     typeIn('Email', 'asha@');
     await usePasskey();
     expect(screen.getByText('Check your email address and try again.')).toBeTruthy();
-    expect(auth.getAvailableFirstFactors).not.toHaveBeenCalled();
+    expect(auth.loginWithPasskey).not.toHaveBeenCalled();
     expect(credentialsGet).not.toHaveBeenCalled();
   });
 
@@ -427,10 +436,6 @@ describe('Use a Passkey with an identifier in the box', () => {
     auth.loginWithPasskey.mockRejectedValueOnce(new Error('Network down'));
     await usePasskey();
     expect(screen.getAllByText('Network down').length).toBeGreaterThan(0);
-
-    auth.getAvailableFirstFactors.mockRejectedValueOnce(new Error('Too many requests'));
-    await usePasskey();
-    expect(screen.getAllByText('Too many requests').length).toBeGreaterThan(0);
     expect(useAppStore.getState().isAuthenticated).toBe(false);
   });
 });
@@ -493,7 +498,6 @@ describe('Use a different passkey / Use a Passkey with nothing typed', () => {
     render(wrap(<Login />));
     const started = Date.now();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: /Use a Passkey/i })));
-    expect(auth.getAvailableFirstFactors).not.toHaveBeenCalled();
     expect(resolveAccount).toHaveBeenCalledWith(JAMIR_SUB);
     await signedInAs(JAMIR_USERNAME);
     expect(Date.now() - started).toBeGreaterThanOrEqual(550);

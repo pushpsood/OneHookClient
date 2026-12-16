@@ -5,6 +5,10 @@
  * with a single-use sign-in ticket: the member is signed in with it (no second code) and told "welcome
  * back", unfinished or set up, and that the invite was not used. ACCOUNT_UNAVAILABLE (being deleted) and
  * a refused sign-in (suspended / banned) say so instead of the old dead end "Invalid registration state."
+ * ACCOUNT_UNAVAILABLE never shows a time (a time shown only without a hold would reveal the hold) and
+ * leaves the code step. A new account (ONBOARDING) with a ticket is signed in without a second code. The
+ * 409s after the code (REGISTRATION_*, NUMBER_NOT_RELEASED) and INVITE_PHONE_MISMATCH have their own
+ * messages; ValidateInvite's `phoneBound` is shown.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -30,6 +34,8 @@ import {
   registrationOutcome,
   signInRefusalMessage,
 } from '../lib/existing-account';
+import { REGISTRATION_REFUSAL_COPY, registrationRefusalReason } from '../lib/registration-code';
+import { PHONE_BOUND_INVITE_NOTE, inviteUnavailableCopy, inviteUnavailableReason } from '../lib/invitation';
 
 /** Intl puts a narrow no-break space before AM/PM; compare with plain spaces. */
 const plain = (s: string) => s.replace(/\s/g, ' ');
@@ -48,16 +54,8 @@ describe('registrationOutcome', () => {
     expect(registrationOutcome({ userId: 'u1', status: 'ACCOUNT_UNAVAILABLE' })).toEqual({ kind: 'unavailable' });
   });
 
-  it('reads retryAt (epoch seconds) when the server sends one, and ignores anything unusable', () => {
-    expect(registrationOutcome({ userId: 'u1', status: 'ACCOUNT_UNAVAILABLE', retryAt: 1_784_000_000 })).toEqual({
-      kind: 'unavailable',
-      retryAt: 1_784_000_000,
-    });
-    expect(registrationOutcome({ userId: 'u1', status: 'ACCOUNT_UNAVAILABLE', retryAt: '1784000000' })).toEqual({
-      kind: 'unavailable',
-      retryAt: 1_784_000_000,
-    });
-    for (const retryAt of [null, '', 'soon', 0, -5, Number.NaN]) {
+  it('ignores any retryAt an older backend sends: no time is ever kept', () => {
+    for (const retryAt of [1_784_000_000, '1784000000', null, 0]) {
       expect(registrationOutcome({ userId: 'u1', status: 'ACCOUNT_UNAVAILABLE', retryAt })).toEqual({ kind: 'unavailable' });
     }
   });
@@ -66,6 +64,41 @@ describe('registrationOutcome', () => {
     expect(registrationOutcome({ userId: 'u1', status: 'ONBOARDING' })).toEqual({ kind: 'created' });
     expect(registrationOutcome({ userId: 'u1', status: 'EXISTING_ACCOUNT', signInUsername: 'oh_abc' })).toEqual({ kind: 'created' });
     expect(registrationOutcome(undefined)).toEqual({ kind: 'created' });
+  });
+
+  it('reads the sign-in ticket of a new account (ONBOARDING)', () => {
+    expect(
+      registrationOutcome({ userId: 'u1', status: 'ONBOARDING', signInUsername: 'a'.repeat(64), signInTicket: 'T'.repeat(43) })
+    ).toEqual({ kind: 'created', signIn: { username: 'a'.repeat(64), ticket: 'T'.repeat(43) } });
+    expect(registrationOutcome({ userId: 'u1', status: 'ONBOARDING', signInTicket: 'T'.repeat(43) })).toEqual({ kind: 'created' });
+  });
+});
+
+describe('registration refusals after the code (409)', () => {
+  it.each([
+    ['REGISTRATION_IN_PROGRESS', 'in_progress'],
+    ['REGISTRATION_CLEANUP_IN_PROGRESS', 'cleanup_in_progress'],
+    ['NUMBER_NOT_RELEASED', 'number_not_released'],
+    ['REGISTRATION_UNAVAILABLE', 'unavailable'],
+    ['REGISTRATION_FAILED', 'failed'],
+  ])('%s maps to %s', (code, reason) => {
+    expect(registrationRefusalReason(code)).toBe(reason);
+  });
+
+  it('is null for any other code', () => {
+    expect(registrationRefusalReason('OTP_INVALID')).toBeNull();
+    expect(registrationRefusalReason(undefined)).toBeNull();
+  });
+
+  it('REGISTRATION_UNAVAILABLE says to contact support', () => {
+    expect(REGISTRATION_REFUSAL_COPY.unavailable).toMatch(/support@onehook\.club/);
+  });
+
+  it('INVITE_PHONE_MISMATCH never says which number', () => {
+    expect(inviteUnavailableReason('INVITE_PHONE_MISMATCH')).toBe('phone_mismatch');
+    const copy = inviteUnavailableCopy('phone_mismatch', 'code');
+    expect(copy.title).toBe('This invite was sent to a different number');
+    expect(`${copy.title} ${copy.detail}`).not.toMatch(/\d{4}/);
   });
 });
 
@@ -95,13 +128,9 @@ describe('when a number on an account being deleted frees up', () => {
     expect(plain(formatRetryTime(new Date(2026, 6, 14, 21, 45), now, 'en-GB'))).toBe('21:45');
   });
 
-  it('builds the full message, or keeps the existing one without a time or once it has passed', () => {
-    expect(plain(accountUnavailableMessage(secs(new Date(2026, 6, 15, 1, 5)), now, 'en-US'))).toBe(
-      'This number belongs to an account that\u2019s being deleted. You can create a new account with it after tomorrow at 1:05 AM.'
-    );
-    expect(accountUnavailableMessage(undefined, now)).toBe(EXISTING_ACCOUNT_COPY.unavailable);
-    expect(accountUnavailableMessage(secs(new Date(2026, 6, 14, 17, 59)), now)).toBe(EXISTING_ACCOUNT_COPY.unavailable);
-    expect(accountUnavailableMessage(secs(now), now)).toBe(EXISTING_ACCOUNT_COPY.unavailable);
+  it('ACCOUNT_UNAVAILABLE says the account is being deleted, with no time', () => {
+    expect(accountUnavailableMessage()).toBe('This number\u2019s account is being deleted. Try again later.');
+    void secs;
   });
 });
 
@@ -212,33 +241,17 @@ describe('RedeemInvite with a number that already has an account', () => {
     expect(auth.signInWithTicket).not.toHaveBeenCalled();
   });
 
-  it('says when the number can be used again if the server sends retryAt', async () => {
-    const now = new Date(2026, 6, 14, 18, 0, 0);
-    const at = new Date(2026, 6, 14, 21, 45);
-    try {
-      vi.spyOn(IdentityApi, 'registerPhone').mockImplementation(async () => {
-        // Fix the clock from the answer on (earlier toasts keep real, distinct timestamps).
-        vi.useFakeTimers({ toFake: ['Date'] });
-        vi.setSystemTime(now);
-        return { userId: 'u1', status: 'ACCOUNT_UNAVAILABLE', retryAt: at.getTime() / 1000 } as never;
-      });
-      await submitCode();
-      const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(at);
-      expect(await screen.findByText(EXISTING_ACCOUNT_COPY.unavailableUntil(time))).toBeTruthy();
-      expect(auth.signInWithTicket).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('keeps the existing message when retryAt is already past', async () => {
+  it('never shows a time, even if the server sends retryAt, and leaves the code step', async () => {
     vi.spyOn(IdentityApi, 'registerPhone').mockResolvedValue({
       userId: 'u1',
       status: 'ACCOUNT_UNAVAILABLE',
-      retryAt: Math.floor(Date.now() / 1000) - 60,
+      retryAt: Math.floor(Date.now() / 1000) + 3 * 3600,
     } as never);
     await submitCode();
     expect(await screen.findByText(EXISTING_ACCOUNT_COPY.unavailable)).toBeTruthy();
+    expect(screen.queryByText(/after|tomorrow|\d:\d\d/)).toBeNull();
+    expect(screen.queryByLabelText(/verification code/i)).toBeNull();
+    expect(screen.getByLabelText(/phone number/i)).toBeTruthy();
   });
 
   it('shows a refused sign-in (suspended) and offers the sign-in screen', async () => {
@@ -257,10 +270,84 @@ describe('RedeemInvite with a number that already has an account', () => {
     await waitFor(() => expect(screen.getByText(EXISTING_ACCOUNT_COPY.signInFailed)).toBeTruthy());
   });
 
-  it('still sends a new account to sign in', async () => {
+  it('still sends a new account without a ticket to sign in', async () => {
     vi.spyOn(IdentityApi, 'registerPhone').mockResolvedValue({ userId: 'u1', status: 'ONBOARDING' } as never);
     await submitCode();
     expect(await screen.findByText('login screen')).toBeTruthy();
     expect(auth.signInWithTicket).not.toHaveBeenCalled();
+  });
+
+  it('signs a new account in with its ticket (no second code) and continues to setup', async () => {
+    vi.spyOn(IdentityApi, 'registerPhone').mockResolvedValue({
+      userId: 'u1',
+      status: 'ONBOARDING',
+      signInUsername: 'a'.repeat(64),
+      signInTicket: 'T'.repeat(43),
+    } as never);
+    await submitCode();
+    expect(await screen.findByText('setup screen')).toBeTruthy();
+    expect(auth.signInWithTicket).toHaveBeenCalledWith('a'.repeat(64), 'T'.repeat(43));
+    expect(useAppStore.getState().isAuthenticated).toBe(true);
+  });
+
+  it('a refused ticket for a new account falls back to the sign-in screen', async () => {
+    vi.spyOn(IdentityApi, 'registerPhone').mockResolvedValue({
+      userId: 'u1',
+      status: 'ONBOARDING',
+      signInUsername: 'a'.repeat(64),
+      signInTicket: 'T'.repeat(43),
+    } as never);
+    auth.signInWithTicket.mockRejectedValue(new Error('Sign-in with your verified number was not accepted.'));
+    await submitCode();
+    expect(await screen.findByText('login screen')).toBeTruthy();
+    expect(useAppStore.getState().isAuthenticated).toBe(false);
+  });
+
+  const conflict = (code: string) =>
+    Object.assign(new Error('UnknownError'), { code, error: 'raw server text', $metadata: { httpStatusCode: 409 } });
+
+  it.each([
+    'REGISTRATION_IN_PROGRESS',
+    'REGISTRATION_CLEANUP_IN_PROGRESS',
+    'NUMBER_NOT_RELEASED',
+    'REGISTRATION_UNAVAILABLE',
+    'REGISTRATION_FAILED',
+  ])('%s: its own message, on the code step with the code kept for another try', async (code) => {
+    const register = vi.spyOn(IdentityApi, 'registerPhone').mockRejectedValueOnce(conflict(code));
+    await submitCode();
+    const message = REGISTRATION_REFUSAL_COPY[registrationRefusalReason(code)!];
+    expect((await screen.findAllByText(message)).length).toBeGreaterThan(0);
+    expect(screen.queryByText('raw server text')).toBeNull();
+    const box = screen.getByLabelText(/verification code/i) as HTMLInputElement;
+    expect(box.value).toBe('123456');
+    // The same code goes again.
+    register.mockResolvedValueOnce({ userId: 'u1', status: 'ONBOARDING' } as never);
+    fireEvent.click(screen.getByRole('button', { name: 'Create Account' }));
+    expect(await screen.findByText('login screen')).toBeTruthy();
+    expect(register).toHaveBeenLastCalledWith(PHONE, '123456', 'OHK-1234-5678', undefined);
+  });
+
+  it('INVITE_PHONE_MISMATCH: says the invite was sent to a different number', async () => {
+    vi.spyOn(IdentityApi, 'registerPhone').mockRejectedValue(
+      Object.assign(new Error('UnknownError'), { code: 'INVITE_PHONE_MISMATCH', $metadata: { httpStatusCode: 400 } })
+    );
+    await submitCode();
+    expect((await screen.findAllByText(/This invite was sent to a different number/)).length).toBeGreaterThan(0);
+  });
+
+  it('a phone-bound invite says so on the phone step', async () => {
+    vi.spyOn(IdentityApi, 'validateInvite').mockResolvedValue({ phoneBound: true, usedCount: 0, maxUses: 1 } as never);
+    render(
+      <MemoryRouter initialEntries={['/redeem']}>
+        <ToastProvider>
+          <Routes>
+            <Route path="/redeem" element={<RedeemInvite />} />
+          </Routes>
+        </ToastProvider>
+      </MemoryRouter>
+    );
+    fireEvent.change(screen.getByLabelText(/invite code/i), { target: { value: 'OHK-1234-5678' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Redeem Invite' }));
+    expect((await screen.findByTestId('invite-phone-bound')).textContent).toBe(PHONE_BOUND_INVITE_NOTE);
   });
 });

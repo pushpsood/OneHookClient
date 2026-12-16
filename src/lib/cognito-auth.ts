@@ -74,11 +74,9 @@ function socialSignInUsername(account: { userId?: string; signInUsername?: strin
 class CognitoAuthService {
   /** Cognito user pool API endpoint, for the calls Amplify does not expose. */
   private readonly idpEndpoint: string;
-  private readonly clientId: string;
 
   constructor(config: CognitoConfig) {
     this.idpEndpoint = config.endpoint || `https://cognito-idp.${config.region}.amazonaws.com/`;
-    this.clientId = config.clientId;
     const loginWith: Record<string, unknown> = {
       phone: true,
       email: true,
@@ -173,18 +171,19 @@ class CognitoAuthService {
   }
 
   /**
-   * Sign in with a password (only works if the user has set one). Uses Cognito's
-   * USER_AUTH flow with the PASSWORD_SRP factor. May still return a follow-up
-   * challenge (e.g. MFA), which the caller handles via {@link confirmLogin}.
+   * Sign in with a password (only works if the user has set one). Uses Cognito's USER_PASSWORD_AUTH
+   * flow (the app client allows it: OneHookBackend infra/stacks/shared-stack.ts `authFlows.userPassword`),
+   * not USER_AUTH: USER_AUTH answers an unknown identifier differently from a real account (its
+   * simulated first factors and challenges do not look like ours), so it showed whether an account
+   * exists. USER_PASSWORD_AUTH answers "Incorrect username or password" for both. The password goes to
+   * Cognito over TLS. May still return a follow-up challenge (e.g. MFA), which the caller handles via
+   * {@link confirmLogin}.
    */
   async loginWithPassword(identifier: string, password: string): Promise<any> {
     return signIn({
       username: identifier,
       password,
-      options: {
-        authFlowType: 'USER_AUTH',
-        preferredChallenge: 'PASSWORD_SRP',
-      },
+      options: { authFlowType: 'USER_PASSWORD_AUTH' },
     });
   }
 
@@ -309,44 +308,9 @@ class CognitoAuthService {
   }
 
   /**
-   * The first factors Cognito offers this account, e.g. `['PASSWORD_SRP', 'PASSWORD', 'WEB_AUTHN']`
-   * when it has a passkey. InitiateAuth USER_AUTH without PREFERRED_CHALLENGE only answers
-   * SELECT_CHALLENGE with `AvailableChallenges`; nothing is sent to the member, and the returned
-   * Session is discarded (the flow is never continued). Goes to the user pool API directly because
-   * Amplify's signIn would keep that half-started flow as its active sign-in. Throws an Error named
-   * after Cognito's error type (e.g. `UserNotFoundException`) when the call fails.
-   */
-  async getAvailableFirstFactors(username: string): Promise<string[]> {
-    const response = await fetch(this.idpEndpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-amz-json-1.1',
-        'X-Amz-Target': 'AWSCognitoIdentityProviderService.InitiateAuth',
-      },
-      body: JSON.stringify({
-        AuthFlow: 'USER_AUTH',
-        ClientId: this.clientId,
-        AuthParameters: { USERNAME: username },
-      }),
-    });
-    const body = (await response.json().catch(() => ({}))) as {
-      __type?: string;
-      message?: string;
-      ChallengeName?: string;
-      AvailableChallenges?: unknown;
-    };
-    if (!response.ok) {
-      const name = (body.__type ?? '').split('#').pop() || 'InitiateAuthError';
-      throw Object.assign(new Error(body.message || `InitiateAuth failed (${response.status})`), { name });
-    }
-    if (Array.isArray(body.AvailableChallenges)) {
-      return body.AvailableChallenges.filter((c): c is string => typeof c === 'string');
-    }
-    return body.ChallengeName ? [body.ChallengeName] : [];
-  }
-
-  /**
-   * Sign in using a Cognito-managed WebAuthn passkey via USER_AUTH (`WEB_AUTHN` challenge).
+   * Sign in using a Cognito-managed WebAuthn passkey via USER_AUTH (`WEB_AUTHN` challenge). Only for a
+   * passkey sign-in the member asked for, or a remembered account's Cognito username (64 hex
+   * characters, known to exist on this browser): never as a probe of a typed phone or email.
    */
   async loginWithPasskey(identifier: string): Promise<any> {
     // The same prompt also reads the key stored in the passkey, so history unlocks right after sign-in.

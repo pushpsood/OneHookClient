@@ -2,6 +2,7 @@
 /**
  * "Ask Mr OneHook about messages and files", rendered in a DOM (jsdom + Testing Library):
  *
+ *   - (the same MatchConversation harness) a conversation Chat says has ended is read-only;
  *   - the match chat's select mode (the real MatchConversation; its chat, call and live-location hooks
  *     are faked): which messages can be selected, the limits, a match whose history may not be used,
  *     Free vs Pro, the confirmation (nothing is sent before it; "Don't share" sends nothing), the
@@ -40,6 +41,8 @@ import { CHAT_WALLPAPERS } from '../lib/chat-appearance';
 import { FREE_PLAN_FALLBACK_LIMITS, type MrOneHookPlanContext } from '../lib/mr-onehook-pro';
 import { uiInteractionFromTarget } from '../lib/analytics/uiTracking';
 import { openMrOneHookPro } from '../store/mr-onehook-pro-store';
+import { useAppStore } from '../store/app-store';
+import { HOOK_COPY } from '../features/chat/hook-copy';
 import { frameAttachment, type AttachmentEnvelope } from '../lib/chat-attachments';
 import { frameStructuredContent } from '../lib/chat-structured';
 import {
@@ -267,6 +270,20 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+
+describe('a conversation Chat says has ended (403 CONVERSATION_ENDED, lib/chat-refusals.ts)', () => {
+  afterEach(() => useAppStore.setState({ endedMatchIds: new Set() }));
+
+  it('is read-only: the ended notice and composer, as for a refused write', () => {
+    renderMatch();
+    expect(screen.queryByText(HOOK_COPY.endedBody, { exact: false })).toBeNull();
+    cleanup();
+    useAppStore.getState().markConversationEnded(MATCH);
+    renderMatch();
+    expect(screen.getAllByText(HOOK_COPY.endedBody, { exact: false }).length).toBeGreaterThan(0);
+  });
 });
 
 describe('the match chat: select mode', () => {

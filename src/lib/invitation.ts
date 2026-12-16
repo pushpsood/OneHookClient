@@ -101,13 +101,16 @@ export async function svgToPng(svg: string, width = 1080, height = 1350): Promis
  * Why an invite cannot admit anyone: Identity's 400 `code` on ValidateInvite / RegisterPhone
  * (docs/invites.md in OneHookBackend). The same words as the apps (iOS `InviteUnavailable`).
  */
-export type InviteUnavailableReason = 'not_found' | 'expired' | 'used_up' | 'revoked';
+export type InviteUnavailableReason = 'not_found' | 'expired' | 'used_up' | 'revoked' | 'phone_mismatch';
 
 const UNAVAILABLE_CODES: Record<string, InviteUnavailableReason> = {
   INVITE_NOT_FOUND: 'not_found',
   INVITE_EXPIRED: 'expired',
   INVITE_USED_UP: 'used_up',
   INVITE_REVOKED: 'revoked',
+  // RegisterPhone only, after the code: a phone-bound invite used with another number. Which number it
+  // is bound to is never said (ValidateInvite's `phoneBound` warns up front).
+  INVITE_PHONE_MISMATCH: 'phone_mismatch',
 };
 
 /** The reason for an error `code`, or null when the error is not about the invite (network, server). */
@@ -152,6 +155,12 @@ export function inviteUnavailableCopy(
         title: 'This invite is no longer active',
         detail: `It was withdrawn. Ask ${who} for a new one.`,
       };
+    case 'phone_mismatch':
+      return {
+        badge: 'Different number',
+        title: 'This invite was sent to a different number',
+        detail: `Use the number it was sent to, or ask ${who} for a new invite.`,
+      };
     case 'not_found':
       return source === 'link'
         ? {
@@ -165,4 +174,12 @@ export function inviteUnavailableCopy(
             detail: 'Check that you copied all of it (capitals matter), or ask the member who invited you for a new one.',
           };
   }
+}
+
+/** Shown after a valid invite that works only for the number it was sent to (ValidateInvite `phoneBound`). */
+export const PHONE_BOUND_INVITE_NOTE = 'This invite works only with the number it was sent to.';
+
+/** ValidateInvite's `phoneBound`, read defensively (the installed SDK may not type it). */
+export function invitePhoneBound(response: unknown): boolean {
+  return Boolean(response && typeof response === 'object' && (response as { phoneBound?: unknown }).phoneBound === true);
 }

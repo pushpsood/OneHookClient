@@ -38,6 +38,7 @@ import { KeyRecoveryResponder } from '../components/chat/KeyRecoveryResponder';
 import { MrOneHookProSheet } from '../components/chat/MrOneHookProSheet';
 import { useHistoryUnlock } from '../hooks/use-history-unlock';
 import { DeviceRevokedError, onDeviceRevoked } from '../lib/chat-encryption';
+import { useChatRefusals } from '../hooks/use-chat-refusals';
 import { PasskeyUpdatePrompt } from '../components/chat/PasskeyUpdatePrompt';
 import { startAnalytics, stopAnalytics, trackScreenView, trackHookedStateView, APP_TAB_SCREEN, HookedStateAction, UiElement, trackProps } from '../lib/analytics/analytics';
 import { appTabsFor, canDiscover, defaultTabFor, hasDiscoveryAccess, isMatchingOn, resolveTab, type AppTab } from '../lib/app-mode';
@@ -125,6 +126,9 @@ export function AppContent() {
   });
   // The account was deleted or Cognito revoked this session elsewhere: sign out and say why.
   useSessionEnded(currentUser?.id);
+  // Chat refusals from any call: a removed device (DEVICE_REVOKED), and on reconnect, conversations
+  // that were erased or ended while this device missed HOOK_ENDED.
+  useChatRefusals(currentUser?.id);
 
   useEffect(() => {
     if (appState === 'MATCHES') clearChatActivity();

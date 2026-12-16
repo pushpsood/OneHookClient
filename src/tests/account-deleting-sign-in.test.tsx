@@ -9,8 +9,11 @@
  * thing that disables a user). Google/Apple refuse only after the token verifies (AuthSocial 400
  * `code: ACCOUNT_DELETING[:<retryAt>]`, or the same DefineAuthChallenge string); PreTokenGeneration keeps
  * ACCOUNT_DELETING as the backstop. Identity's code-request APIs never answer ACCOUNT_DELETING. Every such
- * refusal says "This account is being deleted." (with when a new account can use the number, when known).
- * Other NotAuthorizedExceptions are untouched.
+ * refusal says "This account is being deleted.".
+ * Other NotAuthorizedExceptions are untouched. No time is ever shown (a time shown only without a
+ * preservation hold would reveal the hold), even when an older backend sends one. The other auth-router
+ * codes (ACCOUNT_NOT_FOUND, OTP_ATTEMPTS_EXCEEDED, ACCOUNT_SUSPENDED[:untilMs], ACCOUNT_BANNED) have their
+ * own messages; a trigger's raw text is never shown.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -39,30 +42,25 @@ import { ApiError } from '../lib/api-client';
 import { loadRememberedAccounts, recordSignIn, maskPhone } from '../lib/remembered-accounts';
 import {
   ACCOUNT_DELETING_COPY,
+  SIGN_IN_REFUSAL_COPY,
   accountDeletingMessage,
-  formatRetryTime,
   signInRefusalMessage,
 } from '../lib/existing-account';
 import { describePasskeySignInError, PASSKEY_SIGN_IN_COPY } from '../lib/passkey-account-picker';
 
 const DELETING = 'This account is being deleted.';
-const until = (time: string) =>
-  `This account is being deleted. You can create a new account with this number after ${time}.`;
 const notAuthorized = (message: string) => Object.assign(new Error(message), { name: 'NotAuthorizedException' });
 const disabled = () => notAuthorized('User is disabled.');
 const lambda = (trigger: string, suffix: string) =>
   Object.assign(new Error(`${trigger} failed with error ${suffix}.`), { name: 'UserLambdaValidationException' });
 
 describe('accountDeletingMessage', () => {
-  // 12 Dec 2026, 10:00 local time.
   const now = new Date(2026, 11, 12, 10, 0, 0);
   const secs = (d: Date) => Math.floor(d.getTime() / 1000);
-  const laterToday = new Date(2026, 11, 12, 21, 45);
   const tomorrow = new Date(2026, 11, 13, 1, 5);
-  const nextWeek = new Date(2026, 11, 19, 9, 30);
 
   it('"User is disabled." (NotAuthorizedException) is the account being deleted, without a time', () => {
-    expect(accountDeletingMessage(disabled(), now)).toBe(DELETING);
+    expect(accountDeletingMessage(disabled())).toBe(DELETING);
     expect(ACCOUNT_DELETING_COPY.deleting).toBe(DELETING);
   });
 
@@ -74,56 +72,65 @@ describe('accountDeletingMessage', () => {
       'Access Token has been revoked',
       'User is disabled because of something else entirely',
     ]) {
-      expect(accountDeletingMessage(notAuthorized(message), now), message).toBeNull();
+      expect(accountDeletingMessage(notAuthorized(message)), message).toBeNull();
     }
-    expect(accountDeletingMessage(undefined, now)).toBeNull();
-    expect(accountDeletingMessage(new Error('Network error'), now)).toBeNull();
+    expect(accountDeletingMessage(undefined)).toBeNull();
+    expect(accountDeletingMessage(new Error('Network error'))).toBeNull();
   });
 
   it.each(['DefineAuthChallenge', 'PreAuthentication', 'CreateAuthChallenge', 'PreTokenGeneration'])(
-    '%s: ACCOUNT_DELETING:<epochSeconds> says when, ACCOUNT_DELETING alone does not',
+    '%s: ACCOUNT_DELETING never says when, even with an older backend\u2019s :<epochSeconds>',
     (trigger) => {
-      expect(accountDeletingMessage(lambda(trigger, `ACCOUNT_DELETING:${secs(laterToday)}`), now)).toBe(
-        until(formatRetryTime(laterToday, now))
-      );
-      expect(accountDeletingMessage(lambda(trigger, 'ACCOUNT_DELETING'), now)).toBe(DELETING);
+      expect(accountDeletingMessage(lambda(trigger, 'ACCOUNT_DELETING'))).toBe(DELETING);
+      expect(accountDeletingMessage(lambda(trigger, `ACCOUNT_DELETING:${secs(tomorrow)}`))).toBe(DELETING);
     }
   );
 
-  it('formats the time as today, tomorrow, or a date and time', () => {
-    const at = (d: Date) => accountDeletingMessage(new Error(`ACCOUNT_DELETING:${secs(d)}`), now, 'en-US');
-    const time = (d: Date) => new Intl.DateTimeFormat('en-US', { timeStyle: 'short' }).format(d);
-    expect(at(laterToday)).toBe(until(time(laterToday)));
-    expect(at(tomorrow)).toBe(until(`tomorrow at ${time(tomorrow)}`));
-    expect(at(nextWeek)).toBe(
-      until(new Intl.DateTimeFormat('en-US', { dateStyle: 'short', timeStyle: 'short' }).format(nextWeek))
-    );
-    // Already past: no time.
-    expect(accountDeletingMessage(new Error(`ACCOUNT_DELETING:${secs(now) - 60}`), now)).toBe(DELETING);
-  });
-
-  it('Identity 400 code ACCOUNT_DELETING: the time from retryAt or from the message suffix', () => {
+  it('Identity 400 code ACCOUNT_DELETING: no time, even when retryAt or a message suffix carries one', () => {
     const t = secs(tomorrow);
-    const expected = until(formatRetryTime(tomorrow, now));
     // ApiError (callSdk) keeps the SDK exception as details.
     expect(
       accountDeletingMessage(
-        new ApiError('This account is being deleted.', 400, 'ACCOUNT_DELETING', { code: 'ACCOUNT_DELETING', retryAt: t }),
-        now
+        new ApiError('This account is being deleted.', 400, 'ACCOUNT_DELETING', { code: 'ACCOUNT_DELETING', retryAt: t })
       )
-    ).toBe(expected);
+    ).toBe(DELETING);
     // A raw SDK exception: body fields copied onto it, `message` is the SDK placeholder.
     expect(
       accountDeletingMessage(
-        Object.assign(new Error('UnknownError'), { code: 'ACCOUNT_DELETING', error: 'Being deleted', retryAt: String(t), $metadata: { httpStatusCode: 400 } }),
-        now
+        Object.assign(new Error('UnknownError'), { code: 'ACCOUNT_DELETING', error: 'Being deleted', retryAt: String(t), $metadata: { httpStatusCode: 400 } })
       )
-    ).toBe(expected);
-    expect(
-      accountDeletingMessage(new ApiError(`Account deleting ACCOUNT_DELETING:${t}`, 400, 'ACCOUNT_DELETING'), now)
-    ).toBe(expected);
-    expect(accountDeletingMessage(new ApiError('Being deleted', 400, 'ACCOUNT_DELETING'), now)).toBe(DELETING);
-    expect(accountDeletingMessage(new ApiError('Bad request', 400, 'VALIDATION'), now)).toBeNull();
+    ).toBe(DELETING);
+    expect(accountDeletingMessage(new ApiError(`Account deleting ACCOUNT_DELETING:${t}`, 400, 'ACCOUNT_DELETING'))).toBe(
+      DELETING
+    );
+    expect(accountDeletingMessage(new ApiError('Bad request', 400, 'VALIDATION'))).toBeNull();
+    void now;
+  });
+});
+
+describe('auth-router refusal codes ("<Trigger> failed with error CODE[:n].")', () => {
+  it.each([
+    ['PreTokenGeneration', 'ACCOUNT_NOT_FOUND', SIGN_IN_REFUSAL_COPY.notFound],
+    ['DefineAuthChallenge', 'OTP_ATTEMPTS_EXCEEDED', SIGN_IN_REFUSAL_COPY.attemptsExceeded],
+    ['PreTokenGeneration', 'ACCOUNT_BANNED', SIGN_IN_REFUSAL_COPY.banned],
+    ['PreAuthentication', 'ACCOUNT_SUSPENDED', SIGN_IN_REFUSAL_COPY.suspended],
+    ['DefineAuthChallenge', 'ACCOUNT_DELETING', DELETING],
+  ])('%s %s has its own message, never the raw text', (trigger, code, expected) => {
+    const err = lambda(trigger, code);
+    expect(signInRefusalMessage(err)).toBe(expected);
+    expect(signInFailureMessage(err, 'x')).toBe(expected);
+    expect(signInFailureMessage(err, 'x')).not.toMatch(/failed with error/);
+  });
+
+  it('ACCOUNT_SUSPENDED:<untilMs> says until when', () => {
+    const until = Date.UTC(2027, 0, 15);
+    expect(signInRefusalMessage(lambda('PreTokenGeneration', `ACCOUNT_SUSPENDED:${until}`))).toBe(
+      SIGN_IN_REFUSAL_COPY.suspendedUntil(new Date(until).toLocaleDateString())
+    );
+  });
+
+  it('a trigger failure with a code this app does not know shows the fallback, never the raw text', () => {
+    expect(signInFailureMessage(lambda('PreTokenGeneration', 'SOMETHING_NEW'), 'Sign in failed.')).toBe('Sign in failed.');
   });
 });
 
@@ -164,7 +171,6 @@ describe('passkey sign-in', () => {
 // ── Every sign-in path of the Login screen ──────────────────────────────────
 
 const auth = {
-  getAvailableFirstFactors: vi.fn(),
   loginWithPasskey: vi.fn(),
   requestOtp: vi.fn(),
   confirmLogin: vi.fn(),
@@ -225,7 +231,6 @@ beforeEach(() => {
     writable: true,
     value: { getClientCapabilities: async () => ({ immediateGet: false }) },
   });
-  auth.getAvailableFirstFactors.mockResolvedValue(['PASSWORD_SRP', 'PASSWORD']);
   auth.requestOtp.mockResolvedValue(CODE_SENT);
   auth.confirmLogin.mockResolvedValue(SIGNED_IN);
   auth.loginWithPassword.mockResolvedValue(SIGNED_IN);
@@ -262,14 +267,16 @@ const submitSecret = async (value: string) => {
   fireEvent.change(screen.getByLabelText(SIGN_IN_COPY.codeOrPasswordLabel), { target: { value } });
   await act(async () => fireEvent.click(screen.getByRole('button', { name: /^Verify$/ })));
 };
+/** A time an older backend may still append: never shown (it would reveal a hold by its absence). */
 const inThreeDays = () => {
   const at = new Date(Date.now() + 3 * 24 * 3600 * 1000);
   at.setSeconds(0, 0);
-  return { secs: Math.floor(at.getTime() / 1000), text: until(formatRetryTime(at)) };
+  return { secs: Math.floor(at.getTime() / 1000), text: DELETING };
 };
+const noTimeShown = () => expect(screen.queryByText(/You can create a new account|after \d/)).toBeNull();
 
 describe('Login: every sign-in path', () => {
-  it('identifier submit: the code is sent; only the correct code answer says DefineAuthChallenge ACCOUNT_DELETING:<time>', async () => {
+  it('identifier submit: the code is sent; only the correct code answer says DefineAuthChallenge ACCOUNT_DELETING (no time even if one is sent)', async () => {
     const t = inThreeDays();
     await toCodeStep();
     expect(auth.requestOtp).toHaveBeenCalledTimes(1);
@@ -277,6 +284,7 @@ describe('Login: every sign-in path', () => {
     auth.confirmLogin.mockRejectedValue(lambda('DefineAuthChallenge', `ACCOUNT_DELETING:${t.secs}`));
     await submitSecret('123456');
     await shown(t.text);
+    noTimeShown();
   });
 
   it('a wrong code (confirmLogin resolves to a non-signed-in step) still says "Invalid verification code"', async () => {
@@ -322,12 +330,34 @@ describe('Login: every sign-in path', () => {
     await shown(DELETING);
   });
 
-  it('code answer: PreTokenGeneration ACCOUNT_DELETING:<time>', async () => {
+  it('code answer: PreTokenGeneration ACCOUNT_DELETING:<time> shows no time', async () => {
     const t = inThreeDays();
     await toCodeStep();
     auth.confirmLogin.mockRejectedValue(lambda('PreTokenGeneration', `ACCOUNT_DELETING:${t.secs}`));
     await submitSecret('123456');
     await shown(t.text);
+    noTimeShown();
+  });
+
+  it('a third wrong code: OTP_ATTEMPTS_EXCEEDED asks for a new code, and the code box needs Resend', async () => {
+    await toCodeStep();
+    auth.confirmLogin.mockRejectedValue(lambda('DefineAuthChallenge', 'OTP_ATTEMPTS_EXCEEDED'));
+    await submitSecret('000000');
+    await shown(SIGN_IN_REFUSAL_COPY.attemptsExceeded);
+    expect(screen.queryByText(/failed with error/)).toBeNull();
+    // The code was deleted: another code typed without Resend is not sent to Cognito.
+    auth.confirmLogin.mockClear();
+    await submitSecret('123456');
+    expect(auth.confirmLogin).not.toHaveBeenCalled();
+    await shown(SIGN_IN_COPY.codeNeedsResend);
+  });
+
+  it('a correct code for a Cognito user with no member profile: ACCOUNT_NOT_FOUND has its own message', async () => {
+    await toCodeStep();
+    auth.confirmLogin.mockRejectedValue(lambda('PreTokenGeneration', 'ACCOUNT_NOT_FOUND'));
+    await submitSecret('123456');
+    await shown(SIGN_IN_REFUSAL_COPY.notFound);
+    expect(screen.queryByText(/failed with error/)).toBeNull();
   });
 
   it('password answer in the code box: "User is disabled." (a wrong password still says so)', async () => {
@@ -381,20 +411,19 @@ describe('Login: every sign-in path', () => {
     expect(screen.queryByRole('button', { name: /^Continue as/ })).toBeNull();
   });
 
-  it('passkey for a typed number: the factor probe answers normally; loginWithPasskey says ACCOUNT_DELETING:<time>', async () => {
+  it('passkey for a typed number: no factor probe; loginWithPasskey says ACCOUNT_DELETING (no time)', async () => {
     const t = inThreeDays();
-    auth.getAvailableFirstFactors.mockResolvedValue(['WEB_AUTHN', 'PASSWORD_SRP', 'PASSWORD']);
     auth.loginWithPasskey.mockRejectedValue(lambda('PreTokenGeneration', `ACCOUNT_DELETING:${t.secs}`));
     render(wrap(<Login />));
     enterPhone();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: /Use a Passkey/i })));
-    expect(auth.getAvailableFirstFactors).toHaveBeenCalledTimes(1);
     expect(auth.loginWithPasskey).toHaveBeenCalledWith(PHONE);
     await shown(t.text);
+    noTimeShown();
     expect(screen.queryByText(PASSKEY_SIGN_IN_COPY.rejected)).toBeNull();
   });
 
-  it('Google: Identity 400 code ACCOUNT_DELETING with retryAt', async () => {
+  it('Google: Identity 400 code ACCOUNT_DELETING with retryAt shows no time', async () => {
     const t = inThreeDays();
     auth.signInWithGoogle.mockRejectedValue(
       new ApiError('This account is being deleted.', 400, 'ACCOUNT_DELETING', { code: 'ACCOUNT_DELETING', retryAt: t.secs })
@@ -402,6 +431,7 @@ describe('Login: every sign-in path', () => {
     render(wrap(<Login />));
     await act(async () => fireEvent.click(screen.getByRole('button', { name: /Sign in with Google/i })));
     await shown(t.text);
+    noTimeShown();
   });
 
   it('Apple: after the token verifies, DefineAuthChallenge ACCOUNT_DELETING', async () => {

@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { supportsImmediatePasskey, toImmediateRequest, withImmediateMediation } from '../lib/passkey-immediate';
-import { maskPhone, rememberedPasskeyAccountFor, type RememberedAccount } from '../lib/remembered-accounts';
+import { isCognitoUsername, maskPhone, rememberedPasskeyAccountFor, type RememberedAccount } from '../lib/remembered-accounts';
 
 function setPublicKeyCredential(value: unknown) {
   Object.defineProperty(globalThis, 'PublicKeyCredential', { configurable: true, writable: true, value });
@@ -145,7 +145,7 @@ describe('withImmediateMediation', () => {
 
 describe('rememberedPasskeyAccountFor', () => {
   const account = (patch: Partial<RememberedAccount>): RememberedAccount => ({
-    username: 'opaque-1',
+    username: 'ab'.repeat(32),
     sub: 'sub-1',
     displayName: 'Asha',
     maskedPhone: maskPhone('+919876548886'),
@@ -165,6 +165,14 @@ describe('rememberedPasskeyAccountFor', () => {
     expect(rememberedPasskeyAccountFor('+919876541234', [account({})])).toBeNull();
     expect(rememberedPasskeyAccountFor('+14155550123', [account({})])).toBeNull();
     expect(rememberedPasskeyAccountFor('+919876548886', [])).toBeNull();
+  });
+
+  it('matches only an account remembered under a Cognito username (64 hex characters)', () => {
+    expect(rememberedPasskeyAccountFor('+919876548886', [account({ username: 'opaque-1' })])).toBeNull();
+    expect(rememberedPasskeyAccountFor('+919876548886', [account({ username: '+919876548886' })])).toBeNull();
+    expect(rememberedPasskeyAccountFor('+919876548886', [account({ username: 'ab'.repeat(31) })])).toBeNull();
+    expect(isCognitoUsername('AB'.repeat(32))).toBe(true);
+    expect(isCognitoUsername('1b0e6f7e-1111-4222-8333-944445555666')).toBe(false);
   });
 
   it('never matches an email (it is not stored)', () => {

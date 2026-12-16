@@ -32,3 +32,35 @@ export function codeRefusal(reason: CodeRefusalReason): CodeRefusal {
       return { message: 'Too many attempts. Request a new code.', retype: false };
   }
 }
+
+/**
+ * Why RegisterPhone could not finish AFTER the code was accepted: Identity's 409 `code`. The code is
+ * only consumed when the account is created, so it stays valid for another try (until it expires).
+ */
+export type RegistrationRefusalReason =
+  | 'in_progress'
+  | 'cleanup_in_progress'
+  | 'number_not_released'
+  | 'unavailable'
+  | 'failed';
+
+const REGISTRATION_REFUSAL_CODES: Record<string, RegistrationRefusalReason> = {
+  REGISTRATION_IN_PROGRESS: 'in_progress',
+  REGISTRATION_CLEANUP_IN_PROGRESS: 'cleanup_in_progress',
+  NUMBER_NOT_RELEASED: 'number_not_released',
+  REGISTRATION_UNAVAILABLE: 'unavailable',
+  REGISTRATION_FAILED: 'failed',
+};
+
+/** The reason for a RegisterPhone 409 `code`, or null for any other error. */
+export function registrationRefusalReason(code: string | undefined): RegistrationRefusalReason | null {
+  return (code && REGISTRATION_REFUSAL_CODES[code]) || null;
+}
+
+export const REGISTRATION_REFUSAL_COPY: Record<RegistrationRefusalReason, string> = {
+  in_progress: 'This number is being registered right now. Try the same code again in a moment.',
+  cleanup_in_progress: 'An earlier sign-up with this number is still being cleaned up. Try the same code again in a minute.',
+  number_not_released: 'This number was moved off another account moments ago and isn\u2019t free yet. Try again in a few minutes.',
+  unavailable: 'We can\u2019t create an account for this number right now. Contact support@onehook.club and we\u2019ll sort it out.',
+  failed: 'We couldn\u2019t finish creating your account. Please try again.',
+};

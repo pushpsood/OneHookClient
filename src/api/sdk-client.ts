@@ -3,6 +3,8 @@ import { apiBaseUrl, cognitoRegion } from '../utils/env.config';
 import { FetchHttpHandler } from '@smithy/fetch-http-handler';
 import { ApiError } from '../lib/api-client';
 import { errorCode, errorMessage, errorStatus } from '../lib/api-errors';
+import { isDeviceRevoked, reportChatDeviceRevoked } from '../lib/chat-refusals';
+import { API_OPERATIONS } from '../lib/analytics/generated/apiManifest';
 
 async function getAuthToken(): Promise<string | null> {
   if (typeof window === 'undefined') return null;
@@ -112,6 +114,29 @@ sdkClient.middlewareStack.add(
     return next(args);
   },
   { step: 'finalizeRequest', name: 'stripAmzSdkHeaders', priority: 'low' }
+);
+
+/** The SDK command names of every Chat REST route (`<operationId>Command`). */
+const CHAT_COMMANDS = new Set(API_OPERATIONS.filter((op) => op.service === 'chat').map((op) => `${op.operationId}Command`));
+
+/**
+ * `DEVICE_REVOKED` from any Chat REST route is reported app-wide (lib/chat-refusals.ts): this device was
+ * removed, so it is handled like a refused registration. RegisterDevice's own refusal is not: the
+ * registering manager handles it, with its `signOut` (chat-encryption.ts).
+ */
+sdkClient.middlewareStack.add(
+  (next, context) => async (args) => {
+    try {
+      return await next(args);
+    } catch (err) {
+      const command = (context as { commandName?: string }).commandName ?? '';
+      if (CHAT_COMMANDS.has(command) && command !== 'RegisterDeviceCommand' && isDeviceRevoked(err)) {
+        reportChatDeviceRevoked(err);
+      }
+      throw err;
+    }
+  },
+  { step: 'initialize', name: 'chatDeviceRevoked', override: true }
 );
 
 /**

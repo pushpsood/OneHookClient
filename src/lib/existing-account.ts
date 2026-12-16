@@ -6,41 +6,34 @@
  *
  * - `EXISTING_ACCOUNT` with `signInUsername` and a single-use `signInTicket`: nothing was created and the
  *   invite was not used. The app signs in with the ticket (no second code) and says "welcome back";
- * - `ACCOUNT_UNAVAILABLE`: the account is being deleted, so the number can't be used yet. `retryAt`
- *   (epoch seconds, already rounded and padded by the server) says when it frees up, when known.
+ * - `ACCOUNT_UNAVAILABLE`: the account is being deleted, so the number can't be used yet. The code is
+ *   not consumed; the app leaves the code step. No time is ever shown, even if an older backend sends
+ *   `retryAt`: a time shown only when no preservation hold applies would reveal the hold.
  *
- * Any other status (`ONBOARDING`) is a new account.
+ * Any other status (`ONBOARDING`) is a new account. It also carries `signInUsername` and `signInTicket`
+ * unless the ticket could not be stored, so the app signs in to it without a second code.
  */
 
 export type RegistrationOutcome =
-  | { kind: 'created' }
+  | { kind: 'created'; signIn?: { username: string; ticket: string } }
   | { kind: 'existing'; username: string; ticket: string }
-  | { kind: 'unavailable'; retryAt?: number };
+  | { kind: 'unavailable' };
 
-/** Read defensively: an older SDK does not type the sign-in fields or `retryAt`. */
+const nonEmpty = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
+
+/** Read defensively: an older SDK does not type the sign-in fields on every status. */
 export function registrationOutcome(response: unknown): RegistrationOutcome {
   const r = (response ?? {}) as {
     status?: unknown;
     signInUsername?: unknown;
     signInTicket?: unknown;
-    retryAt?: unknown;
   };
-  if (r.status === 'ACCOUNT_UNAVAILABLE') {
-    // A number, or a numeric string from a looser serializer; anything else means "not known".
-    const retryAt =
-      typeof r.retryAt === 'number' ? r.retryAt : typeof r.retryAt === 'string' ? Number(r.retryAt) : NaN;
-    return Number.isFinite(retryAt) && retryAt > 0 ? { kind: 'unavailable', retryAt } : { kind: 'unavailable' };
-  }
-  if (
-    r.status === 'EXISTING_ACCOUNT' &&
-    typeof r.signInUsername === 'string' &&
-    r.signInUsername &&
-    typeof r.signInTicket === 'string' &&
-    r.signInTicket
-  ) {
-    return { kind: 'existing', username: r.signInUsername, ticket: r.signInTicket };
-  }
-  return { kind: 'created' };
+  if (r.status === 'ACCOUNT_UNAVAILABLE') return { kind: 'unavailable' };
+  const ticket = nonEmpty(r.signInUsername) && nonEmpty(r.signInTicket)
+    ? { username: r.signInUsername, ticket: r.signInTicket }
+    : null;
+  if (r.status === 'EXISTING_ACCOUNT' && ticket) return { kind: 'existing', ...ticket };
+  return ticket ? { kind: 'created', signIn: ticket } : { kind: 'created' };
 }
 
 export const EXISTING_ACCOUNT_COPY = {
@@ -48,9 +41,7 @@ export const EXISTING_ACCOUNT_COPY = {
   unfinished: 'You already started an account with this number. Let\u2019s finish setting it up.',
   setUp: 'You already have an account with this number, so you\u2019re signed in.',
   inviteKept: 'Your invite wasn\u2019t used. You can share it with a friend.',
-  unavailable: 'This number can\u2019t be used for a new account right now. Try again later.',
-  unavailableUntil: (time: string) =>
-    `This number belongs to an account that\u2019s being deleted. You can create a new account with it after ${time}.`,
+  unavailable: 'This number\u2019s account is being deleted. Try again later.',
   signInFailed: 'You already have an account with this number, but we couldn\u2019t sign you in here. Sign in with your number instead.',
 } as const;
 
@@ -71,26 +62,15 @@ export function formatRetryTime(at: Date, now: Date = new Date(), locale?: strin
 }
 
 /**
- * What to tell a person whose number belongs to an account being deleted: when they can create a new
- * account with it, or the generic message when the time is unknown or already past.
+ * What to tell a person whose number belongs to an account being deleted. Never a time (see
+ * {@link registrationOutcome}).
  */
-export function accountUnavailableMessage(
-  retryAtSeconds: number | undefined,
-  now: Date = new Date(),
-  locale?: string | string[]
-): string {
-  if (typeof retryAtSeconds !== 'number' || !Number.isFinite(retryAtSeconds)) {
-    return EXISTING_ACCOUNT_COPY.unavailable;
-  }
-  const at = new Date(retryAtSeconds * 1000);
-  if (Number.isNaN(at.getTime()) || at.getTime() <= now.getTime()) return EXISTING_ACCOUNT_COPY.unavailable;
-  return EXISTING_ACCOUNT_COPY.unavailableUntil(formatRetryTime(at, now, locale));
+export function accountUnavailableMessage(): string {
+  return EXISTING_ACCOUNT_COPY.unavailable;
 }
 
 export const ACCOUNT_DELETING_COPY = {
   deleting: 'This account is being deleted.',
-  deletingUntil: (time: string) =>
-    `This account is being deleted. You can create a new account with this number after ${time}.`,
 } as const;
 
 /** Every text a failed call may carry: its message, the body's `error`, and the same on `details`. */
@@ -117,64 +97,79 @@ function errorField(err: unknown, key: string): unknown {
   return details && typeof details === 'object' ? (details as Record<string, unknown>)[key] : undefined;
 }
 
-function positiveSeconds(value: unknown): number | undefined {
-  const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : NaN;
-  return Number.isFinite(n) && n > 0 ? n : undefined;
-}
-
 /**
  * Sign-in to an account that is being deleted, or null for any other error. Three shapes:
  *
  *  - Cognito `NotAuthorizedException` "User is disabled." (deletion is the only thing that disables a
  *    user). Only that exact message: a wrong password is also NotAuthorizedException;
- *  - a Lambda trigger's refusal carrying `ACCOUNT_DELETING:<epochSeconds>` or bare `ACCOUNT_DELETING`
- *    ("PreAuthentication failed with error ACCOUNT_DELETING:1767268800.");
- *  - an Identity 400 with `code: ACCOUNT_DELETING`, the time in the message suffix or in `retryAt`.
+ *  - a Lambda trigger's refusal carrying `ACCOUNT_DELETING` ("DefineAuthChallenge failed with error
+ *    ACCOUNT_DELETING."; older backends appended `:<epochSeconds>`);
+ *  - an Identity 400 with `code: ACCOUNT_DELETING`.
  *
- * Says when a new account can use the number when the time is known and still ahead.
+ * Never says when: a time shown only when no preservation hold applies would reveal the hold, so any
+ * time an older backend sends is ignored.
  */
-export function accountDeletingMessage(
-  err: unknown,
-  now: Date = new Date(),
-  locale?: string | string[]
-): string | null {
+export function accountDeletingMessage(err: unknown): string | null {
   const texts = errorTexts(err);
-  let deleting = false;
-  let retryAt: number | undefined;
-  for (const text of texts) {
-    const match = /ACCOUNT_DELETING(?::(\d+))?/.exec(text);
-    if (match) {
-      deleting = true;
-      retryAt ??= positiveSeconds(match[1]);
-    }
-  }
+  let deleting = texts.some((text) => text.includes('ACCOUNT_DELETING'));
   if (errorField(err, 'code') === 'ACCOUNT_DELETING') deleting = true;
   if (!deleting && texts.some((t) => /^\s*User is disabled\.?\s*$/i.test(t))) deleting = true;
-  if (!deleting) return null;
-  retryAt ??= positiveSeconds(errorField(err, 'retryAt'));
-  if (retryAt === undefined) return ACCOUNT_DELETING_COPY.deleting;
-  const at = new Date(retryAt * 1000);
-  if (Number.isNaN(at.getTime()) || at.getTime() <= now.getTime()) return ACCOUNT_DELETING_COPY.deleting;
-  return ACCOUNT_DELETING_COPY.deletingUntil(formatRetryTime(at, now, locale));
+  return deleting ? ACCOUNT_DELETING_COPY.deleting : null;
+}
+
+export const SIGN_IN_REFUSAL_COPY = {
+  banned: 'This account can\u2019t be used on OneHook.',
+  suspended: 'This account is paused for now.',
+  suspendedUntil: (date: string) => `This account is paused until ${date}.`,
+  /** PreTokenGeneration: a Cognito user with no member profile (a registration that never finished). */
+  notFound: 'There\u2019s no OneHook account for this sign-in. If you were signing up, redeem your invite again.',
+  /** The code was deleted after too many wrong tries; a new one is needed. */
+  attemptsExceeded: 'Too many attempts. Request a new code.',
+} as const;
+
+/** An auth-router refusal code in Cognito's text ("<Trigger> failed with error CODE[:n]."). */
+const ROUTER_CODE = /\b(ACCOUNT_DELETING|ACCOUNT_BANNED|ACCOUNT_SUSPENDED|ACCOUNT_NOT_FOUND|OTP_ATTEMPTS_EXCEEDED)(?::(\d+))?/;
+
+/** The auth-router code a failed sign-in carries, or null. */
+export function signInRefusalCode(err: unknown): string | null {
+  for (const text of errorTexts(err)) {
+    const match = ROUTER_CODE.exec(text);
+    if (match) return match[1];
+  }
+  return null;
+}
+
+/** True when the text is a Cognito Lambda trigger's failure ("PreTokenGeneration failed with error …"). */
+export function isTriggerFailureText(err: unknown): boolean {
+  return errorTexts(err).some((text) => /failed with error/i.test(text));
 }
 
 /**
  * The sign-in gate's refusal in plain words, or null for any other error: the account is being
- * deleted ({@link accountDeletingMessage}), `ACCOUNT_BANNED`, or `ACCOUNT_SUSPENDED[:untilMs]`.
- * Deletion is checked first, so it is never shown as a suspension.
+ * deleted ({@link accountDeletingMessage}), `ACCOUNT_BANNED`, `ACCOUNT_SUSPENDED[:untilMs]`,
+ * `ACCOUNT_NOT_FOUND` or `OTP_ATTEMPTS_EXCEEDED`. Deletion is checked first, so it is never shown as a
+ * suspension.
  */
-export function signInRefusalMessage(err: unknown, now: Date = new Date()): string | null {
-  const deleting = accountDeletingMessage(err, now);
+export function signInRefusalMessage(err: unknown): string | null {
+  const deleting = accountDeletingMessage(err);
   if (deleting) return deleting;
-  // error-message-guard: reads the refusal code in Cognito's text, never shown
-  const message = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
-  if (message.includes('ACCOUNT_BANNED')) return 'This account can\u2019t be used on OneHook.';
-  const suspended = /ACCOUNT_SUSPENDED(?::(\d+))?/.exec(message);
-  if (suspended) {
-    const until = suspended[1] ? new Date(Number(suspended[1])) : null;
-    return until && !Number.isNaN(until.getTime())
-      ? `This account is paused until ${until.toLocaleDateString()}.`
-      : 'This account is paused for now.';
+  for (const text of errorTexts(err)) {
+    const match = ROUTER_CODE.exec(text);
+    if (!match) continue;
+    switch (match[1]) {
+      case 'ACCOUNT_BANNED':
+        return SIGN_IN_REFUSAL_COPY.banned;
+      case 'ACCOUNT_NOT_FOUND':
+        return SIGN_IN_REFUSAL_COPY.notFound;
+      case 'OTP_ATTEMPTS_EXCEEDED':
+        return SIGN_IN_REFUSAL_COPY.attemptsExceeded;
+      case 'ACCOUNT_SUSPENDED': {
+        const until = match[2] ? new Date(Number(match[2])) : null;
+        return until && !Number.isNaN(until.getTime())
+          ? SIGN_IN_REFUSAL_COPY.suspendedUntil(until.toLocaleDateString())
+          : SIGN_IN_REFUSAL_COPY.suspended;
+      }
+    }
   }
   return null;
 }

@@ -388,7 +388,6 @@ describe('registration (RedeemInvite)', () => {
 
 describe('sign-in (Login)', () => {
   const auth = {
-    getAvailableFirstFactors: vi.fn(),
     loginWithPasskey: vi.fn(),
     requestOtp: vi.fn(),
     confirmLogin: vi.fn(),
@@ -406,7 +405,6 @@ describe('sign-in (Login)', () => {
     vi.clearAllMocks();
     useAppStore.setState({ isAuthenticated: false, currentUser: null });
     vi.spyOn(cognitoMod, 'getCognitoAuth').mockReturnValue(auth as never);
-    auth.getAvailableFirstFactors.mockResolvedValue(['PASSWORD_SRP', 'PASSWORD']);
     auth.requestOtp.mockResolvedValue(CODE_SENT);
     auth.requestPasswordReset.mockResolvedValue({});
     auth.logout.mockResolvedValue(undefined);

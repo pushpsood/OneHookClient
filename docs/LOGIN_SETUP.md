@@ -74,8 +74,13 @@ The member picks **Phone**, **Email** or **Username**:
 ### Password
 
 "Sign in with password instead" switches phone and email to `loginWithPassword`, which calls
-`signIn` with `authFlowType: 'USER_AUTH'` and `preferredChallenge: 'PASSWORD_SRP'`. If Cognito
-returns a `CONFIRM_SIGN_IN_WITH_*` step, the code step is shown.
+`signIn` with `authFlowType: 'USER_PASSWORD_AUTH'` (the app client allows it: OneHookBackend
+`infra/stacks/shared-stack.ts` `authFlows.userPassword`). USER_AUTH is not used for passwords, and the
+sign-in screen never asks USER_AUTH which first factors a typed phone or email has: its answers for
+an unknown identifier do not look like a real account's, so they showed whether an account exists.
+A passkey is tried only for a passkey sign-in the member asks for ("Use a Passkey") or for an account
+remembered on this browser, as its 64-hex Cognito username. If Cognito returns a
+`CONFIRM_SIGN_IN_WITH_*` step, the code step is shown.
 
 ### Set or reset a password
 

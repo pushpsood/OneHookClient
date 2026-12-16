@@ -12,6 +12,7 @@ import { takeSignInPasskey } from './sign-in-passkey';
 import { decodeHistoryKeyBlob, encodeHistoryKeyBlob } from './history-key-blob';
 import { normalizeCredentialId, rememberKnownPasskey } from './known-passkeys';
 import { errorCode } from './api-errors';
+import { deviceRevokedSignsOut } from './chat-refusals';
 import {
   decryptV2,
   deviceTargetId,
@@ -452,6 +453,35 @@ export async function handleThisDeviceRemoved(userId: string): Promise<void> {
     /* the sign-out still happens */
   }
   if (first) for (const listener of deviceRevokedListeners) listener(userId);
+}
+
+/**
+ * A Chat refusal `DEVICE_REVOKED` from any route but RegisterDevice (lib/chat-refusals.ts): handled like
+ * the refused registration. `signOut: false` (the member signed in again after the removal): this
+ * browser's keys for the account are deleted and the next registration makes a new device, with no
+ * sign-out. Otherwise {@link handleThisDeviceRemoved}.
+ */
+export async function handleChatDeviceRevoked(userId: string, err: unknown): Promise<void> {
+  if (!userId) return;
+  if (deviceRevokedSignsOut(err)) {
+    await handleThisDeviceRemoved(userId);
+    return;
+  }
+  const deviceId = await thisBrowserDeviceId(userId);
+  if (deviceId) await forgetRevokedDevice(userId, deviceId).catch(() => undefined);
+}
+
+/**
+ * Deletes this account's keys here when they still belong to `revokedDeviceId`, under the identity lock,
+ * so the next load creates a new device (once, however many managers or tabs noticed the refusal).
+ */
+async function forgetRevokedDevice(userId: string, revokedDeviceId: string): Promise<void> {
+  await withIdentityLock(userId, async () => {
+    const db = await openDatabase();
+    const stored = await readIdentity(db, userId);
+    if (stored?.deviceId === revokedDeviceId) await deleteIdentity(db, userId);
+  });
+  sharedIdentityLoads.delete(userId);
 }
 
 /** Deletes this account's keys from this browser (device key and history key). */
@@ -1533,32 +1563,53 @@ export class ChatEncryptionManager {
     return pending;
   }
 
+  private async registerIdentity(identity: StoredIdentity): Promise<Awaited<ReturnType<typeof ChatApi.registerDevice>>> {
+    if (!identity.deviceId || !identity.devicePublicKey) {
+      throw new Error('Device identity is missing after migration.');
+    }
+    return ChatApi.registerDevice({
+      deviceId: identity.deviceId,
+      publicKey: await exportPublicKey(identity.devicePublicKey),
+      platform: PLATFORM,
+      displayName: this.defaultDisplayName(),
+      maxEnvelopeVersion: MAX_ENVELOPE_VERSION,
+    });
+  }
+
   private ensureDeviceRegistered(): Promise<void> {
     if (this.registration) return this.registration;
     this.registration = (async () => {
       const db = await openDatabase();
-      const identity = await this.loadIdentity();
-      if (!identity.deviceId || !identity.devicePublicKey) {
-        throw new Error('Device identity is missing after migration.');
-      }
+      let identity = await this.loadIdentity();
 
       let response: Awaited<ReturnType<typeof ChatApi.registerDevice>>;
       try {
-        response = await ChatApi.registerDevice({
-          deviceId: identity.deviceId,
-          publicKey: await exportPublicKey(identity.devicePublicKey),
-          platform: PLATFORM,
-          displayName: this.defaultDisplayName(),
-          maxEnvelopeVersion: MAX_ENVELOPE_VERSION,
-        });
+        response = await this.registerIdentity(identity);
       } catch (error) {
-        // This device was removed from the account: delete its keys here, so the next sign-in starts
-        // fresh with a new device id, and tell the app to sign out.
-        if (errorCode(error) === 'DEVICE_REVOKED') {
+        if (errorCode(error) !== 'DEVICE_REVOKED') throw error;
+        // This device was removed from the account. Unless the member already signed in again since
+        // (`signOut: false`), delete its keys here, so the next sign-in starts fresh with a new device
+        // id, and tell the app to sign out.
+        if (deviceRevokedSignsOut(error) || !identity.deviceId) {
           await this.handleDeviceRevoked();
           throw new DeviceRevokedError();
         }
-        throw error;
+        // Signed in again after the removal (it signed out once already): delete this account's keys
+        // here and register as a new device, staying signed in. Once only: a second refusal signs out.
+        await forgetRevokedDevice(this.userId, identity.deviceId);
+        this.identity = null;
+        this.selfRegistry = null;
+        this.invalidateHistoryState();
+        identity = await this.loadIdentity();
+        try {
+          response = await this.registerIdentity(identity);
+        } catch (retryError) {
+          if (errorCode(retryError) === 'DEVICE_REVOKED') {
+            await this.handleDeviceRevoked();
+            throw new DeviceRevokedError();
+          }
+          throw retryError;
+        }
       }
 
       // Registration no longer proposes a history key. It used to, first-write-wins, which left the

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 /**
- * The sign-in flow for a phone number or email (components/auth/Login.tsx): "Sign in" asks Cognito
- * which first factors the account has. With a passkey it tries it in Chrome's Immediate UI mode when
- * the browser supports it, otherwise only for a remembered account with a passkey (falling back to a
- * code if it is cancelled or fails), and otherwise sends a code; the code step then takes the code or
- * the password. Also: setting a password signs straight in with it.
+ * The sign-in flow for a phone number or email (components/auth/Login.tsx): "Sign in" never asks
+ * Cognito about what was typed (no USER_AUTH first-factor probe: its answers showed whether an account
+ * exists). It tries a passkey only for an account remembered here with one, as that account's Cognito
+ * username (64 hex characters), falling back to a code if it is cancelled or fails, and otherwise sends
+ * a code; the code step then takes the code or the password. Also: setting a password signs straight in
+ * with it.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -27,7 +28,6 @@ import { useAppStore } from '../store/app-store';
 import { maskPhone, recordSignIn } from '../lib/remembered-accounts';
 
 const auth = {
-  getAvailableFirstFactors: vi.fn(),
   loginWithPasskey: vi.fn(),
   requestOtp: vi.fn(),
   confirmLogin: vi.fn(),
@@ -41,8 +41,8 @@ const auth = {
 
 const SIGNED_IN = { isSignedIn: true, nextStep: { signInStep: 'DONE' } };
 const CODE_SENT = { isSignedIn: false, nextStep: { signInStep: 'CONFIRM_SIGN_IN_WITH_CUSTOM_CHALLENGE' } };
-const WITH_PASSKEY = ['PASSWORD_SRP', 'PASSWORD', 'WEB_AUTHN'];
-const WITHOUT_PASSKEY = ['PASSWORD_SRP', 'PASSWORD'];
+/** A OneHook Cognito username: 64 hex characters. */
+const ASHA_USERNAME = 'a1'.repeat(32);
 const EMAIL = 'asha@onehook.club';
 const PHONE = '+919876548886';
 const NOT_ALLOWED = () => Object.assign(new Error('The operation either timed out or was not allowed.'), { name: 'NotAllowedError' });
@@ -70,8 +70,8 @@ function setPublicKeyCredential(value: unknown) {
 const supportImmediate = () => setPublicKeyCredential({ getClientCapabilities: async () => ({ immediateGet: true }) });
 
 /** A remembered account on this browser for `phone`. */
-function rememberAccount(phone: string, hasPasskey: boolean) {
-  recordSignIn({ username: 'opaque-asha', sub: 'sub-asha', maskedPhone: maskPhone(phone), hasPasskey }, 1_000);
+function rememberAccount(phone: string, hasPasskey: boolean, username = ASHA_USERNAME) {
+  recordSignIn({ username, sub: 'sub-asha', maskedPhone: maskPhone(phone), hasPasskey }, 1_000);
 }
 
 beforeAll(() => {
@@ -112,7 +112,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   useAppStore.setState({ isAuthenticated: false, currentUser: null });
   vi.spyOn(cognitoMod, 'getCognitoAuth').mockReturnValue(auth as never);
-  auth.getAvailableFirstFactors.mockResolvedValue(WITHOUT_PASSKEY);
   auth.loginWithPasskey.mockImplementation(amplifyPasskeySignIn);
   credentialsGet.mockResolvedValue({ type: 'public-key' });
   // Default browser: WebAuthn without Immediate UI mode (Safari, Firefox, older Chrome).
@@ -243,21 +242,26 @@ describe('Sign in (phone or email)', () => {
       },
       PHONE,
     ],
+    [
+      'phone remembered with a passkey under a username that is not a Cognito one',
+      () => {
+        rememberAccount(PHONE, true, 'opaque-asha');
+        return signInWithPhone();
+      },
+      PHONE,
+    ],
   ])('%s: no passkey prompt at all, the code is requested', async (_label, signIn, identifier) => {
-    auth.getAvailableFirstFactors.mockResolvedValue(WITH_PASSKEY);
     await signIn();
-    expect(auth.getAvailableFirstFactors).toHaveBeenCalledWith(identifier);
     expect(auth.loginWithPasskey).not.toHaveBeenCalled();
     expect(credentialsGet).not.toHaveBeenCalled();
     expectCodeStep(identifier);
   });
 
-  it('a remembered account with a passkey gets that account\u2019s passkey only, and signs in', async () => {
+  it('a remembered account with a passkey gets that account\u2019s passkey only, as its Cognito username, and signs in', async () => {
     supportImmediate();
     rememberAccount(PHONE, true);
-    auth.getAvailableFirstFactors.mockResolvedValue(WITH_PASSKEY);
     await signInWithPhone();
-    expect(auth.loginWithPasskey).toHaveBeenCalledWith(PHONE);
+    expect(auth.loginWithPasskey).toHaveBeenCalledWith(ASHA_USERNAME);
     expect(credentialsGet).toHaveBeenCalledTimes(1);
     const request = credentialsGet.mock.calls[0][0];
     expect(request).not.toHaveProperty('uiMode');
@@ -268,10 +272,9 @@ describe('Sign in (phone or email)', () => {
 
   it('a remembered account with a passkey that is cancelled goes to the code', async () => {
     rememberAccount(PHONE, true);
-    auth.getAvailableFirstFactors.mockResolvedValue(WITH_PASSKEY);
     credentialsGet.mockRejectedValue(NOT_ALLOWED());
     await signInWithPhone();
-    expect(auth.loginWithPasskey).toHaveBeenCalledWith(PHONE);
+    expect(auth.loginWithPasskey).toHaveBeenCalledWith(ASHA_USERNAME);
     expectCodeStep(PHONE);
   });
 
@@ -299,24 +302,15 @@ describe('Sign in (phone or email)', () => {
     ['not signed in', () => auth.loginWithPasskey.mockResolvedValue(CODE_SENT)],
   ])('a passkey that is %s falls back silently to the code', async (_label, arrange) => {
     rememberAccount(PHONE, true);
-    auth.getAvailableFirstFactors.mockResolvedValue(WITH_PASSKEY);
     arrange();
     await signInWithPhone();
-    expect(auth.loginWithPasskey).toHaveBeenCalledWith(PHONE);
+    expect(auth.loginWithPasskey).toHaveBeenCalledWith(ASHA_USERNAME);
     expect(auth.requestOtp).toHaveBeenCalledWith(PHONE);
     expect(screen.getByLabelText(SIGN_IN_COPY.codeOrPasswordLabel)).toBeTruthy();
     expect(document.querySelector('p.text-red-700')).toBeNull();
   });
 
-  it('a failed probe still requests the code', async () => {
-    auth.getAvailableFirstFactors.mockRejectedValue(new TypeError('Failed to fetch'));
-    await signInWithEmail();
-    expect(auth.loginWithPasskey).not.toHaveBeenCalled();
-    expect(auth.requestOtp).toHaveBeenCalledWith(EMAIL);
-  });
-
   it('an unknown user goes on to the code request, whose existing error is shown', async () => {
-    auth.getAvailableFirstFactors.mockRejectedValue(Object.assign(new Error('User does not exist.'), { name: 'UserNotFoundException' }));
     auth.requestOtp.mockRejectedValue(Object.assign(new Error('User does not exist.'), { name: 'UserNotFoundException' }));
     await signInWithEmail();
     expect(auth.requestOtp).toHaveBeenCalledWith(EMAIL);
@@ -326,21 +320,17 @@ describe('Sign in (phone or email)', () => {
   });
 
   it('keeps the button busy for the whole sequence', async () => {
-    let finishProbe: (v: string[]) => void = () => undefined;
     let finishPasskey: (v: unknown) => void = () => undefined;
     rememberAccount(PHONE, true);
-    auth.getAvailableFirstFactors.mockReturnValue(new Promise((r) => (finishProbe = r)));
     auth.loginWithPasskey.mockReturnValue(new Promise((_, reject) => (finishPasskey = reject)));
     render(wrap(<Login />));
     fireEvent.change(screen.getByLabelText('Phone number, without the country code'), { target: { value: PHONE } });
     await act(async () => fireEvent.click(signInButton()));
     const busy = () => screen.getByRole('button', { name: /Signing in/ }) as HTMLButtonElement;
     expect(busy().disabled).toBe(true);
-    await act(async () => finishProbe(WITH_PASSKEY));
-    expect(busy().disabled).toBe(true);
     await act(async () => fireEvent.click(busy()));
     await act(async () => finishPasskey(Object.assign(new Error('x'), { name: 'NotAllowedError' })));
-    expect(auth.getAvailableFirstFactors).toHaveBeenCalledTimes(1);
+    expect(auth.loginWithPasskey).toHaveBeenCalledTimes(1);
     expect(auth.requestOtp).toHaveBeenCalledTimes(1);
   });
 
@@ -348,7 +338,6 @@ describe('Sign in (phone or email)', () => {
     host.local = true;
     supportImmediate();
     rememberAccount(PHONE, true);
-    auth.getAvailableFirstFactors.mockResolvedValue(WITH_PASSKEY);
     await signInWithEmail();
     expect(auth.loginWithPasskey).not.toHaveBeenCalled();
     expect(auth.requestOtp).toHaveBeenCalledWith(EMAIL);
@@ -441,7 +430,6 @@ describe('code step: code or password', () => {
   });
 
   it('a phone number is shown grouped, with "Wrong number?", and kept when going back', async () => {
-    auth.getAvailableFirstFactors.mockResolvedValue(['PASSWORD_SRP', 'PASSWORD']);
     render(wrap(<Login />));
     fireEvent.change(screen.getByLabelText('Phone number, without the country code'), {
       target: { value: '+919876548886' },

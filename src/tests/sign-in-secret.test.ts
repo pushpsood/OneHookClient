@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { classifySignInSecret, showsSignInSecretAsCode } from '../lib/sign-in-secret';
 
+const amplify = vi.hoisted(() => ({ signIn: vi.fn() }));
 vi.mock('aws-amplify', () => ({ Amplify: { configure: vi.fn() } }));
-vi.mock('aws-amplify/auth', () => ({}));
+vi.mock('aws-amplify/auth', () => ({ signIn: amplify.signIn }));
 
 import { initializeCognitoAuth } from '../lib/cognito-auth';
 
@@ -36,7 +37,7 @@ describe('classifySignInSecret (code step: code or password)', () => {
   });
 });
 
-describe('getAvailableFirstFactors (Cognito InitiateAuth USER_AUTH probe)', () => {
+describe('password sign-in (no USER_AUTH probe of what was typed)', () => {
   const config = {
     userPoolId: 'ap-south-1_pool',
     clientId: 'client-id',
@@ -45,47 +46,23 @@ describe('getAvailableFirstFactors (Cognito InitiateAuth USER_AUTH probe)', () =
     cognitoRedirectSignIn: '',
     cognitoRedirectSignOut: '',
   };
-  const reply = (status: number, body: unknown) =>
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/x-amz-json-1.1' } })
-    );
 
   afterEach(() => vi.restoreAllMocks());
 
-  it('asks without PREFERRED_CHALLENGE and returns AvailableChallenges, discarding the Session', async () => {
-    const fetchSpy = reply(200, {
-      ChallengeName: 'SELECT_CHALLENGE',
-      AvailableChallenges: ['PASSWORD_SRP', 'PASSWORD', 'WEB_AUTHN'],
-      Session: 'secret-session',
+  it('uses USER_PASSWORD_AUTH, not USER_AUTH + PASSWORD_SRP', async () => {
+    amplify.signIn.mockResolvedValue({ isSignedIn: true, nextStep: { signInStep: 'DONE' } });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    await initializeCognitoAuth(config).loginWithPassword('+919876548886', 'Correct-Horse-1!');
+    expect(amplify.signIn).toHaveBeenCalledWith({
+      username: '+919876548886',
+      password: 'Correct-Horse-1!',
+      options: { authFlowType: 'USER_PASSWORD_AUTH' },
     });
-    const factors = await initializeCognitoAuth(config).getAvailableFirstFactors('+919876548886');
-    expect(factors).toEqual(['PASSWORD_SRP', 'PASSWORD', 'WEB_AUTHN']);
-
-    const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('https://cognito-idp.ap-south-1.amazonaws.com/');
-    expect(init.method).toBe('POST');
-    expect(init.headers).toMatchObject({
-      'Content-Type': 'application/x-amz-json-1.1',
-      'X-Amz-Target': 'AWSCognitoIdentityProviderService.InitiateAuth',
-    });
-    expect(JSON.parse(String(init.body))).toEqual({
-      AuthFlow: 'USER_AUTH',
-      ClientId: 'client-id',
-      AuthParameters: { USERNAME: '+919876548886' },
-    });
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    // Nothing asks Cognito which first factors the account has.
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('a user without a passkey has no WEB_AUTHN', async () => {
-    reply(200, { ChallengeName: 'SELECT_CHALLENGE', AvailableChallenges: ['PASSWORD_SRP', 'PASSWORD'], Session: 's' });
-    expect(await initializeCognitoAuth(config).getAvailableFirstFactors('a@b.co')).toEqual(['PASSWORD_SRP', 'PASSWORD']);
-  });
-
-  it('throws an error named after the Cognito type (UserNotFoundException)', async () => {
-    reply(400, { __type: 'com.amazonaws.cognito#UserNotFoundException', message: 'User does not exist.' });
-    await expect(initializeCognitoAuth(config).getAvailableFirstFactors('nobody@b.co')).rejects.toMatchObject({
-      name: 'UserNotFoundException',
-      message: 'User does not exist.',
-    });
+  it('no longer offers a first-factor probe', () => {
+    expect('getAvailableFirstFactors' in initializeCognitoAuth(config)).toBe(false);
   });
 });

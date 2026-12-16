@@ -7,6 +7,7 @@ import type {
 } from 'onehook-api-client';
 import { callSdk, sdkClient } from './sdk-client';
 import { hasGraphQLErrors, toGraphQLError } from './graphql-error';
+import { reportIfConversationClosed } from '../lib/chat-refusals';
 import type {
   Message as ChatMessage,
   MessageReceipt,
@@ -379,23 +380,34 @@ export function subscribeToField<F extends SubscriptionField>(
         const value = data?.[field];
         if (value != null) onValue(value);
       },
-      error: (err) => console.error(`[${logTag}] ${String(field)} subscription error`, err),
+      error: (err) => {
+        // A conversation that is over refuses its subscriptions (CONVERSATION_ERASED): say so app-wide.
+        const matchId = typeof variables.matchId === 'string' ? variables.matchId : undefined;
+        if (reportIfConversationClosed(matchId, err)) return;
+        console.error(`[${logTag}] ${String(field)} subscription error`, err);
+      },
     });
   return () => sub.unsubscribe();
 }
 
 async function graphql<T>(query: string, variables: Record<string, unknown>): Promise<T> {
+  const matchId = typeof variables.matchId === 'string' ? variables.matchId : undefined;
+  // A conversation that is over (errorInfo.reason CONVERSATION_ERASED) is reported app-wide.
+  const failed = (error: Error): Error => {
+    reportIfConversationClosed(matchId, error);
+    return error;
+  };
   let res: unknown;
   try {
     res = await client().graphql({ query, variables });
   } catch (raw) {
     // Amplify rejects with a plain `{ data, errors }` object, not an Error. Converting here means every
     // caller can rely on `instanceof Error` and on the server's own message.
-    throw toGraphQLError(raw, 'The chat service could not be reached.');
+    throw failed(toGraphQLError(raw, 'The chat service could not be reached.'));
   }
   // A 200 response can still carry resolver errors alongside partial data; that is a failure.
   if (hasGraphQLErrors(res)) {
-    throw toGraphQLError(res, 'The chat service rejected the request.');
+    throw failed(toGraphQLError(res, 'The chat service rejected the request.'));
   }
   return (res as { data: T }).data;
 }
@@ -746,6 +758,20 @@ function body<T>(out: object): T {
 }
 
 /**
+ * A Chat REST call (callSdk). For a call about `matchId`, a refusal saying the conversation is over
+ * (`CONVERSATION_ERASED` / `CONVERSATION_ENDED`) is reported app-wide (lib/chat-refusals.ts).
+ * `DEVICE_REVOKED` is reported for every Chat route by the SDK client itself (sdk-client.ts).
+ */
+async function chatRest<T>(call: () => Promise<T>, options: { matchId?: string } = {}): Promise<T> {
+  try {
+    return await callSdk(call);
+  } catch (err) {
+    reportIfConversationClosed(options.matchId, err);
+    throw err;
+  }
+}
+
+/**
  * E2EE device registry + match management, served over REST.
  *
  * Wire v1's pre-key endpoints (`POST /chat/prekeys`, `POST /chat/prekeys/{userId}`) were removed along
@@ -755,7 +781,7 @@ function body<T>(out: object): T {
  */
 export const ChatApi = {
   /** Hard-delete all messages for a match (paid tiers, e.g. on unmatch). */
-  deleteMatchMessages: (matchId: string) => sdkClient.deleteMatchMessages({ matchId }),
+  deleteMatchMessages: (matchId: string) => chatRest(() => sdkClient.deleteMatchMessages({ matchId }), { matchId }),
 
   /**
    * `POST /chat/messages/certify` (CertifyMessages): reveals up to 50 verifiable messages (plaintext +
@@ -765,7 +791,7 @@ export const ChatApi = {
    * request carries plaintext: never log it.
    */
   certifyMessages: (request: CertifyMessagesRequest): Promise<CertifyMessagesResponse> =>
-    callSdk(async () => body<CertifyMessagesResponse>(await sdkClient.certifyMessages(request))),
+    chatRest(async () => body<CertifyMessagesResponse>(await sdkClient.certifyMessages(request))),
 
   // --- Attachment media (E2EE) ---
 
@@ -779,10 +805,12 @@ export const ChatApi = {
     contentLength: number,
     kind: string
   ): Promise<MediaUploadUrlResponse> =>
-    callSdk(async () =>
-      body<MediaUploadUrlResponse>(
-        await sdkClient.createMediaUploadUrl({ matchId, contentLength, kind: kind as MediaKind })
-      )
+    chatRest(
+      async () =>
+        body<MediaUploadUrlResponse>(
+          await sdkClient.createMediaUploadUrl({ matchId, contentLength, kind: kind as MediaKind })
+        ),
+      { matchId }
     ),
 
   /**
@@ -790,8 +818,9 @@ export const ChatApi = {
    * caller's own match, so a guessed key from another conversation is rejected here, not just hidden.
    */
   getMediaDownloadUrl: (matchId: string, objectKey: string): Promise<MediaDownloadUrlResponse> =>
-    callSdk(async () =>
-      body<MediaDownloadUrlResponse>(await sdkClient.createMediaDownloadUrl({ matchId, objectKey }))
+    chatRest(
+      async () => body<MediaDownloadUrlResponse>(await sdkClient.createMediaDownloadUrl({ matchId, objectKey })),
+      { matchId }
     ),
 
   // --- Multi-device registry (wire v2) ---
@@ -807,7 +836,8 @@ export const ChatApi = {
    * messages to history right away.
    */
   registerDevice: (request: RegisterDeviceRequest): Promise<RegisterDeviceResponse> =>
-    callSdk(async () =>
+    // Its DEVICE_REVOKED (with `signOut`) is handled by the registering manager (chat-encryption.ts).
+    chatRest(async () =>
       body<RegisterDeviceResponse>(
         await sdkClient.registerDevice({ ...request, platform: request.platform as Platform })
       )
@@ -815,18 +845,20 @@ export const ChatApi = {
 
   /** Fetch the caller's own device registry. */
   getSelfDevices: (): Promise<DeviceRegistry> =>
-    callSdk(async () => body<DeviceRegistry>(await sdkClient.listMyDevices({}))),
+    chatRest(async () => body<DeviceRegistry>(await sdkClient.listMyDevices({}))),
 
   /**
    * Fetch a peer's device registry for a shared match. The server authorizes the read against a
    * State-verified mutual match, so `matchId` is required.
    */
   getPeerDevices: (userId: string, matchId: string): Promise<DeviceRegistry> =>
-    callSdk(async () => body<DeviceRegistry>(await sdkClient.getParticipantRegistry({ userId, matchId }))),
+    chatRest(async () => body<DeviceRegistry>(await sdkClient.getParticipantRegistry({ userId, matchId })), {
+      matchId,
+    }),
 
   /** Revoke (remove) a device from the caller's registry. */
   revokeDevice: (deviceId: string): Promise<void> =>
-    callSdk(async () => {
+    chatRest(async () => {
       await sdkClient.revokeDevice({ deviceId });
     }),
 
@@ -840,7 +872,7 @@ export const ChatApi = {
    * account can open it; the server holds no key that would let it do so.
    */
   getHistoryState: (): Promise<HistoryState> =>
-    callSdk(async () => body<HistoryState>(await sdkClient.getHistoryState({}))),
+    chatRest(async () => body<HistoryState>(await sdkClient.getHistoryState({}))),
 
   /**
    * Establish a history epoch and make it active.
@@ -853,18 +885,18 @@ export const ChatApi = {
    * `getHistoryState` and unlock against the epoch that won rather than retrying.
    */
   establishHistoryEpoch: (request: EstablishEpochRequest): Promise<EstablishEpochResponse> =>
-    callSdk(async () => body<EstablishEpochResponse>(await sdkClient.establishHistoryEpoch(request))),
+    chatRest(async () => body<EstablishEpochResponse>(await sdkClient.establishHistoryEpoch(request))),
 
   /**
    * Add or replace one wrap. Idempotent on (epoch, method, wrapId), so re-approving a device or
    * re-recording a passkey refreshes rather than accumulating rows.
    */
   putHistoryWrap: (request: PutWrapRequest): Promise<{ wraps: AhkWrapRecord }> =>
-    callSdk(async () => body<{ wraps: AhkWrapRecord }>(await sdkClient.putHistoryWrap(request))),
+    chatRest(async () => body<{ wraps: AhkWrapRecord }>(await sdkClient.putHistoryWrap(request))),
 
   /** Revoke one unlock method — a retired device, or a passkey the user deleted. */
   revokeHistoryWrap: (epoch: number, method: WrapMethod, wrapId: string): Promise<void> =>
-    callSdk(async () => {
+    chatRest(async () => {
       await sdkClient.revokeHistoryWrap({ epoch, method, wrapId });
     }),
 };

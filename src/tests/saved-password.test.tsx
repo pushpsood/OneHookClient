@@ -28,7 +28,6 @@ import { UiElement } from '../lib/analytics/analytics';
 import { canGetSavedPassword, getSavedPassword, isSavablePassword, offerToSavePassword } from '../lib/saved-password';
 
 const auth = {
-  getAvailableFirstFactors: vi.fn(),
   // The onboarding wizard checks the session like the app shell (hooks/use-session-ended.ts).
   checkSession: vi.fn(async () => 'valid' as const),
   loginWithPasskey: vi.fn(),
@@ -118,7 +117,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   useAppStore.setState({ isAuthenticated: false, currentUser: null });
   vi.spyOn(cognitoMod, 'getCognitoAuth').mockReturnValue(auth as never);
-  auth.getAvailableFirstFactors.mockResolvedValue(['PASSWORD_SRP', 'PASSWORD']);
   auth.requestOtp.mockResolvedValue(CODE_SENT);
   auth.confirmLogin.mockResolvedValue(SIGNED_IN);
   auth.loginWithPassword.mockResolvedValue(SIGNED_IN);

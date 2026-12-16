@@ -5,9 +5,11 @@ import { AlertCircle, Copy, Gift, Loader, ShieldCheck, Sparkles } from 'lucide-r
 import { IdentityApi } from '../../api/identity';
 import {
   INVITATION_FEATURES,
+  PHONE_BOUND_INVITE_NOTE,
   appRedeemLink,
   inviteUnavailableCopy,
   inviteUnavailableReason,
+  invitePhoneBound,
   isInviteCode,
   placesLine,
   type InviteUnavailableReason,
@@ -49,6 +51,8 @@ export function SignupInAppNotice() {
   const code = isInviteCode(rawCode) ? rawCode : null;
   const from = (params.get('from') ?? '').trim().slice(0, 40);
   const [places, setPlaces] = useState<string | null>(null);
+  /** ValidateInvite's `phoneBound`: the invite works only for the number it was sent to (never which). */
+  const [phoneBound, setPhoneBound] = useState(false);
   // `checking` until Identity answers, so a used or expired invite never flashes a claim button;
   // `unverified` when it could not be asked (offline, a server fault): the app checks it again.
   const [check, setCheck] = useState<'checking' | 'valid' | 'unverified' | InviteUnavailableReason>('checking');
@@ -64,6 +68,7 @@ export function SignupInAppNotice() {
         if (typeof r.maxUses === 'number') {
           setPlaces(r.maxUses >= 2_147_483_647 ? 'Open to everyone, for a limited time' : placesLine({ maxUses: r.maxUses, usedCount: r.usedCount ?? 0 }));
         }
+        setPhoneBound(invitePhoneBound(res));
         setCheck('valid');
       })
       .catch((err: unknown) => {
@@ -168,6 +173,11 @@ export function SignupInAppNotice() {
                 <p className="text-xs font-bold" style={{ color: '#e8c77a' }}>
                   <Sparkles className="inline w-3.5 h-3.5 mr-1 -mt-0.5" aria-hidden="true" />
                   {places}. Claim it before it&rsquo;s gone.
+                </p>
+              ) : null}
+              {phoneBound ? (
+                <p className="text-xs" style={{ color: '#e8c77a' }} data-testid="invite-phone-bound">
+                  {PHONE_BOUND_INVITE_NOTE}
                 </p>
               ) : null}
               <ul className="text-left space-y-3 pt-2">
