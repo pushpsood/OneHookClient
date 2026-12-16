@@ -71,7 +71,6 @@ import { useToast } from '../../components/common/Toast';
 import { FALLBACK_PROFILE_IMAGE } from '../../utils/profile-image';
 import { pictureTransformStyle } from '../../utils/photo-transform';
 import { MediaImage } from '../../components/common/MediaImage';
-import { BrandWordmark } from '../../components/common/BrandWordmark';
 import { Mascot } from '../../components/Chatbot/Mascot';
 import { HistoryRecoveryModal } from '../../components/chat/HistoryRecoveryModal';
 import {
@@ -289,7 +288,6 @@ export function ChatView({
   onSelectMatch,
   onRefetchState,
   onNavigateToDiscovery,
-  onOpenMatchingSettings,
   openRequestsTrigger = 0,
   openArchivesTrigger = 0,
   openMrOneHookTrigger = 0,
@@ -302,7 +300,6 @@ export function ChatView({
   onRefetchState?: () => Promise<void>;
   /** Present only while matching is ON (a chat-only member has no discovery). */
   onNavigateToDiscovery?: () => void;
-  onOpenMatchingSettings?: () => void;
   openRequestsTrigger?: number;
   openArchivesTrigger?: number;
   openMrOneHookTrigger?: number;
@@ -597,15 +594,12 @@ export function ChatView({
     return [...rows, mr];
   }, [matches, distances, unreadMatchIds]);
 
-  // Position of the active conversation within the picker list (for CHAT_CONVERSATION_SWITCH index).
-  const selectionIndex = pickerRows.findIndex((r) => r.id === selection);
-
   const pickerTrigger = (tooltipAlign: 'center' | 'left', nameMaxClass = '') => (
-    <div className="relative group/picker flex items-center">
+    <div className="relative group/picker flex items-center min-w-0">
       <button
         type="button"
         onClick={() => setPickerOpen(true)}
-        className="h-9 px-2.5 flex items-center gap-2 min-w-0 group cursor-pointer rounded-xl hover:bg-surface-hover text-text transition-colors"
+        className="h-10 px-1 sm:px-2.5 flex items-center gap-1 sm:gap-2 min-w-0 group cursor-pointer rounded-xl hover:bg-surface-hover text-text transition-colors"
         title={avatarLabel}
         aria-label={avatarLabel}
         aria-haspopup="dialog"
@@ -643,7 +637,7 @@ export function ChatView({
   );
 
   const renderHeaderActions = (inPortal: boolean) => {
-    const tooltipPos = inPortal ? 'left-1/2 -translate-x-1/2' : 'right-0';
+    const tooltipPos = inPortal ? 'right-0 md:right-auto md:left-1/2 md:-translate-x-1/2' : 'right-0';
     return (
       <div className="flex items-center gap-0.5 sm:gap-1">
         {isMrOneHook ? (
@@ -844,9 +838,9 @@ export function ChatView({
       {/* ── CHAT CONTROLS in Main Header Center (or local fallback) ── */}
       {portalNode ? (
         createPortal(
-          <div className="flex items-center gap-1 sm:gap-2 min-w-0 max-w-full">
+          <div className="flex items-center gap-1 sm:gap-2 min-w-0 max-w-full max-md:w-full max-md:justify-between">
             {pickerTrigger('center', 'max-w-[92px] xs:max-w-[128px] sm:max-w-[160px]')}
-            <div className="h-4 w-[1px] bg-border/60 mx-0.5 hidden xs:block shrink-0" />
+            <div className="h-4 w-[1px] bg-border/60 mx-0.5 hidden md:block shrink-0" />
             {renderHeaderActions(true)}
           </div>,
           portalNode
@@ -3407,7 +3401,7 @@ export function MrOneHookChatBody({
     }
     chat.clear();
   };
-  const { messages, loading, mood, pendingReview, availability, send, confirmReview, cancelReview } = chat;
+  const { messages, loading, pendingReview, availability, send, confirmReview, cancelReview } = chat;
   const [input, setInput] = useState('');
   const [composerNotice, setComposerNotice] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -3604,12 +3598,13 @@ export function MrOneHookChatBody({
         <div className="relative h-full px-4 sm:px-6 md:px-8 pb-3 pt-16 space-y-4 overflow-y-auto min-h-0">
           {messages.length === 0 && !loading ? (
             <div className="flex flex-col items-center justify-center min-h-full py-4 text-center space-y-4">
-              <div className="space-y-2 opacity-80">
-                <Mascot mood="Happy" className="w-16 h-16 mx-auto" />
-                <p className="text-xs italic font-serif max-w-xs">
+              <div className="max-w-xs space-y-2">
+                <Mascot mood="Happy" className="size-16 mx-auto" />
+                <h2 className="text-lg font-semibold tracking-tight">Chat with Mr.OneHook</h2>
+                <p className="text-sm text-text-secondary leading-relaxed text-balance">
                   {scopeType === 'connection' && matchName
-                    ? `Ask me for thoughtful ideas, conversation starters, or reflection around ${matchName}.`
-                    : 'Share what’s on your mind, ask me anything about OneHook, or just say hi.'}
+                    ? `Ask for conversation starters or help planning a date with ${matchName}.`
+                    : 'Ask your AI assistant about OneHook, get help writing a first message, or talk through a date.'}
                 </p>
               </div>
             </div>
@@ -3723,7 +3718,7 @@ export function MrOneHookChatBody({
                   : 'Ask about these messages…'
                 : scopeType === 'connection' && attachments.items.length > 0
                 ? `Ask about these files and ${matchName ?? 'your match'}…`
-                : 'Say something to Mr.OneHook…'
+                : 'Ask Mr.OneHook…'
         }
         footerRight={
           typeof chat.remainingMessages === 'number'

@@ -315,9 +315,8 @@ describe('E2E Verification of all 4 user goals', () => {
 
       // Discover tab IS shown (for the sneak peek) on Desktop & Mobile without fetching live candidates.
       const discoverBtns = screen.getAllByRole('button', { name: 'Discover' });
-      expect(discoverBtns.length).toBeGreaterThanOrEqual(1);
-      expect(screen.getAllByRole('button', { name: 'Home' }).length).toBeGreaterThanOrEqual(1);
-      expect(screen.getAllByRole('button', { name: 'Reels' }).length).toBeGreaterThanOrEqual(1);
+      expect(discoverBtns).toHaveLength(2);
+      expect(screen.queryByRole('button', { name: /^(Home|Reels|Search|Create)$/ })).toBeNull();
 
       // Opening Discover renders the Discovery sneak peek with zero /matching/discover calls.
       fireEvent.click(discoverBtns[0]);
@@ -404,6 +403,33 @@ describe('E2E Verification of all 4 user goals', () => {
     expect(await screen.findByText(/Kabir/i)).toBeTruthy();
   });
 
+  it('only advances after a successful pass and keeps the deck when switching tabs', async () => {
+    const state = makeState({ subscriptionTier: SubscriptionTier.INFINITY });
+    vi.spyOn(StateApi, 'getUserState').mockResolvedValue(state);
+    useAppStore.setState({ userState: state, currentUser: makeUser() });
+    const pass = vi.spyOn(MatchingApi, 'pass')
+      .mockRejectedValueOnce(new Error('Offline'))
+      .mockResolvedValueOnce({ status: 'OK', matched: false });
+    render(wrap(<AppContent />));
+    const mobile = within(await screen.findByRole('navigation', { name: 'Mobile Navigation' }));
+    const passButton = await screen.findByRole('button', { name: 'Pass' });
+    fireEvent.click(passButton);
+    await screen.findByText(/couldn't send that just now/i);
+    expect(screen.getByText('Kabir')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Undo last pass' })).toBeNull();
+
+    fireEvent.click(passButton);
+    await screen.findByText(/caught up/i);
+    expect(pass).toHaveBeenCalledTimes(2);
+    fireEvent.click(mobile.getByRole('button', { name: 'Likes' }));
+    await screen.findByLabelText('Sort likes');
+    fireEvent.click(mobile.getByRole('button', { name: 'Discover' }));
+    await screen.findByText(/caught up/i);
+    expect(screen.queryByText('Kabir')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo last pass' }));
+    expect(await screen.findByText('Kabir')).toBeTruthy();
+  });
+
   it('Goal 1 defense-in-depth: direct DiscoveryView render shows sneak peek for MUST/SUPER with zero live calls and upgrade-on-click', async () => {
     const rosesSpy = vi.spyOn(MatchingApi, 'rosesRemaining');
     const pendingSpy = vi.spyOn(MatchingApi, 'pendingLikeCount');
@@ -411,12 +437,12 @@ describe('E2E Verification of all 4 user goals', () => {
     render(
       wrap(
         <DiscoveryView
-          candidates={[{ id: 'c1', userId: 'c1', name: 'Hidden', age: 29, pictures: [], interests: [] } as unknown as DiscoveryCandidate]}
+          candidate={{ id: 'c1', userId: 'c1', name: 'Hidden', age: 29, pictures: [], interests: [] } as unknown as DiscoveryCandidate}
           loading={false}
           error={null}
           onRetry={() => {}}
-          onPass={async () => true}
-          onLike={async () => true}
+          onPass={async () => {}}
+          onLike={async () => {}}
         />
       )
     );
@@ -490,7 +516,7 @@ describe('E2E Verification of all 4 user goals', () => {
       )
     );
 
-    await screen.findByPlaceholderText('Say something to Mr.OneHook…');
+    await screen.findByPlaceholderText('Ask Mr.OneHook…');
     expect(screen.queryByRole('button', { name: /Safety and block options/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /Safety and report options/i })).toBeNull();
 
@@ -587,13 +613,13 @@ describe('E2E Verification of all 4 user goals', () => {
     render(
       wrap(
         <DiscoveryView
-          candidates={[{ id: 'c1', userId: 'c1', name: 'Kabir', age: 30, pictures: [], interests: [] } as unknown as DiscoveryCandidate]}
+          candidate={{ id: 'c1', userId: 'c1', name: 'Kabir', age: 30, pictures: [], interests: [] } as unknown as DiscoveryCandidate}
           loading={false}
           error={null}
           currentUser={makeUser()}
           onRetry={() => {}}
-          onPass={async () => true}
-          onLike={async () => true}
+          onPass={async () => {}}
+          onLike={async () => {}}
         />
       )
     );

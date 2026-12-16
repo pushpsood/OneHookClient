@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { ToastProvider } from '../components/common/Toast';
 import { CommentComposer } from '../features/discovery/CommentComposer';
+import { useDiscoveryDeck } from '../features/discovery/use-discovery-deck';
 import { DiscoveryView } from '../features/discovery/DiscoveryView';
 import { LikesCompareDialog } from '../features/discovery/LikesCompareDialog';
 import { BoostHeaderPill, PendingNoticeDialog, WalletSheet } from '../features/discovery/WalletDialogs';
@@ -118,30 +119,32 @@ describe('Discovery, Likes & Wallet end-to-end flows', () => {
     vi.restoreAllMocks();
   });
 
-  it('passes a candidate in Discovery, restores via Undo, and switches to Likes hub', async () => {
+  it('passes a candidate in Discovery, restores via Undo, and leaves Likes to the app navigation', async () => {
     vi.spyOn(MatchingApi, 'rosesRemaining').mockResolvedValue({
       remaining: 2,
       limit: 3,
       resetsAt: new Date(0).toISOString(),
     });
-    vi.spyOn(MatchingApi, 'pendingLikeCount').mockResolvedValue({ received: 2, sent: 0 });
-    vi.spyOn(MatchingApi, 'getReceivedLikes').mockResolvedValue({ likes: [], count: 0 });
-    const onPass = vi.fn().mockResolvedValue(true);
-
-    render(
-      wrap(
+    const pending = vi.spyOn(MatchingApi, 'pendingLikeCount');
+    const onPass = vi.fn();
+    function Deck() {
+      const { candidate, recordDecision, undoPass } = useDiscoveryDeck([sampleCandidate]);
+      return (
         <DiscoveryView
-          candidates={[sampleCandidate]}
+          candidate={candidate}
+          onUndo={undoPass}
           loading={false}
           error={null}
           onRetry={() => {}}
-          onPass={onPass}
-          onLike={vi.fn().mockResolvedValue(true)}
-          onNavigateToProfile={() => {}}
-          onOpenPreferences={() => {}}
+          onPass={async (id) => {
+            onPass(id);
+            recordDecision(id, 'pass');
+          }}
+          onLike={vi.fn()}
         />
-      )
-    );
+      );
+    }
+    render(wrap(<Deck />));
 
     expect(screen.getByText('Vikram')).toBeTruthy();
     await act(async () => {
@@ -154,12 +157,8 @@ describe('Discovery, Likes & Wallet end-to-end flows', () => {
     fireEvent.click(screen.getByRole('button', { name: /Undo last pass/i }));
     expect(screen.getByText('Vikram')).toBeTruthy();
 
-    // Switch header to Likes tab
-    const likesTab = screen.getByRole('tab', { name: /Likes/i });
-    await act(async () => {
-      fireEvent.click(likesTab);
-    });
-    expect(likesTab.getAttribute('aria-selected')).toBe('true');
+    expect(screen.queryByRole('tab', { name: /Likes/i })).toBeNull();
+    expect(pending).not.toHaveBeenCalled();
   });
 
   it('enforces comment word rules by tier and compares likers by tier', async () => {

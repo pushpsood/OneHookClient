@@ -1,6 +1,5 @@
 import {
   ChatApi,
-  type AccountHistoryKey,
   type DeviceRecord,
   type DeviceRegistry,
   type EstablishEpochResponse,

@@ -1,16 +1,16 @@
 // GENERATED FILE - DO NOT EDIT.
-// telemetry-integrity: sha256 0f3b9e815de860e409ba553b13feaea5731dc2824c719fc9af40cf25615ed3d8
+// telemetry-integrity: sha256 716d66f368c5407b109235637f6274f9fad469a2aa6babc33c705075a78731aa
 // Source of truth: OneHookBackend/packages/telemetry/src/catalog.ts
 // Regenerate: (OneHookBackend) npm run telemetry:generate && npm run telemetry:sync.
 // iOS / Android copies: pulled from onehook-api-client (telemetry/) by OneHookPlatform scripts/sync-api-specs.mjs.
-// Catalog version 1.45.0, hash 1bed3c6e34d0d4a6.
+// Catalog version 1.46.0, hash 539323406a723752.
 //
 // HARD RULE: every user interaction MUST emit ui_interaction with an id from THIS file, and
 // ids are controlled by the backend. Read TELEMETRY_CONTRACT.txt (printed by every build).
 /* eslint-disable */
 
-export const TELEMETRY_CATALOG_VERSION = "1.45.0";
-export const TELEMETRY_CATALOG_HASH = "1bed3c6e34d0d4a6";
+export const TELEMETRY_CATALOG_VERSION = "1.46.0";
+export const TELEMETRY_CATALOG_HASH = "539323406a723752";
 
 /** Every signal type the ingest accepts. */
 export const SignalType = {
@@ -713,9 +713,9 @@ export interface UiElementSpec {
 
 export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "nav.tab_select": { screen: "NAV", kind: "tab", actions: ["select"], values: ["DISCOVER", "LIKES_YOU", "CHAT", "PROFILE", "MATCHING_INTRO"], platforms: ["web", "ios", "android"] },
-  "nav.search_open": { screen: "NAV", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["web"] },
+  "nav.search_open": { screen: "NAV", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: [] },
   "nav.menu_open": { screen: "NAV", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["web"] },
-  "nav.back": { screen: "NAV", kind: "button", actions: ["tap"], values: null, platforms: ["web"] },
+  "nav.back": { screen: "NAV", kind: "button", actions: ["tap"], values: null, platforms: [] },
   "nav.home_logo": { screen: "NAV", kind: "link", actions: ["tap"], values: null, platforms: ["web"] },
   "nav.hooked_go_to_chat": { screen: "NAV", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios"] },
   "nav.hooked_dismiss": { screen: "NAV", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["ios"] },
@@ -1122,12 +1122,12 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "photo_viewer.close": { screen: "PHOTO_VIEWER", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["web", "ios", "android"] },
   "photo_viewer.previous": { screen: "PHOTO_VIEWER", kind: "button", actions: ["tap"], values: null, platforms: ["web"] },
   "photo_viewer.next": { screen: "PHOTO_VIEWER", kind: "button", actions: ["tap"], values: null, platforms: ["web"] },
-  "search.close": { screen: "SEARCH", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["web"] },
-  "search.query_clear": { screen: "SEARCH", kind: "button", actions: ["tap"], values: null, platforms: ["web"] },
-  "search.filter_select": { screen: "SEARCH", kind: "segmented", actions: ["select", "tap"], values: null, platforms: ["web"] },
-  "search.result_open": { screen: "SEARCH", kind: "list_item", actions: ["tap"], values: null, platforms: ["web"] },
-  "create.close": { screen: "CREATE", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["web"] },
-  "create.option_select": { screen: "CREATE", kind: "menu_item", actions: ["tap"], values: ["photo", "prompt", "voice"], platforms: ["web"] },
+  "search.close": { screen: "SEARCH", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: [] },
+  "search.query_clear": { screen: "SEARCH", kind: "button", actions: ["tap"], values: null, platforms: [] },
+  "search.filter_select": { screen: "SEARCH", kind: "segmented", actions: ["select", "tap"], values: null, platforms: [] },
+  "search.result_open": { screen: "SEARCH", kind: "list_item", actions: ["tap"], values: null, platforms: [] },
+  "create.close": { screen: "CREATE", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: [] },
+  "create.option_select": { screen: "CREATE", kind: "menu_item", actions: ["tap"], values: ["photo", "prompt", "voice"], platforms: [] },
   "shared.alert_dismiss": { screen: "SHARED", kind: "dialog_button", actions: ["tap", "dismiss"], values: null, platforms: ["web", "ios", "android"] },
   "shared.error_recover": { screen: "SHARED", kind: "button", actions: ["tap"], values: ["retry", "home"], platforms: ["web"] },
   "shared.country_code_open": { screen: "SHARED", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["web", "ios", "android"] },

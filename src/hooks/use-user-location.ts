@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Coordinates,
-  DEFAULT_FALLBACK_COORDS,
   isValidCoordinate,
   resolveFallbackCoordinates,
   saveLastKnownLocation,

@@ -20,7 +20,6 @@ export const ICON_SECTION = {
     icon: 'w-6 h-6 shrink-0',
     inactiveStrokeWidth: 1.75,
     activeStrokeWidth: 2.25,
-    fallbackUserIcon: 'w-3.5 h-3.5 shrink-0 stroke-[1.75] text-text-muted',
   },
   /** Secondary toolbars (Chat sub-header toolbar & call buttons, Discovery/Likes bars, Mr.OneHook bar). */
   toolbar: {

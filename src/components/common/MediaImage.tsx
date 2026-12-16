@@ -1,4 +1,5 @@
 import type { ImgHTMLAttributes } from 'react';
+import { FALLBACK_PROFILE_IMAGE } from '../../utils/profile-image';
 import { useMediaSrc } from '../../utils/media-url';
 
 type MediaImageProps = Omit<ImgHTMLAttributes<HTMLImageElement>, 'src'> & {
@@ -12,5 +13,15 @@ type MediaImageProps = Omit<ImgHTMLAttributes<HTMLImageElement>, 'src'> & {
  */
 export function MediaImage({ src, ...rest }: MediaImageProps) {
   const resolved = useMediaSrc(src);
-  return <img src={resolved} {...rest} />;
+  return (
+    <img
+      src={resolved}
+      onError={({ currentTarget }) => {
+        if (currentTarget.getAttribute('src') !== FALLBACK_PROFILE_IMAGE) {
+          currentTarget.src = FALLBACK_PROFILE_IMAGE;
+        }
+      }}
+      {...rest}
+    />
+  );
 }
