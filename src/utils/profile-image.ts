@@ -1,7 +1,7 @@
 import { useAppStore } from '../store/app-store';
 
-export const FALLBACK_PROFILE_IMAGE =
-  'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&q=75&w=480';
+// Missing and loading photos must never look like another member.
+export const FALLBACK_PROFILE_IMAGE = '/media/profile-placeholder.svg';
 
 const PROFILE_IMAGE_WIDTH = 480;
 

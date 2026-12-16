@@ -50,7 +50,7 @@ export function BoostHeaderPill({ onOpen }: { onOpen: () => void }) {
       onClick={onOpen}
       // TODO(telemetry-parity): switch to UiElement.DISCOVER_BOOST_OPEN once enabled on web.
       data-track-exempt="disabled: pending telemetry web parity enablement for discover.boost_open"
-      className={`h-8 inline-flex items-center gap-1.5 px-3 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+      className={`h-10 inline-flex items-center gap-1.5 px-3 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
         boosting
           ? 'bg-accent text-bg border-accent shadow-sm'
           : 'bg-surface border-border text-text hover:bg-surface-hover'

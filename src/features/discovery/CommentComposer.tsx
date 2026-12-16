@@ -39,8 +39,6 @@ export interface CommentComposerProps {
   kind?: 'like' | 'rose' | 'preview';
   /** Optional tier override (defaults to signed-in user's SubscriptionTier). */
   tier?: SubscriptionTier;
-  /** Optional handler to open the membership upgrade comparison sheet. */
-  onOpenUpgrade?: () => void;
 }
 
 /**
@@ -56,7 +54,6 @@ export function CommentComposer({
   onCancel,
   kind = 'like',
   tier: tierProp,
-  onOpenUpgrade,
 }: CommentComposerProps) {
   const storeTier = useAppStore((s) => s.userState?.subscriptionTier);
   const tier = tierProp ?? storeTier;
@@ -233,17 +230,6 @@ export function CommentComposer({
               <p className="text-text-secondary font-medium">
                 On Super and Infinity you can comment only if you want to — no {MUST_MIN_WORDS}-word minimum.
               </p>
-              {onOpenUpgrade && (
-                <button
-                  type="button"
-                  onClick={onOpenUpgrade}
-                  // TODO(telemetry-parity): switch to UiElement.LIKE_COMPOSER_UPGRADE once enabled on web.
-                  data-track-exempt="disabled: pending telemetry web parity enablement for like_composer.upgrade"
-                  className="text-accent font-bold hover:underline cursor-pointer"
-                >
-                  See what upgrading unlocks
-                </button>
-              )}
             </div>
           )}
 

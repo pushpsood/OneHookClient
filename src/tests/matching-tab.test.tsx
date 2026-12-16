@@ -83,15 +83,15 @@ describe('the Matching tab is a locked preview of Discover’s empty state', () 
     // Same container and chip markup as the real screen ("For you" selected, the rest locked).
     const chipsOf = (h: string) => untracked(h.slice(h.indexOf('<div role="tablist"'), h.indexOf('<div class="max-w-sm')));
     expect(chipsOf(html)).toBe(chipsOf(discover));
-    expect(html).toContain('<div class="h-full flex flex-col items-center justify-center bg-bg text-text p-6 gap-6">');
-    expect(discover).toContain('<div class="h-full flex flex-col items-center justify-center bg-bg text-text p-6 gap-6">');
+    expect(html).toContain('<div class="min-h-full flex flex-col items-center justify-center bg-bg text-text p-4 sm:p-6 gap-6">');
+    expect(discover).toContain('<div class="min-h-full flex flex-col items-center justify-center bg-bg text-text p-4 sm:p-6 gap-6">');
     expect(html).toMatch(/<h2 id="matching-intro-title" class="text-lg font-semibold text-text">Matching is off<\/h2>/);
     expect(html).toContain(`<p class="text-sm text-text-secondary">${MATCHING_INTRO_COPY.body}</p>`);
     expect(html).toMatch(/aria-selected="true"[^>]*>For you</);
     expect((html.match(/data-locked="true"/g) ?? []).length).toBe(3);
   });
 
-  it('stacks the three actions as black, square-cornered buttons of the same width', () => {
+  it('gives matching a single primary action and keeps the guide and hide controls reachable', () => {
     const actions = html.slice(html.indexOf('data-testid="matching-intro-actions"'));
     const buttons = [...actions.matchAll(/<button[^>]*class="([^"]+)"[^>]*>([^<]+)<\/button>/g)].slice(0, 3);
     expect(buttons.map(([, , label]) => label)).toEqual([
@@ -99,15 +99,10 @@ describe('the Matching tab is a locked preview of Discover’s empty state', () 
       MATCHING_INTRO_COPY.shouldIJoin,
       MATCHING_INTRO_COPY.hide,
     ]);
-    for (const [, cls] of buttons) {
-      expect(cls).toContain('w-full');
-      expect(cls).toContain('bg-accent');
-      expect(cls).toContain('text-bg');
-      expect(cls).toContain('uppercase');
-      expect(cls).toContain('rounded-none');
-      expect(cls).not.toMatch(/rounded-(sm|md|lg|xl|2xl|full)\b/);
-    }
-    expect(new Set(buttons.map(([, cls]) => cls)).size).toBe(1);
+    expect(buttons.every(([, cls]) => cls.includes('w-full'))).toBe(true);
+    expect(buttons[0][1]).toContain('bg-accent');
+    expect(buttons.slice(1).every(([, cls]) => !cls.includes('bg-accent'))).toBe(true);
+    expect(actions).toContain('aria-haspopup="dialog"');
     expect(tracked(actions).slice(0, 3)).toEqual(['matching_intro.turn_on', 'matching_intro.should_i_join', 'matching_intro.hide']);
   });
 
@@ -176,22 +171,22 @@ describe('the preview makes no /matching/* call', () => {
 describe('the Matching tab item looks like the Discover item', () => {
   it('desktop: label "Discover" with the Discover icon', () => {
     const off = render(
-      <DesktopSidebar activeTab="MATCHES" tabs={appTabsFor({ matching: { status: 'OFF', generation: 0 }, subscriptionTier: SubscriptionTier.INFINITY })} onTabChange={noop} currentUser={null} onLogout={noop} />
+      <DesktopSidebar activeTab="MATCHES" tabs={appTabsFor({ matching: { status: 'OFF', generation: 0 }, subscriptionTier: SubscriptionTier.INFINITY })} onTabChange={noop} onLogout={noop} />
     );
     const on = render(
-      <DesktopSidebar activeTab="MATCHES" tabs={appTabsFor({ matching: { status: 'ON', generation: 1 }, subscriptionTier: SubscriptionTier.INFINITY })} onTabChange={noop} currentUser={null} onLogout={noop} />
+      <DesktopSidebar activeTab="MATCHES" tabs={appTabsFor({ matching: { status: 'ON', generation: 1 }, subscriptionTier: SubscriptionTier.INFINITY })} onTabChange={noop} onLogout={noop} />
     );
     const item = (h: string, value: string) => untracked(h.match(new RegExp(`<button[^>]*data-track-value="${value}"[\\s\\S]*?</button>`))![0]);
     expect(item(off, 'MATCHING_INTRO')).toBe(item(on, 'DISCOVER'));
     expect(off).toContain('title="Discover"');
   });
 
-  it('mobile: the Home label and icon', () => {
+  it('mobile: the Discover label and icon', () => {
     const off = render(<BottomTabBar activeTab="MATCHES" tabs={appTabsFor({ matching: { status: 'OFF', generation: 0 }, subscriptionTier: SubscriptionTier.INFINITY })} onTabChange={noop} />);
     const on = render(<BottomTabBar activeTab="MATCHES" tabs={appTabsFor({ matching: { status: 'ON', generation: 1 }, subscriptionTier: SubscriptionTier.INFINITY })} onTabChange={noop} />);
     const first = (h: string) => untracked(h.match(/<button[\s\S]*?<\/button>/)![0]);
     expect(first(off)).toBe(first(on));
-    expect(first(off)).toContain('aria-label="Home"');
+    expect(first(off)).toContain('aria-label="Discover"');
   });
 });
 

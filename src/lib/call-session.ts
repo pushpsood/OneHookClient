@@ -283,7 +283,6 @@ export class CallSession {
   private muted = false;
   private cameraOff = false;
   private localFingerprint: string | null = null;
-  private endReason: CallEndReason | null = null;
 
   constructor(deps: CallSessionDeps, params: CallSessionParams) {
     this.deps = deps;
@@ -1349,7 +1348,6 @@ export class CallSession {
   /** Tear everything down exactly once. Safe to call from any path (ENDED event, hangup, error). */
   private finish(reason: CallEndReason | null): void {
     if (this.state === 'ended') return;
-    this.endReason = reason;
     this.state = 'ended';
 
     this.clearRingTimer();

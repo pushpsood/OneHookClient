@@ -22,9 +22,8 @@ import { signalsTransport } from '../api/analytics';
 
 describe('resolveUiInteraction: representative newly-instrumented elements', () => {
   it('nav + photo-viewer buttons default to tap', () => {
-    expect(resolveUiInteraction(UiElement.NAV_BACK)).toEqual({ elementId: 'nav.back', action: 'tap' });
     expect(resolveUiInteraction(UiElement.NAV_HOME_LOGO)).toEqual({ elementId: 'nav.home_logo', action: 'tap' });
-    expect(resolveUiInteraction(UiElement.NAV_SEARCH_OPEN)).toEqual({ elementId: 'nav.search_open', action: 'tap' });
+    expect(resolveUiInteraction(UiElement.NAV_MENU_OPEN)).toEqual({ elementId: 'nav.menu_open', action: 'tap' });
     expect(resolveUiInteraction(UiElement.PHOTO_VIEWER_NEXT)).toEqual({ elementId: 'photo_viewer.next', action: 'tap' });
   });
 

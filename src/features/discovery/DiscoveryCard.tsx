@@ -10,7 +10,6 @@ import { useMediaSrc } from '../../utils/media-url';
 import { mediaLikeType, type LikeTarget } from './like-target';
 import { trackMediaView, trackSectionView, trackPromptView, Screen, CardVariant, UiElement, trackProps } from '../../lib/analytics/analytics';
 import { usePhotoLightbox } from '../../components/common/PhotoLightbox';
-import { ICON_SECTION } from '../../lib/icon-tokens';
 import { RoseIcon } from '../../components/ui/RoseIcon';
 
 /**
@@ -337,7 +336,6 @@ export function DiscoveryCard({
   const displayName = candidate.displayName || candidate.name || 'Anonymous';
   const videos = new Set([...pictures.filter(key => mediaTypeOf(key) === 'video'), ...(candidate.videos ?? [])]);
   const photos = [...new Set([...pictures, ...videos])].filter(Boolean);
-  const portrait = photos.find(key => !videos.has(key));
   const { open: openPhoto, lightbox } = usePhotoLightbox({
     photos,
     profileMedia: { transforms: candidate.pictureTransforms, videos },
@@ -597,7 +595,7 @@ export function DiscoveryCard({
   const anchorRefFor = (s: Section) => (s === 'PHOTOS' ? photosAnchor : s === 'BIO' ? bioAnchor : interestsAnchor);
 
   return (
-    <article className={`w-full max-w-[470px] mx-auto bg-surface-card sm:border sm:border-border sm:rounded-xl flex flex-col overflow-hidden select-none ${className}`}>
+    <article className={`w-full max-w-[470px] mx-auto bg-surface-card sm:border sm:border-border sm:rounded-2xl flex flex-col overflow-hidden select-none ${className}`}>
       {/* Match finder: who found this person and why. Mr. OneHook = from a OneHook suggestion (asked or
           inferred); OneHook Intelligence = profile details match the member's preferences. */}
       {candidate.matchHighlights !== undefined ? (
@@ -616,22 +614,19 @@ export function DiscoveryCard({
         </div>
       )}
 
-      {/* Header (name / age / location + Rose super-like) — chrome, not a section. */}
-      <div className="flex items-center justify-between gap-3 px-4 pt-4 pb-3 border-b border-border">
-        <div className="relative shrink-0 size-16">
-          <div className="size-full rounded-full [&>span]:shrink-0 overflow-hidden bg-surface flex items-center justify-center">
-            {portrait ? <ProfilePhoto key={portrait} src={portrait} transform={candidate.pictureTransforms?.[portrait]} alt="" eager />
-              : <User className="size-6" aria-hidden />}
-          </div>
-          <span className="absolute right-0 bottom-0 rounded-full bg-surface-card" aria-hidden>
-            {candidate.verified ? <BadgeCheck className="size-5 text-ig-blue" /> : <BadgeInfo className="size-5 text-text-secondary" />}
-          </span>
-        </div>
-        <div className="min-w-0 flex-1">
-          <h2 className="text-lg font-semibold text-text truncate"><span>{displayName}</span>{age && age > 0 ? <span>, {age}</span> : null}</h2>
-          {location && <div className="truncate text-xs text-text-secondary">{location}</div>}
-          <div className={'text-xs font-medium mt-0.5 ' + (candidate.verified ? 'text-ig-blue' : 'text-text-secondary')}>
-            {candidate.verified ? 'Verified' : 'Not verified'}
+      <div className="flex items-center justify-between gap-3 px-4 pt-4 sm:pt-5">
+        <div className="min-w-0">
+          <h2 className="text-2xl font-semibold tracking-tight text-text break-words">
+            <span>{displayName}</span>{age && age > 0 ? <span className="font-normal">, {age}</span> : null}
+          </h2>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-xs text-text-secondary">
+            <span className="inline-flex items-center gap-1 font-medium">
+              {candidate.verified
+                ? <BadgeCheck className="size-4 text-sky-700 dark:text-sky-400" aria-hidden />
+                : <BadgeInfo className="size-4" aria-hidden />}
+              {candidate.verified ? 'Verified' : 'Not verified'}
+            </span>
+            {location && <span className="truncate border-l border-border pl-2">{location}</span>}
           </div>
         </div>
         {(isPreview || onRose) && (
@@ -665,7 +660,7 @@ export function DiscoveryCard({
         ) : (
           entries.map((e, idx) => (
             <React.Fragment key={idx}>
-              {e.marker && <div ref={anchorRefFor(e.marker)} className="h-0" aria-hidden />}
+              {e.marker && <div ref={anchorRefFor(e.marker)} className="h-0 mb-0!" aria-hidden />}
               {e.node}
             </React.Fragment>
           ))

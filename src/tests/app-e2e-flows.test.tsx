@@ -348,7 +348,7 @@ describe('Full AppContent E2E flows', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: /Open chat/i }));
     });
-    await waitFor(() => expect(screen.getByPlaceholderText('Say something to Mr.OneHook…')).toBeTruthy());
+    await waitFor(() => expect(screen.getByPlaceholderText('Ask Mr.OneHook…')).toBeTruthy());
     expect(container.textContent).not.toContain('Context');
     expect(container.textContent).not.toContain('OneHook (product only)');
     expect(container.textContent).not.toContain('OneHook AI · Always Here');

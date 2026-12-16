@@ -24,7 +24,7 @@ const SRC_ROOT = new URL('../', import.meta.url).pathname;
 
 export interface TargetIdSite {
   file: string;
-  /** `UiElement` member name, e.g. `SEARCH_RESULT_OPEN`. */
+  /** `UiElement` member name, e.g. `LIKES_YOU_PROFILE_OPEN`. */
   element: string;
   /** Source text of the `targetId` value expression. */
   expr: string;
@@ -39,7 +39,6 @@ export interface TargetIdSite {
 type Kind = 'user' | 'match' | 'request' | 'app_key';
 
 const ALLOWED: ReadonlyArray<TargetIdSite & { kind: Kind }> = [
-  { file: 'app/SearchDrawer.tsx', element: 'SEARCH_RESULT_OPEN', expr: 'candidate.id', kind: 'user' },
   { file: 'features/discovery/LikesYouView.tsx', element: 'LIKES_YOU_PROFILE_OPEN', expr: 'like.fromUserId', kind: 'user' },
   { file: 'features/chat/ChatView.tsx', element: 'CHAT_CONVERSATION_SWITCH', expr: 'row.id', kind: 'match' },
   { file: 'features/chat/KeepHooksChooser.tsx', element: 'CHAT_KEEP_HOOK_TOGGLE', expr: 'matchId', kind: 'match' },
@@ -152,7 +151,7 @@ describe('ui_interaction.targetId carries only opaque ids', () => {
 
 describe('targetId scanner self-tests', () => {
   // Scanned as a reviewed file, so a failure here comes from the rule under test, not "unreviewed".
-  const scan = (code: string) => violations(scanTargetIds('app/SearchDrawer.tsx', `export const C = () => (${code});`));
+  const scan = (code: string) => violations(scanTargetIds('features/discovery/LikesYouView.tsx', `export const C = () => (${code});`));
   const NO_TARGET = 'this element must not set targetId';
   const NOT_ID = 'not an opaque entity id';
 
@@ -162,13 +161,13 @@ describe('targetId scanner self-tests', () => {
     ['device id', '<b {...trackProps(UiElement.SETTINGS_DEVICE_REVOKE, { targetId: device.deviceId })} />', NO_TARGET],
     ['recovery device id', "<b {...trackProps(UiElement.CHAT_HISTORY_RECOVER_METHOD, { value: 'device', targetId: d.id })} />", NO_TARGET],
     ['caption language', 'trackUi(UiElement.CALL_CAPTION_LANGUAGE_SELECT, { targetId: code })', NO_TARGET],
-    ['device id on another element', '<b {...trackProps(UiElement.SEARCH_RESULT_OPEN, { targetId: d.deviceId })} />', NOT_ID],
-    ['input value', 'trackUi(UiElement.SEARCH_RESULT_OPEN, { targetId: e.target.value })', NOT_ID],
-    ['language field', 'trackUi(UiElement.SEARCH_RESULT_OPEN, { targetId: lang.value })', NOT_ID],
-    ['free-text literal', "trackUi(UiElement.SEARCH_RESULT_OPEN, { targetId: 'hello there' })", NOT_ID],
-    ['profile field', 'trackUi(UiElement.SEARCH_RESULT_OPEN, { targetId: profile.bio })', NOT_ID],
-    ['an unreviewed expression in a spread', 'trackProps(UiElement.SEARCH_RESULT_OPEN, { ...(x ? { targetId } : {}) })', 'unreviewed'],
-    ['an unreviewed id', 'trackProps(UiElement.SEARCH_RESULT_OPEN, { targetId: other.id })', 'unreviewed'],
+    ['device id on another element', '<b {...trackProps(UiElement.LIKES_YOU_PROFILE_OPEN, { targetId: d.deviceId })} />', NOT_ID],
+    ['input value', 'trackUi(UiElement.LIKES_YOU_PROFILE_OPEN, { targetId: e.target.value })', NOT_ID],
+    ['language field', 'trackUi(UiElement.LIKES_YOU_PROFILE_OPEN, { targetId: lang.value })', NOT_ID],
+    ['free-text literal', "trackUi(UiElement.LIKES_YOU_PROFILE_OPEN, { targetId: 'hello there' })", NOT_ID],
+    ['profile field', 'trackUi(UiElement.LIKES_YOU_PROFILE_OPEN, { targetId: profile.bio })', NOT_ID],
+    ['an unreviewed expression in a spread', 'trackProps(UiElement.LIKES_YOU_PROFILE_OPEN, { ...(x ? { targetId } : {}) })', 'unreviewed'],
+    ['an unreviewed id', 'trackProps(UiElement.LIKES_YOU_PROFILE_OPEN, { targetId: other.id })', 'unreviewed'],
   ])('fails on %s', (_name, code, reason) => {
     const v = scan(code);
     expect(v).toHaveLength(1);
@@ -176,7 +175,7 @@ describe('targetId scanner self-tests', () => {
   });
 
   it('passes a reviewed entity id, the element id alone, and a catalog value without targetId', () => {
-    expect(scan('trackProps(UiElement.SEARCH_RESULT_OPEN, { index: i, targetId: candidate.id })')).toEqual([]);
+    expect(scan('trackProps(UiElement.LIKES_YOU_PROFILE_OPEN, { index: i, targetId: like.fromUserId })')).toEqual([]);
     expect(scan('trackProps(UiElement.PROFILE_EDIT_CHOICE_SELECT)')).toEqual([]);
     expect(scan("trackProps(UiElement.SETTINGS_DEVICE_REVOKE_CONFIRM, { value: 'remove' })")).toEqual([]);
   });

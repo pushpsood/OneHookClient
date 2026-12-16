@@ -65,7 +65,7 @@ describe('Matching tab (chat-only members)', () => {
       'profile.settings_open',
     ]);
     const desktop = tracked(
-      render(<DesktopSidebar activeTab="MATCHES" tabs={tabs} onTabChange={noop} currentUser={null} onLogout={noop} />)
+      render(<DesktopSidebar activeTab="MATCHES" tabs={tabs} onTabChange={noop} onLogout={noop} />)
     );
     expect(desktop.slice(0, 4)).toEqual([
       'nav.tab_select=MATCHING_INTRO',

@@ -1,0 +1,93 @@
+import { Compass, Heart, MessageCircle, Settings, User } from 'lucide-react';
+import { MediaImage } from '../components/common/MediaImage';
+import { APP_TAB_SCREEN, trackProps, UiElement } from '../lib/analytics/analytics';
+import type { AppTab } from '../lib/app-mode';
+import { ICON_SECTION } from '../lib/icon-tokens';
+
+export interface NavigationProps {
+  activeTab: AppTab;
+  tabs: readonly AppTab[];
+  onTabChange: (tab: AppTab) => void;
+  likesCount?: number;
+  unreadCount?: number;
+  userPhoto?: string;
+}
+
+const discover = { label: 'Discover', Icon: Compass };
+const destinations = {
+  DISCOVERY: discover,
+  MATCHING_INTRO: discover,
+  MATCHES: { label: 'Messages', Icon: MessageCircle },
+  LIKES: { label: 'Likes', Icon: Heart },
+  PROFILE: { label: 'Profile', Icon: User },
+  SETTINGS: { label: 'Settings', Icon: Settings },
+};
+
+export function NavigationItems({
+  activeTab,
+  tabs,
+  onTabChange,
+  userPhoto,
+  likesCount = 0,
+  unreadCount = 0,
+}: NavigationProps) {
+  return tabs.map((tab) => {
+    const { label, Icon } = destinations[tab];
+    const active = tab === activeTab;
+    const count = tab === 'MATCHES' ? unreadCount : tab === 'LIKES' ? likesCount : 0;
+    const description =
+      tab === 'MATCHES'
+        ? count === 1
+          ? 'unread conversation'
+          : 'unread conversations'
+        : count === 1
+          ? 'pending like'
+          : 'pending likes';
+    return (
+      <button
+        key={tab}
+        type="button"
+        onClick={() => onTabChange(tab)}
+        {...(tab === 'SETTINGS'
+          ? trackProps(UiElement.PROFILE_SETTINGS_OPEN)
+          : trackProps(UiElement.NAV_TAB_SELECT, { value: APP_TAB_SCREEN[tab] }))}
+        aria-label={label}
+        aria-description={count > 0 ? `${count} ${description}` : undefined}
+        aria-current={active ? 'page' : undefined}
+        title={label}
+        className={`group flex flex-1 md:flex-none flex-col items-center justify-center min-w-0 px-1 py-1.5 md:py-2.5 gap-0.5 md:gap-1 rounded-xl cursor-pointer transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
+          active
+            ? 'text-text font-semibold'
+            : 'text-neutral-600 dark:text-neutral-400 hover:text-text font-medium'
+        }`}
+      >
+        <span
+          className={`relative flex items-center justify-center h-8 w-12 rounded-full transition-colors ${active ? 'bg-accent text-bg' : 'group-hover:bg-surface-hover'}`}
+        >
+          {tab === 'PROFILE' && userPhoto ? (
+            <MediaImage src={userPhoto} alt="" className="size-6 rounded-full object-cover" />
+          ) : (
+            <Icon
+              aria-hidden="true"
+              className={ICON_SECTION.nav.icon}
+              strokeWidth={
+                active ? ICON_SECTION.nav.activeStrokeWidth : ICON_SECTION.nav.inactiveStrokeWidth
+              }
+            />
+          )}
+          {count > 0 && (
+            <span
+              aria-hidden="true"
+              className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full ring-2 ring-surface-card bg-rose-600 text-white text-[10px] font-bold leading-4 tabular-nums"
+            >
+              {count > 99 ? '99+' : count}
+            </span>
+          )}
+        </span>
+        <span className="text-[10px] min-[360px]:text-[11px] leading-3.5 tracking-tight">
+          {label}
+        </span>
+      </button>
+    );
+  });
+}

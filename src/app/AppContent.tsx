@@ -2,12 +2,18 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { Lock } from 'lucide-react';
-import { SubscriptionTier, UserState } from '../types';
+import { UserState } from '../types';
 import { isPaidSubscriptionTier, subscriptionTierDisplayName } from 'onehook-api-client/membership';
 import { isPaidTier, useAppStore } from '../store/app-store';
 import { clearChatActivity, useChatActivityStore } from '../store/archive-store';
 import { confirmIntroduction } from '../lib/confirm-introduction';
-import { setMatchingTabHiddenInStore, useCandidates, useProfile, useSwipe, useUserState } from '../hooks/use-api';
+import {
+  setMatchingTabHiddenInStore,
+  useCandidates,
+  useProfile,
+  useSwipe,
+  useUserState,
+} from '../hooks/use-api';
 import { useUserLocation } from '../hooks/use-user-location';
 import { useAppNotifications } from '../hooks/use-app-notifications';
 import { useSessionEnded } from '../hooks/use-session-ended';
@@ -23,7 +29,8 @@ import { getCognitoAuth } from '../lib/cognito-auth';
 import { LoadingSpinner } from '../components/common/LoadingSpinner';
 import { ACCOUNT_LOAD_ERROR_COPY, AccountLoadError } from '../components/common/AccountLoadError';
 import { Seo } from '../components/common/Seo';
-import { useToast } from '../../src/components/common/Toast';
+import { useToast } from '../components/common/Toast';
+import { useDiscoveryDeck } from '../features/discovery/use-discovery-deck';
 import { DiscoveryView } from '../features/discovery/DiscoveryView';
 import { DiscoverySneakPeek } from '../features/discovery/DiscoverySneakPeek';
 import { LikesYouView } from '../features/discovery/LikesYouView';
@@ -40,22 +47,45 @@ import { useHistoryUnlock } from '../hooks/use-history-unlock';
 import { DeviceRevokedError, onDeviceRevoked } from '../lib/chat-encryption';
 import { useChatRefusals } from '../hooks/use-chat-refusals';
 import { PasskeyUpdatePrompt } from '../components/chat/PasskeyUpdatePrompt';
-import { startAnalytics, stopAnalytics, trackScreenView, trackHookedStateView, APP_TAB_SCREEN, HookedStateAction, UiElement, trackProps } from '../lib/analytics/analytics';
-import { appTabsFor, canDiscover, defaultTabFor, hasDiscoveryAccess, isMatchingOn, resolveTab, type AppTab } from '../lib/app-mode';
+import {
+  startAnalytics,
+  stopAnalytics,
+  trackScreenView,
+  trackCardSwipe,
+  trackHookedStateView,
+  APP_TAB_SCREEN,
+  HookedStateAction,
+  UiElement,
+  trackProps,
+} from '../lib/analytics/analytics';
+import {
+  appTabsFor,
+  canDiscover,
+  defaultTabFor,
+  hasDiscoveryAccess,
+  isMatchingOn,
+  resolveTab,
+  type AppTab,
+} from '../lib/app-mode';
 import { ownAvatar } from '../lib/profile-model';
 import { BottomTabBar } from './BottomTabBar';
 import { SiteFooter } from '../components/common/SiteFooter';
 import { TopBar } from './TopBar';
 import { DesktopSidebar } from './DesktopSidebar';
-import { SearchDrawer } from './SearchDrawer';
-import { CreateModal } from './CreateModal';
 import { LogoutConfirmDialog } from './LogoutConfirmDialog';
 import { CallProvider } from './CallProvider';
 import { useTheme } from '../lib/theme';
 
+const tabAnimation = {
+  initial: { opacity: 0 },
+  animate: { opacity: 1 },
+  exit: { opacity: 0 },
+  transition: { duration: 0.15 },
+};
+
 export function AppContent() {
   const navigate = useNavigate();
-  const { currentUser, setCurrentUser, logout, userState } = useAppStore();
+  const { currentUser, logout, userState } = useAppStore();
   // The shell is computed from the matching mode: a chat-only member (OFF / ERASING) gets the
   // Matching intro, Chat, Profile and Settings, and nothing that calls /matching/* is mounted
   // (lib/app-mode.ts).
@@ -97,12 +127,7 @@ export function AppContent() {
   }, [userState?.matching.status, userState?.matchingTabHidden, userState?.subscriptionTier]);
 
   const { passkeyToUpdate } = useHistoryUnlock(currentUser?.id);
-  const {
-    profile,
-    loading: profileLoading,
-    error: profileError,
-    refetch: refetchProfile,
-  } = useProfile();
+  const { loading: profileLoading, error: profileError, refetch: refetchProfile } = useProfile();
 
   const { refetch: refetchUserState } = useUserState();
   useViewPassRefreshers(matchingOn);
@@ -161,6 +186,15 @@ export function AppContent() {
     return () => clearTimeout(t);
   }, [notifBanner]);
 
+  const openRequests = () => {
+    setAppState('MATCHES');
+    setOpenRequestsTrigger((n) => n + 1);
+  };
+  const openArchives = () => {
+    setAppState('MATCHES');
+    setOpenArchivesTrigger((n) => n + 1);
+  };
+
   const routeNotificationDestination = (dest: AppNotificationDestination) => {
     setNotifBanner(null);
     switch (dest.kind) {
@@ -169,12 +203,10 @@ export function AppContent() {
         setAppState('MATCHES');
         break;
       case 'hookRequests':
-        setAppState('MATCHES');
-        setOpenRequestsTrigger((n) => n + 1);
+        openRequests();
         break;
       case 'archivedChats':
-        setAppState('MATCHES');
-        setOpenArchivesTrigger((n) => n + 1);
+        openArchives();
         break;
       case 'likesYou':
         setAppState(resolveTab('LIKES', userState));
@@ -192,8 +224,6 @@ export function AppContent() {
     ? subscriptionTierDisplayName(userState.subscriptionTier)
     : undefined;
   const [upgrading, setUpgrading] = useState(false);
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
   // Location exists only for discovery: no prompt and no POST /matching/location while matching is off.
@@ -213,8 +243,10 @@ export function AppContent() {
       await Promise.all([refetchUserState(), refetchProfile()]);
       const tier = useAppStore.getState().userState?.subscriptionTier;
       showToast(
-        isPaidSubscriptionTier(tier) ? `Welcome to ${subscriptionTierDisplayName(tier!)}! 🎉` : 'Your membership is up to date.',
-        'success',
+        isPaidSubscriptionTier(tier)
+          ? `Welcome to ${subscriptionTierDisplayName(tier!)}! 🎉`
+          : 'Your membership is up to date.',
+        'success'
       );
     } catch (error) {
       console.error('Upgrade failed:', error);
@@ -238,7 +270,8 @@ export function AppContent() {
     // 403 MATCHING_OFF / DISCOVERY_PAUSED: the state changed under us; re-read it.
     onRefused: () => void refetchUserState(),
   });
-  const { pass, like } = useSwipe();
+  const { pass, like, loading: swipePending } = useSwipe();
+  const { candidate, recordDecision, undoPass } = useDiscoveryDeck(candidates);
   const { showToast } = useToast();
 
   // "Hide matching screen": the tab goes at once and the app shows Chat; a failure brings it back.
@@ -255,12 +288,6 @@ export function AppContent() {
   };
   const [activeMatchId, setActiveMatchId] = useState<string | null>(null);
   const autoSelectedHookRef = useRef(false);
-
-  useEffect(() => {
-    if (profile) {
-      setCurrentUser(profile);
-    }
-  }, [profile, setCurrentUser]);
 
   useEffect(() => {
     startAnalytics();
@@ -308,14 +335,14 @@ export function AppContent() {
   const handlePass = async (targetId: string) => {
     try {
       await pass(targetId);
-      return true;
+      trackCardSwipe('left', targetId);
+      recordDecision(targetId, 'pass');
     } catch (error) {
       if (error instanceof ApiError) {
         showToast(errorMessage(error, "We couldn't send that just now. Please try again."), 'error');
       } else {
         showToast("We couldn't send that just now. Please try again.", 'error');
       }
-      return false;
     }
   };
 
@@ -327,6 +354,7 @@ export function AppContent() {
     likeKind?: 'LIKE' | 'ROSE'
   ) => {
     const result = await like({ targetId, comment, likeTargetType, likeTargetRef, likeKind });
+    recordDecision(targetId, 'like');
     if (result.matched) {
       showToast('You both chose each other. Confirming your conversation…', 'info');
       const committed = await confirmIntroduction(targetId);
@@ -344,7 +372,6 @@ export function AppContent() {
         'info'
       );
     }
-    return true;
   };
 
   // This device was removed from the account (registration answered DEVICE_REVOKED): its keys for the
@@ -421,379 +448,272 @@ export function AppContent() {
     );
   }
 
-  const userPhoto = ownAvatar(currentUser);
+  const refreshAccount = async () => {
+    await Promise.all([refetchUserState(), refetchProfile()]);
+  };
+  const navigation = {
+    activeTab: appState,
+    tabs,
+    onTabChange: setAppState,
+    userPhoto: ownAvatar(currentUser),
+    likesCount: pendingLikesCount,
+    unreadCount: appState === 'MATCHES' ? 0 : unreadChatCount,
+  };
   const capacity = userState?.effectiveCapacity ?? 1;
+  const waitingToUnarchive = userState?.unarchiveReserved && !userState?.hooks?.length;
 
   return (
     <CallProvider currentUserId={currentUser.id}>
-    <div className={`app-container ${resolvedTheme === 'dark' ? 'app-theme-dark' : 'app-theme-light'} h-[100dvh] bg-bg text-text flex flex-col overflow-hidden`}>
-      {/* Signed-in tab title. The crawler-facing "/app" prerender says "Sign In Required" (see
+      <div
+        className={`app-container ${resolvedTheme === 'dark' ? 'app-theme-dark' : 'app-theme-light'} h-[100dvh] bg-bg text-text flex flex-col overflow-hidden`}
+      >
+        {/* Signed-in tab title. The crawler-facing "/app" prerender says "Sign In Required" (see
           seo-routes.ts); a logged-in member instead sees a clean title. Always noindex. */}
-      <Seo
-        title="OneHook"
-        description="Your private OneHook space — your match, end-to-end encrypted chats, calls and profile."
-        path="/app"
-        noindex
-      />
-      {/* Common Full-Width Header expanding from left to right with OneHook logo in the centre */}
-      <TopBar
-        activeTab={appState}
-        onNavigateToChat={() => setAppState('MATCHES')}
-        onNavigateToLikes={() => setAppState(resolveTab('LIKES', userState))}
-        onNavigateToDiscovery={() => setAppState(defaultTabFor(userState))}
-        onOpenSettings={() => setAppState('SETTINGS')}
-        paidTierName={paid ? paidTierName : undefined}
-        userPhoto={userPhoto}
-      />
-
-      {/* Main App Body Row: Left Navigation Rail + Content Area */}
-      <div className="flex-1 flex flex-row min-w-0 min-h-0 overflow-hidden relative">
-        {/* Desktop Left Navigation Rail (items vertically centered in left corner) */}
-        <DesktopSidebar
+        <Seo
+          title="OneHook"
+          description="Your private OneHook space — your match, end-to-end encrypted chats, calls and profile."
+          path="/app"
+          noindex
+        />
+        <TopBar
           activeTab={appState}
-          tabs={tabs}
-          onTabChange={setAppState}
-          currentUser={currentUser}
-          likesCount={pendingLikesCount}
-          unreadCount={appState === 'MATCHES' ? 0 : unreadChatCount}
-          onLogout={requestLogout}
-          onOpenSearch={canUseDiscovery ? () => setIsSearchOpen(true) : undefined}
-          onOpenCreate={() => setIsCreateOpen(true)}
+          onNavigateToDiscovery={() => setAppState(defaultTabFor(userState))}
+          paidTierName={paid ? paidTierName : undefined}
         />
 
-        {/* Main Content Column */}
-        <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden relative">
-          {notifBanner && (
-            <div
-              role="status"
-              className="mx-4 mt-2 px-3 py-2 bg-surface-card border border-accent/40 rounded-xl shadow-sm flex items-center justify-between gap-3 text-xs text-text"
-            >
-              <span className="truncate">{notifBanner.message}</span>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => routeNotificationDestination(notifBanner.destination)}
-                  data-track-exempt="disabled: notification banner quick route"
-                  className="px-2.5 py-1 rounded-lg bg-accent text-bg font-semibold text-[11px]"
-                >
-                  Open
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNotifBanner(null)}
-                  data-track-exempt="disabled: notification banner dismiss"
-                  className="px-1.5 py-1 text-text-secondary hover:text-text"
-                  aria-label="Dismiss notification"
-                >
-                  ×
-                </button>
-              </div>
-            </div>
-          )}
-          {/* Error banner */}
-          {(profileError || candidatesError) && (
-            <div className="px-4 py-2 bg-red-500/10 text-red-600 dark:text-red-400 text-xs font-medium border-b border-red-500/20 shrink-0">
-              {errorMessage(profileError ?? candidatesError, 'Something went wrong. Showing cached data.')}
-            </div>
-          )}
+        {/* Main App Body Row: Left Navigation Rail + Content Area */}
+        <div className="flex-1 flex flex-row min-w-0 min-h-0 overflow-hidden relative">
+          <DesktopSidebar {...navigation} onLogout={requestLogout} />
 
-          {/* Active Screen View */}
-          <main className="flex-1 overflow-hidden min-h-0 bg-bg">
-            <AnimatePresence mode="wait">
-              {appState === 'DISCOVERY' && matchingOn && hasDiscoveryAccess(userState) && (
-              <motion.div
-                key="discovery"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.15 }}
-                className="h-full"
+          {/* Main Content Column */}
+          <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden relative">
+            {notifBanner && (
+              <div
+                role="status"
+                className="mx-4 mt-2 px-3 py-2 bg-surface-card border border-accent/40 rounded-xl shadow-sm flex items-center justify-between gap-3 text-xs text-text"
               >
-                <DiscoveryView
-                  candidates={candidates}
-                  category={discoveryCategory}
-                  availableCategories={availableCategories}
-                  onCategoryChange={setDiscoveryCategory}
-                  loading={candidatesLoading}
-                  error={candidatesError}
-                  currentUser={currentUser}
-                  onPass={handlePass}
-                  onLike={handleLike}
-                  onRetry={refreshCandidates}
-                  onNavigateToProfile={() => setAppState('PROFILE')}
-                  onOpenRequests={() => {
-                    setAppState('MATCHES');
-                    setOpenRequestsTrigger((n) => n + 1);
-                  }}
-                  onOpenArchives={() => {
-                    setAppState('MATCHES');
-                    setOpenArchivesTrigger((n) => n + 1);
-                  }}
-                  onMatched={async (matchId) => {
-                    if (matchId) setActiveMatchId(matchId);
-                    await refetchUserState();
-                    setAppState('MATCHES');
-                  }}
-                />
-              </motion.div>
-            )}
-            {appState === 'DISCOVERY' && !hasDiscoveryAccess(userState) && (
-              <motion.div
-                key="discovery-sneak-peek"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.15 }}
-                className="h-full"
-              >
-                <DiscoverySneakPeek />
-              </motion.div>
-            )}
-            {appState === 'LIKES' && matchingOn && (
-              <motion.div
-                key="likes"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.15 }}
-                className="h-full"
-              >
-                <LikesYouView
-                  onOpenRequests={() => {
-                    setAppState('MATCHES');
-                    setOpenRequestsTrigger((n) => n + 1);
-                  }}
-                  onOpenArchives={() => {
-                    setAppState('MATCHES');
-                    setOpenArchivesTrigger((n) => n + 1);
-                  }}
-                  onMatched={async (matchId) => {
-                    if (matchId) setActiveMatchId(matchId);
-                    await refetchUserState();
-                    setAppState('MATCHES');
-                  }}
-                />
-              </motion.div>
-            )}
-            {appState === 'MATCHING_INTRO' && !matchingOn && hasDiscoveryAccess(userState) && (
-              <motion.div
-                key="matching-intro"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.15 }}
-                className="h-full"
-              >
-                {/* Mounted exactly like DiscoveryView above: it is a locked preview of that screen. */}
-                <MatchingIntroView
-                  erasing={userState?.matching.status === 'ERASING'}
-                  onTurnOn={showMatchingBuilder}
-                  onHide={hideMatchingTab}
-                />
-              </motion.div>
-            )}
-            {appState === 'MATCHES' && (
-              <motion.div
-                key="chat"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.15 }}
-                className="h-full"
-              >
-                <ChatView
-                  currentUser={currentUser}
-                  userState={userState}
-                  activeMatchId={activeMatchId}
-                  onSelectMatch={(matchId) => {
-                    autoSelectedHookRef.current = true;
-                    setActiveMatchId(matchId);
-                  }}
-                  onRefetchState={async () => {
-                    await refetchUserState();
-                  }}
-                  onNavigateToDiscovery={canUseDiscovery ? () => setAppState('DISCOVERY') : undefined}
-                  onOpenMatchingSettings={() => setAppState('SETTINGS')}
-                  openRequestsTrigger={openRequestsTrigger}
-                  openArchivesTrigger={openArchivesTrigger}
-                  openMrOneHookTrigger={openMrOneHookTrigger}
-                />
-              </motion.div>
-            )}
-            {appState === 'PROFILE' && (
-              <motion.div
-                key="profile"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.15 }}
-                className="h-full overflow-y-auto bg-bg text-text"
-              >
-                <div className="max-w-3xl mx-auto p-4 sm:p-8">
-                  <ProfileView
-                    user={currentUser}
-                    onSaved={refetchProfile}
-                    onOpenSettings={() => setAppState('SETTINGS')}
-                    openMatchingBuilder={openMatchingBuilder}
-                    onMatchingBuilderOpened={() => setOpenMatchingBuilder(false)}
-                    onMatchingChanged={async () => {
-                      await Promise.all([refetchUserState(), refetchProfile()]);
-                    }}
-                  />
-                </div>
-              </motion.div>
-            )}
-            {appState === 'SETTINGS' && (
-              <motion.div
-                key="settings"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.15 }}
-                className="h-full overflow-y-auto bg-bg text-text"
-              >
-                <div className="max-w-3xl mx-auto p-4 sm:p-8">
-                  <SettingsView
-                    user={currentUser}
-                    onUpgrade={handleUpgrade}
-                    upgrading={upgrading}
-                    onVerified={refetchProfile}
-                    onLogout={requestLogout}
-                    onMatchingChanged={async () => {
-                      await Promise.all([refetchUserState(), refetchProfile()]);
-                    }}
-                    onOpenMatchingProfile={showMatchingBuilder}
-                    onOpenMrOneHookChat={() => {
-                      autoSelectedHookRef.current = true;
-                      setActiveMatchId(null);
-                      setOpenMrOneHookTrigger((n) => n + 1);
-                      setAppState('MATCHES');
-                    }}
-                    onNavigateToDiscovery={() => setAppState(defaultTabFor(userState))}
-                  />
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-        </main>
-
-        {/* Instagram Mobile Bottom Tab Bar */}
-        <BottomTabBar
-          activeTab={appState}
-          tabs={tabs}
-          onTabChange={setAppState}
-          likesCount={pendingLikesCount}
-          unreadCount={appState === 'MATCHES' ? 0 : unreadChatCount}
-          userPhoto={userPhoto}
-          onOpenSearch={canUseDiscovery ? () => setIsSearchOpen(true) : undefined}
-          onOpenCreate={() => setIsCreateOpen(true)}
-        />
-      </div>
-    </div>
-
-      {/* The sign-in page's footer (legal links), across the whole width under the sidebar and the
-          content. Desktop only: on a phone the bottom tab bar is there. The main body row closes on
-          the line above (the indentation inside it is off by one level); this sits in the app column.
-          data-call-widget-floor: a minimized call widget stays above the footer. */}
-      <div className="hidden md:block shrink-0 relative z-40" data-call-widget-floor="">
-        <SiteFooter compact inApp />
-      </div>
-
-      <PasskeyUpdatePrompt userId={currentUser?.id} passkey={passkeyToUpdate} />
-
-      {/* Modern Instagram Sliding Search Drawer (searches the discovery deck, so matching + Discovery tier only) */}
-      {canUseDiscovery && (
-        <SearchDrawer
-          isOpen={isSearchOpen}
-          onClose={() => setIsSearchOpen(false)}
-          candidates={candidates}
-          onSelectCandidate={() => {
-            setAppState('DISCOVERY');
-          }}
-        />
-      )}
-
-      {/* Modern Instagram Create Post / Profile Modal */}
-      <CreateModal
-        isOpen={isCreateOpen}
-        onClose={() => setIsCreateOpen(false)}
-        onNavigateToProfile={() => setAppState('PROFILE')}
-      />
-
-      {/* Discovery paused: the member holds as many hooks as their plan allows (R6). */}
-      <AnimatePresence>
-        {discoveryPaused && appState === 'DISCOVERY' && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="discovery-paused-title"
-            className="fixed inset-0 z-[60] bg-surface-card/95 backdrop-blur-sm flex items-center justify-center p-6 text-text"
-          >
-            <div className="max-w-sm w-full text-center space-y-6">
-              <div className="w-16 h-16 border-2 border-accent rounded-full flex items-center justify-center mx-auto">
-                <Lock className="w-6 h-6 text-text" aria-hidden="true" />
-              </div>
-              <div className="space-y-3">
-                <h2 id="discovery-paused-title" className="text-xl font-semibold text-text">
-                  {userState?.unarchiveReserved && (userState?.hooks?.length ?? 0) === 0
-                    ? 'Waiting to Unarchive'
-                    : 'You\u2019re Hooked'}
-                </h2>
-                <p className="text-sm text-text-secondary leading-relaxed">
-                  {userState?.unarchiveReserved && (userState?.hooks?.length ?? 0) === 0
-                    ? 'Your unarchive request reserves your connection slot while we wait for their answer. Discovery is paused so your focus stays clear.'
-                    : capacity > 1
-                      ? `You have ${capacity} hooks, the most your plan allows. Discovery is paused until one of them ends, and nobody sees you in theirs.`
-                      : 'OneHook is about one connection at a time. Discovery is paused so you can focus on the person you’re already getting to know.'}
-                </p>
-              </div>
-              <div className="space-y-2.5">
-                <button
-                  onClick={() => {
-                    trackHookedStateView(HookedStateAction.GO_TO_CHAT);
-                    setAppState('MATCHES');
-                  }}
-                  {...trackProps(UiElement.NAV_HOOKED_GO_TO_CHAT)}
-                  className="w-full py-3 bg-accent text-bg text-sm font-semibold rounded-lg hover:opacity-90 transition-opacity cursor-pointer"
-                >
-                  Go to Messages
-                </button>
-                {userState?.subscriptionTier !== SubscriptionTier.INFINITY && (
+                <span className="min-w-0 break-words">{notifBanner.message}</span>
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    disabled={upgrading}
-                    onClick={handleUpgrade}
-                    data-track-exempt="disabled: pending telemetry web parity for discovery hooked upgrade"
-                    className="w-full py-2.5 border border-border text-xs font-semibold rounded-lg text-text hover:bg-surface-hover transition-colors disabled:opacity-50"
+                    onClick={() => routeNotificationDestination(notifBanner.destination)}
+                    data-track-exempt="disabled: notification banner quick route"
+                    className="px-3 min-h-10 rounded-lg bg-accent text-bg font-semibold text-xs"
                   >
-                    {upgrading ? 'Upgrading…' : 'Get Infinity for more hooks'}
+                    Open
                   </button>
-                )}
+                  <button
+                    type="button"
+                    onClick={() => setNotifBanner(null)}
+                    data-track-exempt="disabled: notification banner dismiss"
+                    className="size-10 text-lg text-text-secondary hover:text-text"
+                    aria-label="Dismiss notification"
+                  >
+                    ×
+                  </button>
+                </div>
               </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+            )}
+            {profileError && (
+              <div
+                role="alert"
+                className="px-4 py-2 bg-red-500/10 text-red-600 dark:text-red-400 text-xs font-medium border-b border-red-500/20 shrink-0"
+              >
+                {errorMessage(profileError, 'Couldn’t refresh your profile. Showing saved details.')}
+              </div>
+            )}
 
-      {/* Background key recovery responder */}
-      <KeyRecoveryResponder />
+            {/* Active Screen View */}
+            <main className="flex-1 overflow-hidden min-h-0 bg-bg">
+              <AnimatePresence mode="wait">
+                {appState === 'DISCOVERY' && matchingOn && hasDiscoveryAccess(userState) && (
+                  <motion.div key="discovery" {...tabAnimation} className="h-full">
+                    <DiscoveryView
+                      candidate={candidate}
+                      onUndo={undoPass}
+                      swipePending={swipePending}
+                      category={discoveryCategory}
+                      availableCategories={availableCategories}
+                      onCategoryChange={setDiscoveryCategory}
+                      loading={candidatesLoading}
+                      error={candidatesError}
+                      currentUser={currentUser}
+                      onPass={handlePass}
+                      onLike={handleLike}
+                      onRetry={refreshCandidates}
+                      onOpenRequests={openRequests}
+                      onOpenArchives={openArchives}
+                    />
+                  </motion.div>
+                )}
+                {appState === 'DISCOVERY' && !hasDiscoveryAccess(userState) && (
+                  <motion.div key="discovery-sneak-peek" {...tabAnimation} className="h-full">
+                    <DiscoverySneakPeek />
+                  </motion.div>
+                )}
+                {appState === 'LIKES' && matchingOn && (
+                  <motion.div key="likes" {...tabAnimation} className="h-full">
+                    <LikesYouView
+                      onOpenRequests={openRequests}
+                      onOpenArchives={openArchives}
+                      onMatched={async (matchId) => {
+                        if (matchId) setActiveMatchId(matchId);
+                        await refetchUserState();
+                        setAppState('MATCHES');
+                      }}
+                    />
+                  </motion.div>
+                )}
+                {appState === 'MATCHING_INTRO' && !matchingOn && hasDiscoveryAccess(userState) && (
+                  <motion.div key="matching-intro" {...tabAnimation} className="h-full">
+                    {/* Mounted exactly like DiscoveryView above: it is a locked preview of that screen. */}
+                    <MatchingIntroView
+                      erasing={userState?.matching.status === 'ERASING'}
+                      onTurnOn={showMatchingBuilder}
+                      onHide={hideMatchingTab}
+                    />
+                  </motion.div>
+                )}
+                {appState === 'MATCHES' && (
+                  <motion.div key="chat" {...tabAnimation} className="h-full">
+                    <ChatView
+                      currentUser={currentUser}
+                      userState={userState}
+                      activeMatchId={activeMatchId}
+                      onSelectMatch={(matchId) => {
+                        autoSelectedHookRef.current = true;
+                        setActiveMatchId(matchId);
+                      }}
+                      onRefetchState={async () => {
+                        await refetchUserState();
+                      }}
+                      onNavigateToDiscovery={
+                        canUseDiscovery ? () => setAppState('DISCOVERY') : undefined
+                      }
+                      openRequestsTrigger={openRequestsTrigger}
+                      openArchivesTrigger={openArchivesTrigger}
+                      openMrOneHookTrigger={openMrOneHookTrigger}
+                    />
+                  </motion.div>
+                )}
+                {appState === 'PROFILE' && (
+                  <motion.div
+                    key="profile"
+                    {...tabAnimation}
+                    className="h-full overflow-y-auto bg-bg text-text"
+                  >
+                    <div className="max-w-3xl mx-auto p-4 sm:p-8">
+                      <ProfileView
+                        user={currentUser}
+                        onSaved={refetchProfile}
+                        onOpenSettings={() => setAppState('SETTINGS')}
+                        openMatchingBuilder={openMatchingBuilder}
+                        onMatchingBuilderOpened={() => setOpenMatchingBuilder(false)}
+                        onMatchingChanged={refreshAccount}
+                      />
+                    </div>
+                  </motion.div>
+                )}
+                {appState === 'SETTINGS' && (
+                  <motion.div
+                    key="settings"
+                    {...tabAnimation}
+                    className="h-full overflow-y-auto bg-bg text-text"
+                  >
+                    <div className="max-w-3xl mx-auto p-4 sm:p-8">
+                      <SettingsView
+                        user={currentUser}
+                        onUpgrade={handleUpgrade}
+                        upgrading={upgrading}
+                        onVerified={refetchProfile}
+                        onLogout={requestLogout}
+                        onMatchingChanged={refreshAccount}
+                        onOpenMatchingProfile={showMatchingBuilder}
+                        onOpenMrOneHookChat={() => {
+                          autoSelectedHookRef.current = true;
+                          setActiveMatchId(null);
+                          setOpenMrOneHookTrigger((n) => n + 1);
+                          setAppState('MATCHES');
+                        }}
+                        onNavigateToDiscovery={() => setAppState(defaultTabFor(userState))}
+                      />
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </main>
 
-      {/* The Mr OneHook Pro screen, opened from the Mr OneHook chat and Settings */}
-      <MrOneHookProSheet />
+            <BottomTabBar {...navigation} />
+          </div>
+        </div>
 
-      {/* One-time, non-blocking research ask once onboarding is done (once per account per consent version) */}
-      <ResearchConsentAsk userId={currentUser.id} />
+        <div className="hidden md:block shrink-0 relative z-40" data-call-widget-floor="">
+          <SiteFooter compact inApp />
+        </div>
 
-      {/* Logout confirmation — dims the app and encourages staying signed in on a personal device */}
-      <LogoutConfirmDialog
-        open={showLogoutConfirm}
-        onStay={() => setShowLogoutConfirm(false)}
-        onConfirm={performLogout}
-      />
-    </div>
+        <PasskeyUpdatePrompt userId={currentUser?.id} passkey={passkeyToUpdate} />
+
+        {/* Discovery paused: the member holds as many hooks as their plan allows (R6). */}
+        <AnimatePresence>
+          {discoveryPaused && appState === 'DISCOVERY' && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="discovery-paused-title"
+              className="fixed inset-0 z-[60] bg-surface-card/95 backdrop-blur-sm flex items-center justify-center p-6 text-text"
+            >
+              <div className="max-w-sm w-full text-center space-y-6">
+                <div className="w-16 h-16 border-2 border-accent rounded-full flex items-center justify-center mx-auto">
+                  <Lock className="w-6 h-6 text-text" aria-hidden="true" />
+                </div>
+                <div className="space-y-3">
+                  <h2 id="discovery-paused-title" className="text-xl font-semibold text-text">
+                    {waitingToUnarchive ? 'Waiting to Unarchive' : 'You\u2019re Hooked'}
+                  </h2>
+                  <p className="text-sm text-text-secondary leading-relaxed">
+                    {waitingToUnarchive
+                      ? 'Your unarchive request reserves your connection slot while we wait for their answer. Discovery is paused so your focus stays clear.'
+                      : capacity > 1
+                        ? `You have ${capacity} hooks, the most your plan allows. Discovery is paused until one of them ends, and nobody sees you in theirs.`
+                        : 'OneHook is about one connection at a time. Discovery is paused so you can focus on the person you’re already getting to know.'}
+                  </p>
+                </div>
+                <div className="space-y-2.5">
+                  <button
+                    onClick={() => {
+                      trackHookedStateView(HookedStateAction.GO_TO_CHAT);
+                      setAppState('MATCHES');
+                    }}
+                    {...trackProps(UiElement.NAV_HOOKED_GO_TO_CHAT)}
+                    className="w-full py-3 bg-accent text-bg text-sm font-semibold rounded-lg hover:opacity-90 transition-opacity cursor-pointer"
+                  >
+                    Go to Messages
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Background key recovery responder */}
+        <KeyRecoveryResponder />
+
+        {/* The Mr OneHook Pro screen, opened from the Mr OneHook chat and Settings */}
+        <MrOneHookProSheet />
+
+        {/* One-time, non-blocking research ask once onboarding is done (once per account per consent version) */}
+        <ResearchConsentAsk userId={currentUser.id} />
+
+        {/* Logout confirmation — dims the app and encourages staying signed in on a personal device */}
+        <LogoutConfirmDialog
+          open={showLogoutConfirm}
+          onStay={() => setShowLogoutConfirm(false)}
+          onConfirm={performLogout}
+        />
+      </div>
     </CallProvider>
   );
 }

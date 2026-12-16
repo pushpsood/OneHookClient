@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { isPaidSubscriptionTier } from 'onehook-api-client/membership';
-import { DiscoveryCandidate, UserProfile, UserStateSnapshot } from '../types';
+import { UserProfile, UserStateSnapshot } from '../types';
 import { viewPasses } from '../lib/view-pass';
 
 interface AppState {
@@ -13,12 +13,6 @@ interface AppState {
    */
   userState: UserStateSnapshot | null;
   isAuthenticated: boolean;
-  isLoading: boolean;
-
-  // Discovery
-  candidates: DiscoveryCandidate[];
-  currentCandidate: DiscoveryCandidate | null;
-
   /**
    * Bumped whenever hook requests may have changed (a HOOK_REQUESTED notification, an accept or a
    * decline elsewhere), so every requests view refetches.
@@ -34,22 +28,14 @@ interface AppState {
   erasedMatchIds: ReadonlySet<string>;
   endedMatchIds: ReadonlySet<string>;
 
-  // UI state
-  error: string | null;
-
   // Actions
   setCurrentUser: (user: UserProfile | null) => void;
   setUserState: (state: UserStateSnapshot | null) => void;
   setAuthenticated: (isAuth: boolean) => void;
-  setLoading: (loading: boolean) => void;
-  setCandidates: (candidates: DiscoveryCandidate[]) => void;
-  setCurrentCandidate: (candidate: DiscoveryCandidate | null) => void;
   bumpRequests: () => void;
   /** Records an erased conversation and drops it from the hooks. False when it was already recorded. */
   markConversationErased: (matchId: string) => boolean;
   markConversationEnded: (matchId: string) => void;
-  setError: (error: string | null) => void;
-  clearError: () => void;
   logout: () => void;
 }
 
@@ -65,13 +51,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   currentUser: null,
   userState: null,
   isAuthenticated: false,
-  isLoading: false,
-  candidates: [],
-  currentCandidate: null,
   requestsVersion: 0,
   erasedMatchIds: new Set<string>(),
   endedMatchIds: new Set<string>(),
-  error: null,
 
   // Actions
   setCurrentUser: (user) => set({ currentUser: user }),
@@ -79,12 +61,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   setUserState: (userState) => set((s) => ({ userState: withoutErased(userState, s.erasedMatchIds) })),
 
   setAuthenticated: (isAuth) => set({ isAuthenticated: isAuth }),
-
-  setLoading: (loading) => set({ isLoading: loading }),
-
-  setCandidates: (candidates) => set({ candidates }),
-
-  setCurrentCandidate: (candidate) => set({ currentCandidate: candidate }),
 
   bumpRequests: () => set((s) => ({ requestsVersion: s.requestsVersion + 1 })),
 
@@ -102,10 +78,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((s) => ({ endedMatchIds: new Set(s.endedMatchIds).add(matchId) }));
   },
 
-  setError: (error) => set({ error }),
-
-  clearError: () => set({ error: null }),
-
   logout: () => {
     localStorage.removeItem('id_token');
     localStorage.removeItem('refresh_token');
@@ -115,11 +87,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       currentUser: null,
       userState: null,
       isAuthenticated: false,
-      candidates: [],
-      currentCandidate: null,
       erasedMatchIds: new Set<string>(),
       endedMatchIds: new Set<string>(),
-      error: null,
     });
   },
 }));

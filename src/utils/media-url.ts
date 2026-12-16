@@ -72,35 +72,26 @@ export async function resolveMediaUrl(key: string): Promise<string> {
  *   request is in flight and re-renders once resolved.
  */
 export function useMediaSrc(src?: string | null): string {
-  const [resolved, setResolved] = useState<string>(() =>
-    isMediaKey(src) ? getCachedMediaPreview(src) ?? FALLBACK_PROFILE_IMAGE : getOptimizedProfileImageSrc(src)
-  );
-
+  const [resolved, setResolved] = useState<{ key: string; viewer: string; url: string }>();
+  const viewer = mediaScope();
+  const key = isMediaKey(src) ? src : undefined;
   useEffect(() => {
+    if (!key) return;
     let active = true;
-
-    if (isMediaKey(src)) {
-      const cached = getCachedMediaPreview(src);
-      if (cached) {
-        setResolved(cached);
-        return;
-      }
-      setResolved(FALLBACK_PROFILE_IMAGE);
-      resolveMediaUrl(src)
-        .then((url) => {
-          if (active) setResolved(url);
-        })
-        .catch(() => {
-          if (active) setResolved(FALLBACK_PROFILE_IMAGE);
-        });
-    } else {
-      setResolved(getOptimizedProfileImageSrc(src));
-    }
-
+    resolveMediaUrl(key)
+      .then((url) => {
+        if (active) setResolved({ key, viewer, url });
+      })
+      .catch(() => {
+        if (active) setResolved(undefined);
+      });
     return () => {
       active = false;
     };
-  }, [src]);
+  }, [key, viewer]);
 
-  return resolved;
+  if (!key) return getOptimizedProfileImageSrc(src);
+  // Effects run after paint. A changed key must never render the previous member’s photo.
+  if (resolved?.key === key && resolved.viewer === viewer) return resolved.url;
+  return getCachedMediaPreview(key) ?? FALLBACK_PROFILE_IMAGE;
 }

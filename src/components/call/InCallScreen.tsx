@@ -82,7 +82,6 @@ import {
   type PipPlacement,
   type Point,
   type Rect,
-  type ResizedWindow,
   type ScreenSide,
   type SelfViewPrefs,
   type Size,

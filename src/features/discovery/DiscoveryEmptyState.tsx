@@ -16,8 +16,20 @@ export const CATEGORY_LABELS: Record<DiscoveryCategory, string> = {
   SIMILAR: 'Similar to your likes',
 };
 
+const SHORT_LABELS: Record<DiscoveryCategory, string> = {
+  ALL: 'For you',
+  PROFILE_MATCH: 'Preferences',
+  ONEHOOK_SUGGESTED: 'Mr.OneHook',
+  SIMILAR: 'Similar',
+};
+
 /** Every discovery category, in display order. */
-export const ALL_CATEGORIES: DiscoveryCategory[] = ['ALL', 'PROFILE_MATCH', 'ONEHOOK_SUGGESTED', 'SIMILAR'];
+export const ALL_CATEGORIES: DiscoveryCategory[] = [
+  'ALL',
+  'PROFILE_MATCH',
+  'ONEHOOK_SUGGESTED',
+  'SIMILAR',
+];
 
 /**
  * The discovery category chips. Categories outside `available` (from the backend, by tier) stay
@@ -38,41 +50,30 @@ export function CategoryChips({
   const open = new Set<DiscoveryCategory>(available.length ? available : ['ALL']);
   const options = [...ALL_CATEGORIES, ...available.filter((c) => !ALL_CATEGORIES.includes(c))];
   return (
-    <div role="tablist" aria-label="Discovery category" className="flex gap-2 overflow-x-auto no-scrollbar max-w-full">
+    <div
+      role="tablist"
+      aria-label="Discovery category"
+      className="flex w-full max-w-[468px] justify-between border-b border-border gap-1"
+    >
       {options.map((option) => {
         const isOpen = open.has(option);
         const trackAttrs = trackAttrsFor(option, isOpen);
         const label = CATEGORY_LABELS[option] ?? option;
-        return isOpen ? (
+        return (
           <button
             key={option}
             type="button"
             role="tab"
-            aria-selected={option === value}
-            onClick={() => onPick(option, true)}
+            aria-selected={isOpen && option === value}
+            aria-label={isOpen ? label : `${label}, locked`}
+            title={label}
+            data-locked={!isOpen || undefined}
+            onClick={() => onPick(option, isOpen)}
             {...trackAttrs}
-            className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
-              option === value
-                ? 'bg-ig-blue text-white border-ig-blue'
-                : 'bg-surface border-border text-text-secondary hover:text-text'
-            }`}
+            className="inline-flex justify-center items-center gap-0.5 min-[400px]:gap-1 min-h-11 min-w-11 -mb-px border-b-2 border-transparent text-[10px] min-[360px]:text-[11px] min-[410px]:text-xs sm:text-[13px] font-medium text-neutral-600 dark:text-neutral-400 aria-selected:border-accent aria-selected:text-text aria-selected:font-semibold hover:text-text cursor-pointer transition-colors"
           >
-            {label}
-          </button>
-        ) : (
-          <button
-            key={option}
-            type="button"
-            role="tab"
-            aria-selected={false}
-            aria-label={`${label}, locked`}
-            data-locked="true"
-            onClick={() => onPick(option, false)}
-            {...trackAttrs}
-            className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold border border-dashed border-border text-text-muted bg-surface cursor-pointer"
-          >
-            <LockIcon />
-            {label}
+            {!isOpen && <LockIcon className="size-2.5 min-[400px]:size-3 shrink-0" />}
+            {SHORT_LABELS[option] ?? label}
           </button>
         );
       })}
@@ -98,7 +99,7 @@ export function DiscoveryEmptyState({
   children?: ReactNode;
 }) {
   return (
-    <div className="h-full flex flex-col items-center justify-center bg-bg text-text p-6 gap-6">
+    <div className="min-h-full flex flex-col items-center justify-center bg-bg text-text p-4 sm:p-6 gap-6">
       {chips}
       <div className="max-w-sm w-full text-center space-y-3">
         <h2 id={titleId} className="text-lg font-semibold text-text">
