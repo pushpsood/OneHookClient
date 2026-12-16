@@ -186,7 +186,7 @@ export function DiscoveryView({
 
   // Every member sees every category. The ones their tier does not include carry a lock and open the
   // upgrade prompt; the backend's availableCategories decides which are open.
-  const selector = onCategoryChange ? (
+  const selector = !topics?.length && onCategoryChange ? (
     <CategorySelector
       value={category}
       available={availableCategories}
@@ -267,10 +267,17 @@ export function DiscoveryView({
     return <DiscoverySneakPeek />;
   }
 
+  const search = topics?.length ? <div className="mx-auto flex max-w-lg items-center justify-between gap-2 px-4 text-sm">
+    <span className="truncate">{topics.join(' · ')}</span>
+    <button type="button" {...trackProps(UiElement.DISCOVER_CATEGORY_SELECT)} onClick={onClearTopics}
+      className="min-h-11 shrink-0 text-accent font-medium cursor-pointer">Show all profiles</button>
+  </div> : null;
+
   if (loading) {
     return (
       <div className="h-full flex flex-col bg-bg text-text">
         {headerBar}
+        {search}
         {sharedDialogs}
         <div className="flex-1 flex items-center justify-center">
           <LoadingSpinner size="lg" />
@@ -283,6 +290,7 @@ export function DiscoveryView({
     return (
       <div className="h-full flex flex-col bg-bg text-text">
         {headerBar}
+        {search}
         {sharedDialogs}
         <div role="alert" className="flex-1 flex items-center justify-center p-6">
           <div className="max-w-sm w-full text-center space-y-4">
@@ -303,12 +311,6 @@ export function DiscoveryView({
     );
   }
 
-  const search = topics?.length ? <div className="mx-auto flex max-w-lg items-center justify-between gap-2 px-4 text-sm">
-    <span className="truncate">{topics.join(' · ')}</span>
-    <button type="button" {...trackProps(UiElement.DISCOVER_CATEGORY_SELECT)} onClick={onClearTopics}
-      className="min-h-11 shrink-0 text-accent font-medium cursor-pointer">Show all profiles</button>
-  </div> : null;
-
   if (!currentCandidate) {
     return (
       <div className="h-full flex flex-col bg-bg text-text overflow-y-auto">
@@ -317,8 +319,8 @@ export function DiscoveryView({
           {search}
           <DiscoveryEmptyState
             chips={selector}
-            title={search ? 'No more profiles with these interests' : DISCOVER_EMPTY_COPY.title}
-            message={search ? 'No other visible profiles in this batch list ' + topics?.join(' or ') + '. Try another interest or clear this search.' : DISCOVER_EMPTY_COPY.message}
+            title={search ? 'No more profiles for this search' : DISCOVER_EMPTY_COPY.title}
+            message={search ? 'Try another interest or return to Discover. Your preferences are unchanged.' : DISCOVER_EMPTY_COPY.message}
           />
         </div>
         {sharedDialogs}

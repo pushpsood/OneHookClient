@@ -5,22 +5,7 @@ import type { DiscoveryCandidate } from '../../types';
  * Keep decisions above the tab views so returning from Messages or Likes cannot resurrect a card.
  * The server still owns ranking. Undo only restores a pass still present in this deck.
  */
-// Search only visible cards. Never send another member's text to Mr OneHook.
-export function sharesInterest(interests: string[] | undefined, topics: string[], bio?: string) {
-  const words = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()
-    .replace(/\bice ?creams?\b/g, 'ice cream');
-  const aliases: Record<string, string> = { movies: 'cinema', theater: 'theatre', soccer: 'football' };
-  const label = (s: string) => aliases[words(s)] ?? words(s);
-  const wanted = topics.map(label).filter(Boolean);
-  if (!wanted.length || interests?.some(item => wanted.includes(label(item)))) return true;
-  const text = ' ' + words(bio ?? '') + ' ';
-  return wanted.some(term => ['love', 'like', 'enjoy', 'fan of', 'passionate about'].some(verb =>
-    text.includes(' i ' + verb + ' ' + term + ' ') || text.startsWith(' ' + verb + ' ' + term + ' ')));
-}
-
-export function useDiscoveryDeck(allCandidates: DiscoveryCandidate[], topics?: string[]) {
-  const candidates = useMemo(() => topics?.length
-    ? allCandidates.filter(c => sharesInterest(c.interests, topics, c.bio)) : allCandidates, [allCandidates, topics]);
+export function useDiscoveryDeck(candidates: DiscoveryCandidate[]) {
   const [decisions, setDecisions] = useState(() => new Map<string, 'pass' | 'like'>());
   const candidate = candidates.find(({ id }) => !decisions.has(id));
   const lastPass = useMemo(() => {

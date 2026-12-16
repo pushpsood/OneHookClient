@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { MatchingApi } from '../api/matching';
+import { ProfileApi } from '../api/profile';
 import { ApiError } from '../lib/api-client';
 import { useCandidates } from '../hooks/use-api';
 import { canDiscover, hasDiscoveryAccess } from '../lib/app-mode';
@@ -38,6 +39,34 @@ describe('Discover on the web: Infinity only', () => {
     const { result } = renderHook(() => useCandidates({ lat: 19.07, lon: 72.87 }, { enabled: true, onRefused }));
     await waitFor(() => expect(onRefused).toHaveBeenCalledTimes(1));
     expect(result.current.error).toBeNull();
+  });
+
+  it('shows the ranked first card promptly and discards late profiles after clearing search', async () => {
+    const page = (...ids: string[]) => ({
+      candidates: ids.map(userId => ({ userId, distanceKm: 1, score: 0.8,
+        matchFinder: 'MR_ONEHOOK' as const, matchFinderLabel: 'Mr OneHook', reasoning: 'Related to your search' })),
+      count: ids.length, algorithm: 'SemanticSearch-v1',
+    });
+    const discover = vi.spyOn(MatchingApi, 'discover')
+      .mockResolvedValueOnce(page('first', 'late'))
+      .mockResolvedValueOnce(page('ordinary'));
+    let finish!: () => void;
+    const delayed = new Promise<void>(resolve => { finish = resolve; });
+    vi.spyOn(ProfileApi, 'getMatching').mockImplementation(async userId => {
+      if (userId === 'late') await delayed;
+      return { userId, displayName: userId, bio: 'Mountain trails', interests: [] };
+    });
+    const { result, rerender } = renderHook((topics: string[]) =>
+      useCandidates({ lat: 20, lon: 70 }, { enabled: true, topics }), { initialProps: ['hiking'] });
+    await waitFor(() => expect(result.current.candidates.map(c => c.id)).toEqual(['first']));
+    expect(result.current.loading).toBe(false);
+    expect(discover).toHaveBeenCalledWith(20, 70, 'ALL', ['hiking']);
+    rerender([]);
+    expect(result.current.candidates).toHaveLength(0);
+    await waitFor(() => expect(result.current.candidates.map(c => c.id)).toEqual(['ordinary']));
+    await act(async () => { finish(); await delayed; });
+    expect(result.current.candidates.map(c => c.id)).toEqual(['ordinary']);
+    expect(discover).toHaveBeenCalledTimes(2);
   });
 
   it('any other failure is still shown', async () => {

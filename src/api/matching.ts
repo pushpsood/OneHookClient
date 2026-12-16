@@ -1,5 +1,6 @@
 import { sdkClient } from './sdk-client';
-import type { ReceivedLikesSort } from 'onehook-api-client';
+import { DiscoverCommand, type ReceivedLikesSort } from 'onehook-api-client';
+import { API_OPERATIONS } from '../lib/analytics/generated/apiManifest';
 import { RankedCandidate } from '../types';
 import {
   SwipeApi,
@@ -38,6 +39,26 @@ export interface DiscoverFeed {
   availableCategories?: DiscoveryCategory[];
 }
 
+// The pinned SDK (2.35) predates SearchDiscover. Reuse its generated Discover
+// decoder, auth, retries and error handling. Adapt only this command's wire request
+// until the new generated method is published. Never change the shared client.
+class SearchDiscoverCommand extends DiscoverCommand {
+  constructor(input: { lat: number; lon: number; topics: string[] }) {
+    super({ lat: input.lat, lon: input.lon });
+    const route = API_OPERATIONS.find(op => op.operationId === 'SearchDiscover');
+    if (!route || route.method !== 'POST') throw new Error('Search is unavailable');
+    this.middlewareStack.add(next => async args => {
+      const request = args.request as { path: string; method: string; query: object; headers: Record<string, string>; body?: string };
+      request.path = route.path;
+      request.method = route.method;
+      request.query = {};
+      request.headers['content-type'] = 'application/json';
+      request.body = JSON.stringify(input);
+      return next(args);
+    }, { step: 'build', name: 'searchDiscover', priority: 'high' });
+  }
+}
+
 export type ProfileSection =
   | 'PHOTOS'
   | 'BIO'
@@ -59,20 +80,22 @@ export const MatchingApi = {
    * Mr. OneHook). Super+ may pass a category; the backend answers 403 PREMIUM_REQUIRED otherwise.
    * The page's view pass is remembered so its cards (and their media) can be opened.
    */
-  discover: async (lat: number, lon: number, category?: DiscoveryCategory) => {
-    const timeoutPromise = new Promise<DiscoverFeed>((_, reject) =>
-      setTimeout(() => reject(new Error('Discover request timed out. Please check your connection and try again.')), 10000)
-    );
+  discover: async (lat: number, lon: number, category?: DiscoveryCategory, topics?: string[]) => {
+    let timeout: ReturnType<typeof setTimeout>;
+    const timeoutPromise = new Promise<DiscoverFeed>((_, reject) => {
+      timeout = setTimeout(() => reject(new Error('Discover request timed out. Please check your connection and try again.')), 10000);
+    });
     const discoverPromise = (async () => {
-      const feed = (await sdkClient.discover({
-        lat,
-        lon,
-        ...(category && category !== 'ALL' ? { category } : {}),
-      })) as unknown as DiscoverFeed;
+      const feed = topics?.length
+        ? (await sdkClient.send(new SearchDiscoverCommand({ lat, lon, topics }))) as unknown as DiscoverFeed
+        : (await sdkClient.discover({
+            lat, lon,
+            ...(category && category !== 'ALL' ? { category } : {}),
+          })) as unknown as DiscoverFeed;
       viewPasses.add(feed?.viewPass);
       return feed;
     })();
-    return Promise.race([discoverPromise, timeoutPromise]);
+    return Promise.race([discoverPromise, timeoutPromise]).finally(() => clearTimeout(timeout));
   },
 
   /**

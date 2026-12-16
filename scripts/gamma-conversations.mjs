@@ -8,29 +8,55 @@ import { chromium } from 'playwright-core';
 
 const path = process.env.ONEHOOK_GAMMA_TEST_FILE;
 assert.ok(path && ((await stat(path)).mode & 0o077) === 0, 'Private gamma fixture required');
-const { token, match } = JSON.parse(await readFile(path, 'utf8'));
+const { token, match, target, lat, lon, query } = JSON.parse(await readFile(path, 'utf8'));
 const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url'));
 assert.ok(/^mr-onehook-qa-[a-f0-9]{26}$/.test(claims['cognito:username']) &&
-  claims.iss?.endsWith('/ap-south-1_7cHT1Kxr6') && claims.exp > Date.now() / 1000 && /^[a-f0-9-]{36}$/i.test(match));
+  claims.iss?.endsWith('/ap-south-1_7cHT1Kxr6') && claims.exp > Date.now() / 1000 && /^[a-f0-9-]{36}$/i.test(match ?? target));
+if (target) assert.ok(Number.isFinite(lat) && Number.isFinite(lon) && query);
 
 const app = `
   import React from 'react';
   import { createRoot } from 'react-dom/client';
   import { MrOneHookChatBody } from '/src/features/chat/ChatView';
   import { BrowseInterests } from '/src/features/chat/MrOneHookActions';
+  import { StateApi } from '/src/api/state';
+  import { useAppStore } from '/src/store/app-store';
+  import { canDiscover } from '/src/lib/app-mode';
+  import { useCandidates } from '/src/hooks/use-api';
+  import { useDiscoveryDeck } from '/src/features/discovery/use-discovery-deck';
+  import { DiscoveryView } from '/src/features/discovery/DiscoveryView';
   import { ToastProvider } from '/src/components/common/Toast';
   import { useMrOneHookChat } from '/src/lib/mr-onehook';
   import { CHAT_WALLPAPERS } from '/src/lib/chat-appearance';
   import { MrOneHookPlan } from 'onehook-mr-onehook-client';
   const scope = location.hash === '#pair' ? {type:'match', matchId:window.fixture.match} : {type:'product'};
+  function Search({topics}) {
+    const page = useCandidates({lat:window.fixture.lat,lon:window.fixture.lon}, {enabled:true, topics});
+    const {candidate} = useDiscoveryDeck(page.candidates);
+    window.firstProfile = candidate?.userId;
+    window.firstName = candidate?.displayName;
+    return <DiscoveryView candidate={candidate} loading={page.loading} error={page.error}
+      topics={topics} onClearTopics={() => window.clearSearch()} onRetry={page.refresh} />;
+  }
   function Conversation() {
+    const [topics,setTopics] = React.useState(null);
+    window.clearSearch = () => setTopics([]);
     const chat = useMrOneHookChat({userId: window.fixture.userId, scope});
     window.journey = chat;
-    return <BrowseInterests.Provider value={items => window.chosen = items}>
+    if (topics) return <Search topics={topics}/>;
+    return <BrowseInterests.Provider value={items => {
+      window.chosen = items;
+      if (window.fixture.target) setTopics(items);
+    }}>
       <MrOneHookChatBody chat={chat} wallpaper={CHAT_WALLPAPERS[0]} pro={{
         plan: MrOneHookPlan.FREE, proVisible:true, limits:{maxSessions:1,attachmentsAllowed:false}
       }} scopeType={scope.type === 'product' ? 'product' : 'connection'} />
     </BrowseInterests.Provider>
+  }
+  if (window.fixture.target) {
+    const userState = await StateApi.getUserState(window.fixture.userId);
+    if (!canDiscover(userState)) throw new Error('Fixture cannot use Discover');
+    useAppStore.setState({ userState });
   }
   createRoot(document.getElementById('root')).render(<ToastProvider><Conversation /></ToastProvider>);
 `;
@@ -38,6 +64,10 @@ const server = await createServer({
   configFile: false, logLevel: 'error', appType: 'custom', envFile: false,
   esbuild: { jsx: 'automatic' },
   server: { host: '127.0.0.1', port: 0, hmr: false, proxy: {
+    '^/(matching/(discover|roses)|state/[^/]+|profile/[^/]+/matching)$': { target:'https://api.gamma.onehook.club', changeOrigin:true,
+      configure(proxy) { proxy.on('proxyReq', req => req.removeHeader('origin')); } },
+    '/matching/discover?': { target:'https://api.gamma.onehook.club', changeOrigin:true,
+      configure(proxy) { proxy.on('proxyReq', req => req.removeHeader('origin')); } },
     '/api/member/': { target: 'https://chatbot.gamma.onehook.club', changeOrigin: true,
       configure(proxy) { proxy.on('proxyReq', req => req.removeHeader('origin')); } },
   } },
@@ -53,7 +83,7 @@ const server = await createServer({
     resolveId(id) { if (id === '/journey.jsx') return id; },
     load(id) { if (id === '/journey.jsx') return app; },
     transform(source, id) {
-      if (id.endsWith('/src/api/external-sdk-clients.ts')) return source
+      if (id.endsWith('/src/api/external-sdk-clients.ts') || id.endsWith('/src/api/sdk-client.ts')) return source
         .replace("const session = await fetchAuthSession();", "const session = {tokens:{idToken:window.fixture.token}};")
         .replace('absolute(chatbotUrl)', 'window.location.origin');
     },
@@ -68,7 +98,10 @@ try {
   page.setDefaultTimeout(25000);
   await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
   await page.addInitScript(fixture => { if (location.origin === fixture.origin) window.fixture = fixture; },
-    { token, match, userId: claims.sub, origin });
+    { token, match, userId: claims.sub, origin, target, lat, lon });
+  page.on('request', request => {
+    if (request.url().includes('/matching/discover')) console.log('Discover', request.method());
+  });
   page.on('response', response => {
     if (response.url().startsWith(origin + '/api/') && response.status() >= 400) console.log('Gamma HTTP', response.status());
   });
@@ -91,13 +124,31 @@ try {
     console.log(turn.nextStep?.kind || 'reply', Math.round(performance.now() - start), 'ms');
     return turn;
   }
-  for (const pair of [false, true]) {
+  for (const pair of (target ? [false] : [false, true])) {
     if (pair) await page.goto('about:blank');
     await page.goto(origin + '/' + (pair ? '#pair' : ''));
     await input.waitFor();
     await page.waitForFunction(() => !!window.journey);
     try {
-      if (pair) {
+      if (target) {
+        const reply = await send(query);
+        assert.ok(reply.nextStep?.topics?.length);
+        const started = performance.now();
+        const search = page.waitForResponse(res => res.url() === origin + '/matching/discover' && res.request().method() === 'POST');
+        await button('Show profiles').click();
+        const response = await search;
+        assert.equal(response.status(), 200);
+        const deck = await response.json();
+        assert.equal(deck.algorithm, 'SemanticSearch-v1');
+        assert.ok(deck.candidates[0]?.userId === target && deck.viewPass);
+        await page.waitForFunction(() => window.firstProfile === window.fixture.target &&
+          window.firstName && document.body.innerText.includes(window.firstName));
+        console.log('Chrome click to authorized profile', Math.round(performance.now()-started), 'ms');
+        const reset = page.waitForResponse(res => new URL(res.url()).pathname === '/matching/discover' && res.request().method() === 'GET');
+        await button('Show all profiles').click();
+        await button('Show all profiles').waitFor({ state: 'hidden' });
+        assert.equal((await reset).status(), 200);
+      } else if (pair) {
         const shared = await send('What do we have in common?');
         assert.ok(/hiking/i.test(shared.content) && /music/i.test(shared.content));
         const intro = await send('', () => button('Give me an icebreaker').click());

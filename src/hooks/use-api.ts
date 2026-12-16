@@ -233,10 +233,12 @@ function refreshStateOnDeckRefusal(err: unknown): void {
  */
 export function useCandidates(
   activeCoords: Coordinates | undefined,
-  options: { enabled: boolean; hooks?: readonly Hook[]; onRefused?: () => void }
+  options: { enabled: boolean; topics?: string[]; hooks?: readonly Hook[]; onRefused?: () => void }
 ) {
   const currentUser = useAppStore((s) => s.currentUser);
   const { enabled, hooks, onRefused } = options;
+  const topicKey = JSON.stringify(options.topics ?? []);
+  const [loadedKey, setLoadedKey] = useState('');
   const [candidatesList, setCandidatesList] = useState<DiscoveryCandidate[]>([]);
   // Discovery category (Super+ may narrow the feed). availableCategories comes from the backend, so the
   // selector never hard-codes tier rules.
@@ -263,6 +265,7 @@ export function useCandidates(
 
   const lat = resolvedCoords.lat;
   const lon = resolvedCoords.lon;
+  const key = JSON.stringify([currentUser?.id, lat, lon, category, topicKey, refreshKey]);
 
   useEffect(() => {
     let active = true;
@@ -276,7 +279,10 @@ export function useCandidates(
       setLoading(true);
       setError(null);
       try {
-        const res = await MatchingApi.discover(lat, lon, category);
+        const topics = JSON.parse(topicKey) as string[];
+        const res = topics.length
+          ? await MatchingApi.discover(lat, lon, 'ALL', topics)
+          : await MatchingApi.discover(lat, lon, category);
         if (!active) return;
         if (Array.isArray(res?.availableCategories) && res.availableCategories.length > 0) {
           setAvailableCategories(res.availableCategories);
@@ -284,35 +290,60 @@ export function useCandidates(
         // Drop own hook partners BEFORE hydrating, so not even their profile is fetched.
         const page = dropHookPartners(res?.candidates ?? [], useAppStore.getState().userState?.hooks);
 
-        const mapped = await Promise.all(
-          page.map(async (candidate) => {
-            const fallback = toDiscoveryCandidate(candidate);
-            try {
-              const profile = await ProfileApi.getMatching(String(candidate.userId));
-              const photos = profile.pictures ?? [];
-              return {
-                ...fallback,
-                ...profile,
-                id: String(candidate.userId),
-                userId: String(candidate.userId),
-                name: profile.displayName || fallback.name,
-                displayName: profile.displayName || fallback.name,
-                age: profile.age ?? fallback.age,
-                bio: profile.bio || fallback.bio,
-                photos: photos.length > 0 ? photos : fallback.photos,
-                pictures: photos.length > 0 ? photos : fallback.photos,
-                distance: candidate.distanceKm,
-                distanceKm: candidate.distanceKm,
-                score: candidate.score,
-                ...finderOf(candidate),
-              } as DiscoveryCandidate;
-            } catch (pErr) {
-              console.warn(`Could not hydrate profile for candidate ${candidate.userId}:`, pErr);
-            }
+        // Keep the server's order. Resolve a small window concurrently and show
+        // the first authorized profile without waiting for the tail of the page.
+        const mapped: DiscoveryCandidate[] = [];
+        const ready = new Map<number, DiscoveryCandidate | null>();
+        let next = 0;
+        let prefix = 0;
+        const hydrate = async (candidate: (typeof page)[number]) => {
+          const fallback = toDiscoveryCandidate(candidate);
+          try {
+            const profile = await ProfileApi.getMatching(String(candidate.userId));
+            const photos = profile.pictures ?? [];
+            return {
+              ...fallback,
+              ...profile,
+              id: String(candidate.userId),
+              userId: String(candidate.userId),
+              name: profile.displayName || fallback.name,
+              displayName: profile.displayName || fallback.name,
+              age: profile.age ?? fallback.age,
+              bio: profile.bio || fallback.bio,
+              photos: photos.length > 0 ? photos : fallback.photos,
+              pictures: photos.length > 0 ? photos : fallback.photos,
+              distance: candidate.distanceKm,
+              distanceKm: candidate.distanceKm,
+              score: candidate.score,
+              ...finderOf(candidate),
+            } as DiscoveryCandidate;
+          } catch (pErr) {
+            if (topics.length) return null;
+            console.warn(`Could not hydrate profile for candidate ${candidate.userId}:`, pErr);
             return fallback;
-          })
-        );
+          }
+        };
+        const worker = async () => {
+          while (active && next < page.length) {
+            const index = next++;
+            ready.set(index, await hydrate(page[index]));
+            if (!active) return;
+            const previousCount = mapped.length;
+            while (ready.has(prefix)) {
+              const profile = ready.get(prefix);
+              ready.delete(prefix++);
+              if (profile) mapped.push(profile);
+            }
+            if (mapped.length > previousCount) {
+              setCandidatesList(mapped.slice());
+              setLoadedKey(key);
+              setLoading(false);
+            }
+          }
+        };
+        await Promise.all(Array.from({ length: Math.min(4, page.length) }, worker));
         if (active) {
+          if (page.length && !mapped.length) throw new Error('Could not open these profiles. Please retry.');
           setCandidatesList(mapped);
           setError(null);
         }
@@ -323,7 +354,7 @@ export function useCandidates(
           const code = errorCode(err);
           // PREMIUM_REQUIRED without a category: the server's web rule (Discover on the web is
           // Infinity only) refused a tier we hold as Infinity, so the tier changed (a downgrade).
-          const webDiscoverRefused = code === 'PREMIUM_REQUIRED' && (!category || category === 'ALL');
+          const webDiscoverRefused = code === 'PREMIUM_REQUIRED' && (topicKey !== '[]' || !category || category === 'ALL');
           if (errorStatus(err) === 403 && code && (DECK_REFUSALS.has(code) || webDiscoverRefused)) {
             // Not an error to show: the shell re-reads the state and switches to the paused overlay,
             // the chat-only tabs, or (after a downgrade) the Discover preview with the upgrade.
@@ -347,11 +378,11 @@ export function useCandidates(
       }
     }
 
-    void fetchDiscover();
+    void fetchDiscover().finally(() => { if (active) setLoadedKey(key); });
     return () => {
       active = false;
     };
-  }, [enabled, lat, lon, refreshKey, category]);
+  }, [enabled, lat, lon, key, topicKey, category]);
 
   const refresh = useCallback(() => {
     setRefreshKey((prev) => prev + 1);
@@ -362,9 +393,9 @@ export function useCandidates(
   const visible = useMemo(() => dropHookPartners(candidatesList, hooks), [candidatesList, hooks]);
 
   return {
-    candidates: visible,
-    loading,
-    error,
+    candidates: enabled && loadedKey === key ? visible : [],
+    loading: enabled && (loading || loadedKey !== key),
+    error: loadedKey === key ? error : null,
     refresh,
     category,
     availableCategories,

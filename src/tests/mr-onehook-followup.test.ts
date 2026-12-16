@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { parseMemberChatResponse, parseSessionDetail } from '../lib/mr-onehook-contract';
-import { sharesInterest } from '../features/discovery/use-discovery-deck';
 
 describe('Mr OneHook next steps', () => {
   const nextStep = { kind: 'discover', topics: ['ice cream'], code: 'A123456789', expiresAt: new Date(Date.now() + 60_000).toISOString() };
@@ -18,12 +17,8 @@ describe('Mr OneHook next steps', () => {
     expect(session?.messages[1].nextStep).toEqual(nextStep);
   });
 
-  it('requires specific interest evidence in the current batch', () => {
-    expect(sharesInterest(['MUSIC'], ['jazz'])).toBe(false);
-    expect(sharesInterest(['BOARD_GAMES'], ['board games'])).toBe(true);
-    expect(sharesInterest(['FOOD'], ['ice cream'], 'I love icecreams after a walk')).toBe(true);
-    expect(sharesInterest(['FOOD'], ['ice cream'], 'I do not like ice cream')).toBe(false);
-    expect(sharesInterest(['FOOD'], ['ice cream'])).toBe(false);
-    expect(sharesInterest([], ['art'], 'I love artichokes')).toBe(false);
+  it('keeps search topics available without a save code', () => {
+    const step = { kind: 'browse', topics: ['ice cream', 'hiking'], expiresAt: nextStep.expiresAt };
+    expect(parseMemberChatResponse({ reply: 'Show profiles', nextStep: step }).nextStep?.topics).toEqual(step.topics);
   });
 });

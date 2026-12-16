@@ -257,6 +257,7 @@ export function AppContent() {
     }
   };
 
+  const [topics, setTopics] = useState<string[]>([]);
   const {
     candidates,
     loading: candidatesLoading,
@@ -266,17 +267,17 @@ export function AppContent() {
     availableCategories,
     setCategory: setDiscoveryCategory,
   } = useCandidates(userCoords, {
+    topics,
     enabled: canDiscover(userState),
     hooks: userState?.hooks,
     // 403 MATCHING_OFF / DISCOVERY_PAUSED: the state changed under us; re-read it.
     onRefused: () => void refetchUserState(),
   });
   const { pass, like, loading: swipePending } = useSwipe();
-  const [topics, setTopics] = useState<string[]>([]);
   useEffect(() => {
     if (appState !== 'DISCOVERY' || !canUseDiscovery) setTopics([]);
   }, [appState, canUseDiscovery, userState?.userId]);
-  const { candidate, recordDecision, undoPass } = useDiscoveryDeck(candidates, topics);
+  const { candidate, recordDecision, undoPass } = useDiscoveryDeck(candidates);
   const { showToast } = useToast();
 
   // "Hide matching screen": the tab goes at once and the app shows Chat; a failure brings it back.

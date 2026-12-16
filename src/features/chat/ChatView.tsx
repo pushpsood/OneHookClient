@@ -3633,7 +3633,7 @@ export function MrOneHookChatBody({
                   }`}
                 >
                   {m.role === 'assistant' && !m.isError ? <MrOneHookReply text={m.nextStep?.kind === 'discover' && m.nextStep.topics?.length
-                    ? 'Look for ' + m.nextStep.topics.join(', ') + ' in this batch of Discover profiles. Saving replaces your preference. Nothing has changed yet.'
+                    ? 'Search Discover for ' + m.nextStep.topics.join(', ') + '. Only Save changes your preference.'
                     : m.content} /> :
                     <span className="whitespace-pre-wrap">{m.role === 'user' && /^(Confirm|Cancel) [0-9A-F]{10}$/.test(m.content)
                       ? m.content.startsWith('Confirm') ? 'Save for Discover' : 'Cancel'
