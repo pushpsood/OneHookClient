@@ -253,21 +253,47 @@ function readIdentity(db: IDBDatabase, userId: string): Promise<StoredIdentity |
   });
 }
 
-function writeIdentity(db: IDBDatabase, identity: StoredIdentity): Promise<void> {
+interface KeyRecords {
+  [STORE_NAME]: StoredIdentity;
+  [BROWSER_KEY_STORE]: { id: string; key: CryptoKey };
+}
+
+/**
+ * IndexedDB serializes overlapping read/write transactions even across tabs without Web Locks.
+ * Do any key generation first. The callback must issue its writes synchronously while the
+ * transaction is active, and callers only see the result once those writes commit.
+ */
+function updateKeyRecord<K extends keyof KeyRecords, T>(
+  db: IDBDatabase,
+  name: K,
+  id: string,
+  update: (store: IDBObjectStore, stored: KeyRecords[K] | undefined) => T
+): Promise<T> {
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readwrite');
-    tx.objectStore(STORE_NAME).put(identity);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error ?? new Error('Could not persist the identity key.'));
+    const tx = db.transaction(name, 'readwrite');
+    const store = tx.objectStore(name);
+    const request = store.get(id);
+    let result: T;
+    request.onsuccess = () => {
+      try {
+        result = update(store, request.result);
+      } catch (error) {
+        tx.abort();
+        reject(error);
+      }
+    };
+    tx.oncomplete = () => resolve(result);
+    tx.onabort = () => reject(tx.error ?? new Error('Could not update the key store.'));
   });
 }
 
-function deleteIdentity(db: IDBDatabase, userId: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readwrite');
-    tx.objectStore(STORE_NAME).delete(userId);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error ?? new Error('Could not delete the identity key.'));
+function writeIdentity(db: IDBDatabase, identity: StoredIdentity): Promise<void> {
+  return updateKeyRecord(db, STORE_NAME, identity.userId, (store, stored) => {
+    // A late history-key update must never restore a removed device or replace a newer one.
+    if (!stored || stored.deviceId !== identity.deviceId) {
+      throw new Error('The device changed while updating its message keys.');
+    }
+    store.put(identity);
   });
 }
 
@@ -287,13 +313,11 @@ function historyStorageKey(): Promise<CryptoKey> {
       });
       if (existing?.key) return existing.key;
       const key = (await subtle().generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])) as CryptoKey;
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(BROWSER_KEY_STORE, 'readwrite');
-        tx.objectStore(BROWSER_KEY_STORE).put({ id: STORAGE_KEY_ID, key });
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error ?? new Error('Could not save the storage key.'));
+      return updateKeyRecord(db, BROWSER_KEY_STORE, STORAGE_KEY_ID, (store, stored) => {
+        if (stored?.key) return stored.key;
+        store.put({ id: STORAGE_KEY_ID, key });
+        return key;
       });
-      return key;
     }).catch((error) => {
       storageKeyLoad = null;
       throw error;
@@ -378,23 +402,30 @@ async function importEcdhPublicKey(spkiBase64: string): Promise<CryptoKey> {
  * hooks, calls). On a browser with no stored record, each used to generate its own device key and
  * random deviceId at the same time; only the last IndexedDB write survived, but every instance
  * registered its deviceId, leaving orphaned devices with no private key anywhere. Sharing the load
- * makes creation happen once per page; {@link withIdentityLock} makes it happen once across tabs.
+ * avoids duplicate work on the page. IndexedDB decides which identity all tabs use.
  */
 const sharedIdentityLoads = new Map<string, Promise<StoredIdentity>>();
 
-/**
- * Serialises identity creation across tabs of the same origin with the Web Locks API, so two tabs
- * opened at once cannot each mint a device. Browsers without Web Locks fall back to the per-page
- * sharing above.
- */
+const pageLocks = new Map<string, Promise<unknown>>();
+
 async function withIdentityLock<T>(userId: string, task: () => Promise<T>): Promise<T> {
   return withNamedLock(`onehook-e2ee-identity:${userId}`, task);
 }
 
 async function withNamedLock<T>(name: string, task: () => Promise<T>): Promise<T> {
   const locks = (globalThis.navigator as Navigator | undefined)?.locks;
-  if (!locks?.request) return task();
-  return locks.request(name, task) as Promise<T>;
+  if (locks?.request) return locks.request(name, task) as Promise<T>;
+
+  // Queue only tasks for the same name on this page. A failed task rejects its own caller
+  // but must still release the queue for the next attempt.
+  const previous = pageLocks.get(name) ?? Promise.resolve();
+  const current = previous.catch(() => undefined).then(task);
+  pageLocks.set(name, current);
+  try {
+    return await current;
+  } finally {
+    if (pageLocks.get(name) === current) pageLocks.delete(name);
+  }
 }
 
 /**
@@ -467,27 +498,22 @@ export async function handleChatDeviceRevoked(userId: string, err: unknown): Pro
     return;
   }
   const deviceId = await thisBrowserDeviceId(userId);
-  if (deviceId) await forgetRevokedDevice(userId, deviceId).catch(() => undefined);
+  if (deviceId) await deleteLocalKeys(userId, deviceId).catch(() => undefined);
 }
 
 /**
- * Deletes this account's keys here when they still belong to `revokedDeviceId`, under the identity lock,
- * so the next load creates a new device (once, however many managers or tabs noticed the refusal).
+ * Remove this account's local device and history keys. When retrying a revoked registration,
+ * only delete the rejected device. Another tab may already have stored its replacement.
  */
-async function forgetRevokedDevice(userId: string, revokedDeviceId: string): Promise<void> {
+export async function deleteLocalKeys(userId: string, expectedDeviceId?: string): Promise<void> {
+  const cached = sharedIdentityLoads.get(userId);
   await withIdentityLock(userId, async () => {
     const db = await openDatabase();
-    const stored = await readIdentity(db, userId);
-    if (stored?.deviceId === revokedDeviceId) await deleteIdentity(db, userId);
+    await updateKeyRecord(db, STORE_NAME, userId, (store, stored) => {
+      if (expectedDeviceId === undefined || stored?.deviceId === expectedDeviceId) store.delete(userId);
+    });
+    if (sharedIdentityLoads.get(userId) === cached) sharedIdentityLoads.delete(userId);
   });
-  sharedIdentityLoads.delete(userId);
-}
-
-/** Deletes this account's keys from this browser (device key and history key). */
-export async function deleteLocalKeys(userId: string): Promise<void> {
-  const db = await openDatabase();
-  await deleteIdentity(db, userId);
-  sharedIdentityLoads.delete(userId);
 }
 
 /**
@@ -1595,7 +1621,7 @@ export class ChatEncryptionManager {
         }
         // Signed in again after the removal (it signed out once already): delete this account's keys
         // here and register as a new device, staying signed in. Once only: a second refusal signs out.
-        await forgetRevokedDevice(this.userId, identity.deviceId);
+        await deleteLocalKeys(this.userId, identity.deviceId);
         this.identity = null;
         this.selfRegistry = null;
         this.invalidateHistoryState();
@@ -1698,22 +1724,23 @@ export class ChatEncryptionManager {
             return existing;
           }
 
-          // No record yet, or one predating multi-device support. Either way, add a random deviceId
-          // and a fresh non-extractable device key IN PLACE, preserving anything already stored
-          // (notably an account-history key). The history key itself is proposed later, during
-          // registration, once the server can say whether the account already has one.
+          // Another tab may finish first while Web Crypto is generating our candidate.
+          // Re-read inside the write transaction and preserve any legacy history fields.
           const devicePair = await generateKeyPair();
-          const identity: StoredIdentity = {
-            ...(existing ?? {}),
-            userId,
-            deviceId: existing?.deviceId ?? randomId(),
-            devicePrivateKey: devicePair.privateKey,
-            devicePublicKey: devicePair.publicKey,
-          };
-          await writeIdentity(db, identity);
-          return identity;
+          return updateKeyRecord(db, STORE_NAME, userId, (store, stored) => {
+            if (stored?.deviceId && stored.devicePrivateKey) return stored;
+            const identity: StoredIdentity = {
+              ...stored,
+              userId,
+              deviceId: stored?.deviceId ?? randomId(),
+              devicePrivateKey: devicePair.privateKey,
+              devicePublicKey: devicePair.publicKey,
+            };
+            store.put(identity);
+            return identity;
+          });
         }).catch((error) => {
-          sharedIdentityLoads.delete(userId);
+          if (sharedIdentityLoads.get(userId) === shared) sharedIdentityLoads.delete(userId);
           throw error;
         });
         sharedIdentityLoads.set(userId, shared);
