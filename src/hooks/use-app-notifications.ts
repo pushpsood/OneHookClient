@@ -106,5 +106,26 @@ export function useAppNotifications(
   }, [userId, bumpRequests]);
 }
 
+/**
+ * `ACCOUNT_CLOSED` only, for signed-in screens outside the app shell (the onboarding wizard): the
+ * member's account is being deleted from another device, so the session ends exactly as in the app
+ * (use-session-ended.ts must be mounted alongside). Every other notification is ignored there.
+ */
+export function useAccountClosedNotifications(userId: string | undefined) {
+  useEffect(() => {
+    if (!userId) return;
+    let unsubscribe: (() => void) | undefined;
+    try {
+      unsubscribe = NotificationsApi.subscribe(userId, (n) => {
+        const effect = notificationEffect(n);
+        if (effect.endSession && (!n.userId || n.userId === userId)) requestSessionEnd(effect.endSession);
+      });
+    } catch (err) {
+      console.warn('Notifications unavailable:', err);
+    }
+    return () => unsubscribe?.();
+  }, [userId]);
+}
+
 /** How long the tab must have been hidden before coming back re-reads state (a quick switch does not). */
 export const REFRESH_AFTER_HIDDEN_MS = 30_000;

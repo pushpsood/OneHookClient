@@ -1,6 +1,6 @@
 import { GraphQLOperationError } from '../api/graphql-error';
 import type { CallEndReason } from '../api/calls';
-import { errorCode } from './api-errors';
+import { errorCode, errorMessage } from './api-errors';
 
 /**
  * True for a chat or call write refused because the hook is suspended (Chat's verify-not-suspended
@@ -76,8 +76,7 @@ export function friendlyCallError(error: unknown): string {
   }
   const media = mediaDeviceError(error);
   if (media) return media;
-  if (error instanceof Error && error.message) return error.message;
-  return 'Something went wrong with the call. Please try again.';
+  return errorMessage(error, 'Something went wrong with the call. Please try again.');
 }
 
 /**

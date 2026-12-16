@@ -236,8 +236,11 @@ function errorName(err: unknown): string {
 /** What the member is told when a passkey sign-in (or the account-choosing prompt) fails. */
 export function describePasskeySignInError(err: unknown, stage: 'choose' | 'sign_in' = 'sign_in'): PasskeySignInFailure {
   const name = errorName(err);
+  // error-message-guard: matches the browser's / Cognito's text, never shown
   const message = err instanceof Error ? err.message : '';
-  if (err instanceof PasskeyPickerUnavailableError) return { kind: 'unavailable', message: err.message };
+  if (err instanceof PasskeyPickerUnavailableError) {
+    return { kind: 'unavailable', message: errorMessage(err, PASSKEY_SIGN_IN_COPY.failed) };
+  }
   // The account is being deleted (also a NotAuthorizedException: "User is disabled."), paused or banned.
   const refusal = signInRefusalMessage(err);
   if (refusal) return { kind: 'error', message: refusal };
@@ -255,5 +258,5 @@ export function describePasskeySignInError(err: unknown, stage: 'choose' | 'sign
   if (name === 'NotAuthorizedException' || /^Passkey/.test(name)) {
     return { kind: 'rejected', message: PASSKEY_SIGN_IN_COPY.rejected };
   }
-  return { kind: 'error', message: message || PASSKEY_SIGN_IN_COPY.failed };
+  return { kind: 'error', message: errorMessage(err, PASSKEY_SIGN_IN_COPY.failed) };
 }

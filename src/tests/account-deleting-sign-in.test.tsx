@@ -13,7 +13,7 @@
  * Other NotAuthorizedExceptions are untouched.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { ReactNode } from 'react';
 
@@ -36,7 +36,7 @@ import { Login, SIGN_IN_COPY, signInFailureMessage } from '../components/auth/Lo
 import * as cognitoMod from '../lib/cognito-auth';
 import { useAppStore } from '../store/app-store';
 import { ApiError } from '../lib/api-client';
-import { recordSignIn, maskPhone } from '../lib/remembered-accounts';
+import { loadRememberedAccounts, recordSignIn, maskPhone } from '../lib/remembered-accounts';
 import {
   ACCOUNT_DELETING_COPY,
   accountDeletingMessage,
@@ -376,6 +376,9 @@ describe('Login: every sign-in path', () => {
     await act(async () => fireEvent.click(screen.getAllByRole('button', { name: /^Continue as/ })[0]));
     await shown(DELETING);
     expect(screen.queryByText(PASSKEY_SIGN_IN_COPY.rejected)).toBeNull();
+    // The account is going away: this browser no longer offers "Continue as" for it.
+    await waitFor(() => expect(loadRememberedAccounts().some((a) => a.sub === 'sub-asha')).toBe(false));
+    expect(screen.queryByRole('button', { name: /^Continue as/ })).toBeNull();
   });
 
   it('passkey for a typed number: the factor probe answers normally; loginWithPasskey says ACCOUNT_DELETING:<time>', async () => {

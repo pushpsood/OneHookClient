@@ -7,6 +7,7 @@ import { LOCATION_ERROR_COPY, LocationReadError, getCurrentFix, type LocationErr
 import { formatClockTime } from '../../lib/live-location';
 import { LIVE_DURATIONS, TAB_BOUND_COPY, type LiveDurationValue, type LiveShareView } from '../../lib/live-location-sharing';
 import { formatAccuracy, formatCoordinatesForDisplay } from '../../lib/map-links';
+import { errorMessage } from '../../lib/api-errors';
 
 /**
  * The location sheet (attachment menu → Location): the member's current position as a tile-free card,
@@ -92,7 +93,7 @@ export function LocationShareSheet({ open, peerName, runningShare, onClose, onSe
       await action();
       onClose();
     } catch (err) {
-      setSendError(err instanceof Error && err.message ? err.message : "That couldn't be sent. Try again.");
+      setSendError(errorMessage(err, "That couldn't be sent. Try again."));
     } finally {
       setBusy(false);
     }

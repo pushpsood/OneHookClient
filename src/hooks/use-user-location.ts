@@ -8,6 +8,7 @@ import {
 } from '../utils/location';
 import { MatchingApi } from '../api/matching';
 import { isPageForeground } from '../lib/browser-location';
+import { errorMessage } from '../lib/api-errors';
 
 export type CoordinateSource = 'LIVE_GPS' | 'LAST_KNOWN' | 'PROFILE_CITY' | 'DEFAULT';
 
@@ -122,7 +123,7 @@ export function useUserLocation(
         setSource(fallback.source);
         setIsLiveGps(false);
         setLoading(false);
-        setError(geoError.message);
+        setError(errorMessage(geoError, 'Your location is unavailable.'));
 
         if (userId) {
           void indexLocationIfChanged(userId, fallback.coords);

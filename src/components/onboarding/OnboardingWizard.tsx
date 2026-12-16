@@ -11,9 +11,9 @@ import { LoadingSpinner } from '../common/LoadingSpinner';
 import { UserState } from '../../types';
 import { MediaImage } from '../common/MediaImage';
 import { DateOfBirthField } from './DateOfBirthField';
-import { ageOn, onboardingGateMessage, validateDob } from '../../utils/dob';
+import { MIN_AGE, ageOn, onboardingGate, onboardingGateMessage, validateDob } from '../../utils/dob';
 import { getCognitoAuth } from '../../lib/cognito-auth';
-import { errorCode, errorMessage, errorStatus } from '../../lib/api-errors';
+import { errorMessage, errorStatus } from '../../lib/api-errors';
 import { toUserProfile } from '../../lib/profile-model';
 import { UiElement, trackProps, trackScreenView, trackUi, Screen } from '../../lib/analytics/analytics';
 import {
@@ -42,6 +42,10 @@ import { NEW_PASSWORD_AUTOFILL } from '../../lib/password-autofill';
 import { AutofillUsernameField } from '../common/AutofillUsernameField';
 import { offerToSavePassword } from '../../lib/saved-password';
 import { passkeysFollowUsername } from '../../lib/remember-signed-in-account';
+import { useSessionEnded } from '../../hooks/use-session-ended';
+import { useAccountClosedNotifications } from '../../hooks/use-app-notifications';
+import { DeleteAccountSection } from '../profile/DeleteAccountSection';
+import { AGE_GATE_COPY, isAgeBlocked, isUnderAgeRefusal, recordAgeBlocked } from '../../lib/age-gate';
 
 type Step = OnboardingStep;
 
@@ -74,6 +78,11 @@ export const ONBOARDING_COPY = {
  * `POST /state/complete-onboarding`, and the member lands in a Messenger-only app. Every step is
  * idempotent, so a member who closes the app part-way resumes without anything breaking. Matching is
  * opt-in later: the matching profile (photos, prompts, voice, preferences) is built there, never here.
+ *
+ * Like the app shell, the wizard ends the session when the account is deleted elsewhere
+ * (`ACCOUNT_CLOSED`, hooks/use-session-ended.ts), offers Delete account on every step (Apple requires
+ * it wherever an account can be created; lib/delete-account.ts), and treats a refused date of birth
+ * as final (lib/age-gate.ts).
  */
 export function OnboardingWizard() {
   const navigate = useNavigate();
@@ -117,6 +126,24 @@ export function OnboardingWizard() {
   const steps = onboardingSteps(hasPassword);
   const [loggingOut, setLoggingOut] = useState(false);
   const [uploading, setUploading] = useState(false);
+  /** The signed-in account (`sub`), once known: session notifications and the age record use it. */
+  const [accountId, setAccountId] = useState<string | undefined>(
+    currentUser?.id && currentUser.id !== 'me' ? currentUser.id : undefined
+  );
+  /** The age check refused this account's date of birth: the wizard cannot continue. */
+  const [ageBlocked, setAgeBlocked] = useState(() => isAgeBlocked(accountId));
+
+  useSessionEnded(accountId);
+  useAccountClosedNotifications(accountId);
+  useEffect(() => {
+    if (isAgeBlocked(accountId)) setAgeBlocked(true);
+  }, [accountId]);
+
+  /** The age check said no: remembered for the account, and the wizard stops here. */
+  const blockForAge = (uid: string | undefined) => {
+    recordAgeBlocked(uid);
+    setAgeBlocked(true);
+  };
   const [confirmRemove, setConfirmRemove] = useState(false);
 
   // Analytics: the onboarding wizard was shown (one screen_view on mount).
@@ -167,6 +194,7 @@ export function OnboardingWizard() {
       try {
         const uid = await getResolvedUserId();
         if (!uid) return;
+        if (active) setAccountId(uid);
         const me = await IdentityApi.getUser(uid);
         if (!active) return;
         const name = normalizeUsername(me.username ?? '');
@@ -230,6 +258,11 @@ export function OnboardingWizard() {
       return;
     }
     const dobError = validateDob(birthDate);
+    // A date the member confirmed is their answer: under the minimum age, it is not asked again.
+    if (dobConfirmed && (ageOn(birthDate) ?? MIN_AGE) < MIN_AGE) {
+      void getResolvedUserId().then(blockForAge);
+      return;
+    }
     if (dobError) {
       showToast(dobError, 'error');
       return;
@@ -276,7 +309,10 @@ export function OnboardingWizard() {
     } catch (err) {
       const status = errorStatus(err);
       const message = errorMessage(err, '');
-      if (status === 400 && /birthDetails|at least 18/.test(message)) {
+      if (isUnderAgeRefusal(err)) {
+        // The server's answer stands: no going back to try another date.
+        blockForAge(await getResolvedUserId());
+      } else if (status === 400 && /birthDetails/.test(message)) {
         showToast(message, 'error');
         setStep('basics');
       } else {
@@ -478,26 +514,35 @@ export function OnboardingWizard() {
       // entered is wrong, and nothing is lost. StateApi.completeOnboarding already retried with
       // backoff, so reaching this branch means it persisted (typically an Identity outage).
       const status = errorStatus(err);
-      // The gate's reason is the body's `code` (SDK errors); older answers put it at the start of the text.
-      const gate = status === 409 ? onboardingGateMessage(errorCode(err) ?? errorMessage(err, '')) : null;
-      const shown = gate
-        ? gate
+      // The gate is named at the start of the text (the body `code` is the generic CONFLICT).
+      const gate = status === 409 ? onboardingGate(err) : null;
+      const gateMessage = gate ? onboardingGateMessage(gate) : null;
+      const shown = gateMessage
+        ? gateMessage
         : status === 409
           ? 'Your account is still finishing setup — your profile is saved. Please tap Finish again in a few moments.'
           : 'Could not finish setting up. Please try again.';
       showToast(shown, 'error');
       setFinishError(shown);
+      // Take the member to the step that saves what State is missing; Finish follows from there.
+      if (gate === 'BIRTH_DATE_REQUIRED') {
+        setStoredDob('');
+        setDobConfirmed(false);
+        setStep('basics');
+      } else if (gate === 'PROFILE_REQUIRED') {
+        setStep('photo');
+      }
     } finally {
       setSaving(false);
     }
   };
 
-  const handleSkipAndLogout = async () => {
+  const handleSkipAndLogout = async (notice: string = 'You can continue your profile anytime. See you soon!') => {
     setLoggingOut(true);
     try {
       await getCognitoAuth().logout();
       logout();
-      showToast('You can continue your profile anytime. See you soon!', 'info');
+      showToast(notice, 'info');
       navigate('/', { replace: true });
     } catch (err) {
       console.error('Logout error during onboarding skip:', err);
@@ -508,6 +553,42 @@ export function OnboardingWizard() {
   };
 
   if (saving || loggingOut) return <LoadingSpinner fullScreen />;
+
+  const deleteAccount = (
+    <div className="pt-8 border-t border-border space-y-3">
+      <p className="text-xs text-muted-foreground leading-relaxed">
+        Don&rsquo;t want to continue? You can delete your account and everything in it.
+      </p>
+      <DeleteAccountSection
+        label="Delete account"
+        context={Screen.ONBOARDING}
+        userId={getResolvedUserId}
+        identifiers={() => [accountPhone, accountEmail, currentUsername]}
+      />
+    </div>
+  );
+
+  if (ageBlocked) {
+    return (
+      <div className="min-h-dvh bg-[#F7F7F7] flex items-center justify-center p-3 sm:p-12">
+        <div className="max-w-2xl w-full bg-white border border-border p-5 sm:p-12 space-y-8 shadow-sm" role="alert">
+          <h1 className="text-3xl sm:text-5xl font-serif italic tracking-tighter uppercase">{AGE_GATE_COPY.title}</h1>
+          <p className="text-sm text-muted-foreground leading-relaxed">{AGE_GATE_COPY.body}</p>
+          <button
+            type="button"
+            onClick={() => void handleSkipAndLogout('You\u2019re signed out.')}
+            disabled={loggingOut}
+            {...trackProps(UiElement.ONBOARDING_SKIP_SIGN_OUT)}
+            className="flex items-center gap-2 px-4 py-2 text-xs border border-border hover:border-accent transition-all disabled:opacity-40"
+          >
+            <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+            <span className="font-bold uppercase tracking-wider">Sign out</span>
+          </button>
+          {deleteAccount}
+        </div>
+      </div>
+    );
+  }
 
   const stepIndex = Math.max(0, steps.indexOf(step));
 
@@ -556,7 +637,7 @@ export function OnboardingWizard() {
             </div>
             <button
               type="button"
-              onClick={handleSkipAndLogout}
+              onClick={() => void handleSkipAndLogout()}
               disabled={loggingOut}
               {...trackProps(UiElement.ONBOARDING_SKIP_SIGN_OUT)}
               className="flex items-center gap-2 px-3 sm:px-4 py-2 text-xs text-muted-foreground hover:text-foreground border border-border hover:border-accent transition-all disabled:opacity-40 shrink-0"
@@ -909,6 +990,8 @@ export function OnboardingWizard() {
             )}
           </div>
         )}
+
+        {deleteAccount}
       </motion.div>
     </div>
   );

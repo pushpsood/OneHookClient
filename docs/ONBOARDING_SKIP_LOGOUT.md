@@ -110,7 +110,8 @@ Not kept:
 
 ## Other web sign-out paths
 
-Every sign-out goes through `CognitoAuthService.logout()`, so all of them get the same key hygiene.
+Every sign-out goes through `CognitoAuthService.logout()`, so all of them get the same key hygiene,
+and every other tab of the browser signs out with it (`src/lib/sign-out-sync.ts`).
 They differ in what happens around it:
 
 | Where | Store reset | On a Cognito error | Then |
@@ -120,7 +121,7 @@ They differ in what happens around it:
 | App profile-load error screen (`AppContent.tsx`) | `logout()` | logged and ignored | `navigate('/login')` |
 | "Sign out to set a password" (`src/components/profile/SetPasswordCard.tsx`) | `useAppStore.getState().logout()` | stops; error toast; store kept | toast, `navigate('/')` |
 | Landing nav "Logout" (`src/components/Landing.tsx`) | `logout()` | ignored | stays on `/` |
-| Profile deletion (`src/components/profile/AccountSettingsCard.tsx`) | none; the full page reload clears memory | ignored | `window.location.href = '/'` after 2 seconds |
+| Delete account (`src/components/profile/DeleteAccountSection.tsx`, in Account settings and the onboarding wizard) | none; the full page reload clears memory | ignored | `logout({ keysAlreadyGone: true })`, then the account's local data is removed (`clearDeletedAccountLocalData`); `window.location.href = '/'` after 2 seconds |
 | Back to the identifier step in `Login` (`resetToIdentifier`) | none | ignored | stays on `/login` |
 
 The set-password sign-out used to set only `isAuthenticated = false`, so the next account signed in

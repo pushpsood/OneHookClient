@@ -23,6 +23,7 @@ import { userHandleFromCreationOptions } from './remembered-accounts';
 import { signalPasskeyUserDetails, withPasskeyUserLabel } from './passkey-user-details';
 import { currentPasskeyLabel } from './current-passkey-label';
 import { isSessionRevokedError } from './session-ended';
+import { announceSignOut } from './sign-out-sync';
 
 interface CognitoConfig {
   userPoolId: string;
@@ -480,6 +481,7 @@ class CognitoAuthService {
    *  - `global`: Cognito global sign-out, which signs every device out of the account.
    *  - `userId`: the account to clean up when the session can no longer say (Cognito revoked it and
    *    Amplify already dropped the tokens): the same key handling still runs for that account.
+   * Every other tab of this browser follows (lib/sign-out-sync.ts).
    */
   async logout(
     options: { removeDeviceKeys?: boolean; keysAlreadyGone?: boolean; global?: boolean; userId?: string } = {}
@@ -492,7 +494,12 @@ class CognitoAuthService {
       }
     }
     resetSharedEncryptionState();
-    await signOut(options.global ? { global: true } : undefined);
+    try {
+      await signOut(options.global ? { global: true } : undefined);
+    } finally {
+      // Every other tab of this browser signs out too (lib/sign-out-sync.ts).
+      announceSignOut();
+    }
   }
 
   /**
@@ -501,14 +508,45 @@ class CognitoAuthService {
    * refresh rejects a revoked refresh token, both with `NotAuthorizedException`, as for a disabled
    * user. Resolves `'revoked'` only then; `'unknown'` for anything else (offline, timeout, 5xx, not
    * signed in), which must never sign anyone out.
+   *
+   * GetUser also answers `NotAuthorizedException` ("Access Token has expired") for a token that this
+   * browser still thinks is valid because its clock moved back after sign-in (Amplify judges expiry by
+   * the local clock plus the drift it measured then). So a refused access token is not the end: the
+   * tokens are refreshed once (the refresh does not depend on the local clock, and re-measures the
+   * drift) and GetUser asked again. Only a refused refresh, or a refusal of the fresh token, is
+   * `'revoked'`.
    */
   async checkSession(): Promise<'valid' | 'revoked' | 'unknown'> {
     try {
       await fetchUserAttributes();
       return 'valid';
     } catch (err) {
+      if (!isSessionRevokedError(err)) return 'unknown';
+    }
+    try {
+      const session = await fetchAuthSession({ forceRefresh: true });
+      // Amplify answers a refused refresh (NotAuthorizedException) with no tokens.
+      if (!session.tokens) return 'revoked';
+      await fetchUserAttributes();
+      return 'valid';
+    } catch (err) {
       return isSessionRevokedError(err) ? 'revoked' : 'unknown';
     }
+  }
+
+  /**
+   * Whether this browser has a session, for the start-up check. Tokens on file count unless Cognito
+   * definitively refuses them ({@link checkSession}): a failed network call, or a local clock that
+   * makes a valid token look expired, keeps the member signed in.
+   */
+  async hasSession(): Promise<boolean> {
+    try {
+      const session = await fetchAuthSession();
+      if (!session.tokens) return false;
+    } catch {
+      return false;
+    }
+    return (await this.checkSession()) !== 'revoked';
   }
 
   /** The signed-in user's `sub` from the cached session, or null. No network call when tokens are valid. */

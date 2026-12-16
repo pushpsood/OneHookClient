@@ -5,6 +5,7 @@
  * twice, with proof. The copy below is deliberately blunt: a member must understand before saving that
  * a mistake here is close to impossible to undo.
  */
+import { errorCode, errorMessage } from '../lib/api-errors';
 
 export const MIN_AGE = 18;
 export const MAX_AGE = 120;
@@ -77,13 +78,35 @@ export function formatDob(isoDate: string): string {
   );
 }
 
+/** The complete-onboarding gates State refuses with (409). */
+export type OnboardingGate = 'BIRTH_DATE_REQUIRED' | 'PROFILE_REQUIRED' | 'PROFILE_CHECK_UNAVAILABLE';
+const ONBOARDING_GATES: readonly OnboardingGate[] = ['BIRTH_DATE_REQUIRED', 'PROFILE_REQUIRED', 'PROFILE_CHECK_UNAVAILABLE'];
+
+/**
+ * Which onboarding gate a failed complete-onboarding hit, or null. State answers these with the
+ * generic body `code` CONFLICT and the gate at the start of the text ("BIRTH_DATE_REQUIRED: Add your
+ * date of birth…"), so the text is read whenever the code is not itself a gate.
+ */
+export function onboardingGate(err: unknown): OnboardingGate | null {
+  for (const candidate of [errorCode(err), errorMessage(err, '')]) {
+    const gate = ONBOARDING_GATES.find((g) => candidate?.startsWith(g));
+    if (gate) return gate;
+  }
+  return null;
+}
+
+/** The gates waiting cannot fix: the member has to save the missing step first. */
+export function isPermanentOnboardingGate(gate: OnboardingGate | null): boolean {
+  return gate === 'BIRTH_DATE_REQUIRED' || gate === 'PROFILE_REQUIRED';
+}
+
 /** Friendly message for State's complete-onboarding 409 codes; null when it is not one of them. */
 export function onboardingGateMessage(message: string | undefined): string | null {
   if (!message) return null;
   if (message.startsWith('BIRTH_DATE_REQUIRED'))
     return 'Please add your date of birth on the first step, then tap Finish again.';
   if (message.startsWith('PROFILE_REQUIRED'))
-    return 'Your profile was not saved yet. Please tap Finish again.';
+    return 'Your profile was not saved yet. Please check your name and photo, then continue.';
   if (message.startsWith('PROFILE_CHECK_UNAVAILABLE'))
     return 'We could not check your profile just now. Your details are saved; tap Finish again in a moment.';
   return null;

@@ -565,7 +565,7 @@ export function ProfileView({
       showToast('Voice note uploaded — screening for safety…', 'success');
     } catch (err: any) {
       console.error('Audio upload error:', err);
-      showToast(err?.message || 'Failed to upload voice note.', 'error');
+      showToast(errorMessage(err, 'Failed to upload voice note.'), 'error');
     } finally {
       setUploadingAudio(false);
       setShowAudioRecorder(false);

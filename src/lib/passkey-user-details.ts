@@ -181,6 +181,20 @@ function reportedPasskeyLabels(): Record<string, string> {
   }
 }
 
+/** Forgets the name reported for an account's passkeys (the account was deleted). Never throws. */
+export function forgetReportedPasskeyLabel(userHandle: string | null | undefined): void {
+  const handle = userHandle ? normalizeUserHandle(userHandle) : '';
+  if (!handle) return;
+  try {
+    const labels = reportedPasskeyLabels();
+    if (!(handle in labels)) return;
+    delete labels[handle];
+    window.localStorage.setItem(REPORTED_LABELS_KEY, JSON.stringify(labels));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 function noteReportedPasskeyLabel(handle: string, label: string): void {
   try {
     window.localStorage.setItem(REPORTED_LABELS_KEY, JSON.stringify({ ...reportedPasskeyLabels(), [handle]: label }));

@@ -234,6 +234,7 @@ import {
 import { probeImage, probeVideo } from '../../lib/attachment-media';
 import type { AttachmentObjectUrlCache } from '../../lib/attachment-transport';
 import type { OutgoingAttachment, AttachmentTransferState } from '../../hooks/use-api';
+import { errorMessage } from '../../lib/api-errors';
 
 
 /** Sentinel selection value for the in-place Mr.OneHook AI conversation. */
@@ -1955,7 +1956,8 @@ export function MatchConversation({
         eligibility.recheck();
       } catch (err) {
         if (refusedAsSuspended(err)) return;
-        if (err instanceof Error && err.message) showToast(err.message, 'error');
+        const text = errorMessage(err, '');
+        if (text) showToast(text, 'error');
       }
     });
   };
@@ -1969,7 +1971,7 @@ export function MatchConversation({
           eligibility.recheck();
         } catch (err) {
           if (refusedAsSuspended(err)) return;
-          showToast(err instanceof Error ? err.message : 'That attachment could not be sent.', 'error');
+          showToast(errorMessage(err, 'That attachment could not be sent.'), 'error');
         }
       });
     },
@@ -2439,7 +2441,7 @@ export function MatchConversation({
             </div>
           ) : error ? (
             <div className="flex items-center justify-center min-h-full text-center p-6 sm:p-8">
-              <p className="text-xs text-red-500 italic">{error.message}</p>
+              <p className="text-xs text-red-500 italic">{errorMessage(error, 'Could not load this conversation.')}</p>
             </div>
           ) : timeline.length === 0 ? (
             <div className="flex flex-col items-center justify-center min-h-full py-6 text-center space-y-3 opacity-70">

@@ -40,6 +40,7 @@ import { totalPendingCount } from '../../lib/hook-forming-guard';
 import type { MatchingProfile } from '../../types';
 import { LikesCompareDialog } from './LikesCompareDialog';
 import { LikerProfileDialog } from './LikerProfileDialog';
+import { errorMessage } from '../../lib/api-errors';
 
 const TYPE_META: Record<
   string,
@@ -433,7 +434,9 @@ export function LikesYouView({
         <div className="max-w-sm w-full text-center space-y-4">
           <h2 className="text-lg font-semibold text-text">Likes Unavailable</h2>
           <p className="text-sm text-text-secondary">
-            {focused && error.status === 400 ? 'Best fit is not available here yet.' : error.message}
+            {focused && error.status === 400
+              ? 'Best fit is not available here yet.'
+              : errorMessage(error, 'Could not load your likes. Please try again.')}
           </p>
           {focused && (
             <button

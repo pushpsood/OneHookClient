@@ -21,6 +21,7 @@ import { MatchingApi } from '../api/matching';
 import { StateApi } from '../api/state';
 import { getCognitoAuth } from '../lib/cognito-auth';
 import { LoadingSpinner } from '../components/common/LoadingSpinner';
+import { ACCOUNT_LOAD_ERROR_COPY, AccountLoadError } from '../components/common/AccountLoadError';
 import { Seo } from '../components/common/Seo';
 import { useToast } from '../../src/components/common/Toast';
 import { DiscoveryView } from '../features/discovery/DiscoveryView';
@@ -280,11 +281,14 @@ export function AppContent() {
     }
   }, [discoveryPaused, appState]);
 
+  // Only State saying ONBOARDING sends the member to the wizard. A failed profile read shows the retry
+  // screen below: the onboarding guard would send a member past onboarding straight back here
+  // (lib/onboarding-route.ts).
   useEffect(() => {
-    if (!currentUser && (profileError || userState?.state === UserState.ONBOARDING)) {
+    if (!currentUser && userState?.state === UserState.ONBOARDING) {
       navigate('/onboarding', { replace: true });
     }
-  }, [currentUser, profileError, userState?.state, navigate]);
+  }, [currentUser, userState?.state, navigate]);
 
   useEffect(() => {
     if (activeMatchId) {
@@ -303,7 +307,7 @@ export function AppContent() {
       return true;
     } catch (error) {
       if (error instanceof ApiError) {
-        showToast(error.message, 'error');
+        showToast(errorMessage(error, "We couldn't send that just now. Please try again."), 'error');
       } else {
         showToast("We couldn't send that just now. Please try again.", 'error');
       }
@@ -378,48 +382,19 @@ export function AppContent() {
     navigate('/', { replace: true });
   };
 
-  if (
-    profileLoading ||
-    (!currentUser && (profileError || userState?.state === UserState.ONBOARDING))
-  ) {
+  if (profileLoading || (!currentUser && userState?.state === UserState.ONBOARDING)) {
     return <LoadingSpinner fullScreen />;
   }
 
   if (!currentUser) {
     if (profileError) {
       return (
-        <div className="min-h-dvh bg-bg text-text flex items-center justify-center p-4 sm:p-6">
-          <div className="max-w-sm w-full text-center space-y-6">
-            <h2 className="text-xl font-semibold">
-              We Couldn&rsquo;t Load Your Profile
-            </h2>
-            <p className="text-sm text-text-secondary">
-              {profileError.message || 'Something went wrong. Please try again.'}
-            </p>
-            <button
-              onClick={async () => {
-                try {
-                  await getCognitoAuth().logout();
-                } catch (e) {
-                  console.error(e);
-                }
-                logout();
-                navigate('/login');
-              }}
-              {...trackProps(UiElement.SETTINGS_SIGN_OUT)}
-              className="w-full py-3 bg-accent text-bg text-sm font-semibold rounded-lg hover:opacity-90 transition-opacity cursor-pointer"
-            >
-              Back to Sign In
-            </button>
-            <button
-              onClick={() => refetchProfile()}
-              {...trackProps(UiElement.PROFILE_RETRY)}
-              className="w-full py-3 border border-border text-sm font-semibold rounded-lg hover:bg-surface-hover transition-colors cursor-pointer"
-            >
-              Try Again
-            </button>
-          </div>
-        </div>
+        <AccountLoadError
+          title={ACCOUNT_LOAD_ERROR_COPY.profileTitle}
+          error={profileError}
+          onRetry={() => void refetchProfile()}
+          retrying={profileLoading}
+        />
       );
     }
 
@@ -514,9 +489,7 @@ export function AppContent() {
           {/* Error banner */}
           {(profileError || candidatesError) && (
             <div className="px-4 py-2 bg-red-500/10 text-red-600 dark:text-red-400 text-xs font-medium border-b border-red-500/20 shrink-0">
-              {profileError?.message ||
-                candidatesError?.message ||
-                'Something went wrong. Showing cached data.'}
+              {errorMessage(profileError ?? candidatesError, 'Something went wrong. Showing cached data.')}
             </div>
           )}
 

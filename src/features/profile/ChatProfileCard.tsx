@@ -3,7 +3,7 @@ import { Camera, Trash2, MessageCircle, Pencil } from 'lucide-react';
 import type { UserProfile } from '../../types';
 import { IdentityApi } from '../../api/identity';
 import { passkeysFollowUsername } from '../../lib/remember-signed-in-account';
-import { errorStatus } from '../../lib/api-errors';
+import { errorStatus, errorMessage } from '../../lib/api-errors';
 import { normalizeUsername, usernameFormatError, updateUsernameFailure, checkFromResponse, checkFromError, usernameCheckMessage } from '../../lib/account-setup';
 import { ProfileApi } from '../../api/profile';
 import { avatarVerdict, pictureError, rejectedPicture, saveWithFaceCheck, withAvatar } from './profile-photos';
@@ -124,7 +124,7 @@ export function ChatProfileCard({ user, onSaved, onChoosePhoto, busy, onBusy }: 
       showToast('Profile updated.', 'success');
       void onSaved?.();
     } catch (err) {
-      showToast((err as Error)?.message || 'Profile save failed — please try again.', 'error');
+      showToast(errorMessage(err, 'Profile save failed — please try again.'), 'error');
     } finally {
       setSaving(false);
       onBusy?.(false);

@@ -6,13 +6,11 @@ import {
   Apple,
   Chrome,
   Settings,
-  Trash2,
   AlertTriangle,
   History,
 } from 'lucide-react';
 import { getCognitoAuth } from '../../lib/cognito-auth';
 import { IdentityApi } from '../../api/identity';
-import { ProfileApi } from '../../api/profile';
 import { useAppStore } from '../../store/app-store';
 import { useToast } from '../common/Toast';
 import { PhoneNumberInput } from '../common/PhoneNumberInput';
@@ -33,9 +31,7 @@ import {
 } from '../../lib/account-connections';
 import { notifyAccountChanged } from '../../lib/account-events';
 import { PasskeysSection } from './PasskeysSection';
-import { forgetRememberedAccount } from '../../lib/remembered-accounts';
-import { accountPasskeyUserHandle, forgetDeletedAccountCredentials } from '../../lib/deleted-account-cleanup';
-import { clearAccountDeletionRequestedHere, markAccountDeletionRequestedHere } from '../../lib/session-ended';
+import { DeleteAccountSection } from './DeleteAccountSection';
 import { StartOverDialog } from './StartOverDialog';
 
 export function AccountSettingsCard() {
@@ -83,9 +79,6 @@ export function AccountSettingsCard() {
   const expectedSocial = useRef<SocialExpectations>({});
   const [pendingUnlink, setPendingUnlink] = useState<'GOOGLE' | 'APPLE' | null>(null);
   const [startOverOpen, setStartOverOpen] = useState(false);
-
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [deleteConfirmText, setDeleteConfirmText] = useState('');
 
   /** Latest identity read wins; an older one that resolves later is dropped. */
   const identitySeq = useRef(0);
@@ -179,7 +172,7 @@ export function AccountSettingsCard() {
         setEmailStep('verify');
         showToast('Verification code sent to email.', 'info');
       } catch (err: any) {
-        showToast(emailCodeBlockedMessage(err) ?? (err?.message || 'Could not send verification code.'), 'error');
+        showToast(emailCodeBlockedMessage(err) ?? errorMessage(err, 'Could not send verification code.'), 'error');
       }
     });
 
@@ -194,7 +187,7 @@ export function AccountSettingsCard() {
         await IdentityApi.linkEmail(email.trim(), emailOtp.trim());
       } catch (err: any) {
         setCurrentEmail(previous);
-        showToast(err?.message || 'Could not verify email.', 'error');
+        showToast(errorMessage(err, 'Could not verify email.'), 'error');
         return;
       }
       // Linked: show it now, then reconcile in the background.
@@ -224,7 +217,7 @@ export function AccountSettingsCard() {
         await linkGoogleAccount();
       } catch (err: any) {
         setSocialState(previous);
-        showToast(err?.message || 'Could not link Google account.', 'error');
+        showToast(errorMessage(err, 'Could not link Google account.'), 'error');
         return;
       }
       // Linked: flip the control now. The refetch only adds details (the Google email) and cannot flip
@@ -258,7 +251,7 @@ export function AccountSettingsCard() {
         await IdentityApi.unlinkSocial(provider);
       } catch (err: any) {
         setSocialState(previous);
-        showToast(err?.message || `Could not unlink ${label} account.`, 'error');
+        showToast(errorMessage(err, `Could not unlink ${label} account.`), 'error');
         return;
       }
       identitySeq.current += 1;
@@ -309,7 +302,7 @@ export function AccountSettingsCard() {
       try {
         await IdentityApi.updatePhoneNumber(phoneDraft.e164, phoneOtp.trim());
       } catch (err: any) {
-        showToast(err?.message || 'Could not update phone number.', 'error');
+        showToast(errorMessage(err, 'Could not update phone number.'), 'error');
         return;
       }
       identitySeq.current += 1;
@@ -321,52 +314,6 @@ export function AccountSettingsCard() {
       void refreshIdentity();
     });
   };
-
-  const handleDeleteProfile = () =>
-    run('delete', async () => {
-    if (deleteConfirmText !== 'DELETE') {
-      showToast('Type DELETE to confirm.', 'error');
-      return;
-    }
-    if (!currentUser?.id) {
-      showToast('No user ID found.', 'error');
-      return;
-    }
-    const accountSub = currentUser.userId || currentUser.id;
-    // Read before the delete, while the session can still ask Cognito. Never throws.
-    let passkeyUserHandle: string | null = null;
-    try {
-      passkeyUserHandle = await accountPasskeyUserHandle(accountSub, getCognitoAuth());
-    } catch {
-      /* no handle: the password manager just isn't told */
-    }
-    // This browser signs itself out below; an ACCOUNT_CLOSED notification or the revoked session must
-    // not sign it out a second time (lib/session-ended.ts).
-    markAccountDeletionRequestedHere();
-    try {
-      await ProfileApi.delete(currentUser.id);
-      // The account is gone: don't offer it on this browser's sign-in screen any more, and ask the
-      // password manager to hide its passkeys.
-      forgetRememberedAccount(accountSub);
-      forgetDeletedAccountCredentials({
-        passkeyUserHandle,
-        identifiers: [currentPhone, currentEmail, usernameRef.current],
-      });
-      showToast('Profile deletion initiated. You will be signed out shortly.', 'success');
-      // Sign out after a brief delay
-      setTimeout(async () => {
-        try {
-          await getCognitoAuth().logout();
-          window.location.href = '/';
-        } catch {
-          window.location.href = '/';
-        }
-      }, 2000);
-    } catch (err: any) {
-      clearAccountDeletionRequestedHere();
-      showToast(err?.message || 'Could not delete profile.', 'error');
-    }
-    });
 
   return (
     <div className="border border-border p-4 sm:p-8 space-y-8 bg-surface-card text-text">
@@ -697,51 +644,10 @@ export function AccountSettingsCard() {
           </div>
         </div>
 
-        {!showDeleteConfirm ? (
-          <button
-            onClick={() => setShowDeleteConfirm(true)}
-            {...trackProps(UiElement.SETTINGS_DELETE_ACCOUNT_OPEN)}
-            className="py-3 px-6 border-2 border-destructive/30 text-destructive hover:bg-destructive/10 transition-colors text-[10px] uppercase tracking-[0.2em] font-black inline-flex items-center gap-2"
-          >
-            <Trash2 className="w-4 h-4" />
-            Delete Profile
-          </button>
-        ) : (
-          <div className="space-y-4 p-4 sm:p-6 border-2 border-destructive/30 bg-destructive/5">
-            <p className="text-sm font-medium text-destructive">
-              ⚠️ This will permanently delete your account, profile, photos, messages, and all data.
-            </p>
-            <p className="text-xs opacity-70">Type <span className="font-mono font-bold">DELETE</span> to confirm:</p>
-            <div className="flex flex-wrap gap-2 max-w-md">
-              <input
-                value={deleteConfirmText}
-                onChange={(e) => setDeleteConfirmText(e.target.value)}
-                placeholder="DELETE"
-                className="field-input flex-1 min-w-[8rem] font-mono"
-                autoFocus
-              />
-              <button
-                onClick={handleDeleteProfile}
-                disabled={isBusy('delete') || deleteConfirmText !== 'DELETE'}
-                {...trackProps(UiElement.SETTINGS_DELETE_ACCOUNT_CONFIRM)}
-                className="py-2 px-4 bg-destructive text-white text-[10px] uppercase tracking-[0.2em] font-black shadow hover:opacity-90 disabled:opacity-50 shrink-0"
-              >
-                {isBusy('delete') ? <Loader className="w-3 h-3 animate-spin" /> : 'Confirm Delete'}
-              </button>
-              <button
-                onClick={() => {
-                  setShowDeleteConfirm(false);
-                  setDeleteConfirmText('');
-                }}
-                disabled={isBusy('delete')}
-                {...trackProps(UiElement.SETTINGS_DELETE_ACCOUNT_CONFIRM, { action: 'dismiss' })}
-                className="py-2 px-4 border border-border text-[10px] uppercase tracking-[0.2em] font-bold hover:bg-surface-hover text-text shrink-0 disabled:opacity-50"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        )}
+        <DeleteAccountSection
+          userId={currentUser?.id}
+          identifiers={() => [currentPhone, currentEmail, usernameRef.current]}
+        />
       </div>
 
       <StartOverDialog

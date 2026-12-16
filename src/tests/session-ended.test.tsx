@@ -77,7 +77,7 @@ const wrapper = ({ children }: { children: ReactNode }) => (
 );
 
 const flush = () => act(async () => {
-  for (let i = 0; i < 5; i += 1) await Promise.resolve();
+  for (let i = 0; i < 20; i += 1) await Promise.resolve();
 });
 
 function hubEmit(event: string, data?: unknown) {
@@ -128,7 +128,8 @@ afterEach(() => {
 
 function expectSignedOut(reason: keyof typeof SESSION_ENDED_COPY) {
   expect(auth.logout).toHaveBeenCalledTimes(1);
-  expect(auth.logout).toHaveBeenCalledWith({ userId: USER });
+  // A deleted account's keys are removed, not secured (lib/delete-account.ts signOutDeletedAccount).
+  expect(auth.logout).toHaveBeenCalledWith(reason === 'account-closed' ? { keysAlreadyGone: true } : { userId: USER });
   expect(useAppStore.getState().isAuthenticated).toBe(false);
   expect(peekSignedOutNotice()).toBe(SESSION_ENDED_COPY[reason]);
   expect(path).toBe('/login');
@@ -163,6 +164,8 @@ describe('ACCOUNT_CLOSED notification', () => {
   });
 
   it('signs this browser out and says the account is being deleted', async () => {
+    localStorage.setItem(`onehook.mrOneHook.transcript.${USER}.member`, '[]');
+    localStorage.setItem('onehook.mrOneHook.transcript.someone-else.member', '[]');
     renderHook(
       () => {
         useAppNotifications(USER, () => undefined);
@@ -174,6 +177,9 @@ describe('ACCOUNT_CLOSED notification', () => {
     act(() => notifications.emit?.({ ...base, kind: 'ACCOUNT_CLOSED' }));
     await flush();
     expectSignedOut('account-closed');
+    // Nothing of the deleted account stays on this browser; other accounts keep theirs.
+    expect(localStorage.getItem(`onehook.mrOneHook.transcript.${USER}.member`)).toBeNull();
+    expect(localStorage.getItem('onehook.mrOneHook.transcript.someone-else.member')).toBe('[]');
   });
 
   it('is ignored for another user', async () => {

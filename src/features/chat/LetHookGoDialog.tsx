@@ -15,6 +15,7 @@ import { isMatchingOn } from '../../lib/app-mode';
 import type { HookFormingPromptSpec } from '../../lib/hook-forming-guard';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
+import { errorMessage } from '../../lib/api-errors';
 
 export function LetHookGoDialog({
   open,
@@ -48,7 +49,7 @@ export function LetHookGoDialog({
       await onArchived();
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not archive this conversation.');
+      setError(errorMessage(err, 'Could not archive this conversation.'));
     } finally {
       setBusy(null);
     }
@@ -62,7 +63,7 @@ export function LetHookGoDialog({
       await onUnhooked();
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not unhook right now.');
+      setError(errorMessage(err, 'Could not unhook right now.'));
     } finally {
       setBusy(null);
     }

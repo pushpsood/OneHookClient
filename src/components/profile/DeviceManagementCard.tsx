@@ -10,6 +10,7 @@ import { StartOverDialog } from './StartOverDialog';
 import { onAccountChanged } from '../../lib/account-events';
 import { Screen, UiElement, trackProps } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
+import { errorMessage } from '../../lib/api-errors';
 
 export const REMOVE_DEVICE_COPY = {
   message:
@@ -58,7 +59,7 @@ export function DeviceManagementCard() {
       const data = await manager.getDeviceOverview();
       setOverview(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load your devices.');
+      setError(errorMessage(err, 'Could not load your devices.'));
     } finally {
       setLoading(false);
     }
@@ -80,7 +81,7 @@ export function DeviceManagementCard() {
         setRevoking(deviceId);
         await manager.revokeDevice(deviceId);
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Could not remove the device.', 'error');
+        showToast(errorMessage(err, 'Could not remove the device.'), 'error');
         setRevoking(null);
         return;
       }

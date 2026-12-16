@@ -19,6 +19,7 @@ import { FALLBACK_PROFILE_IMAGE } from '../../utils/profile-image';
 import { Screen, UiElement, trackProps, trackScreenView } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
 import { HOOK_COPY, acceptRequestErrorCopy, formatDay } from './hook-copy';
+import { errorMessage } from '../../lib/api-errors';
 
 type RequestSort = 'recent' | 'oldest' | 'expiring' | 'name_asc' | 'name_desc' | 'age_asc' | 'age_desc';
 
@@ -196,7 +197,7 @@ export function HookRequestsSheet({
         await onAccepted(item.matchId);
         onClose();
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Could not continue archived chat.', 'error');
+        showToast(errorMessage(err, 'Could not continue archived chat.'), 'error');
       }
     });
   };
@@ -248,7 +249,7 @@ export function HookRequestsSheet({
             await StateApi.releaseHook(userState.hooks[0].matchId, 'OTHER');
           }
         } catch (err) {
-          showToast(err instanceof Error ? err.message : 'Could not update current hook.', 'error');
+          showToast(errorMessage(err, 'Could not update current hook.'), 'error');
           return;
         }
       }
@@ -263,7 +264,7 @@ export function HookRequestsSheet({
         await onAccepted(act.item.matchId);
         onClose();
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Could not continue archived chat.', 'error');
+        showToast(errorMessage(err, 'Could not continue archived chat.'), 'error');
       }
     });
   };

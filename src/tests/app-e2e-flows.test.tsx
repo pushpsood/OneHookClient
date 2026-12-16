@@ -11,12 +11,13 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { HookOrigin, MatchingMode, MatchingProfileStatus, SubscriptionTier, UserState, type ChatProfile, type MatchingProfile, type UserStateSnapshot } from '../types';
 import { MrOneHookPlan } from 'onehook-mr-onehook-client';
 import { ToastProvider } from '../components/common/Toast';
 import { AppContent } from '../app/AppContent';
+import { ACCOUNT_LOAD_ERROR_COPY } from '../components/common/AccountLoadError';
 import { useAppStore } from '../store/app-store';
 import { useArchiveStore, useChatActivityStore, useWalletStore } from '../store/archive-store';
 import { useMrOneHookProStore } from '../store/mr-onehook-pro-store';
@@ -418,5 +419,34 @@ describe('Full AppContent E2E flows', () => {
       await handleThisDeviceRemoved('u1');
     });
     expect(logout).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed profile read shows Try Again and never sends a member past onboarding to the wizard', async () => {
+    vi.spyOn(StateApi, 'getUserState').mockResolvedValue(makeState());
+    const getMine = vi
+      .spyOn(ProfileApi, 'getMine')
+      .mockRejectedValue(
+        Object.assign(new Error('UnknownError'), { code: 'INTERNAL_ERROR', error: '', $metadata: { httpStatusCode: 500 } })
+      );
+    useAppStore.setState({ isAuthenticated: true, userState: makeState(), currentUser: null });
+
+    render(
+      <MemoryRouter initialEntries={['/app']}>
+        <ToastProvider>
+          <Routes>
+            <Route path="/app" element={<AppContent />} />
+            <Route path="/onboarding" element={<div>WIZARD</div>} />
+          </Routes>
+        </ToastProvider>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(ACCOUNT_LOAD_ERROR_COPY.profileTitle)).toBeTruthy();
+    expect(screen.queryByText('WIZARD')).toBeNull();
+    expect(screen.queryByText('UnknownError')).toBeNull();
+    const calls = getMine.mock.calls.length;
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Try Again' })));
+    expect(getMine.mock.calls.length).toBeGreaterThan(calls);
+    expect(screen.queryByText('WIZARD')).toBeNull();
   });
 });

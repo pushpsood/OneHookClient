@@ -28,6 +28,11 @@ export function setCachedMediaPreview(key: string, url: string, ttl?: number, vi
   }
 }
 
+/** Drops every in-memory preview (the account was deleted; sessionStorage copies are removed by key). */
+export function clearCachedMediaPreviews(): void {
+  inMemoryMediaCache.clear();
+}
+
 /** Retrieve cached preview for an S3 media key if available. */
 export function getCachedMediaPreview(key: string): string | undefined {
   if (!key) return undefined;

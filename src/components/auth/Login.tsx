@@ -49,7 +49,8 @@ import { classifySignInSecret, showsSignInSecretAsCode } from '../../lib/sign-in
 import { dialCodeDisplay, groupDigits, splitE164 } from '../../lib/phone-numbers';
 import { NEW_PASSWORD_AUTOFILL } from '../../lib/password-autofill';
 import { clearSignedOutNotice, peekSignedOutNotice } from '../../lib/session-ended';
-import { signInRefusalMessage } from '../../lib/existing-account';
+import { accountDeletingMessage, signInRefusalMessage } from '../../lib/existing-account';
+import { clearDeletedAccountLocalData } from '../../lib/deleted-account-cleanup';
 import { SMS_CODE_COPY, lockedLabel, smsCodeRefusal } from '../../lib/sms-code-request';
 import { useSendLock } from '../../hooks/use-send-lock';
 import { AutofillUsernameField } from '../common/AutofillUsernameField';
@@ -459,6 +460,7 @@ export function Login() {
       // Specifically handle UserNotFoundException if needed
       if (
         err?.name === 'UserNotFoundException' ||
+        // error-message-guard: matches Cognito's text, never shown
         (err?.message && err.message.includes('User does not exist'))
       ) {
         message = 'Account not found. Please check your details or sign up.';
@@ -482,6 +484,7 @@ export function Login() {
       setCodeSessionLive(false);
       setResendCooldown(0);
       const name = (err as { name?: string } | null)?.name;
+      // error-message-guard: matches Cognito's text, never shown
       const message = err instanceof Error ? err.message : '';
       if (name === 'NotAuthorizedException' && /incorrect username or password/i.test(message)) {
         throw new Error(SIGN_IN_COPY.wrongPassword);
@@ -814,11 +817,12 @@ export function Login() {
       factors = await getCognitoAuth().getAvailableFirstFactors(target);
     } catch (err) {
       const name = (err as { name?: string } | null)?.name;
+      // error-message-guard: matches Cognito's text, never shown
       const message = err instanceof Error ? err.message : '';
       if (name === 'UserNotFoundException' || /User does not exist/i.test(message)) {
         factors = [];
       } else {
-        showFailure(signInRefusalMessage(err) ?? (message || PASSKEY_SIGN_IN_COPY.failed));
+        showFailure(signInRefusalMessage(err) ?? errorMessage(err, PASSKEY_SIGN_IN_COPY.failed));
         return;
       }
     } finally {
@@ -1041,6 +1045,11 @@ export function Login() {
       const failure = describePasskeySignInError(err);
       setError(failure.message);
       if (failure.kind === 'not_found' && options.account) setForgetOffer(options.account);
+      // The account is being deleted (from another device): this browser keeps nothing of it.
+      if (options.account && accountDeletingMessage(err)) {
+        const { sub } = options.account;
+        void clearDeletedAccountLocalData({ sub }).then(() => setRemembered(loadRememberedAccounts()));
+      }
       if (failure.kind !== 'cancelled') showToast(failure.message, 'error');
     } finally {
       setLoading(false);

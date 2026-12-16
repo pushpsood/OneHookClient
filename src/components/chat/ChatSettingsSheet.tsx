@@ -22,6 +22,7 @@ import { UiElement, trackProps, trackUi } from '../../lib/analytics/analytics';
 import { useAppStore } from '../../store/app-store';
 import { isMatchingOn } from '../../lib/app-mode';
 import { ICON_SECTION } from '../../lib/icon-tokens';
+import { errorMessage } from '../../lib/api-errors';
 
 /**
  * The `targetId` each chat-settings toggle reports: the setting's snake_case key, the same string iOS
@@ -136,7 +137,7 @@ export function ChatSettingsSheet({
       })
       .catch((err) => {
         if (!active) return;
-        setError(err instanceof ApiError ? err.message : 'Could not load chat settings.');
+        setError(err instanceof ApiError ? errorMessage(err, 'Could not load chat settings.') : 'Could not load chat settings.');
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -157,7 +158,9 @@ export function ChatSettingsSheet({
     } catch (err) {
       setSettings(previous);
       showToast(
-        err instanceof ApiError ? err.message : 'Could not save that setting. Please try again.',
+        err instanceof ApiError
+          ? errorMessage(err, 'Could not save that setting. Please try again.')
+          : 'Could not save that setting. Please try again.',
         'error'
       );
     }

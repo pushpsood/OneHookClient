@@ -1,4 +1,5 @@
 import { sdkClient } from './sdk-client';
+import { isPermanentOnboardingGate, onboardingGate } from '../utils/dob';
 import {
   UserState,
   type ArchiveItem,
@@ -134,7 +135,8 @@ export const StateApi = {
    * in Cognito — the username → `preferred_username` mirror is applied asynchronously, so finishing
    * the wizard within a second of registering can outrun it. The server repairs that in place, so a
    * retry moments later normally succeeds. Only 409 is retried; if it still fails the error
-   * propagates and the wizard explains the next step instead of dead-ending.
+   * propagates and the wizard explains the next step instead of dead-ending. A 409 for a missing
+   * profile or date of birth is not retried: waiting cannot fix it (utils/dob.ts `onboardingGate`).
    */
   completeOnboarding: async () => {
     const RETRY_DELAYS_MS = [800, 2000, 4000];
@@ -142,7 +144,11 @@ export const StateApi = {
       try {
         return await sdkClient.completeOnboarding({});
       } catch (err) {
-        if (errorStatus(err) !== 409 || attempt >= RETRY_DELAYS_MS.length) {
+        if (
+          errorStatus(err) !== 409 ||
+          isPermanentOnboardingGate(onboardingGate(err)) ||
+          attempt >= RETRY_DELAYS_MS.length
+        ) {
           throw err;
         }
         await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt]));

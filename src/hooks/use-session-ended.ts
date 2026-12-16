@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Hub } from 'aws-amplify/utils';
 import { getCognitoAuth } from '../lib/cognito-auth';
 import { useAppStore } from '../store/app-store';
+import { signOutDeletedAccount } from '../lib/delete-account';
 import {
   SESSION_CHECK_THROTTLE_MS,
   SESSION_ENDED_COPY,
@@ -17,7 +18,9 @@ import {
 /**
  * Signs this browser out when the session has ended elsewhere (lib/session-ended.ts), with the same
  * full sign-out as the member's own "Sign out" (history key secured then dropped, encryption state
- * reset, Amplify sign-out, store cleared), then shows why on the sign-in screen.
+ * reset, Amplify sign-out, store cleared), then shows why on the sign-in screen. When the account is
+ * being deleted (`ACCOUNT_CLOSED`) every local trace of it is removed instead, as on the browser that
+ * deleted it (lib/delete-account.ts).
  *
  * Listens for, while signed in:
  *  - `requestSessionEnd` (the `ACCOUNT_CLOSED` notification, use-app-notifications.ts);
@@ -37,10 +40,16 @@ export function useSessionEnded(userId: string | undefined): void {
     const end = async (reason: SessionEndReason) => {
       if (!claimSessionEnd()) return;
       try {
-        try {
-          await getCognitoAuth().logout({ userId });
-        } catch (e) {
-          console.error('Logout error', e);
+        if (reason === 'account-closed') {
+          // The account is being deleted: nothing of it is kept here, keys included (no point
+          // securing a history key for an account that is going away).
+          await signOutDeletedAccount({ sub: userId, passkeyUserHandle: null, usernames: [] });
+        } else {
+          try {
+            await getCognitoAuth().logout({ userId });
+          } catch (e) {
+            console.error('Logout error', e);
+          }
         }
         useAppStore.getState().logout();
         setSignedOutNotice(SESSION_ENDED_COPY[reason]);

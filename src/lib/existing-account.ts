@@ -166,6 +166,7 @@ export function accountDeletingMessage(
 export function signInRefusalMessage(err: unknown, now: Date = new Date()): string | null {
   const deleting = accountDeletingMessage(err, now);
   if (deleting) return deleting;
+  // error-message-guard: reads the refusal code in Cognito's text, never shown
   const message = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
   if (message.includes('ACCOUNT_BANNED')) return 'This account can\u2019t be used on OneHook.';
   const suspended = /ACCOUNT_SUSPENDED(?::(\d+))?/.exec(message);

@@ -25,6 +25,7 @@ import {
   withoutMetadata,
   type EvidenceClient,
 } from '../../../api/external-sdk-clients';
+import { errorMessage } from '../../../lib/api-errors';
 
 export class EvidenceError extends Error {
   constructor(
@@ -161,7 +162,7 @@ async function evidenceCall<T extends object>(call: () => Promise<T>): Promise<O
     if (err instanceof EvidenceError) throw err;
     const failure = sdkFailure(err);
     if (!failure) {
-      throw new EvidenceError(err instanceof Error ? err.message : 'Network request failed', 0, 'NETWORK_ERROR');
+      throw new EvidenceError(errorMessage(err, 'Network request failed'), 0, 'NETWORK_ERROR');
     }
     const envelope = failure.body.error;
     const detail = typeof envelope === 'object' && envelope !== null ? (envelope as Record<string, unknown>) : undefined;
@@ -197,7 +198,7 @@ export async function putEvidenceBytes(
     });
   } catch (err) {
     throw new EvidenceError(
-      err instanceof Error ? err.message : 'Evidence upload failed',
+      errorMessage(err, 'Evidence upload failed'),
       0,
       'UPLOAD_NETWORK_ERROR'
     );

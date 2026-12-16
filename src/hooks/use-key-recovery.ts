@@ -20,6 +20,7 @@ import {
   selectIncomingRequest,
   targetPhaseFor,
 } from '../lib/key-recovery-session';
+import { errorMessage } from '../lib/api-errors';
 
 /**
  * The two halves of history-key recovery, as React state machines.
@@ -145,7 +146,7 @@ export function useHistoryRecovery(userId: string | undefined, matchRefetch?: ()
       setCandidates(recoveryCandidates(overview.devices));
       setPhase('choosing');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load your other devices.');
+      setError(errorMessage(err, 'Could not load your other devices.'));
       setPhase('error');
     } finally {
       setBusy(false);
@@ -205,7 +206,7 @@ export function useHistoryRecovery(userId: string | undefined, matchRefetch?: ()
         // mutation, so the fallback now describes what really failed. With GraphQL errors normalised
         // into real Errors (api/graphql-error.ts), the server's own reason reaches this line.
         setError(
-          err instanceof Error ? err.message : 'Could not start the transfer. Please try again.'
+          errorMessage(err, 'Could not start the transfer. Please try again.')
         );
         setPhase('error');
       } finally {
@@ -313,7 +314,7 @@ export function useHistoryRecovery(userId: string | undefined, matchRefetch?: ()
         setPhase('done');
         matchRefetch?.();
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'That code could not be verified.');
+        setError(errorMessage(err, 'That code could not be verified.'));
         setPhase('scanning');
       } finally {
         setBusy(false);
@@ -468,7 +469,7 @@ export function useRecoveryResponder(userId: string | undefined) {
         setQrPayload(undefined);
         setError(undefined);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Could not read the recovery request.');
+        setError(errorMessage(err, 'Could not read the recovery request.'));
       }
     },
     [manager]
@@ -588,7 +589,7 @@ export function useRecoveryResponder(userId: string | undefined) {
         });
         setQrPayload(payload);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Could not prepare the transfer.');
+        setError(errorMessage(err, 'Could not prepare the transfer.'));
       } finally {
         setBusy(false);
       }

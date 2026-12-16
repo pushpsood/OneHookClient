@@ -14,6 +14,7 @@ import {
   type WalletResponse,
 } from '../types';
 import { refreshUserStateInStore } from '../hooks/use-api';
+import { errorMessage } from '../lib/api-errors';
 
 // ── Archives ─────────────────────────────────────────────────────────────────
 
@@ -47,7 +48,7 @@ export async function refreshArchives(): Promise<ListArchivesResponse | null> {
     useArchiveStore.setState({ list: res, loading: false, error: null });
     return res;
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Could not load archived chats.';
+    const message = errorMessage(err, 'Could not load archived chats.');
     useArchiveStore.setState({ loading: false, error: message });
     return null;
   }
@@ -191,7 +192,7 @@ export async function refreshWallet(): Promise<WalletResponse | null> {
     useWalletStore.setState({ wallet, loading: false, error: null });
     return wallet;
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Could not load wallet.';
+    const message = errorMessage(err, 'Could not load wallet.');
     useWalletStore.setState({ loading: false, error: message });
     return null;
   }
@@ -204,7 +205,7 @@ export async function startBoostFromWallet(count = 1): Promise<WalletResponse> {
     useWalletStore.setState({ wallet, boosting: false, error: null });
     return wallet;
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Could not start boost.';
+    const message = errorMessage(err, 'Could not start boost.');
     useWalletStore.setState({ boosting: false, error: message });
     throw err;
   }

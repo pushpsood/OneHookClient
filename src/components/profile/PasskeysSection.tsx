@@ -31,6 +31,7 @@ import { ICON_SECTION } from '../../lib/icon-tokens';
 import { isLocalDevHost } from '../../lib/local-dev';
 import { capturePasskeyUserHandle, rememberPasskeyCount } from '../../lib/remember-signed-in-account';
 import { usePasskeyStorePrompt } from './PasskeyStorePrompt';
+import { errorMessage } from '../../lib/api-errors';
 
 function formatDate(date?: Date): string | undefined {
   return date?.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
@@ -175,7 +176,7 @@ export function PasskeysSection({ userId }: { userId?: string }) {
         // Roll back anything a concurrent refetch changed while the delete was in flight.
         setRows(snapshot.rows);
         setOverview(snapshot.overview);
-        showToast(err instanceof Error && err.message ? err.message : PASSKEY_COPY.removeFailed, 'error');
+        showToast(errorMessage(err, PASSKEY_COPY.removeFailed), 'error');
         return;
       }
 

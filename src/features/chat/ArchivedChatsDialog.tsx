@@ -52,6 +52,7 @@ import { FALLBACK_PROFILE_IMAGE } from '../../utils/profile-image';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
 import { HookFormingGuardDialog } from './LetHookGoDialog';
 import { formatDay } from './hook-copy';
+import { errorMessage } from '../../lib/api-errors';
 
 const ARCHIVE_SORT_OPTIONS: ReadonlyArray<{
   id: ArchiveListSort;
@@ -164,7 +165,7 @@ export function ArchivedChatsDialog({
         await sendUnarchiveAndSync(item.matchId, action);
         showToast('Request to continue sent.', 'success');
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Could not send unarchive request.', 'error');
+        showToast(errorMessage(err, 'Could not send unarchive request.'), 'error');
       } finally {
         setBusyId(null);
       }
@@ -190,7 +191,7 @@ export function ArchivedChatsDialog({
         showToast('Request declined and archive removed.', 'info');
         if (selectedArchive?.matchId === item.matchId) setSelectedArchive(null);
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Could not decline request.', 'error');
+        showToast(errorMessage(err, 'Could not decline request.'), 'error');
       } finally {
         setBusyId(null);
       }
@@ -205,7 +206,7 @@ export function ArchivedChatsDialog({
         onOpenedHook(item.matchId);
         onClose();
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Could not accept request.', 'error');
+        showToast(errorMessage(err, 'Could not accept request.'), 'error');
       } finally {
         setBusyId(null);
       }
@@ -229,7 +230,7 @@ export function ArchivedChatsDialog({
       await withdrawUnarchiveAndSync(item.matchId);
       showToast('Request withdrawn.', 'info');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not withdraw request.', 'error');
+      showToast(errorMessage(err, 'Could not withdraw request.'), 'error');
     } finally {
       setBusyId(null);
     }
@@ -243,7 +244,7 @@ export function ArchivedChatsDialog({
       if (selectedArchive?.matchId === item.matchId) setSelectedArchive(null);
       showToast('Archived chat deleted.', 'info');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not delete archived chat.', 'error');
+      showToast(errorMessage(err, 'Could not delete archived chat.'), 'error');
     } finally {
       setBusyId(null);
     }

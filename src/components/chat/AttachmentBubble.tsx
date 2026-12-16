@@ -15,6 +15,7 @@ import type { AttachmentEnvelope } from '../../lib/chat-attachments';
 import type { AttachmentObjectUrlCache } from '../../lib/attachment-transport';
 import type { AttachmentTransferState } from '../../hooks/use-api';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
+import { errorMessage } from '../../lib/api-errors';
 
 /**
  * Renders one attachment message: image, video, voice note (audio) or arbitrary file.
@@ -87,7 +88,7 @@ function useAttachmentUrl(
           setState({
             status: 'error',
             progress: 0,
-            error: err instanceof Error ? err.message : 'This attachment could not be opened.',
+            error: errorMessage(err, 'This attachment could not be opened.'),
           })
         );
       return { status: 'loading', progress: 0 };

@@ -13,6 +13,7 @@ import { FALLBACK_PROFILE_IMAGE } from '../../utils/profile-image';
 import type { BlockView } from '../../types';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
+import { errorMessage } from '../../lib/api-errors';
 
 export function SafetyBlockedDialog({
   open,
@@ -35,7 +36,7 @@ export function SafetyBlockedDialog({
       const list = await StateApi.listBlocks();
       setBlocks(list);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load blocked accounts.');
+      setError(errorMessage(err, 'Could not load blocked accounts.'));
     } finally {
       setLoading(false);
     }
@@ -58,7 +59,7 @@ export function SafetyBlockedDialog({
       setConfirmUnblock(null);
       showToast('Account unblocked.', 'success');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not unblock user.', 'error');
+      showToast(errorMessage(err, 'Could not unblock user.'), 'error');
     } finally {
       setUnblocking(false);
     }

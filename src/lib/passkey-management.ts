@@ -3,6 +3,7 @@
  * failure says. Whether a passkey restores messages is in passkey-status.ts.
  */
 import type { AuthWebAuthnCredential } from 'aws-amplify/auth';
+import { errorMessage } from './api-errors';
 
 export interface PasskeyRow {
   id: string;
@@ -84,7 +85,6 @@ export type PasskeyAddFailure = { kind: 'cancelled' | 'duplicate' | 'error'; mes
 /** Maps a failed `associateWebAuthnCredential` to what the member is told. */
 export function describePasskeyAddError(err: unknown): PasskeyAddFailure {
   const name = errorName(err);
-  const message = err instanceof Error ? err.message : '';
   // Amplify maps the browser's InvalidStateError (excludeCredentials matched) to PasskeyAlreadyExists.
   if (name === 'PasskeyAlreadyExists' || name === 'InvalidStateError') {
     return { kind: 'duplicate', message: PASSKEY_COPY.duplicate };
@@ -92,5 +92,5 @@ export function describePasskeyAddError(err: unknown): PasskeyAddFailure {
   if (/PasskeyRegistrationCanceled|NotAllowedError|AbortError|PasskeyOperationAborted/.test(name)) {
     return { kind: 'cancelled', message: PASSKEY_COPY.cancelled };
   }
-  return { kind: 'error', message: message || PASSKEY_COPY.addFailed };
+  return { kind: 'error', message: errorMessage(err, PASSKEY_COPY.addFailed) };
 }

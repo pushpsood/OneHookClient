@@ -24,6 +24,7 @@ import { totalPendingCount } from '../../lib/hook-forming-guard';
 import { WalletProductKind } from '../../types';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
+import { errorMessage } from '../../lib/api-errors';
 
 function formatCountdown(endsAtSec: number, nowMs: number): string {
   const remainingSec = Math.max(0, Math.floor((endsAtSec * 1000 - nowMs) / 1000));
@@ -107,7 +108,7 @@ export function BoostDialog({
       await startBoostFromWallet(count);
       showToast('Boost activated! Your profile reach is amplified.', 'success');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not start boost.', 'error');
+      showToast(errorMessage(err, 'Could not start boost.'), 'error');
     }
   };
 

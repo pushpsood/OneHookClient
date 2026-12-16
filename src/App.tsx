@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BrowserRouter as Router, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { UserState } from './types';
 import { useAppStore } from './store/app-store';
 import { useUserState } from './hooks/use-api';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
@@ -26,6 +25,9 @@ import { AppContent } from './app/AppContent';
 import { FinishSetupInAppNotice } from './components/auth/FinishSetupInAppNotice';
 import { useRegistrationPrerequisites } from './hooks/use-registration-prerequisites';
 import { useRememberedAccountSync } from './hooks/use-remembered-account-sync';
+import { useSignOutSync } from './hooks/use-sign-out-sync';
+import { memberDestination } from './lib/onboarding-route';
+import { ACCOUNT_LOAD_ERROR_COPY, AccountLoadError } from './components/common/AccountLoadError';
 
 if (config.cognitoUserPoolId && config.cognitoClientId) {
   initializeCognitoAuth({
@@ -67,22 +69,33 @@ function GuestOnlyRoute({ children }: { children: ReactNode }) {
  * the backend still considered them ONBOARDING, which also silently blocks matching: the hook
  * transaction requires {@code current_state IN (AVAILABLE, HOOKED)}.
  *
- * <p>Now the app renders only when the state is KNOWN and explicitly past onboarding; an unknown or
- * missing state sends the user back to the wizard rather than into a half-working app.
+ * <p>Now the app renders only when the state is KNOWN and explicitly past onboarding. Only an
+ * ONBOARDING state or a 404 (no state record) sends the user to the wizard; any other failed read
+ * shows a retry screen, because sending an existing member to the wizard bounced them straight back
+ * here (lib/onboarding-route.ts).
  */
-function OnboardedRoute({ children }: { children: ReactNode }) {
+export function OnboardedRoute({ children }: { children: ReactNode }) {
   const userState = useAppStore((state) => state.userState);
-  const { loading } = useUserState();
+  const { loading, error, refetch } = useUserState();
 
-  // Don't decide (or flash the app) until the authoritative state has been fetched.
-  if (!userState && loading) {
-    return <LoadingSpinner fullScreen />;
+  switch (memberDestination({ userState, loading, error })) {
+    // Don't decide (or flash the app) until the authoritative state has been fetched.
+    case 'loading':
+      return <LoadingSpinner fullScreen />;
+    case 'onboarding':
+      return <Navigate to="/onboarding" replace />;
+    case 'retry':
+      return (
+        <AccountLoadError
+          title={ACCOUNT_LOAD_ERROR_COPY.stateTitle}
+          error={error}
+          onRetry={() => void refetch()}
+          retrying={loading}
+        />
+      );
+    default:
+      return <>{children}</>;
   }
-  // No state record, or still ONBOARDING → the user has not completed onboarding.
-  if (!userState || userState.state === UserState.ONBOARDING) {
-    return <Navigate to="/onboarding" replace />;
-  }
-  return <>{children}</>;
 }
 
 /**
@@ -98,16 +111,28 @@ function OnboardedRoute({ children }: { children: ReactNode }) {
  * the device is lost, then unrecoverable. So the wizard renders only once those holders exist, and
  * otherwise the user is pointed back to the app. Fail-CLOSED, matching {@link OnboardedRoute}.
  */
-function OnboardingGuard({ children }: { children: ReactNode }) {
+export function OnboardingGuard({ children }: { children: ReactNode }) {
   const userState = useAppStore((state) => state.userState);
-  const { loading } = useUserState();
+  const { loading, error, refetch } = useUserState();
   const prerequisites = useRegistrationPrerequisites();
+  const destination = memberDestination({ userState, loading, error });
 
-  if (!userState && loading) {
+  if (destination === 'loading') {
     return <LoadingSpinner fullScreen />;
   }
-  if (userState && userState.state !== UserState.ONBOARDING) {
+  if (destination === 'app') {
     return <Navigate to="/app" replace />;
+  }
+  // The state could not be read: the wizard would be guessing (and /app would send the member back).
+  if (destination === 'retry') {
+    return (
+      <AccountLoadError
+        title={ACCOUNT_LOAD_ERROR_COPY.stateTitle}
+        error={error}
+        onRetry={() => void refetch()}
+        retrying={loading}
+      />
+    );
   }
   // Don't flash either the wizard or the notice before the account's key state is known.
   if (prerequisites.loading) {
@@ -147,13 +172,15 @@ export default function App() {
   const setAuthenticated = useAppStore((state) => state.setAuthenticated);
   const [isInitializing, setIsInitializing] = useState(true);
   useRememberedAccountSync();
+  useSignOutSync();
 
   useEffect(() => {
     async function checkAuth() {
       try {
         if (config.cognitoUserPoolId) {
-          const user = await getCognitoAuth().getCurrentUser();
-          setAuthenticated(Boolean(user));
+          // Signed out only when there are no tokens or Cognito refuses them; an offline start or a
+          // skewed clock keeps the session (CognitoAuthService.hasSession).
+          setAuthenticated(await getCognitoAuth().hasSession());
         }
       } catch {
         setAuthenticated(false);

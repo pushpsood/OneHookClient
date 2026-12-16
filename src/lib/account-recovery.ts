@@ -18,6 +18,7 @@ import { canCreatePasskeyHere, type PasskeyWriteResult } from './passkey-blob';
 import type { CreatedPasskey } from './sign-in-passkey';
 import { knownPasskeys, normalizeCredentialId, rememberKnownPasskey } from './known-passkeys';
 import { orphanRecords, passkeyStatus, recoveryChecklist, type RecoveryChecklist } from './passkey-status';
+import { errorMessage } from './api-errors';
 
 export type RecoveryStatus = 'finished' | 'not-finished';
 
@@ -237,7 +238,7 @@ export async function setUpRestorePasskey(
       return storeKeyStep(deps, RECOVERY_COPY.duplicate(), accountIds);
     }
     if (isCancelError(err)) return { kind: 'cancelled' };
-    return { kind: 'error', message: err instanceof Error && err.message ? err.message : RECOVERY_COPY.failed };
+    return { kind: 'error', message: errorMessage(err, RECOVERY_COPY.failed) };
   }
   if (!created) return { kind: 'not-stored' };
   deps.rememberPasskey(created.credentialId);

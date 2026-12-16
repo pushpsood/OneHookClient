@@ -46,6 +46,7 @@ import { UiElement, trackProps } from '../../lib/analytics/analytics';
 import type { ChatMessageView } from '../../types';
 import type { PartnerChatRestrictions } from '../../api/rest';
 import { FALLBACK_PROFILE_IMAGE } from '../../utils/profile-image';
+import { errorMessage } from '../../lib/api-errors';
 
 type InfoTab = 'media' | 'links' | 'docs' | 'starred';
 
@@ -204,7 +205,7 @@ export function ChatContactInfoModal({
       await onArchived?.();
       onClose();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not archive right now.', 'error');
+      showToast(errorMessage(err, 'Could not archive right now.'), 'error');
     } finally {
       setArchiving(false);
     }

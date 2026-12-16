@@ -8,6 +8,7 @@ import type { LikeTarget, LikeTargetType } from './like-target';
 import { trackLikeComposerOpen, trackLikeCommentAbandoned, UiElement, trackProps } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
 import { RoseIcon } from '../../components/ui/RoseIcon';
+import { errorMessage } from '../../lib/api-errors';
 
 const MUST_MIN_WORDS = 10;
 
@@ -128,7 +129,7 @@ export function CommentComposer({
       // Parent closes the composer and advances on success.
     } catch (err: any) {
       submittedRef.current = false;
-      setError(err?.message || 'We couldn’t send that just now. Please try again.');
+      setError(errorMessage(err, 'We couldn’t send that just now. Please try again.'));
       setSubmitting(false);
     }
   };

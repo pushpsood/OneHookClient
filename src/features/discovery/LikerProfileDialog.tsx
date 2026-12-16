@@ -23,6 +23,7 @@ import { DiscoveryCard, type DiscoveryProfileData } from './DiscoveryCard';
 import { CommentComposer } from './CommentComposer';
 import type { LikeTarget } from './like-target';
 import { ICON_SECTION } from '../../lib/icon-tokens';
+import { errorMessage } from '../../lib/api-errors';
 
 function toCandidateData(like: ReceivedLike, p: MatchingProfile | null | undefined): DiscoveryProfileData {
   const photos = p?.pictures ?? [];
@@ -195,7 +196,7 @@ export function LikerProfileDialog({
       setGuardPrompt(null);
       setPendingSubmit(null);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not complete like back.', 'error');
+      showToast(errorMessage(err, 'Could not complete like back.'), 'error');
     } finally {
       setGuardBusy(false);
     }

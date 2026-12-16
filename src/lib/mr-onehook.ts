@@ -475,6 +475,7 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
         pushError(MESSAGE_HISTORY_NOT_ALLOWED_COPY);
         return;
       }
+      // error-message-guard: compares a Mr OneHook code, never shown
       if (err instanceof Error && err.message === 'MESSAGE_CERTIFICATE_INVALID') {
         pushError(MESSAGE_CERTIFICATE_INVALID_COPY);
         return;
@@ -489,6 +490,7 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
         return;
       }
       pushError(
+        // error-message-guard: compares a Mr OneHook code, never shown
         err instanceof Error && err.message === 'NOT_AUTHENTICATED'
           ? NETWORK_ERROR_COPY
           : SERVER_ERROR_COPY,

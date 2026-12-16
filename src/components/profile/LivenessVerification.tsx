@@ -5,6 +5,7 @@ import { cognitoRegion } from '../../utils/env.config';
 import { useToast } from '../common/Toast';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
+import { errorMessage } from '../../lib/api-errors';
 
 // The Rekognition detector (and the Amplify UI / liveness SDK + CSS it pulls in)
 // live in a separate chunk that is ONLY downloaded when this dynamic import runs
@@ -119,8 +120,7 @@ export function LivenessVerification({
   const handleStartError = (err: unknown) => {
     // The generated SDK surfaces the backend's JSON error under `error` (and a generic `message`),
     // e.g. { error: "Verification is on cooldown; retry in Ns", $metadata: { httpStatusCode: 400 } }.
-    const info = err as { error?: string; message?: string };
-    const rawMsg = info?.error || info?.message || '';
+    const rawMsg = errorMessage(err, '');
 
     // A cooldown means a prior submission is still being evaluated → it's under review, not an error.
     if (/cooldown/i.test(rawMsg)) {
@@ -172,8 +172,7 @@ export function LivenessVerification({
       }
     } catch (err) {
       if (!mounted.current) return;
-      const info = err as { error?: string; message?: string };
-      const rawMsg = info?.error || info?.message || '';
+      const rawMsg = errorMessage(err, '');
       if (/cooldown/i.test(rawMsg)) {
         setPhase('idle');
         setStatus('PENDING');
@@ -185,9 +184,10 @@ export function LivenessVerification({
   };
 
   const handleDetectorError = (livenessError: { error?: { message?: string }; state?: string }) => {
-    const msg =
-      livenessError?.error?.message ||
-      'Liveness check failed. Try again in good, even lighting with your face centered.';
+    const msg = errorMessage(
+      livenessError?.error,
+      'Liveness check failed. Try again in good, even lighting with your face centered.'
+    );
     fail(msg);
   };
 

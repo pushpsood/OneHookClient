@@ -122,19 +122,29 @@ Passkeys can be registered on the web (see below), but `/login` has no passkey s
 
 Every successful sign-in sets `isAuthenticated` in the store and navigates to `/auth/setup`:
 
-1. **Email** (`AuthSetupWizard`): `updateUserAttribute` for `email`, then `confirmUserAttribute`
-   with the emailed code. Skippable.
+1. **Email** (`AuthSetupWizard`): Identity `POST /identity/user/email/link/request-otp`, then
+   `POST /identity/user/email/link` with the emailed code, the same calls as Account settings. The app
+   client never writes Cognito attributes itself. Skippable.
 2. **Passkey**: `associateWebAuthnCredential`. Skippable. Then `/app`.
 
 Route guards then decide where the member lands:
 
-- `OnboardedRoute` on `/app` sends the member to `/onboarding` when the State snapshot is missing or
-  `ONBOARDING`.
-- `OnboardingGuard` on `/onboarding` sends a member who is past onboarding to `/app`. Otherwise it
+- `OnboardedRoute` on `/app` sends the member to `/onboarding` only when State says `ONBOARDING` or
+  has no record (404). Any other failed State read (5xx, timeout, offline) shows a "Try Again" screen
+  (`AccountLoadError`, `src/lib/onboarding-route.ts`); it used to send existing members into the
+  wizard, which sent them straight back, in a loop. A failed profile read in the app shell shows the
+  same screen.
+- `OnboardingGuard` on `/onboarding` sends a member who is past onboarding to `/app`, and shows the
+  same retry screen when the State read failed. Otherwise it
   checks `useRegistrationPrerequisites` against `GET /chat/history`: the active history-key epoch
   must have a platform-escrow (`ESCROW`) wrap. If it does not, it shows `FinishSetupInAppNotice`
   ("Finish in the App") instead of the wizard. A passkey PRF wrap is recommended but not required.
 - The onboarding "Skip for now" action signs out; see [ONBOARDING_SKIP_LOGOUT.md](./ONBOARDING_SKIP_LOGOUT.md).
+- The wizard also offers Delete account on every step (the Settings flow, `src/lib/delete-account.ts`),
+  ends the session on `ACCOUNT_CLOSED` like the app shell, and shows State's complete-onboarding gate
+  (`BIRTH_DATE_REQUIRED`, `PROFILE_REQUIRED`, `PROFILE_CHECK_UNAVAILABLE`, read from the start of the
+  error text because the body `code` is `CONFLICT`). An under-age date of birth refused by Profile is
+  final on this browser (`src/lib/age-gate.ts`).
 
 ## Sign-up and invite redemption
 
@@ -160,10 +170,13 @@ storage (`localStorage`, keys prefixed `CognitoIdentityServiceProvider.<clientId
 current ID token (falling back to the access token) from `fetchAuthSession()` per request and sends
 it as a Bearer header (see [FRONTEND_PRODUCTION.md](./FRONTEND_PRODUCTION.md#backend-integration)).
 
-At startup `App.tsx` calls `getCurrentUser()` (`fetchAuthSession` plus `fetchUserAttributes`) and
-sets `isAuthenticated` from the result. There is no global 401 handler: if the session cannot be
-refreshed, requests go out without a token and fail, and the member is sent to `/login` only when
-`isAuthenticated` is false on a protected route.
+At startup `App.tsx` calls `CognitoAuthService.hasSession()`: signed in when Amplify has tokens,
+unless Cognito definitively refuses them. A failed network call keeps the session. So does a skewed
+local clock: when GetUser refuses an access token the browser still thinks is valid ("Access Token
+has expired"), `checkSession()` refreshes once (the refresh does not depend on the local clock and
+re-measures Amplify's clock drift) and asks again; only a refused refresh is a revoked session. There
+is no global 401 handler: if the session cannot be refreshed, requests go out without a token and
+fail, and the member is sent to `/login` only when `isAuthenticated` is false on a protected route.
 
 ## Sign-out
 
@@ -172,8 +185,20 @@ encryption state, then calls Amplify `signOut` (details under
 [Authentication and Sessions](../README.md#authentication-and-sessions)). Callers then run the store's
 `logout()` to clear profile, state and view passes. The main sign-out (`performLogout` in
 `src/app/AppContent.tsx`) asks for confirmation first and then navigates to `/`. Other sign-out
-points: the landing page, `SetPasswordCard`, the profile-load error screen and profile deletion in
-`AccountSettingsCard`.
+points: the landing page, `SetPasswordCard`, the profile-load error screen and Delete account
+(Account settings and onboarding).
+
+Every sign-out announces itself to the browser's other tabs (`src/lib/sign-out-sync.ts`: a
+BroadcastChannel, with a localStorage `storage` event as the fallback). Each other tab drops its
+in-memory keys and signed-in state (`useSignOutSync`), and the protected routes send it to `/login`,
+which says "You've been signed out."
+
+After an account is deleted (on the deleting browser, and on every browser told `ACCOUNT_CLOSED`) the
+browser signs out without securing the history key and then removes everything it keeps for the
+account (`clearDeletedAccountLocalData` in `src/lib/deleted-account-cleanup.ts`): the device key and
+history key in IndexedDB, the "Continue as" entry, every localStorage / sessionStorage key named with
+the account's `sub`, Amplify's remembered-device keys and the last known location. The per-browser
+storage key and other accounts' data stay. The web app uses no Cache Storage.
 
 ## Account settings related to sign-in
 
@@ -206,7 +231,8 @@ bypasses Identity registration and the native key setup, and is not covered here
 | Apple sign-in fails immediately | Hosted UI OAuth is not configured (empty `cognitoDomain`). |
 | New password rejected after reset | The pool requires 12+ characters with a symbol; the form only checks for 8. |
 | Username mode has no "Send Code" | Expected: usernames sign in with a password only. |
-| Signed in but sent to `/onboarding` | The State snapshot is missing or `ONBOARDING`. |
+| Signed in but sent to `/onboarding` | State says `ONBOARDING`, or has no record for the member (404). |
+| "We Couldn't Load Your Account" with Try Again | The State read failed for another reason (5xx, timeout, offline). |
 | `/onboarding` shows "Finish in the App" | The account's active history-key epoch has no platform-escrow wrap (or no epoch exists); finish sign-up in the native app. |
 
 ## See also

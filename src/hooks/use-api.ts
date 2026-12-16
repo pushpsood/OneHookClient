@@ -484,7 +484,7 @@ export function useReceivedLikes(enabled = true, sort?: ReceivedLikesSort) {
       .catch((err) => {
         if (!active) return;
         setLoadedSort(sort);
-        setError(err instanceof ApiError ? err : new ApiError(err?.message || 'Failed to load likes', err?.status || 500, err?.code));
+        setError(err instanceof ApiError ? err : new ApiError(errorMessage(err, 'Failed to load likes'), err?.status || 500, err?.code));
       })
       .finally(() => {
         if (active) setLoading(false);

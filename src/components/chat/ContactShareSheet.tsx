@@ -17,6 +17,7 @@ import {
   type ContactFormValues,
   type ContactSelection,
 } from '../../lib/contact-share';
+import { errorMessage } from '../../lib/api-errors';
 
 /**
  * Sending a contact card (attachment menu → Contact).
@@ -157,7 +158,7 @@ export function ContactShareSheet({ state, peerName, onPickAgain, onClose, onSen
       await onSend(payload);
       onClose();
     } catch (err) {
-      setSendError(err instanceof Error && err.message ? err.message : "That contact couldn't be sent. Try again.");
+      setSendError(errorMessage(err, "That contact couldn't be sent. Try again."));
     } finally {
       setBusy(false);
     }

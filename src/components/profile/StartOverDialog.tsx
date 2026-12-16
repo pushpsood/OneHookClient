@@ -7,6 +7,7 @@ import { knownPasskeys, normalizeCredentialId } from '../../lib/known-passkeys';
 import { notifyAccountChanged } from '../../lib/account-events';
 import { useGuardedAction } from '../../hooks/use-guarded-action';
 import { Screen, UiElement, trackProps } from '../../lib/analytics/analytics';
+import { errorMessage } from '../../lib/api-errors';
 
 /** What the member types to confirm. */
 export const START_OVER_PHRASE = 'START OVER';
@@ -92,7 +93,7 @@ export function StartOverDialog({
           /* the account keeps its device copy; passkeys show "Needs update" */
         }
       } catch (err) {
-        setError(err instanceof Error && err.message ? err.message : START_OVER_COPY.failed);
+        setError(errorMessage(err, START_OVER_COPY.failed));
       }
     });
 

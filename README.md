@@ -227,7 +227,14 @@ Store), which the web cannot do. `/onboarding` verifies this with `useRegistrati
 below), resets the shared encryption state, then calls Amplify `signOut`. The "sign out to set a
 password" action in `src/components/profile/SetPasswordCard.tsx` calls the full store `logout()`, so
 the next account signed in from that tab does not inherit the previous member's profile, state or
-view passes.
+view passes. Every sign-out also signs out the browser's other tabs (`src/lib/sign-out-sync.ts`), and
+a deleted account leaves nothing behind on the browser (`clearDeletedAccountLocalData`, see
+docs/LOGIN_SETUP.md#sign-out). A skewed local clock never signs anyone out: only a session Cognito
+still refuses after one refresh counts as ended (`CognitoAuthService.checkSession`).
+
+**Error text** comes from `errorMessage(err, fallback)` (`src/lib/api-errors.ts`), never from
+`err.message`: the SDK leaves `message` as "UnknownError". `src/tests/error-message-guard.test.ts`
+fails on a new raw `.message` use.
 
 ## End-to-End Encrypted Chat (web)
 

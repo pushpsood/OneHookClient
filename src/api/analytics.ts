@@ -12,6 +12,7 @@ import type { RawSignal } from 'onehook-api-client';
 import { ApiError } from '../lib/api-client';
 import type { AnalyticsTransport, Signal } from '../lib/analytics/analyticsClient';
 import { callSdk, sdkClient } from './sdk-client';
+import { errorMessage } from '../lib/api-errors';
 
 /**
  * POST a batch of behavioural signals to the ingest. Throws {@link ApiError} on transport failure
@@ -32,7 +33,7 @@ export async function sendSignals(batch: Signal[]): Promise<void> {
   } catch (err) {
     const status = (err as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode;
     if (status === undefined) {
-      throw new ApiError(err instanceof Error ? err.message : 'Network request failed', 0, 'NETWORK_ERROR', err);
+      throw new ApiError(errorMessage(err, 'Network request failed'), 0, 'NETWORK_ERROR', err);
     }
     throw new ApiError('analytics ingest failed', status, 'ANALYTICS_INGEST_FAILED', err);
   }
