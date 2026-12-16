@@ -166,6 +166,9 @@ describe('ACCOUNT_CLOSED notification', () => {
   it('signs this browser out and says the account is being deleted', async () => {
     localStorage.setItem(`onehook.mrOneHook.transcript.${USER}.member`, '[]');
     localStorage.setItem('onehook.mrOneHook.transcript.someone-else.member', '[]');
+    // Amplify's remembered-device keys under a Cognito username that is not the sub.
+    localStorage.setItem('CognitoIdentityServiceProvider.client.LastAuthUser', 'opaque-name');
+    localStorage.setItem('CognitoIdentityServiceProvider.client.opaque-name.deviceKey', 'dk');
     renderHook(
       () => {
         useAppNotifications(USER, () => undefined);
@@ -180,6 +183,7 @@ describe('ACCOUNT_CLOSED notification', () => {
     // Nothing of the deleted account stays on this browser; other accounts keep theirs.
     expect(localStorage.getItem(`onehook.mrOneHook.transcript.${USER}.member`)).toBeNull();
     expect(localStorage.getItem('onehook.mrOneHook.transcript.someone-else.member')).toBe('[]');
+    expect(localStorage.getItem('CognitoIdentityServiceProvider.client.opaque-name.deviceKey')).toBeNull();
   });
 
   it('is ignored for another user', async () => {

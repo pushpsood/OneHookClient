@@ -77,10 +77,29 @@ export async function requestAccountDeletion(account: AccountToDelete): Promise<
  * Never throws.
  */
 export async function signOutDeletedAccount(session: DeletedAccountSession): Promise<void> {
+  // Read before the sign-out removes it: Amplify names this session's keys with this username.
+  const usernames = [...session.usernames, ...amplifyLastAuthUsers()];
   try {
     await getCognitoAuth().logout({ keysAlreadyGone: true });
   } catch (e) {
     console.error('Logout error', e);
   }
-  await clearDeletedAccountLocalData(session);
+  await clearDeletedAccountLocalData({ ...session, usernames });
+}
+
+/** Amplify's `CognitoIdentityServiceProvider.<client>.LastAuthUser` values on this browser. */
+function amplifyLastAuthUsers(): string[] {
+  try {
+    const storage = window.localStorage;
+    const out: string[] = [];
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (!key?.startsWith('CognitoIdentityServiceProvider.') || !key.endsWith('.LastAuthUser')) continue;
+      const user = storage.getItem(key);
+      if (user) out.push(user);
+    }
+    return out;
+  } catch {
+    return [];
+  }
 }
