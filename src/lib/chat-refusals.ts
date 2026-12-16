@@ -13,8 +13,9 @@
  *    `HOOK_ENDED`) or 403 `CONVERSATION_ENDED` (the other member is deleting their account; read-only
  *    until it is erased).
  *
- * The installed SDK does not type `signOut` or these codes, so everything is read defensively from the
- * error, its `details` (ApiError keeps the SDK exception there) and Amplify's error shapes.
+ * The SDK types `signOut` only on RegisterDevice's `DeviceRevokedError`, and these codes reach the app
+ * through REST and AppSync alike, so everything is read from the error, its `details` (ApiError keeps the
+ * SDK exception there) and Amplify's error shapes.
  *
  * api/chat.ts reports what it meets here; the app shell (AppContent) applies it.
  */

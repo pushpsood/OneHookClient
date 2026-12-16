@@ -9,7 +9,6 @@ import {
   appRedeemLink,
   inviteUnavailableCopy,
   inviteUnavailableReason,
-  invitePhoneBound,
   isInviteCode,
   placesLine,
   type InviteUnavailableReason,
@@ -68,7 +67,7 @@ export function SignupInAppNotice() {
         if (typeof r.maxUses === 'number') {
           setPlaces(r.maxUses >= 2_147_483_647 ? 'Open to everyone, for a limited time' : placesLine({ maxUses: r.maxUses, usedCount: r.usedCount ?? 0 }));
         }
-        setPhoneBound(invitePhoneBound(res));
+        setPhoneBound(res.phoneBound === true);
         setCheck('valid');
       })
       .catch((err: unknown) => {

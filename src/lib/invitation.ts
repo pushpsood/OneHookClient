@@ -178,8 +178,3 @@ export function inviteUnavailableCopy(
 
 /** Shown after a valid invite that works only for the number it was sent to (ValidateInvite `phoneBound`). */
 export const PHONE_BOUND_INVITE_NOTE = 'This invite works only with the number it was sent to.';
-
-/** ValidateInvite's `phoneBound`, read defensively (the installed SDK may not type it). */
-export function invitePhoneBound(response: unknown): boolean {
-  return Boolean(response && typeof response === 'object' && (response as { phoneBound?: unknown }).phoneBound === true);
-}

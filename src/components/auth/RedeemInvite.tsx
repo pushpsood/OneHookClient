@@ -16,7 +16,6 @@ import {
   PHONE_BOUND_INVITE_NOTE,
   inviteUnavailableCopy,
   inviteUnavailableReason,
-  invitePhoneBound,
 } from '../../lib/invitation';
 import {
   REGISTRATION_REFUSAL_COPY,
@@ -130,7 +129,7 @@ function RedeemInviteFlow() {
         throw new Error('Please enter your invite code');
       }
       const validated = await IdentityApi.validateInvite(inviteCode.trim());
-      setPhoneBound(invitePhoneBound(validated));
+      setPhoneBound(validated.phoneBound === true);
       showToast('Invite valid! Verify your phone to continue.', 'success');
       setStep('phone');
     } catch (err) {
