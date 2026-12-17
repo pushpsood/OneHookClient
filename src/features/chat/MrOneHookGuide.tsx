@@ -31,7 +31,7 @@ const guides = {
   ],
   interests: [
     'Enter interests you’d like to share with someone.',
-    'Preview them first. You can then browse profiles once or save the interests for future suggestions.',
+    'With matching on, you can browse in the mobile app. Browsing on the web requires Infinity. Saving requires Super or Infinity.',
   ],
   common: [
     'Ask Mr OneHook what you and this person have in common.',
@@ -95,7 +95,7 @@ const guides = {
   ],
   preview: [
     'Send your interests to Mr OneHook for a preview.',
-    'Review the suggestion before you decide whether to browse once or save it for future suggestions.',
+    'Review the suggestion first. Super and Infinity let you save it. Only Infinity includes browsing profiles on the web.',
   ],
   close: [
     'Close the shortcut menu without sending a request.',
