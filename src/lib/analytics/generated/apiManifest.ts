@@ -57,6 +57,8 @@ export const API_OPERATIONS: readonly ApiOperation[] = [
   { operationId: "SubmitAppeal", method: "POST", path: "/identity/appeals", service: "identity", auth: "none" },
   { operationId: "RequestDeletionWhileRestricted", method: "POST", path: "/identity/appeals/delete-account", service: "identity", auth: "none" },
   { operationId: "GetAppealStatus", method: "POST", path: "/identity/appeals/status", service: "identity", auth: "none" },
+  { operationId: "AppleBrowserCallback", method: "POST", path: "/identity/auth/apple/callback", service: "identity", auth: "none" },
+  { operationId: "CompleteAppleSignIn", method: "POST", path: "/identity/auth/apple/complete", service: "identity", auth: "none" },
   { operationId: "AppleServerNotification", method: "POST", path: "/identity/auth/apple/notifications", service: "identity", auth: "none" },
   { operationId: "ResolvePasskeyAccount", method: "POST", path: "/identity/auth/passkey-account", service: "identity", auth: "none" },
   { operationId: "RegisterPhone", method: "POST", path: "/identity/auth/register/phone", service: "identity", auth: "none" },

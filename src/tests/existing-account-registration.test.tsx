@@ -10,7 +10,9 @@
  * ACCOUNT_UNAVAILABLE never shows a time (a time shown only without a hold would reveal the hold) and
  * leaves the code step. A new account (ONBOARDING) with a ticket is signed in without a second code. The
  * 409s after the code (REGISTRATION_*, NUMBER_NOT_RELEASED) and INVITE_PHONE_MISMATCH have their own
- * messages; ValidateInvite's `phoneBound` is shown.
+ * messages; REGISTRATION_IN_PROGRESS (a simultaneous registration won) offers "Sign in" instead of another
+ * try. ValidateInvite's `phoneBound` is shown. The restricted screen's variant comes from `subjectKind`,
+ * never from the ticket.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -211,17 +213,23 @@ describe('RedeemInvite with a number that already has an account', () => {
 
   /** The sign-in route, showing the restriction it was handed (the restricted screen's input). */
   function LoginProbe() {
-    const restriction = restrictionFromLocationState(useLocation().state);
+    const state = useLocation().state;
+    const restriction = restrictionFromLocationState(state);
+    const identifier = (state as { identifier?: unknown } | null)?.identifier;
     return (
       <>
         <p>login screen</p>
         {restriction && <pre data-testid="restriction">{JSON.stringify(restriction)}</pre>}
+        {typeof identifier === 'string' && <p data-testid="login-identifier">{identifier}</p>}
       </>
     );
   }
   const handedRestriction = async () => JSON.parse((await screen.findByTestId('restriction')).textContent ?? 'null');
 
-  /** An appeal ticket whose payload names `subject` (`<base64url JSON>.<mac>`). */
+  /**
+   * A ticket shaped like Identity's (`<base64url JSON>.<mac>`) naming `subject`. The app must never read it:
+   * the tests below give it a payload that contradicts `subjectKind`.
+   */
   const ticketFor = (subject: string) =>
     `${btoa(JSON.stringify({ v: 1, p: 'appeal', s: subject, e: Date.now() + 1_800_000 })).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')}.bWFj`;
   /** The SDK exception for RegisterPhone's 403 AccountRestrictedError. */
@@ -292,26 +300,37 @@ describe('RedeemInvite with a number that already has an account', () => {
     });
   });
 
-  it('RegisterPhone 403 ACCOUNT_BANNED for an existing account: the restricted screen, with its ticket', async () => {
-    const ticket = ticketFor('9b2f6c1e-1111-4222-8333-444455556666');
-    vi.spyOn(IdentityApi, 'registerPhone').mockRejectedValue(restrictedRefusal({ code: 'ACCOUNT_BANNED', appealTicket: ticket }));
+  it('RegisterPhone 403 ACCOUNT_BANNED, subjectKind USER: the account screen, with its ticket', async () => {
+    const ticket = ticketFor(`ledger:${'a'.repeat(64)}`);
+    vi.spyOn(IdentityApi, 'registerPhone').mockRejectedValue(
+      restrictedRefusal({ code: 'ACCOUNT_BANNED', appealTicket: ticket, subjectKind: 'USER' })
+    );
     await submitCode();
     expect(await handedRestriction()).toEqual({ state: 'BANNED', ticket, subject: 'account', source: 'registration' });
     expect(auth.signInWithTicket).not.toHaveBeenCalled();
   });
 
-  it('RegisterPhone 403 ACCOUNT_BANNED for a ban-ledger number (no account): the ledger variant', async () => {
+  it('RegisterPhone 403 ACCOUNT_BANNED, subjectKind LEDGER (no account): the ledger variant', async () => {
+    const ticket = ticketFor('9b2f6c1e-1111-4222-8333-444455556666');
+    vi.spyOn(IdentityApi, 'registerPhone').mockRejectedValue(
+      restrictedRefusal({ code: 'ACCOUNT_BANNED', appealTicket: ticket, subjectKind: 'LEDGER' })
+    );
+    await submitCode();
+    expect(await handedRestriction()).toEqual({ state: 'BANNED', ticket, subject: 'ledger', source: 'registration' });
+  });
+
+  it('RegisterPhone 403 without subjectKind (an older backend): the account screen, whatever the ticket holds', async () => {
     const ticket = ticketFor(`ledger:${'a'.repeat(64)}`);
     vi.spyOn(IdentityApi, 'registerPhone').mockRejectedValue(restrictedRefusal({ code: 'ACCOUNT_BANNED', appealTicket: ticket }));
     await submitCode();
-    expect(await handedRestriction()).toEqual({ state: 'BANNED', ticket, subject: 'ledger', source: 'registration' });
+    expect(await handedRestriction()).toEqual({ state: 'BANNED', ticket, subject: 'account', source: 'registration' });
   });
 
   it('RegisterPhone 403 ACCOUNT_SUSPENDED keeps `until`', async () => {
     const ticket = ticketFor('9b2f6c1e-1111-4222-8333-444455556666');
     const until = Date.UTC(2031, 5, 1);
     vi.spyOn(IdentityApi, 'registerPhone').mockRejectedValue(
-      restrictedRefusal({ code: 'ACCOUNT_SUSPENDED', until, appealTicket: ticket })
+      restrictedRefusal({ code: 'ACCOUNT_SUSPENDED', until, appealTicket: ticket, subjectKind: 'USER' })
     );
     await submitCode();
     expect(await handedRestriction()).toEqual({ state: 'SUSPENDED', until, ticket, subject: 'account', source: 'registration' });
@@ -360,8 +379,26 @@ describe('RedeemInvite with a number that already has an account', () => {
   const conflict = (code: string) =>
     Object.assign(new Error('UnknownError'), { code, error: 'raw server text', $metadata: { httpStatusCode: 409 } });
 
+  it('REGISTRATION_IN_PROGRESS (a simultaneous registration won): says so, and "Sign in" goes to sign-in with the number', async () => {
+    vi.spyOn(IdentityApi, 'registerPhone').mockRejectedValueOnce(
+      Object.assign(new Error('UnknownError'), {
+        code: 'REGISTRATION_IN_PROGRESS',
+        error: 'This number is already being registered. Sign in instead.',
+        $metadata: { httpStatusCode: 409 },
+      })
+    );
+    await submitCode();
+    expect((await screen.findAllByText('This number is already being registered. Sign in instead.')).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/code has expired/i)).toBeNull();
+    const signIn = screen.getByRole('button', { name: 'Sign in' });
+    expect(signIn.getAttribute('data-track-id')).toBe('redeem_invite.login');
+    fireEvent.click(signIn);
+    expect(await screen.findByText('login screen')).toBeTruthy();
+    expect(screen.getByTestId('login-identifier').textContent).toBe(PHONE);
+    expect(auth.signInWithTicket).not.toHaveBeenCalled();
+  });
+
   it.each([
-    'REGISTRATION_IN_PROGRESS',
     'REGISTRATION_CLEANUP_IN_PROGRESS',
     'NUMBER_NOT_RELEASED',
     'REGISTRATION_UNAVAILABLE',

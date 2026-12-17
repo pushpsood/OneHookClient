@@ -14,9 +14,11 @@
  *    (hooks/use-session-ended.ts) and shows the screen without a ticket: "Verify your number" (a code
  *    sign-in) yields the sign-in refusal, which carries one.
  *
- * The appeal ticket is opaque to the app except for one thing: whether it is for a ledger-only number
- * ({@link appealTicketSubject}), which has no account and so no "Delete my data". A 409 `NO_ACCOUNT` from
- * the deletion says the same and wins.
+ * The appeal ticket is opaque: the app passes it back unchanged and never reads it. Whether the refusal is
+ * about an existing account (`subjectKind` USER: appeal and "Delete my data") or a ban-ledger number with no
+ * account (LEDGER: appeal only) comes from `subjectKind` on the RegisterPhone 403 and on GetAppealStatus
+ * ({@link subjectFromKind}). The sign-in refusal is always about an account. Without `subjectKind` (an older
+ * backend) the app assumes an account, and a 409 `NO_ACCOUNT` from the deletion switches to the ledger texts.
  */
 import { errorCode, errorStatus } from './api-errors';
 
@@ -28,7 +30,10 @@ export interface AccountRestriction {
   until?: number;
   /** The appeal ticket (30 minutes; the appeal routes only). Absent mid-session and when none was signed. */
   ticket?: string;
-  /** `ledger`: a ban-ledger number with no account (RegisterPhone only); there is nothing to delete. */
+  /**
+   * From `subjectKind`: `account` (USER) or `ledger` (LEDGER: a ban-ledger number with no account, RegisterPhone
+   * only; there is nothing to delete). GetAppealStatus's `subjectKind` replaces it once the screen loads.
+   */
   subject: 'account' | 'ledger';
   /** `sign-in` / `registration`: refused after the code; `session`: a signed-in session was refused. */
   source: 'sign-in' | 'registration' | 'session';
@@ -113,20 +118,13 @@ const validMs = (value: unknown): number | undefined => {
 };
 
 /**
- * The ticket's subject, read from its payload (`<base64url JSON>.<mac>`, `s` = the userId or
- * `ledger:<hmac>`). Null when it can't be read; the app then assumes an account.
+ * The screen for a `subjectKind` (`AppealSubjectKind`): `USER` an account, `LEDGER` a ban-ledger number with
+ * no account. Null when absent or unknown (an older backend).
  */
-export function appealTicketSubject(ticket: string): 'account' | 'ledger' | null {
-  try {
-    const payload = ticket.split('.')[0];
-    if (!payload) return null;
-    const b64 = payload.replace(/-/g, '+').replace(/_/g, '/');
-    const json = JSON.parse(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4))) as { s?: unknown };
-    if (typeof json.s !== 'string' || !json.s) return null;
-    return json.s.startsWith('ledger:') ? 'ledger' : 'account';
-  } catch {
-    return null;
-  }
+export function subjectFromKind(kind: unknown): AccountRestriction['subject'] | null {
+  if (kind === 'USER') return 'account';
+  if (kind === 'LEDGER') return 'ledger';
+  return null;
 }
 
 /** The error, its `details` (ApiError keeps the SDK exception there) and its `errors[]` entries. */
@@ -170,7 +168,7 @@ function field(err: unknown, key: string): unknown {
 
 /**
  * RegisterPhone's refusal of a restricted number, after the code: 403 `ACCOUNT_BANNED` /
- * `ACCOUNT_SUSPENDED` with `appealTicket` (and `until` for a suspension). Null for anything else.
+ * `ACCOUNT_SUSPENDED` with `appealTicket`, `subjectKind` (and `until` for a suspension). Null for anything else.
  */
 export function registrationRestriction(err: unknown): AccountRestriction | null {
   if (errorStatus(err) !== 403) return null;
@@ -184,7 +182,8 @@ export function registrationRestriction(err: unknown): AccountRestriction | null
     state,
     ...(until ? { until } : {}),
     ...(ticket ? { ticket } : {}),
-    subject: ticket && appealTicketSubject(ticket) === 'ledger' ? 'ledger' : 'account',
+    // Without subjectKind (an older backend): an account; a 409 NO_ACCOUNT on deletion corrects it.
+    subject: subjectFromKind(field(err, 'subjectKind')) ?? 'account',
     source: 'registration',
   };
 }

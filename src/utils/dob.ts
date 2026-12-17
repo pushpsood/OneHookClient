@@ -51,12 +51,18 @@ export function validateDob(isoDate: string, today: Date = new Date()): string |
   return null;
 }
 
-/** Latest selectable date (exactly 18 years ago) for the date input's `max`. */
+/**
+ * Latest selectable date, for every date-of-birth input's `max`: today in UTC minus 18 years, so a member
+ * whose 18th birthday is today in UTC can pick it and no later day is offered. UTC is the only age clock
+ * (as on the server and in iOS/Android DobPolicy.latestAllowed), whatever the browser's time zone. On
+ * 29 February it is 28 February 18 years back (that year has no 29th), who is 18 on the day.
+ */
 export function latestAllowedDob(today: Date = new Date()): string {
-  const d = new Date(
-    Date.UTC(today.getUTCFullYear() - MIN_AGE, today.getUTCMonth(), today.getUTCDate())
-  );
-  return d.toISOString().slice(0, 10);
+  const y = today.getUTCFullYear() - MIN_AGE;
+  const m = today.getUTCMonth();
+  // Clamp to the month's last day instead of letting Date.UTC roll 29 Feb over into 1 March.
+  const d = Math.min(today.getUTCDate(), new Date(Date.UTC(y, m + 1, 0)).getUTCDate());
+  return new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
 }
 
 export function earliestAllowedDob(today: Date = new Date()): string {

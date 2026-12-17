@@ -1,16 +1,16 @@
 // GENERATED FILE - DO NOT EDIT.
-// telemetry-integrity: sha256 58aa9cc097751019218ff628923085d30b6a3ec3a93afaa65415c6d396c191f2
+// telemetry-integrity: sha256 e4706bab4aab25c2d5260fa71376ed072b27af99d2a1e1abbae0adfe74e52e69
 // Source of truth: OneHookBackend/packages/telemetry/src/catalog.ts
 // Regenerate: (OneHookBackend) npm run telemetry:generate && npm run telemetry:sync.
 // iOS / Android copies: pulled from onehook-api-client (telemetry/) by OneHookPlatform scripts/sync-api-specs.mjs.
-// Catalog version 1.48.0, hash 542e40a2f6829767.
+// Catalog version 1.48.0, hash d1a44c3115b8deb4.
 //
 // HARD RULE: every user interaction MUST emit ui_interaction with an id from THIS file, and
 // ids are controlled by the backend. Read TELEMETRY_CONTRACT.txt (printed by every build).
 /* eslint-disable */
 
 export const TELEMETRY_CATALOG_VERSION = "1.48.0";
-export const TELEMETRY_CATALOG_HASH = "542e40a2f6829767";
+export const TELEMETRY_CATALOG_HASH = "d1a44c3115b8deb4";
 
 /** Every signal type the ingest accepts. */
 export const SignalType = {
@@ -762,7 +762,7 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "landing.notice_retry": { screen: "LANDING", kind: "button", actions: ["tap"], values: null, platforms: ["web"] },
   "login.submit": { screen: "LOGIN", kind: "button", actions: ["submit"], values: ["sign_in", "request_otp", "verify_otp", "password", "reset_password"], platforms: ["web", "ios", "android"] },
   "login.google": { screen: "LOGIN", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
-  "login.apple": { screen: "LOGIN", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios"] },
+  "login.apple": { screen: "LOGIN", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
   "login.passkey": { screen: "LOGIN", kind: "button", actions: ["tap"], values: ["identifier", "remembered", "discoverable"], platforms: ["web", "ios"] },
   "login.remembered_account_switch": { screen: "LOGIN", kind: "menu_item", actions: ["tap"], values: null, platforms: ["web", "ios"] },
   "login.remembered_account_forget": { screen: "LOGIN", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios"] },
@@ -1100,7 +1100,7 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "settings.email_manage": { screen: "SETTINGS", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["web", "ios", "android"] },
   "settings.phone_update": { screen: "SETTINGS", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["ios", "android"] },
   "settings.google_link": { screen: "SETTINGS", kind: "toggle", actions: ["toggle"], values: ["link", "unlink"], platforms: ["web", "ios", "android"] },
-  "settings.apple_link": { screen: "SETTINGS", kind: "toggle", actions: ["toggle"], values: ["link", "unlink"], platforms: ["web", "ios"] },
+  "settings.apple_link": { screen: "SETTINGS", kind: "toggle", actions: ["toggle"], values: ["link", "unlink"], platforms: ["web", "ios", "android"] },
   "settings.passkey_add": { screen: "SETTINGS", kind: "button", actions: ["tap", "dismiss"], values: ["add", "fix", "update", "save_restoring", "post_qr"], platforms: ["web", "ios"] },
   "settings.password_set": { screen: "SETTINGS", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["web", "ios"] },
   "settings.recovery_setup": { screen: "SETTINGS", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["web", "ios", "android"] },

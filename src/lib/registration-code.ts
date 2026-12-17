@@ -36,6 +36,8 @@ export function codeRefusal(reason: CodeRefusalReason): CodeRefusal {
 /**
  * Why RegisterPhone could not finish AFTER the code was accepted: Identity's 409 `code`. The code is
  * only consumed when the account is created, so it stays valid for another try (until it expires).
+ * `in_progress` is the exception: another registration of the number won, so the member signs in
+ * instead ({@link REGISTRATION_SIGN_IN_INSTEAD}).
  */
 export type RegistrationRefusalReason =
   | 'in_progress'
@@ -58,9 +60,15 @@ export function registrationRefusalReason(code: string | undefined): Registratio
 }
 
 export const REGISTRATION_REFUSAL_COPY: Record<RegistrationRefusalReason, string> = {
-  in_progress: 'This number is being registered right now. Try the same code again in a moment.',
+  in_progress: 'This number is already being registered. Sign in instead.',
   cleanup_in_progress: 'An earlier sign-up with this number is still being cleaned up. Try the same code again in a minute.',
   number_not_released: 'This number was moved off another account moments ago and isn\u2019t free yet. Try again in a few minutes.',
   unavailable: 'We can\u2019t create an account for this number right now. Contact support@onehook.club and we\u2019ll sort it out.',
   failed: 'We couldn\u2019t finish creating your account. Please try again.',
 };
+
+/** The refusals answered with a "Sign in" action instead of another try with the same code. */
+export const REGISTRATION_SIGN_IN_INSTEAD: ReadonlySet<RegistrationRefusalReason> = new Set(['in_progress']);
+
+/** The action shown with a {@link REGISTRATION_SIGN_IN_INSTEAD} refusal. */
+export const REGISTRATION_SIGN_IN_LABEL = 'Sign in';

@@ -14,6 +14,7 @@ import {
   formatAppealDate,
   formatRestrictedUntil,
   restrictionTelemetryValue,
+  subjectFromKind,
   type AccountRestriction,
   type RestrictedState,
 } from '../../lib/account-restricted';
@@ -51,7 +52,7 @@ function detail(err: unknown, key: string): unknown {
 
 /**
  * The restricted screen (lib/account-restricted.ts): banned, suspended, or a ban-ledger number with no
- * account. With a ticket it reads the appeal standing (GetAppealStatus) and shows the appeal form, the
+ * account (`subjectKind` LEDGER). With a ticket it reads the appeal standing (GetAppealStatus) and shows the appeal form, the
  * open appeal, or when the next appeal can be sent, and (when an account exists) "Delete my data".
  * Without one, or once the ticket has expired, it sends the member through the code sign-in
  * (`onVerify`), which yields a new ticket.
@@ -65,7 +66,10 @@ export function AccountRestricted({
 }) {
   const { ticket } = restriction;
   const [view, setView] = useState<View>(ticket ? { kind: 'loading' } : { kind: 'no-ticket' });
-  /** RequestDeletionWhileRestricted answered NO_ACCOUNT: a ledger-only number after all. */
+  /**
+   * A ban-ledger number with no account (appeal only): from `subjectKind` (the refusal's, then
+   * GetAppealStatus's), or RequestDeletionWhileRestricted answering NO_ACCOUNT. Never from the ticket.
+   */
   const [ledger, setLedger] = useState(restriction.subject === 'ledger');
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
@@ -100,6 +104,9 @@ export function AccountRestricted({
     setView({ kind: 'loading' });
     try {
       const out = await AppealsApi.status(ticket);
+      // Absent from an older backend: keep what the refusal said (and NO_ACCOUNT on deletion still corrects it).
+      const subject = subjectFromKind(out.subjectKind);
+      if (subject) setLedger(subject === 'ledger');
       setView({
         kind: 'ready',
         standing: {

@@ -26,6 +26,41 @@ describe('date of birth', () => {
     expect(latestAllowedDob(TODAY)).toBe('2008-10-27');
   });
 
+  // Audit #28: every date-of-birth picker stops at today in UTC minus 18 years (iOS/Android DobPolicy).
+  describe('the latest selectable date: today in UTC minus 18 years', () => {
+    const at = (iso: string) => new Date(iso);
+
+    it('is the same UTC day whatever the time of day (and so whatever the browser zone)', () => {
+      // 00:30 UTC: still 26 October in New York, already 27 October in UTC.
+      expect(latestAllowedDob(at('2026-10-27T00:30:00Z'))).toBe('2008-10-27');
+      // 23:30 UTC: already 28 October in Kolkata, still 27 October in UTC.
+      expect(latestAllowedDob(at('2026-10-27T23:30:00Z'))).toBe('2008-10-27');
+      // 18:30 UTC is midnight in Kolkata: the UTC day, not the local one, decides.
+      expect(latestAllowedDob(at('2026-10-27T18:30:00Z'))).toBe('2008-10-27');
+    });
+
+    it('exactly 18 in UTC is allowed; one day short is not', () => {
+      for (const now of [at('2026-10-27T00:30:00Z'), at('2026-10-27T23:30:00Z')]) {
+        const max = latestAllowedDob(now);
+        expect(max).toBe('2008-10-27');
+        expect(ageOn(max, now)).toBe(18);
+        expect(validateDob(max, now)).toBeNull();
+        expect(ageOn('2008-10-28', now)).toBe(17);
+        expect(validateDob('2008-10-28', now)).toBe('OneHook is for adults (18+) only.');
+      }
+    });
+
+    it('on 29 February it is 28 February 18 years back (18 on the day), never 1 March', () => {
+      const leapDay = at('2028-02-29T12:00:00Z');
+      expect(latestAllowedDob(leapDay)).toBe('2010-02-28');
+      expect(validateDob('2010-02-28', leapDay)).toBeNull();
+      expect(validateDob('2010-03-01', leapDay)).toBe('OneHook is for adults (18+) only.');
+      // The days either side of 29 February are unaffected.
+      expect(latestAllowedDob(at('2026-02-28T12:00:00Z'))).toBe('2008-02-28');
+      expect(latestAllowedDob(at('2026-03-01T00:00:00Z'))).toBe('2008-03-01');
+    });
+  });
+
   it('warns that the date is effectively permanent', () => {
     expect(DOB_PERMANENT_BODY).toMatch(/can never be changed/);
     expect(DOB_PERMANENT_BODY).toMatch(/support/);

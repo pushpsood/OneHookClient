@@ -19,6 +19,8 @@ import {
 } from '../../lib/invitation';
 import {
   REGISTRATION_REFUSAL_COPY,
+  REGISTRATION_SIGN_IN_INSTEAD,
+  REGISTRATION_SIGN_IN_LABEL,
   codeRefusal,
   codeRefusalReason,
   registrationRefusalReason,
@@ -96,8 +98,11 @@ function RedeemInviteFlow() {
   const setAuthenticated = useAppStore((state) => state.setAuthenticated);
   /** The number already had an account and the member is now signed in to it: unfinished or set up. */
   const [welcome, setWelcome] = useState<{ unfinished: boolean } | null>(null);
-  /** Signing in to the existing account failed: offer the sign-in screen. */
-  const [offerSignIn, setOfferSignIn] = useState(false);
+  /**
+   * The sign-in screen's action label, when offered: signing in to the existing account failed, or a
+   * simultaneous registration of the number won (REGISTRATION_IN_PROGRESS).
+   */
+  const [offerSignIn, setOfferSignIn] = useState<string | null>(null);
   /** The code was refused: `retype` selects it for another try, `resend` points at a new code. */
   const [codeRefused, setCodeRefused] = useState<'retype' | 'resend' | null>(null);
   const otpRef = useRef<HTMLInputElement>(null);
@@ -227,7 +232,7 @@ function RedeemInviteFlow() {
             return;
           }
           setError(signInRefusalMessage(signInErr) ?? EXISTING_ACCOUNT_COPY.signInFailed);
-          setOfferSignIn(true);
+          setOfferSignIn('Sign in with your number');
           return;
         }
         const unfinished = await StateApi.getUserState(response.userId)
@@ -275,6 +280,14 @@ function RedeemInviteFlow() {
         return;
       }
       const refused = registrationRefusalReason(errorCode(err));
+      if (refused && REGISTRATION_SIGN_IN_INSTEAD.has(refused)) {
+        // A simultaneous registration of this number won (REGISTRATION_IN_PROGRESS): sign in to it.
+        const message = REGISTRATION_REFUSAL_COPY[refused];
+        setError(message);
+        showToast(message, 'error');
+        setOfferSignIn(REGISTRATION_SIGN_IN_LABEL);
+        return;
+      }
       if (refused) {
         // The code was accepted and is still valid: the same code can be sent again.
         const message = REGISTRATION_REFUSAL_COPY[refused];
@@ -361,7 +374,7 @@ function RedeemInviteFlow() {
                 {...trackProps(UiElement.REDEEM_INVITE_LOGIN)}
                 className="w-full py-3 px-4 border border-border text-xs font-bold uppercase tracking-[0.18em] sm:tracking-[0.3em] rounded hover:bg-bg transition-colors"
               >
-                Sign in with your number
+                {offerSignIn}
               </button>
             )}
 

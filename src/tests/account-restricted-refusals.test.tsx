@@ -74,7 +74,7 @@ import { signInRefusalMessage, signInRestriction, SIGN_IN_REFUSAL_COPY } from '.
 import {
   ACCOUNT_RESTRICTED_COPY,
   accountRestrictedRefusal,
-  appealTicketSubject,
+  subjectFromKind,
   onAccountRestricted,
   registrationRestriction,
   reportAccountRestricted,
@@ -228,32 +228,60 @@ describe('the sign-in form opens the restricted screen', () => {
 
 // ── RegisterPhone ────────────────────────────────────────────────────────────────────────────────
 
-describe('the RegisterPhone refusal (403, with appealTicket)', () => {
+describe('the RegisterPhone refusal (403, with appealTicket and subjectKind)', () => {
   const b64url = (s: string) => btoa(s).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+  /** A ticket shaped like Identity's (`<base64url JSON>.<mac>`), naming `subject`: the app must not read it. */
   const ticket = (subject: string) => `${b64url(JSON.stringify({ v: 1, p: 'appeal', s: subject, e: 1 }))}.bWFj`;
+  const LEDGER_TICKET = ticket(`ledger:${'f'.repeat(64)}`);
+  const USER_TICKET = ticket('9b2f6c1e-1111-4222-8333-444455556666');
   const sdkError = (body: Record<string, unknown>) =>
     Object.assign(new Error('UnknownError'), { $metadata: { httpStatusCode: 403 }, error: 'Restricted', ...body });
 
-  it('tells an account from a ban-ledger number by the ticket\u2019s subject', () => {
-    expect(appealTicketSubject(ticket('9b2f6c1e-1111-4222-8333-444455556666'))).toBe('account');
-    expect(appealTicketSubject(ticket(`ledger:${'f'.repeat(64)}`))).toBe('ledger');
-    expect(appealTicketSubject('not-a-ticket')).toBeNull();
+  it('maps subjectKind (AppealSubjectKind) to the screen', () => {
+    expect(subjectFromKind('USER')).toBe('account');
+    expect(subjectFromKind('LEDGER')).toBe('ledger');
+    expect(subjectFromKind(undefined)).toBeNull();
+    expect(subjectFromKind('ledger')).toBeNull();
   });
 
-  it('reads the SDK exception and the shared ApiError alike', () => {
-    const t = ticket(`ledger:${'f'.repeat(64)}`);
+  it('reads subjectKind from the SDK exception and the shared ApiError alike', () => {
+    const t = USER_TICKET;
     const expected = { state: 'BANNED', ticket: t, subject: 'ledger', source: 'registration' };
-    expect(registrationRestriction(sdkError({ code: 'ACCOUNT_BANNED', appealTicket: t }))).toEqual(expected);
+    const body = { code: 'ACCOUNT_BANNED', appealTicket: t, subjectKind: 'LEDGER' };
+    expect(registrationRestriction(sdkError(body))).toEqual(expected);
+    expect(registrationRestriction(new ApiError('Restricted', 403, 'ACCOUNT_BANNED', sdkError(body)))).toEqual(expected);
     expect(
-      registrationRestriction(new ApiError('Restricted', 403, 'ACCOUNT_BANNED', sdkError({ code: 'ACCOUNT_BANNED', appealTicket: t })))
-    ).toEqual(expected);
-    expect(
-      registrationRestriction(sdkError({ code: 'ACCOUNT_SUSPENDED', until: UNTIL, appealTicket: ticket('u-1') }))
+      registrationRestriction(sdkError({ code: 'ACCOUNT_SUSPENDED', until: UNTIL, appealTicket: LEDGER_TICKET, subjectKind: 'USER' }))
     ).toMatchObject({ state: 'SUSPENDED', until: UNTIL, subject: 'account' });
   });
 
+  it('decides from subjectKind only, never from what the ticket seems to say', () => {
+    // The ticket's payload names a ledger subject; subjectKind (and only it) decides.
+    expect(registrationRestriction(sdkError({ code: 'ACCOUNT_BANNED', appealTicket: LEDGER_TICKET, subjectKind: 'USER' }))?.subject).toBe(
+      'account'
+    );
+    expect(registrationRestriction(sdkError({ code: 'ACCOUNT_BANNED', appealTicket: USER_TICKET, subjectKind: 'LEDGER' }))?.subject).toBe(
+      'ledger'
+    );
+    // LEDGER without a ticket (none could be signed) is still the ledger screen.
+    expect(registrationRestriction(sdkError({ code: 'ACCOUNT_BANNED', subjectKind: 'LEDGER' }))).toEqual({
+      state: 'BANNED',
+      subject: 'ledger',
+      source: 'registration',
+    });
+  });
+
+  it('an older backend (no subjectKind) means an account, even for a ledger-looking ticket', () => {
+    expect(registrationRestriction(sdkError({ code: 'ACCOUNT_BANNED', appealTicket: LEDGER_TICKET }))).toEqual({
+      state: 'BANNED',
+      ticket: LEDGER_TICKET,
+      subject: 'account',
+      source: 'registration',
+    });
+  });
+
   it('is not a session refusal (no signOut), and other 403s are not restrictions', () => {
-    expect(accountRestrictedRefusal(sdkError({ code: 'ACCOUNT_BANNED', appealTicket: ticket('u-1') }))).toBeNull();
+    expect(accountRestrictedRefusal(sdkError({ code: 'ACCOUNT_BANNED', appealTicket: USER_TICKET, subjectKind: 'USER' }))).toBeNull();
     expect(registrationRestriction(sdkError({ code: 'FORBIDDEN' }))).toBeNull();
     expect(
       registrationRestriction(Object.assign(sdkError({ code: 'ACCOUNT_BANNED' }), { $metadata: { httpStatusCode: 409 } }))

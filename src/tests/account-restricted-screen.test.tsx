@@ -5,6 +5,7 @@
  * the contract's exact texts, the appeal form (counter, 10 to 1000 characters), the open-appeal,
  * too-soon and last-decision states, "Delete my data" with its confirmation and done state, the expired
  * ticket (401 APPEAL_TICKET_INVALID: back through the code), NOT_RESTRICTED, and the no-ticket screen.
+ * The variant follows `subjectKind` (the refusal's, then GetAppealStatus's), never the ticket.
  * Every press reports its catalog id.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -284,6 +285,31 @@ describe('"Delete my data"', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(deleteData).not.toHaveBeenCalled();
     expect(screen.queryByTestId('delete-done')).toBeNull();
+  });
+
+  it('GetAppealStatus subjectKind LEDGER: the ledger texts and no delete, whatever the refusal said', async () => {
+    status.mockResolvedValue(standing({ subjectKind: 'LEDGER' }));
+    await show({ ...banned, source: 'registration' });
+    expect(heading()).toBe(COPY.ledgerTitle);
+    expect(screen.getByTestId('appeal-form')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: COPY.deleteData })).toBeNull();
+  });
+
+  it('GetAppealStatus subjectKind USER: the account texts with "Delete my data", whatever the refusal said', async () => {
+    status.mockResolvedValue(standing({ subjectKind: 'USER' }));
+    await show(ledger);
+    expect(heading()).toBe(COPY.bannedTitle);
+    expect(screen.getByTestId('appeal-form')).toBeTruthy();
+    expect(screen.getByRole('button', { name: COPY.deleteData })).toBeTruthy();
+  });
+
+  it('GetAppealStatus without subjectKind (an older backend) keeps what the refusal said', async () => {
+    await show(ledger);
+    expect(heading()).toBe(COPY.ledgerTitle);
+    cleanup();
+    await show(banned);
+    expect(heading()).toBe(COPY.bannedTitle);
+    expect(screen.getByRole('button', { name: COPY.deleteData })).toBeTruthy();
   });
 
   it('409 NO_ACCOUNT: a ledger-only number after all (the ledger texts, no delete)', async () => {
