@@ -1,10 +1,10 @@
 # OneHook: Product and Technical Overview (Crux)
 
 This document summarizes what OneHook is, the problems it solves, how the product works, and how the
-repositories fit together. It is also the product context for Mr OneHook: the `push-context.yml`
-workflow uploads it to Azure Blob Storage (container `codecontext`, gamma resource group
-`onehook-chatbot-rg`), and the Mr OneHook backend adds it to the prompt of both the public product chat
-and the member chat. Keep it accurate and free of secrets or internal security findings.
+repositories fit together. Mr OneHook uses it as product context for both public and member chats.
+When this file changes on GitHub `main`, Azure Pipelines publishes it to gamma and verifies the
+stored copy against the committed file. Keep it accurate and free of secrets or internal security
+findings.
 
 Detailed, maintained documentation lives in each repository's README (see section 7).
 
