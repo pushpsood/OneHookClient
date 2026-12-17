@@ -86,17 +86,6 @@ function parseJwtSub(token: string): string | null {
   }
 }
 
-/**
- * The headers the SDK adds to every request (below), for the few TEMPORARY hand-built requests to
- * operations the installed `onehook-api-client` does not have yet (api/devices.ts).
- */
-export async function authorizationHeaders(): Promise<Record<string, string>> {
-  const token = await getAuthToken();
-  if (!token) return {};
-  const sub = parseJwtSub(token);
-  return { Authorization: `Bearer ${token}`, ...(sub ? { 'X-User-Id': sub } : {}) };
-}
-
 sdkClient.middlewareStack.add(
   (next) => async (args) => {
     const token = await getAuthToken();

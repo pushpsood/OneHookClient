@@ -86,11 +86,9 @@ describe('SessionsApi.signOutOthers', () => {
     await expect(SessionsApi.signOutOthers()).resolves.toEqual({ revoked: 0, devices: 0 });
   });
 
-  it('TEMPORARY: the installed SDK (2.36.0) drops signedOutDevices, so the session count is shown until it is published', async () => {
-    // When onehook-api-client 2.37.0 (SignOutOtherSessionsResponse.signedOutDevices) is installed this
-    // fails: then expect { revoked: 4, devices: 2 } and drop "TEMPORARY" from this test's name.
+  it('reads signedOutDevices: the number of other devices signed out, apart from the session count', async () => {
     answer(200, { revoked: 4, signedOutDevices: 2 });
-    await expect(SessionsApi.signOutOthers()).resolves.toEqual({ revoked: 4, devices: 4 });
+    await expect(SessionsApi.signOutOthers()).resolves.toEqual({ revoked: 4, devices: 2 });
   });
 
   it('throws ApiError with status and code (409 SESSION_TRACKING_OFF)', async () => {
@@ -171,6 +169,14 @@ describe('SignOutOthersCard', () => {
     expect(logout).not.toHaveBeenCalled();
     expect(useAppStore.getState().currentUser).toBeTruthy();
     off();
+  });
+
+  it('200 {"revoked": 4, "signedOutDevices": 2}: says how many devices were signed out', async () => {
+    answer(200, { revoked: 4, signedOutDevices: 2 });
+    renderCard();
+    open();
+    await confirm();
+    expect(await screen.findByText('Signed out of 2 other devices.')).toBeTruthy();
   });
 
   it('200 {"revoked": 0}: no other devices were signed in', async () => {

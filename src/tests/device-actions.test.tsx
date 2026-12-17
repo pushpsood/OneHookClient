@@ -87,13 +87,31 @@ beforeAll(() => {
 const fetchMock = vi.fn();
 const ID_TOKEN = `e30.${btoa(JSON.stringify({ sub: 'u1' })).replace(/=+$/, '')}.sig`;
 
+interface SentRequest {
+  path: string;
+  method: string;
+  auth: string | null;
+  userId: string | null;
+  body: unknown;
+}
+/** What the SDK sent, in order (it calls `fetch(Request)`; the body is read before the answer resolves). */
+const sent: SentRequest[] = [];
+
 function answer(status: number, body: unknown) {
-  fetchMock.mockResolvedValueOnce(
-    new Response(body === undefined ? null : JSON.stringify(body), {
+  fetchMock.mockImplementationOnce(async (input: Request) => {
+    const text = await input.clone().text();
+    sent.push({
+      path: new URL(input.url).pathname,
+      method: input.method,
+      auth: input.headers.get('Authorization'),
+      userId: input.headers.get('X-User-Id'),
+      body: text ? JSON.parse(text) : undefined,
+    });
+    return new Response(body === undefined ? null : JSON.stringify(body), {
       status,
       headers: { 'Content-Type': 'application/json' },
-    })
-  );
+    });
+  });
 }
 
 const OVERVIEW = {
@@ -108,6 +126,7 @@ const OVERVIEW = {
 beforeEach(() => {
   vi.clearAllMocks();
   fetchMock.mockReset();
+  sent.length = 0;
   vi.stubGlobal('fetch', fetchMock);
   mocks.fetchAuthSession.mockResolvedValue({ tokens: { idToken: { toString: () => ID_TOKEN } } });
   useAppStore.setState({ currentUser: { id: 'u1', userId: 'u1' } as unknown as UserProfile });
@@ -125,24 +144,22 @@ afterEach(() => {
 
 const wrap = (node: ReactNode) => <ToastProvider>{node}</ToastProvider>;
 const dialog = () => within(screen.getByRole('dialog'));
-const lastRequest = () => {
-  const [url, init] = fetchMock.mock.calls.at(-1) as [string, RequestInit];
-  return {
-    path: new URL(url, 'https://x').pathname,
-    method: init.method,
-    auth: (init.headers as Record<string, string>).Authorization,
-    body: init.body ? JSON.parse(String(init.body)) : undefined,
-  };
-};
+const lastRequest = (): SentRequest => sent.at(-1) as SentRequest;
 
-describe('DevicesApi (TEMPORARY hand-built requests)', () => {
-  it('Sign out POSTs /chat/devices/{id}/sign-out with the SDK auth headers', async () => {
+describe('DevicesApi (through the SDK)', () => {
+  it('Sign out POSTs /chat/devices/{id}/sign-out (SignOutDevice) with the SDK auth headers', async () => {
     answer(200, { deviceId: 'd2', signedOut: true });
     await DevicesApi.signOutDevice('d2');
-    expect(lastRequest()).toEqual({ path: '/chat/devices/d2/sign-out', method: 'POST', auth: `Bearer ${ID_TOKEN}`, body: undefined });
+    expect(lastRequest()).toEqual({
+      path: '/chat/devices/d2/sign-out',
+      method: 'POST',
+      auth: `Bearer ${ID_TOKEN}`,
+      userId: 'u1',
+      body: undefined,
+    });
   });
 
-  it('Remove all other devices POSTs this device, whether it holds the key, and the acknowledgement', async () => {
+  it('Remove all other devices (RemoveOtherDevices) POSTs this device, whether it holds the key, and the acknowledgement', async () => {
     answer(200, { removed: 2, deviceIds: ['d2', 'd3'] });
     await expect(DevicesApi.removeOtherDevices({ deviceId: 'd1', holdsHistoryKey: true })).resolves.toEqual({
       removed: 2,

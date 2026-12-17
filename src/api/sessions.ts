@@ -5,8 +5,7 @@
  * except this one (the backend revokes the other devices' refresh tokens; this browser stays signed
  * in) and answers `{"revoked": n, "signedOutDevices": m}`: m other registered devices were told to sign
  * out (`SIGNED_OUT`; they keep their keys). 409 `SESSION_TRACKING_OFF` while the backend can't tell this
- * session apart. The installed SDK (2.36.0) does not type `signedOutDevices` yet, so it is read from the
- * output as it arrives.
+ * session apart. An older backend may omit `signedOutDevices`; then the session count stands in for it.
  */
 import { callSdk, sdkClient } from './sdk-client';
 
@@ -27,7 +26,6 @@ export const SessionsApi = {
     // The SDK types `revoked` as an int; still treat a missing or negative count as 0.
     const count = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0);
     const revoked = count(out.revoked);
-    const signedOutDevices = (out as { signedOutDevices?: unknown }).signedOutDevices;
-    return { revoked, devices: typeof signedOutDevices === 'number' ? count(signedOutDevices) : revoked };
+    return { revoked, devices: typeof out.signedOutDevices === 'number' ? count(out.signedOutDevices) : revoked };
   },
 };
