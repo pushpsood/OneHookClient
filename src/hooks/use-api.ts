@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { deckTiming, type DeckTiming } from '../features/discovery/deck-timing';
 import { discoveryDistanceLabel } from '../features/discovery/discovery-distance';
 import { ApiError } from '../lib/api-client';
 import { useAppStore } from '../store/app-store';
@@ -233,10 +234,14 @@ function refreshStateOnDeckRefusal(err: unknown): void {
  */
 export function useCandidates(
   activeCoords: Coordinates | undefined,
-  options: { enabled: boolean; topics?: string[]; hooks?: readonly Hook[]; onRefused?: () => void }
+  options: { enabled: boolean; visible?: boolean; topics?: string[]; hooks?: readonly Hook[]; onRefused?: () => void }
 ) {
   const currentUser = useAppStore((s) => s.currentUser);
   const { enabled, hooks, onRefused } = options;
+  const visibleAtLoad = useRef(options.visible);
+  visibleAtLoad.current = options.visible;
+  const timer = useRef<DeckTiming | undefined>(undefined);
+  useEffect(() => { if (!options.visible) timer.current?.cancel(); }, [options.visible]);
   const topicKey = JSON.stringify(options.topics ?? []);
   const [loadedKey, setLoadedKey] = useState('');
   const [candidatesList, setCandidatesList] = useState<DiscoveryCandidate[]>([]);
@@ -275,6 +280,8 @@ export function useCandidates(
       setLoading(false);
       return;
     }
+    const sample = visibleAtLoad.current && !document.hidden ? deckTiming(topicKey !== '[]') : undefined;
+    timer.current = sample;
     async function fetchDiscover() {
       setLoading(true);
       setError(null);
@@ -283,6 +290,7 @@ export function useCandidates(
         const res = topics.length
           ? await MatchingApi.discover(lat, lon, 'ALL', topics)
           : await MatchingApi.discover(lat, lon, category);
+        sample?.responded();
         if (!active) return;
         if (Array.isArray(res?.availableCategories) && res.availableCategories.length > 0) {
           setAvailableCategories(res.availableCategories);
@@ -348,6 +356,7 @@ export function useCandidates(
           setError(null);
         }
       } catch (err: any) {
+        sample?.responded();
         console.error('Matching discover error:', err);
         if (active) {
           setCandidatesList([]);
@@ -378,8 +387,12 @@ export function useCandidates(
       }
     }
 
+    const cancelHidden = () => { if (document.hidden) sample?.cancel(); };
+    if (sample) document.addEventListener('visibilitychange', cancelHidden);
     void fetchDiscover().finally(() => { if (active) setLoadedKey(key); });
     return () => {
+      if (sample) document.removeEventListener('visibilitychange', cancelHidden);
+      sample?.cancel();
       active = false;
     };
   }, [enabled, lat, lon, key, topicKey, category]);
@@ -393,6 +406,7 @@ export function useCandidates(
   const visible = useMemo(() => dropHookPartners(candidatesList, hooks), [candidatesList, hooks]);
 
   return {
+    timing: enabled && loadedKey === key && options.visible ? timer.current : undefined,
     candidates: enabled && loadedKey === key ? visible : [],
     loading: enabled && (loading || loadedKey !== key),
     error: loadedKey === key ? error : null,

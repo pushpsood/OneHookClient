@@ -261,6 +261,7 @@ export function AppContent() {
   const {
     candidates,
     loading: candidatesLoading,
+    timing: deckTiming,
     error: candidatesError,
     refresh: refreshCandidates,
     category: discoveryCategory,
@@ -269,6 +270,7 @@ export function AppContent() {
   } = useCandidates(userCoords, {
     topics,
     enabled: canDiscover(userState),
+    visible: appState === 'DISCOVERY' && canUseDiscovery,
     hooks: userState?.hooks,
     // 403 MATCHING_OFF / DISCOVERY_PAUSED: the state changed under us; re-read it.
     onRefused: () => void refetchUserState(),
@@ -535,6 +537,7 @@ export function AppContent() {
                 {appState === 'DISCOVERY' && matchingOn && hasDiscoveryAccess(userState) && (
                   <motion.div key="discovery" {...tabAnimation} className="h-full">
                     <DiscoveryView
+                      timing={deckTiming}
                       topics={topics}
                       onClearTopics={() => setTopics([])}
                       candidate={candidate}

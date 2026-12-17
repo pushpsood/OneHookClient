@@ -175,6 +175,21 @@ export function trackUi(elementId: UiElementId, opts?: UiTrackOptions): void {
   if (interaction) getAnalytics().track('ui_interaction', { ...interaction });
 }
 
+export function trackDeckPerformance(mode: 'DISCOVER' | 'SEARCH', result: 'CARD' | 'ERROR' | 'EMPTY',
+                                     apiMs: number, visibleMs: number) {
+  const fields = { mode, result, apiMs, visibleMs };
+  if (config.enableAnalytics) {
+    getAnalytics().track('deck_performance', fields);
+  } else if (config.matchingTiming) {
+    // One best-effort sample. Do not start UI tracking, heartbeats or a general analytics queue.
+    new AnalyticsClient({
+      transport: signalsTransport,
+      isConsented: () => consentOverride ?? readStoredConsent() ?? true,
+      maxBatchSize: 1,
+    }).track('deck_performance', fields);
+  }
+}
+
 /** A discovery card was shown to the user. `dwellMs` (time on screen) enables GCP dwell velocity. */
 export function trackCardImpression(candidateId: string, index: number, dwellMs?: number): void {
   getAnalytics().track('card_impression', {

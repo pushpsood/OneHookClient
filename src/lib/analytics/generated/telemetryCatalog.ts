@@ -1,21 +1,22 @@
 // GENERATED FILE - DO NOT EDIT.
-// telemetry-integrity: sha256 2aac70756ce694e141c43ab9866d5ec0818e04b83962d8a500f44d248400633a
+// telemetry-integrity: sha256 848d416a9182dbba67b3301140fa8971c5ec361bfe7ab09298212a4c4f0fe607
 // Source of truth: OneHookBackend/packages/telemetry/src/catalog.ts
 // Regenerate: (OneHookBackend) npm run telemetry:generate && npm run telemetry:sync.
 // iOS / Android copies: pulled from onehook-api-client (telemetry/) by OneHookPlatform scripts/sync-api-specs.mjs.
-// Catalog version 1.46.0, hash d5fd08420a917c9d.
+// Catalog version 1.47.0, hash 833b891883f685c4.
 //
 // HARD RULE: every user interaction MUST emit ui_interaction with an id from THIS file, and
 // ids are controlled by the backend. Read TELEMETRY_CONTRACT.txt (printed by every build).
 /* eslint-disable */
 
-export const TELEMETRY_CATALOG_VERSION = "1.46.0";
-export const TELEMETRY_CATALOG_HASH = "d5fd08420a917c9d";
+export const TELEMETRY_CATALOG_VERSION = "1.47.0";
+export const TELEMETRY_CATALOG_HASH = "833b891883f685c4";
 
 /** Every signal type the ingest accepts. */
 export const SignalType = {
   SCREEN_VIEW: "screen_view",
   UI_INTERACTION: "ui_interaction",
+  DECK_PERFORMANCE: "deck_performance",
   CARD_IMPRESSION: "card_impression",
   CARD_SWIPE_UI: "card_swipe_ui",
   PROMPT_VIEW: "prompt_view",
@@ -35,6 +36,21 @@ export const SignalType = {
   REPORT_FLOW: "report_flow",
 } as const;
 export type SignalType = (typeof SignalType)[keyof typeof SignalType];
+
+/** Requested deck. No query terms. */
+export const DeckMode = {
+  DISCOVER: "DISCOVER",
+  SEARCH: "SEARCH",
+} as const;
+export type DeckMode = (typeof DeckMode)[keyof typeof DeckMode];
+
+/** First terminal state of a visible deck. */
+export const DeckResult = {
+  CARD: "CARD",
+  EMPTY: "EMPTY",
+  ERROR: "ERROR",
+} as const;
+export type DeckResult = (typeof DeckResult)[keyof typeof DeckResult];
 
 /** Client platform (from the X-OneHook-Platform header). */
 export const Platform = {

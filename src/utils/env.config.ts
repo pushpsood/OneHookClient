@@ -32,6 +32,7 @@ interface RuntimeEnv extends ImportMetaEnv {
   readonly VITE_GOOGLE_CLIENT_ID?: string;
   readonly VITE_APPLE_SERVICES_ID?: string;
   readonly VITE_APPLE_REDIRECT_URI?: string;
+  readonly VITE_MATCHING_TIMING?: string;
   readonly VITE_ENABLE_ANALYTICS?: string;
   readonly VITE_ENABLE_DEBUG?: string;
   readonly VITE_API_TIMEOUT_MS?: string;
@@ -61,6 +62,7 @@ interface EnvConfig {
   appleServicesId: string;
   /** Return URL registered for the Services ID; Apple requires it even in popup mode. */
   appleRedirectUri: string;
+  matchingTiming: boolean;
   enableAnalytics: boolean;
   enableDebug: boolean;
   requestTimeoutMs: number;
@@ -179,6 +181,7 @@ export function createEnvConfig(envName: Environment = detectEnvironment()): Env
     googleLinkUsesCodeFlow: resolvedGoogleClientId === deployment.googleClientId,
     appleServicesId: env.VITE_APPLE_SERVICES_ID?.trim() || deployment.appleServicesId || '',
     appleRedirectUri: normalizeUrl(env.VITE_APPLE_REDIRECT_URI, redirectOrigin),
+    matchingTiming: parseBoolean('VITE_MATCHING_TIMING', env.VITE_MATCHING_TIMING, false),
     enableAnalytics: parseBoolean(
       'VITE_ENABLE_ANALYTICS',
       env.VITE_ENABLE_ANALYTICS,
