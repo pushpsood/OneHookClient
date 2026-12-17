@@ -699,11 +699,12 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
         return;
       }
 
-      // A "find me ..." request: say what happened to the suggestion (added to Discover, needs Super, or
-      // could not be saved) under the reply.
-      const content = result.matchSuggestion
-        ? `${result.reply}\n\n${matchSuggestionNote(result.matchSuggestion)}`
-        : result.reply;
+      // A membership refusal gets one precise explanation. Keep the server's specific
+      // matching-off or erasure guidance without adding contradictory instructions.
+      const outcome = result.matchSuggestion;
+      const content = !outcome || outcome.status === 'MATCHING_OFF' ? result.reply
+        : outcome.status === 'PREMIUM_REQUIRED' ? matchSuggestionNote(outcome)
+        : `${result.reply}\n\n${matchSuggestionNote(outcome)}`;
       setMessages((prev) => [...prev, { role: 'assistant', content, ...(result.nextStep && { nextStep: result.nextStep }) }]);
       setMood(result.mood || 'Happy');
       setRemainingMessages(result.remainingMessages);

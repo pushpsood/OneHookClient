@@ -5,6 +5,14 @@ import { CircleHelp } from 'lucide-react';
 type Guide = readonly [summary: string, detail: string];
 
 const guides = {
+  membership: [
+    'See which OneHook membership covers saving interests in Discover.',
+    'Super and Infinity allow saving. Infinity also includes Mr OneHook Pro and web browsing. Opening this page won’t change your membership.',
+  ],
+  pro: [
+    'See your chat plan and available subscription options.',
+    'Pro is available separately and included with Infinity. Chat Pro alone doesn’t unlock saving interests in Discover. Opening the page won’t buy anything.',
+  ],
   browse: [
     'See potential matches for these interests just this once. Your saved interests stay the same.',
     'Discover is where you browse people you might want to meet. Opening profiles won’t send a like or message.',

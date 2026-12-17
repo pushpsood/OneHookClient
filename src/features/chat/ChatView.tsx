@@ -1,4 +1,4 @@
-import { BrowseInterests, MrOneHookActions, MrOneHookReply, DiscoverDecision, SuggestedReplies, previewCode } from './MrOneHookActions';
+import { BrowseInterests, PlanLinks, MrOneHookActions, MrOneHookReply, DiscoverDecision, SuggestedReplies, previewCode } from './MrOneHookActions';
 import { trackConversationOpened, trackProfileRevisit, trackSafetyUiOpen, Screen, UiElement, trackProps, trackUi } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
@@ -3636,11 +3636,15 @@ export function MrOneHookChatBody({
                   {m.role === 'assistant' && !m.isError ? <MrOneHookReply text={m.nextStep?.kind === 'discover' && m.nextStep.topics?.length
                     ? canBrowse
                       ? 'For ' + m.nextStep.topics.join(', ') + ', choose Show profiles to browse once or Save for Discover to update future suggestions.'
-                      : 'Save ' + m.nextStep.topics.join(', ') + ' for future suggestions in Discover? Saving replaces your previous interests.'
+                      : 'Save ' + m.nextStep.topics.join(', ') + ' for future suggestions? Saving replaces your previous interests. Browsing profiles on the web requires Infinity.'
                     : m.content} /> :
                     <span className="whitespace-pre-wrap">{m.role === 'user' && /^(Confirm|Cancel) [0-9A-F]{10}$/.test(m.content)
                       ? m.content.startsWith('Confirm') ? 'Save for Discover' : 'Cancel'
                       : m.content}</span>}
+                  {m.role === 'assistant' && !m.isError && m.nextStep && (
+                    m.nextStep.kind === 'plans' || m.nextStep.kind === 'discoverMembership' ||
+                    (!canBrowse && scopeType === 'product' && ['browse', 'discover'].includes(m.nextStep.kind))
+                  ) && <PlanLinks showPro={pro.proVisible} />}
                   {m.attachments && m.attachments.length > 0 && (
                     <SentAttachmentChips
                       refs={m.attachments}

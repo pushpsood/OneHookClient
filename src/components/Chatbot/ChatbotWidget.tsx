@@ -390,6 +390,12 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({ isVisible = true }
                       className={`p-2 rounded-xl max-w-[85%] text-sm ${m.role === 'user' ? 'bg-pink-100 text-pink-900 self-end' : 'bg-gray-100 text-gray-800 self-start'}`}
                     >
                       {m.content}
+                      {m.role === 'assistant' && messages[i - 1]?.role === 'user'
+                        && /\b(?:pricing|membership|plans|subscription|upgrade|infinity|onehook pro)\b/i.test(messages[i - 1].content) && (
+                        <a href="/pricing" target="_blank" rel="noopener noreferrer"
+                          {...trackProps(UiElement.LANDING_NAV_LINK, { value: 'pricing' })}
+                          className="mt-1 block py-2 font-semibold text-pink-700 underline">Compare OneHook plans</a>
+                      )}
                     </div>
                   ))}
                   {loading && <div className="text-xs text-gray-400">Typing...</div>}

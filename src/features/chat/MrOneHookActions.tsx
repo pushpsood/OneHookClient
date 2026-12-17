@@ -3,6 +3,8 @@ import { CalendarDays, ChevronRight, Search, Sparkles, X } from 'lucide-react';
 import { searchDateCities } from '../../api/date-cities';
 import { Screen, UiElement, trackProps } from '../../lib/analytics/analytics';
 import type { MrOneHookMessage } from '../../lib/mr-onehook-contract';
+import { MembershipCompareModal } from '../profile/MembershipCompareModal';
+import { openMrOneHookPro } from '../../store/mr-onehook-pro-store';
 import { GuideButton, replyGuide } from './MrOneHookGuide';
 
 const preview = /^You mentioned [a-z, -]+\. Replace your current Discover preference with this one\? Nothing has changed yet\.\n\nReply “Confirm ([0-9A-F]{10})” or “Cancel \1” in this chat within five minutes\.$/;
@@ -28,6 +30,22 @@ export function DiscoverDecision({ code, send, topics }: { code: string; send: (
         {index ? 'Cancel' : topics?.length ? 'Save for Discover' : 'Confirm Discover'}
       </GuideButton>)}
   </div>;
+}
+
+/** The destination is local and allowlisted. A click can open a page but never buys or sends. */
+export function PlanLinks({ showPro }: { showPro: boolean }) {
+  const [compare, setCompare] = useState(false);
+  return <>
+    <div className="flex flex-wrap items-center gap-2 mt-2" role="group" aria-label="OneHook plan options">
+      <GuideButton guide="membership" {...trackProps(UiElement.PROFILE_UPGRADE_OPEN)}
+        className="min-h-11 rounded-full px-4 font-medium cursor-pointer bg-ig-blue text-white"
+        onClick={() => setCompare(true)}>Compare memberships</GuideButton>
+      {showPro && <GuideButton guide="pro" {...trackProps(UiElement.CHAT_MR_ONEHOOK_GET_PRO, { value: 'composer' })}
+        className="min-h-11 rounded-full px-4 font-medium cursor-pointer bg-surface-hover text-accent"
+        onClick={openMrOneHookPro}>Mr OneHook Pro</GuideButton>}
+    </div>
+    {compare && <MembershipCompareModal open onClose={() => setCompare(false)} />}
+  </>;
 }
 
 export function SuggestedReplies({ last, send, personal }: { last?: MrOneHookMessage; send: (text: string) => void; personal: boolean }) {

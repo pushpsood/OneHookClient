@@ -478,6 +478,38 @@ describe('Mr OneHook shortcuts', () => {
     expect(screen.queryAllByRole('link')).toHaveLength(0);
   });
 
+  it('opens memberships or chat Pro from a typed refusal without another chat request', async () => {
+    chatSpy.mockResolvedValueOnce({
+      reply: 'Your current membership doesn’t include this Discover update.', mood: 'Neutral',
+      matchSuggestion: { status: 'PREMIUM_REQUIRED', reasoning: '' }, plan: MrOneHookPlan.FREE,
+    } as never);
+    renderComposer(FREE);
+    fireEvent.click(screen.getByLabelText('Mr OneHook tools'));
+    fireEvent.click(screen.getByText('Review Discover'));
+    const compare = await screen.findByRole('button', { name: 'Compare memberships' });
+    expect(screen.getByText(/Saving interests requires Super or Infinity/)).toBeTruthy();
+    expect(screen.queryByText(/Upgrade to Super to have/)).toBeNull();
+    fireEvent.click(compare);
+    expect(screen.getByText('OneHook Plans')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Close membership comparison'));
+    fireEvent.click(screen.getByRole('button', { name: 'Mr OneHook Pro' }));
+    expect(openMrOneHookPro).toHaveBeenCalledTimes(1);
+    expect(chatSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers web membership guidance when one-time browsing is unavailable and hides disabled Pro', async () => {
+    chatSpy.mockResolvedValueOnce({
+      reply: 'Browse once without saving.', mood: 'Neutral', plan: MrOneHookPlan.FREE,
+      nextStep: { kind: 'browse', topics: ['hiking'], expiresAt: new Date(Date.now() + 60_000).toISOString() },
+    } as never);
+    renderComposer({ ...FREE, proVisible: false });
+    fireEvent.click(screen.getByLabelText('Mr OneHook tools'));
+    fireEvent.click(screen.getByText('Review Discover'));
+    await screen.findByRole('button', { name: 'Compare memberships' });
+    expect(screen.queryByRole('button', { name: 'Mr OneHook Pro' })).toBeNull();
+    expect(screen.queryByText('Show profiles')).toBeNull();
+  });
+
   it.each(['Confirm', 'Cancel'])('requires an explicit %s on the latest Discover preview', async (verb) => {
     chatSpy.mockResolvedValueOnce({
       reply: 'You mentioned hiking. Replace your current Discover preference with this one? Nothing has changed yet.\n\nReply “Confirm ABCD123456” or “Cancel ABCD123456” in this chat within five minutes.',

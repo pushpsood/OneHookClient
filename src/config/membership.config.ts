@@ -143,7 +143,7 @@ const TIER_COPY: Readonly<Record<SubscriptionTier, TierCopy>> = {
     headline: 'See who liked you',
     highlights: [
       'See who liked you',
-      'Unlimited likes & all filters',
+      'Unlimited likes & advanced filters',
       'Incognito browsing',
       'Match anywhere with global mode',
       SUPER_EXTRAS,
@@ -151,7 +151,7 @@ const TIER_COPY: Readonly<Record<SubscriptionTier, TierCopy>> = {
     adds: [
       'See who liked you',
       'Unlimited likes',
-      'Every discovery filter',
+      'Advanced filters and saved Discover interests',
       'Incognito browsing',
       'Global mode — match anywhere',
       'Rewind your last swipe',
@@ -293,7 +293,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
       { label: 'See who liked you', values: { [MUST]: false, [SUPER]: true, [INFINITY]: true } },
       {
         label: 'Discovery filters',
-        values: { [MUST]: 'Age, distance, gender', [SUPER]: 'All filters', [INFINITY]: 'All filters' },
+        values: { [MUST]: 'Age, distance, gender', [SUPER]: 'Advanced', [INFINITY]: 'All filters' },
       },
       { label: 'Global mode (match anywhere)', values: { [MUST]: false, [SUPER]: true, [INFINITY]: true } },
       { label: 'Incognito browsing', values: { [MUST]: false, [SUPER]: true, [INFINITY]: true } },
@@ -307,6 +307,9 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
     title: 'Extras',
     rows: [
       { label: 'Archived chats included', values: archives() },
+      { label: 'Save Discover interests', values: { [MUST]: false, [SUPER]: true, [INFINITY]: true } },
+      { label: 'Browse Discover on the web', values: { [MUST]: false, [SUPER]: false, [INFINITY]: true } },
+      { label: 'Hide past hooks', values: { [MUST]: false, [SUPER]: false, [INFINITY]: true } },
       {
         label: 'Mr.OneHook AI',
         values: Object.fromEntries(

@@ -226,7 +226,10 @@ describe('matchSuggestion — "find me ..." outcome', () => {
   it('renders a note for each outcome', () => {
     expect(matchSuggestionNote({ status: 'RECORDED', reasoning: 'You asked for a reader' }))
       .toBe('Added to your Discover feed: You asked for a reader');
-    expect(matchSuggestionNote({ status: 'PREMIUM_REQUIRED', reasoning: '' })).toMatch(/Upgrade to Super/);
+    const refusal = matchSuggestionNote({ status: 'PREMIUM_REQUIRED', reasoning: '' });
+    expect(refusal).toMatch(/Super or Infinity/);
+    expect(refusal).toMatch(/separate Mr OneHook Pro subscription upgrades chat only/);
+    expect(refusal).toMatch(/web requires Infinity/);
     expect(matchSuggestionNote({ status: 'UNAVAILABLE', reasoning: '' })).toMatch(/try again later/);
     expect(matchSuggestionNote({ status: 'MATCHING_OFF', reasoning: '' })).toMatch(/Turn on matching/);
   });

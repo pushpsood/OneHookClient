@@ -269,6 +269,13 @@ export function Pricing() {
             </div>
           </section>
         </div>
+        <section className="pricing-width py-5 text-center" aria-label="Mr OneHook plans">
+          <h2 className="text-lg font-semibold">Mr OneHook Pro</h2>
+          <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed">
+            Infinity includes Pro. You can also subscribe to Pro separately for chat features.
+            Saving interests in Discover requires Super or Infinity. Browsing profiles on the web requires Infinity.
+          </p>
+        </section>
         <Comparison period={period} />
         <section className="pricing-close" {...hideMrOneHook}>
           <Ribbon />

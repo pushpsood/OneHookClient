@@ -372,7 +372,8 @@ export function MrOneHookProContent({
         </p>
       )}
       <p className="text-[10px] text-text-muted">
-        Mr OneHook Pro is separate from your OneHook membership.
+        Infinity includes Mr OneHook Pro. A separate Pro subscription upgrades chat only.
+        Saving Discover interests requires Super or Infinity. File uploads have a monthly allowance.
       </p>
     </div>
   );

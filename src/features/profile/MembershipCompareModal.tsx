@@ -264,7 +264,8 @@ export function MembershipCompareModal({
         </div>
 
         <p className="text-[11px] text-text-muted text-center">
-          Subscriptions purchased through the OneHook iOS or Android app sync automatically to your account when signed in here.
+          Super and Infinity let you save Discover interests. Infinity also includes web browsing and Mr OneHook Pro.
+          A separate Pro subscription upgrades chat only. Refresh your membership after a change.
         </p>
       </div>
     </ModalDialog>

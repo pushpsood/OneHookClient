@@ -273,7 +273,7 @@ export function matchSuggestionNote(suggestion: MemberMatchSuggestion): string {
     case 'RECORDED':
       return `Added to your Discover feed: ${suggestion.reasoning}`;
     case 'PREMIUM_REQUIRED':
-      return 'Upgrade to Super to have Mr. OneHook find people for you.';
+      return 'I couldn’t save these interests. Saving interests requires Super or Infinity. Browsing profiles on the web requires Infinity. A separate Mr OneHook Pro subscription upgrades chat only. Infinity includes Mr OneHook Pro.';
     case 'MATCHING_OFF':
       return 'Turn on matching in Settings to get suggestions in Discover.';
     default:
@@ -388,6 +388,10 @@ export function parseMemberChatResponse(data: unknown): MemberChatResponse {
       || data.matchSuggestion.status === 'PREMIUM_REQUIRED'
       || data.matchSuggestion.status === 'MATCHING_OFF'
       || data.matchSuggestion.status === 'UNAVAILABLE')) {
+    // Older servers may send only the structured refusal. Never infer actions from assistant prose.
+    if (data.matchSuggestion.status === 'PREMIUM_REQUIRED' && response.nextStep?.kind !== 'discoverMembership') {
+      response.nextStep = { kind: 'discoverMembership', expiresAt: new Date(Date.now() + 300_000).toISOString() };
+    }
     response.matchSuggestion = {
       status: data.matchSuggestion.status,
       reasoning: typeof data.matchSuggestion.reasoning === 'string' ? data.matchSuggestion.reasoning : '',

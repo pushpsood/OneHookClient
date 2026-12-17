@@ -99,10 +99,13 @@ first, certified by the Chat service (message franking), so their text and sende
 partner who keeps their messages out of Mr OneHook is respected; they are used for that one answer and
 are not stored. Every member can save Mr OneHook
 conversations (their own questions and Mr OneHook's answers): 1 on the Free plan, 3 with Mr OneHook
-Pro. Mr OneHook Pro is a separate subscription (or included with Infinity) with unlimited messages and
-files (photos, documents, voice notes and videos, including ones the member selects from a match chat). In a
-product chat, Mr OneHook can also record a "find me ..." suggestion that feeds the member's discovery
-deck.
+Pro. Infinity includes Mr OneHook Pro. Must and Super members can subscribe to Pro separately
+for unlimited messages and file uploads within a monthly allowance. Super alone does not include Pro.
+A standalone Pro subscription does not change the OneHook membership.
+
+Members with matching on can browse profiles by interest in the mobile apps without saving anything.
+Browsing Discover on the web requires Infinity. Saving interests for future Discover suggestions
+requires Super or Infinity and the member's explicit confirmation.
 
 ### Safety
 
