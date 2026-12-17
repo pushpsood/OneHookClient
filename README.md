@@ -758,7 +758,7 @@ available for break-glass recovery, not the normal release path.
 
 ## Publishing Mr OneHook product context to gamma
 
-[Azure Pipelines](https://dev.azure.com/onehookclub/OneHook/_build) runs
+[Mr OneHook - Gamma product context](https://dev.azure.com/onehookclub/OneHook/_build?definitionId=2) runs
 [`azure-pipelines-crux.yml`](azure-pipelines-crux.yml) for changes to the root `CRUX.md` on
 GitHub `main`. The repository sends signed push events to the Azure DevOps incoming webhook
 `OneHookClientGammaContext`. Azure filters by repository and branch, then checks all commits in
@@ -772,12 +772,18 @@ Its storage role is conditional on reading or writing the single blob
 `onehook-chatbot-api` in `onehook-chatbot-rg`. Keep the destination, role condition and tests
 in sync if gamma storage changes.
 
-The publisher checks the triggering Git object against current main, skips superseded versions
+The webhook queues the latest commit on main. The publisher checks the file again against
+GitHub main immediately before writing, skips superseded versions
 and uses conditional writes to prevent older runs from overwriting a newer upload. It downloads
 the blob and compares the exact bytes, including line endings. A matching blob needs no write.
 The task logs the verified commit, byte count and SHA-256. A missing or empty source fails
 without deleting the last good copy.
 
-For recovery, run the pipeline on the latest `main` and check the verification line. To run the
-publication tests locally without Azure credentials, use
+For recovery, run the pipeline on the latest `main` and check the verification line. If pushes
+stop triggering jobs, check the repository webhook deliveries and the Azure definition's default
+branch. Use the full `refs/heads/main` and save the definition to refresh the webhook subscription.
+A successful HTTP delivery alone does not confirm publication. Check the Azure task log for
+`Verified` and compare its SHA-256 with `git show <commit>:CRUX.md | shasum -a 256`.
+
+To run the publication tests locally without Azure credentials, use
 `python3 -B -m unittest discover -v -s pipelines` with Python 3.11 or newer.
