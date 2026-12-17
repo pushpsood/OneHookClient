@@ -2,9 +2,9 @@
 
 This document summarizes what OneHook is, the problems it solves, how the product works, and how the
 repositories fit together. Mr OneHook uses it as product context for both public and member chats.
-When this file changes on GitHub `main`, Azure Pipelines publishes it to gamma and verifies the
-stored copy against the committed file. Keep it accurate and free of secrets or internal security
-findings.
+Keep it accurate and free of secrets or internal security findings. Changes to this file on
+GitHub `main` are published and verified in gamma by Azure Pipelines. The OneHookClient README
+covers publication and recovery.
 
 Detailed, maintained documentation lives in each repository's README (see section 7).
 
