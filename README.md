@@ -756,31 +756,26 @@ available for break-glass recovery, not the normal release path.
 - **OneHookUXEnhancement**: the Mr OneHook chatbot API on Azure App Service
 - **OneHookAdminPortal**: admin portal, including the public member moderation gateway used for report evidence
 
-## Azure OIDC Setup (GitHub Actions to Azure)
+## Publishing Mr OneHook product context to gamma
 
-`.github/workflows/push-context.yml` uploads `CRUX.md` to the `codecontext` container of the first
-storage account in resource group `onehook-chatbot-rg` on pushes to `main` that change `CRUX.md` (or
-the workflow), or on manual dispatch. It signs in to Azure with OIDC using the
-`AZURE_CLIENT_ID_CLIENT`, `AZURE_TENANT_ID_CLIENT` and `AZURE_SUBSCRIPTION_ID_CLIENT` secrets, which
-`setup-azure-oidc.sh` creates. This is the only GitHub workflow that talks to a cloud provider; it
-does not deploy the website.
+[Azure Pipelines](https://dev.azure.com/onehookclub/OneHook/_build) runs
+[`azure-pipelines-crux.yml`](azure-pipelines-crux.yml) for changes to the root `CRUX.md` on
+GitHub `main`. The job runs independently of the website and chatbot releases. It has no
+production target.
 
-### Prerequisites
-1. **Azure CLI**: `az login`
-2. **GitHub CLI**: `gh auth login`
+The `onehook-client-crux-gamma` service connection uses workload identity federation.
+Azure DevOps enforces `refs/heads/main` and grants the connection only to the context pipeline.
+Its storage role is conditional on reading or writing the single blob
+`onehookstorageag8rob/codecontext/CRUX.md`. This is the account and container configured on
+`onehook-chatbot-api` in `onehook-chatbot-rg`. Keep the destination, role condition and tests
+in sync if gamma storage changes.
 
-### Setup Instructions
-1. Make the setup script executable:
-   ```bash
-   chmod +x setup-azure-oidc.sh
-   ```
-2. Run the script:
-   ```bash
-   ./setup-azure-oidc.sh
-   ```
+The publisher checks the triggering Git object against current main, skips superseded versions
+and uses conditional writes to prevent older runs from overwriting a newer upload. It downloads
+the blob and compares the exact bytes, including line endings. A matching blob needs no write.
+The task logs the verified commit, byte count and SHA-256. A missing or empty source fails
+without deleting the last good copy.
 
-### What does this script do?
-- Creates an **Azure AD Application** named `OneHookClientGitHubActions` and its service principal.
-- Grants it **Contributor** and **Storage Blob Data Contributor** at the scope of your current Azure subscription.
-- Creates a **Federated Identity Credential** for the `pushpsood/OneHookClient` repository on the `main` branch (subject includes the numeric owner and repo IDs).
-- Saves `AZURE_CLIENT_ID_CLIENT`, `AZURE_TENANT_ID_CLIENT`, and `AZURE_SUBSCRIPTION_ID_CLIENT` to your GitHub repository secrets (the `_CLIENT` suffix ensures they do not conflict with backend Azure credentials).
+For recovery, run the pipeline on the latest `main` and check the verification line. To run the
+publication tests locally without Azure credentials, use
+`python3 -B -m unittest discover -v -s pipelines` with Python 3.11 or newer.

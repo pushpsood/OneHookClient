@@ -1,0 +1,33 @@
+# GitHub is the source. The Azure service connection also enforces main.
+trigger:
+  batch: false
+  branches:
+    include: [main]
+  paths:
+    include: [CRUX.md]
+pr: none
+
+pool:
+  vmImage: ubuntu-24.04
+
+jobs:
+  - job: PublishGammaContext
+    displayName: Publish Mr OneHook product context to gamma
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['Build.Reason'], 'PullRequest'), eq(variables['Build.Repository.Name'], 'pushpsood/OneHookClient'))
+    timeoutInMinutes: 6
+    steps:
+      - checkout: self
+        fetchDepth: 1
+        fetchTags: false
+        persistCredentials: false
+      - bash: python3 -B -m unittest discover -v -s pipelines
+        displayName: Test publication safeguards
+      - task: AzureCLI@2
+        displayName: Publish CRUX.md and verify gamma readback
+        retryCountOnTaskFailure: 2
+        inputs:
+          azureSubscription: onehook-client-crux-gamma
+          visibleAzLogin: false
+          scriptType: bash
+          scriptLocation: inlineScript
+          inlineScript: python3 -B pipelines/publish_crux.py
