@@ -20,7 +20,8 @@ import { MrOneHookReply } from '../features/chat/MrOneHookActions';
 import { sdkClient } from '../api/sdk-client';
 import { MrOneHookChatBody, MrOneHookConversation } from '../features/chat/ChatView';
 import { SettingsView } from '../features/settings/SettingsView';
-import type { UserProfile } from '../types';
+import { SubscriptionTier, type UserProfile, type UserStateSnapshot } from '../types';
+import { useAppStore } from '../store/app-store';
 import { AskMrOneHookButton } from '../components/chat/MrOneHookAttachments';
 import { ToastProvider } from '../components/common/Toast';
 import { useMrOneHookChat } from '../lib/mr-onehook';
@@ -395,11 +396,94 @@ describe('Mr OneHook Pro entry points report their catalog id', () => {
   });
 });
 
+function membership(tier?: SubscriptionTier) {
+  act(() => useAppStore.setState({ userState: tier ? { subscriptionTier: tier } as UserStateSnapshot : null }));
+}
+
 describe('Mr OneHook shortcuts', () => {
+  afterEach(() => membership());
   beforeEach(() => {
     HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
     HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
   });
+  it.each([SubscriptionTier.MUST, SubscriptionTier.SUPER, undefined])(
+    'keeps Discover disabled on the web with chat Pro and membership %s', tier => {
+      membership(tier);
+      renderComposer(PRO);
+      fireEvent.click(screen.getByLabelText('Mr OneHook tools'));
+      for (const name of ['Discover by interest', 'Review Discover']) {
+        const control = screen.getByRole('button', { name }) as HTMLButtonElement;
+        expect(control.disabled).toBe(true);
+        fireEvent.click(control);
+      }
+      expect(screen.queryByText('Preview saved interests')).toBeNull();
+      expect(screen.getByText(/Discover on the web requires Infinity/)).toBeTruthy();
+      expect((screen.getByRole('button', { name: 'Weekly check-in' }) as HTMLButtonElement).disabled).toBe(false);
+      fireEvent.click(screen.getByRole('button', { name: 'Compare memberships' }));
+      expect(screen.getByText('OneHook Plans')).toBeTruthy();
+      expect(openMrOneHookPro).not.toHaveBeenCalled();
+      expect(chatSpy).not.toHaveBeenCalled();
+    });
+
+  it('stops a typed search and confirmation on Enter without losing a draft or blocking plan questions', async () => {
+    membership(SubscriptionTier.SUPER);
+    renderComposer(PRO);
+    const input = screen.getByRole('textbox', { name: 'Message' }) as HTMLInputElement;
+    for (const value of ['Find me someone who enjoys ice cream', 'Review my matches', 'Confirm ABCD123456']) {
+      fireEvent.change(input, { target: { value } });
+      expect(sendButton().disabled).toBe(true);
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(input.value).toBe(value);
+      expect(chatSpy).not.toHaveBeenCalled();
+    }
+    fireEvent.change(input, { target: { value: 'Which membership includes Discover?' } });
+    fireEvent.click(sendButton());
+    await screen.findByText('It is a boarding pass for Delhi.');
+    expect(chatSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a legacy confirmation inert without an Infinity membership and restores access when the tier changes', async () => {
+    membership(SubscriptionTier.MUST);
+    chatSpy.mockResolvedValueOnce({
+      reply: 'You mentioned hiking. Replace your current Discover preference with this one? Nothing has changed yet.\n\nReply “Confirm ABCD123456” or “Cancel ABCD123456” in this chat within five minutes.',
+      mood: 'Happy', plan: MrOneHookPlan.PRO,
+    } as never);
+    renderComposer(PRO);
+    const input = screen.getByRole('textbox', { name: 'Message' });
+    fireEvent.change(input, { target: { value: 'Hiking' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await screen.findByRole('button', { name: 'Compare memberships' });
+    expect(screen.queryByText(/ABCD123456/)).toBeNull();
+    expect(screen.queryByText('Confirm Discover')).toBeNull();
+    membership(SubscriptionTier.INFINITY);
+    expect(screen.getByRole('button', { name: 'Confirm Discover' })).toBeTruthy();
+    expect(chatSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('removes a live preview on downgrade and leaves the other tools usable', async () => {
+    membership(SubscriptionTier.INFINITY);
+    chatSpy.mockResolvedValueOnce({
+      reply: 'Choose an action', mood: 'Neutral', plan: MrOneHookPlan.PRO,
+      nextStep: { kind: 'discover', topics: ['hiking'], code: 'ABCD123456', expiresAt: '2099-01-01T00:00:00Z' },
+    } as never);
+    renderComposer();
+    const input = screen.getByRole('textbox', { name: 'Message' });
+    fireEvent.change(input, { target: { value: 'Find me someone who likes hiking' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await screen.findByRole('button', { name: 'Save for Discover' });
+    membership(SubscriptionTier.SUPER);
+    expect(screen.queryByRole('group', { name: 'Review Discover preference' })).toBeNull();
+    expect(screen.queryByText(/Save hiking|ABCD123456/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Compare memberships' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Mr OneHook Pro' })).toBeNull();
+    fireEvent.click(screen.getByLabelText('Mr OneHook tools'));
+    fireEvent.click(screen.getByRole('button', { name: 'Weekly check-in' }));
+    await screen.findByText('It is a boarding pass for Delhi.');
+    expect(chatSpy).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('button', { name: 'Compare memberships' })).toBeNull();
+    expect(screen.getByText('Discover preview for hiking.')).toBeTruthy();
+  });
+
   it('sends a date request only after a city is chosen and stays out of a draft', async () => {
     renderComposer();
     const input = screen.getByRole('textbox', { name: 'Message' });
@@ -433,6 +517,7 @@ describe('Mr OneHook shortcuts', () => {
   });
 
   it('replays the identical saved turn once when the response is lost', async () => {
+    membership(SubscriptionTier.INFINITY);
     const sessions = vi.spyOn(mrOneHookClient, 'listChatSessions').mockResolvedValue({ sessions: [], $metadata: {} } as never);
     chatSpy.mockRejectedValueOnce(new TypeError('Network interrupted') as never);
     render(<ToastProvider><Harness pro={PRO} userId="member" /></ToastProvider>);
@@ -483,7 +568,8 @@ describe('Mr OneHook shortcuts', () => {
       reply: 'Your current membership doesn’t include this Discover update.', mood: 'Neutral',
       matchSuggestion: { status: 'PREMIUM_REQUIRED', reasoning: '' }, plan: MrOneHookPlan.FREE,
     } as never);
-    renderComposer(FREE);
+    membership(SubscriptionTier.INFINITY);
+    renderComposer(PRO);
     fireEvent.click(screen.getByLabelText('Mr OneHook tools'));
     fireEvent.click(screen.getByText('Review Discover'));
     const compare = await screen.findByRole('button', { name: 'Compare memberships' });
@@ -503,14 +589,16 @@ describe('Mr OneHook shortcuts', () => {
       nextStep: { kind: 'browse', topics: ['hiking'], expiresAt: new Date(Date.now() + 60_000).toISOString() },
     } as never);
     renderComposer({ ...FREE, proVisible: false });
-    fireEvent.click(screen.getByLabelText('Mr OneHook tools'));
-    fireEvent.click(screen.getByText('Review Discover'));
+    const input = screen.getByRole('textbox', { name: 'Message' });
+    fireEvent.change(input, { target: { value: 'Hiking' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
     await screen.findByRole('button', { name: 'Compare memberships' });
     expect(screen.queryByRole('button', { name: 'Mr OneHook Pro' })).toBeNull();
     expect(screen.queryByText('Show profiles')).toBeNull();
   });
 
   it.each(['Confirm', 'Cancel'])('requires an explicit %s on the latest Discover preview', async (verb) => {
+    membership(SubscriptionTier.INFINITY);
     chatSpy.mockResolvedValueOnce({
       reply: 'You mentioned hiking. Replace your current Discover preference with this one? Nothing has changed yet.\n\nReply “Confirm ABCD123456” or “Cancel ABCD123456” in this chat within five minutes.',
       mood: 'Happy', needsMoreContext: false, plan: MrOneHookPlan.PRO,

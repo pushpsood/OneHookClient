@@ -2,6 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { BrowseInterests, DiscoverDecision, MrOneHookActions, SuggestedReplies } from '../features/chat/MrOneHookActions';
+import { useAppStore } from '../store/app-store';
+import { SubscriptionTier, type UserStateSnapshot } from '../types';
 import { uiInteractionFromTarget } from '../lib/analytics/uiTracking';
 
 const button = (name: string) => screen.getByRole('button', { name });
@@ -21,12 +23,13 @@ function close() {
 describe('local Mr OneHook guides', () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    useAppStore.setState({ userState: { subscriptionTier: SubscriptionTier.INFINITY } as UserStateSnapshot });
     // jsdom lacks PointerEvent. Preserve button and coordinates on the pointer events.
     vi.stubGlobal('PointerEvent', MouseEvent);
     HTMLDialogElement.prototype.showModal = function () { this.open = true; };
     HTMLDialogElement.prototype.close = function () { this.open = false; };
   });
-  afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+  afterEach(() => { cleanup(); useAppStore.setState({ userState: null }); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
   it('explains the three decisions without browsing, sending, leaking a code or counting a tap', () => {
     const send = vi.fn(), browse = vi.fn();
@@ -71,6 +74,41 @@ describe('local Mr OneHook guides', () => {
       wait();
       expect(screen.queryByRole('dialog')).toBeNull();
     }
+  });
+
+  it('drops the interest form immediately when Infinity is lost, including the saved interest shortcut', () => {
+    const send = vi.fn();
+    render(<MrOneHookActions personal send={send} />);
+    fireEvent.click(button('Mr OneHook tools'));
+    fireEvent.click(button('Discover by interest'));
+    expect(button('Preview saved interests')).toBeTruthy();
+    act(() => useAppStore.setState({ userState: null }));
+    expect(screen.queryByText('Preview saved interests')).toBeNull();
+    expect(screen.queryByText('Preview preference')).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('removes only Discover shortcuts in mixed replies and fails closed even with a stale navigation callback', () => {
+    useAppStore.setState({ userState: { subscriptionTier: SubscriptionTier.SUPER } as UserStateSnapshot });
+    const send = vi.fn(), browse = vi.fn();
+    const controls = (kind: string, replies: string[]) => <BrowseInterests.Provider value={browse}>
+      <DiscoverDecision code="123ABC456D" topics={['hiking']} send={send} />
+      <SuggestedReplies personal send={send} last={{ role: 'assistant', content: 'Try this',
+        nextStep: { kind, topics: ['hiking'], replies, expiresAt: '2099-01-01T00:00:00Z' } }} />
+    </BrowseInterests.Provider>;
+    const { rerender } = render(controls('memory', ['Show my memory', 'Preview my saved interests for Discover']));
+    expect(button('Show my memory')).toBeTruthy();
+    expect(screen.queryByText('Preview my saved interests for Discover')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Review Discover preference' })).toBeNull();
+    rerender(controls('review', ['Find a match', 'Is matching optional?']));
+    expect(screen.queryByText('Find a match')).toBeNull();
+    expect(button('Is matching optional?')).toBeTruthy();
+    for (const kind of ['browse', 'interest', 'refine', 'discover']) {
+      rerender(controls(kind, ['Both', 'Just hiking']));
+      expect(screen.queryAllByRole('button')).toHaveLength(0);
+    }
+    expect(send).not.toHaveBeenCalled();
+    expect(browse).not.toHaveBeenCalled();
   });
 
   it('keeps the tools open and a draft intact when holding a submit button', () => {

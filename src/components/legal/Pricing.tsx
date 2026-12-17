@@ -11,6 +11,7 @@ import { hideMrOneHook } from '../Chatbot/ChatbotWidget';
 import { Accent } from '../science/ScienceUi';
 import {
   ANNUAL_DISCOUNT_LABEL,
+  DISCOVERY_PLAN_COPY,
   FEATURE_GROUPS,
   MEMBERSHIP_TIERS,
   formatInr,
@@ -273,7 +274,7 @@ export function Pricing() {
           <h2 className="text-lg font-semibold">Mr OneHook Pro</h2>
           <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed">
             Infinity includes Pro. You can also subscribe to Pro separately for chat features.
-            Saving interests in Discover requires Super or Infinity. Browsing profiles on the web requires Infinity.
+            {DISCOVERY_PLAN_COPY}
           </p>
         </section>
         <Comparison period={period} />

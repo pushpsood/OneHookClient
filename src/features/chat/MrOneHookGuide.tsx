@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useId, useRef, useState, type ButtonHTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
 import { CircleHelp } from 'lucide-react';
+import { DISCOVERY_PLAN_COPY, WEB_DISCOVERY_REQUIREMENT } from '../../config/membership.config';
 
 type Guide = readonly [summary: string, detail: string];
 
 const guides = {
+  webDiscovery: [
+    WEB_DISCOVERY_REQUIREMENT,
+    'Standalone Mr OneHook Pro covers chat. Compare memberships to see what Infinity includes. Opening the comparison won’t change your plan.',
+  ],
   membership: [
     'See which OneHook membership covers saving interests in Discover.',
-    'Super and Infinity allow saving. Infinity also includes Mr OneHook Pro and web browsing. Opening this page won’t change your membership.',
+    DISCOVERY_PLAN_COPY + ' Opening this page won’t change your membership.',
   ],
   pro: [
     'See your chat plan and available subscription options.',
@@ -31,7 +36,7 @@ const guides = {
   ],
   interests: [
     'Enter interests you’d like to share with someone.',
-    'With matching on, you can browse in the mobile app. Browsing on the web requires Infinity. Saving requires Super or Infinity.',
+    'With matching on, you can browse profiles once without a save. Confirming a save changes your future Discover suggestions.',
   ],
   common: [
     'Ask Mr OneHook what you and this person have in common.',
@@ -95,7 +100,7 @@ const guides = {
   ],
   preview: [
     'Send your interests to Mr OneHook for a preview.',
-    'Review the suggestion first. Super and Infinity let you save it. Only Infinity includes browsing profiles on the web.',
+    'Review the suggestion first. Showing profiles leaves your saved interests unchanged. Saving replaces them.',
   ],
   close: [
     'Close the shortcut menu without sending a request.',
@@ -187,8 +192,8 @@ export function GuideButton({ guide, type = 'button', ...trackAttrs }: Props) {
 
   return <>
     <button ref={trigger} type={type} {...trackAttrs}
-      aria-description={summary} aria-disabled={title ? true : undefined} aria-keyshortcuts="F1"
-      title={summary + ' Hold or press F1 for details.'}
+      aria-description={summary} aria-disabled={title ? true : undefined} aria-keyshortcuts={trackAttrs.disabled ? undefined : 'F1'}
+      title={trackAttrs.disabled ? summary : summary + ' Hold or press F1 for details.'}
       style={{ WebkitTouchCallout: 'none', userSelect: 'none', ...trackAttrs.style }}
       onPointerDown={event => {
         cancel();

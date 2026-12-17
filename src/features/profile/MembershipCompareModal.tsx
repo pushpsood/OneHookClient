@@ -8,6 +8,7 @@ import { ModalDialog } from '../../components/common/ModalDialog';
 import { useOptionalToast } from '../../components/common/Toast';
 import {
   MEMBERSHIP_TIERS,
+  DISCOVERY_PLAN_COPY,
   FEATURE_GROUPS,
   annualSavingPercent,
   priceLabel,
@@ -264,8 +265,8 @@ export function MembershipCompareModal({
         </div>
 
         <p className="text-[11px] text-text-muted text-center">
-          Super and Infinity let you save Discover interests. Infinity also includes web browsing and Mr OneHook Pro.
-          A separate Pro subscription upgrades chat only. Refresh your membership after a change.
+          {DISCOVERY_PLAN_COPY} Infinity includes Pro. A separate Pro subscription upgrades chat only.
+          Refresh your membership after a change.
         </p>
       </div>
     </ModalDialog>

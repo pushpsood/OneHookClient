@@ -104,8 +104,9 @@ for unlimited messages and file uploads within a monthly allowance. Super alone 
 A standalone Pro subscription does not change the OneHook membership.
 
 Members with matching on can browse profiles by interest in the mobile apps without saving anything.
-Browsing Discover on the web requires Infinity. Saving interests for future Discover suggestions
-requires Super or Infinity and the member's explicit confirmation.
+In the mobile apps, Super and Infinity members can also confirm a change to their saved interests.
+On the web, browsing profiles and using Mr OneHook’s Discover prompts both require Infinity.
+Standalone Pro members can still ask about Discover and compare memberships.
 
 ### Safety
 

@@ -15,6 +15,7 @@ import {
   withdrawMrOneHookProContinuation,
   type ProActionResult,
 } from '../../store/mr-onehook-pro-store';
+import { DISCOVERY_PLAN_COPY } from '../../config/membership.config';
 import { buildProScreenModel, type ProScreenModel } from '../../lib/mr-onehook-pro';
 import { proProblemCopy, type ProProblem } from '../../lib/mr-onehook-contract';
 import {
@@ -373,7 +374,7 @@ export function MrOneHookProContent({
       )}
       <p className="text-[10px] text-text-muted">
         Infinity includes Mr OneHook Pro. A separate Pro subscription upgrades chat only.
-        Saving Discover interests requires Super or Infinity. File uploads have a monthly allowance.
+        {DISCOVERY_PLAN_COPY} File uploads have a monthly allowance.
       </p>
     </div>
   );

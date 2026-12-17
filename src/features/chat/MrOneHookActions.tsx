@@ -1,11 +1,13 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { CalendarDays, ChevronRight, Search, Sparkles, X } from 'lucide-react';
+import { CalendarDays, ChevronRight, LockKeyhole, Search, Sparkles, X } from 'lucide-react';
+import { WEB_DISCOVERY_REQUIREMENT } from '../../config/membership.config';
 import { searchDateCities } from '../../api/date-cities';
 import { Screen, UiElement, trackProps } from '../../lib/analytics/analytics';
 import type { MrOneHookMessage } from '../../lib/mr-onehook-contract';
 import { MembershipCompareModal } from '../profile/MembershipCompareModal';
 import { openMrOneHookPro } from '../../store/mr-onehook-pro-store';
 import { GuideButton, replyGuide } from './MrOneHookGuide';
+import { isDiscoveryPrompt, isDiscoveryStep, useWebDiscoveryAccess } from './mr-onehook-discovery';
 
 const preview = /^You mentioned [a-z, -]+\. Replace your current Discover preference with this one\? Nothing has changed yet\.\n\nReply “Confirm ([0-9A-F]{10})” or “Cancel \1” in this chat within five minutes\.$/;
 
@@ -17,8 +19,23 @@ export function previewCode(last?: MrOneHookMessage) {
   return preview.exec(last.content)?.[1];
 }
 
+// A saved conversation can come from mobile or an earlier membership.
+// Keep its context without displaying a stale instruction or confirmation code.
+export function discoveryReplyText(message: MrOneHookMessage, locked: boolean, canBrowse: boolean) {
+  const step = message.nextStep;
+  const topics = step?.topics?.join(', ');
+  if (locked && (step?.kind === 'discover' || step?.kind === 'browse' || previewCode(message))) {
+    return topics ? 'Discover preview for ' + topics + '.' : 'Discover preview.';
+  }
+  if (step?.kind !== 'discover' || !topics) return message.content;
+  return canBrowse
+    ? 'For ' + topics + ', choose Show profiles to browse once or Save for Discover to update future suggestions.'
+    : 'Save ' + topics + ' for future suggestions? Saving replaces your previous interests.';
+}
+
 export function DiscoverDecision({ code, send, topics }: { code: string; send: (text: string) => void; topics?: string[] }) {
   const browse = useContext(BrowseInterests);
+  if (!useWebDiscoveryAccess()) return null;
   return <div role="group" aria-label="Review Discover preference" className="flex items-center gap-2 py-1 overflow-x-auto whitespace-nowrap">
     {browse && !!topics?.length && <GuideButton guide="browse" {...trackProps(UiElement.NAV_TAB_SELECT, { value: Screen.DISCOVER })}
       className="min-h-11 rounded-full px-4 text-sm font-medium cursor-pointer bg-ig-blue text-white"
@@ -33,32 +50,56 @@ export function DiscoverDecision({ code, send, topics }: { code: string; send: (
 }
 
 /** The destination is local and allowlisted. A click can open a page but never buys or sends. */
-export function PlanLinks({ showPro }: { showPro: boolean }) {
+function CompareMemberships({ forDiscovery = false }: { forDiscovery?: boolean }) {
   const [compare, setCompare] = useState(false);
   return <>
-    <div className="flex flex-wrap items-center gap-2 mt-2" role="group" aria-label="OneHook plan options">
-      <GuideButton guide="membership" {...trackProps(UiElement.PROFILE_UPGRADE_OPEN)}
-        className="min-h-11 rounded-full px-4 font-medium cursor-pointer bg-ig-blue text-white"
-        onClick={() => setCompare(true)}>Compare memberships</GuideButton>
-      {showPro && <GuideButton guide="pro" {...trackProps(UiElement.CHAT_MR_ONEHOOK_GET_PRO, { value: 'composer' })}
-        className="min-h-11 rounded-full px-4 font-medium cursor-pointer bg-surface-hover text-accent"
-        onClick={openMrOneHookPro}>Mr OneHook Pro</GuideButton>}
-    </div>
+    <GuideButton guide={forDiscovery ? 'webDiscovery' : 'membership'} {...trackProps(UiElement.PROFILE_UPGRADE_OPEN)}
+      aria-label="Compare memberships" onClick={() => setCompare(true)}
+      className={forDiscovery
+        ? 'flex w-full items-center text-left gap-3 px-3 py-2.5 rounded-2xl bg-accent/5 hover:bg-accent/10 cursor-pointer'
+        : 'min-h-11 rounded-full px-4 font-medium cursor-pointer bg-ig-blue text-white'}>
+      {forDiscovery ? <>
+        <LockKeyhole size={16} className="shrink-0" aria-hidden="true" />
+        <span className="flex-1 text-xs leading-5">
+          <span className="block">{WEB_DISCOVERY_REQUIREMENT}</span>
+          <span className="font-semibold text-ig-blue">Compare memberships</span>
+        </span>
+        <ChevronRight size={16} aria-hidden="true" />
+      </> : 'Compare memberships'}
+    </GuideButton>
     {compare && <MembershipCompareModal open onClose={() => setCompare(false)} />}
   </>;
 }
 
+export function WebDiscoveryNotice() {
+  return <CompareMemberships forDiscovery />;
+}
+
+export function PlanLinks({ showPro }: { showPro: boolean }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 mt-2" role="group" aria-label="OneHook plan options">
+      <CompareMemberships />
+      {showPro && <GuideButton guide="pro" {...trackProps(UiElement.CHAT_MR_ONEHOOK_GET_PRO, { value: 'composer' })}
+        className="min-h-11 rounded-full px-4 font-medium cursor-pointer bg-surface-hover text-accent"
+        onClick={openMrOneHookPro}>Mr OneHook Pro</GuideButton>}
+    </div>
+  );
+}
+
 export function SuggestedReplies({ last, send, personal }: { last?: MrOneHookMessage; send: (text: string) => void; personal: boolean }) {
   const browse = useContext(BrowseInterests);
+  const canDiscover = useWebDiscoveryAccess() && personal;
   const step = last?.role === 'assistant' && !last.isError && last.nextStep;
   if (!step || !(Date.parse(step.expiresAt) > Date.now())) return null;
-  if (personal && browse && step.kind === 'browse' && step.topics?.length) {
+  if (!canDiscover && isDiscoveryStep(step.kind)) return null;
+  if (canDiscover && browse && step.kind === 'browse' && step.topics?.length) {
     return <GuideButton guide="browse" {...trackProps(UiElement.NAV_TAB_SELECT, { value: Screen.DISCOVER })}
       onClick={() => browse(step.topics!)} className="min-h-11 rounded-full bg-surface-hover text-accent px-4">Show profiles</GuideButton>;
   }
-  if (!step.replies?.length) return null;
+  const replies = canDiscover ? step.replies : step.replies?.filter(text => !isDiscoveryPrompt(text));
+  if (!replies?.length) return null;
   return <div className="flex gap-2 py-1 overflow-x-auto whitespace-nowrap" aria-label="Suggested replies">
-    {step.replies.map(text => <GuideButton guide={replyGuide(step.kind, text)} key={text + step.expiresAt} {...trackProps(UiElement.CHAT_SEND_BUTTON)}
+    {replies.map(text => <GuideButton guide={replyGuide(step.kind, text)} key={text + step.expiresAt} {...trackProps(UiElement.CHAT_SEND_BUTTON)}
       className="min-h-11 rounded-full bg-surface-hover text-accent text-sm px-4 cursor-pointer"
       onClick={() => send(text)}>{text}</GuideButton>)}
   </div>;
@@ -70,6 +111,7 @@ type Mode = 'home' | 'city' | 'interest';
 export function MrOneHookActions({ personal, send }: { personal: boolean; send: (text: string) => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [mode, setMode] = useState<Mode | null>(null);
+  const canDiscover = useWebDiscoveryAccess() && personal;
   const [typed, setTyped] = useState('');
   const [details, setDetails] = useState('');
   const [suggestions, setSuggestions] = useState<string[]>([]);
@@ -80,10 +122,14 @@ export function MrOneHookActions({ personal, send }: { personal: boolean; send: 
 
   useEffect(() => {
     if (!mode) return;
+    if (mode === 'interest' && !canDiscover) {
+      close();
+      return;
+    }
     const node = dialog.current!;
     if (!node.open) node.showModal();
     node.querySelector('input')?.focus();
-  }, [mode]);
+  }, [mode, canDiscover]);
 
   // Query only the dedicated city input. Draft messages and preferences stay on the device.
   useEffect(() => {
@@ -112,9 +158,12 @@ export function MrOneHookActions({ personal, send }: { personal: boolean; send: 
     setSuggestions([]);
     setNotice('');
   }
-  function submit(message: string) { close(); send(message); }
+  function submit(message: string) {
+    if (!canDiscover && (mode === 'interest' || isDiscoveryPrompt(message))) return;
+    close();
+    send(message);
+  }
   const rows = personal ? [
-    ['Review Discover', 'Review my matches', 'discover'],
     ['Weekly check-in', 'Weekly check-in', 'checkIn'],
     ['Reflect together', 'Help me reflect', 'reflect'],
     ['My saved preferences', 'Show my memory', 'memory'],
@@ -124,7 +173,15 @@ export function MrOneHookActions({ personal, send }: { personal: boolean; send: 
     ['Start a conversation', 'Give me an icebreaker', 'icebreaker'],
     ['Repair a misunderstanding', 'Help me apologize', 'repair'],
   ] as const;
-  const row = 'flex w-full items-center gap-3 text-left px-3 py-2.5 min-h-11 rounded-xl hover:bg-surface-hover cursor-pointer';
+  const row = 'flex w-full items-center gap-3 text-left px-3 py-2.5 min-h-11 rounded-xl enabled:hover:bg-surface-hover cursor-pointer disabled:text-text-muted disabled:cursor-not-allowed';
+  const discoveryTools = personal && <>
+    <GuideButton guide={canDiscover ? 'interests' : 'webDiscovery'} disabled={!canDiscover}
+      {...trackProps(UiElement.CHAT_MR_ONEHOOK_OPEN)} className={row}
+      onClick={() => setMode('interest')}><Search size={17} />Discover by interest</GuideButton>
+    <GuideButton guide={canDiscover ? 'discover' : 'webDiscovery'} disabled={!canDiscover}
+      {...trackProps(UiElement.CHAT_SEND_BUTTON)} className={row}
+      onClick={() => submit('Review my matches')}><ChevronRight size={17} />Review Discover</GuideButton>
+  </>;
   const field = 'block w-full rounded-xl border border-border bg-surface px-3 py-3 mt-1.5 text-base text-text focus:outline-accent';
   return <>
     <GuideButton guide="tools" aria-label="Mr OneHook tools" aria-haspopup="dialog" {...trackProps(UiElement.CHAT_MR_ONEHOOK_OPEN)}
@@ -139,11 +196,15 @@ export function MrOneHookActions({ personal, send }: { personal: boolean; send: 
       </div>
       {mode === 'home' ? <div className="text-sm">
         <GuideButton guide="date" {...trackProps(UiElement.CHAT_MR_ONEHOOK_OPEN)} className={row} onClick={() => setMode('city')}><CalendarDays size={17} />Plan a date</GuideButton>
-        {personal && <GuideButton guide="interests" {...trackProps(UiElement.CHAT_MR_ONEHOOK_OPEN)} className={row} onClick={() => setMode('interest')}><Search size={17} />Discover by interest</GuideButton>}
+        {canDiscover && discoveryTools}
         {rows.map(([title, text, guide]) =>
           <GuideButton guide={guide} key={title} className={row} onClick={() => submit(text)} {...trackProps(UiElement.CHAT_SEND_BUTTON)}>
             <ChevronRight size={17} />{title}
           </GuideButton>)}
+        {personal && !canDiscover && <div className="border-t border-border pt-1 mt-1">
+          {discoveryTools}
+          <WebDiscoveryNotice />
+        </div>}
       </div> : <form className="space-y-3 p-2 text-sm" onSubmit={e => {
         e.preventDefault();
         if (query) submit(city ? 'Plan a date in ' + query + (details.trim() ? ' with ' + details.trim() : ' now') : 'Find me someone who enjoys ' + query);
