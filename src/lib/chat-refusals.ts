@@ -23,6 +23,7 @@
  */
 import { GraphQLOperationError } from '../api/graphql-error';
 import { errorCode } from './api-errors';
+import { reportIfAccountRestricted } from './account-restricted';
 
 export type ConversationClosedReason = 'ERASED' | 'ENDED';
 
@@ -171,9 +172,11 @@ export function reportChatSignedOut(err: unknown): void {
 
 /**
  * An AppSync Chat call or subscription refused because this sign-in ended (verify-session.js): reports it
- * app-wide like the REST refusals (`DEVICE_REVOKED` → removed, `SIGNED_OUT` → signed out). True when it was.
+ * app-wide like the REST refusals (`DEVICE_REVOKED` → removed, `SIGNED_OUT` → signed out, `errorInfo.reason`
+ * `ACCOUNT_SUSPENDED` / `ACCOUNT_BANNED` → restricted, lib/account-restricted.ts). True when it was.
  */
 export function reportIfSessionEnded(err: unknown): boolean {
+  if (reportIfAccountRestricted(err)) return true;
   if (isDeviceRevoked(err)) {
     reportChatDeviceRevoked(err);
     return true;

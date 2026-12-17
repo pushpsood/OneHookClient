@@ -1,5 +1,6 @@
 import { appSyncClient } from './chat';
 import { hasGraphQLErrors, toGraphQLError } from './graphql-error';
+import { reportIfAccountRestricted, reportingRestriction } from '../lib/account-restricted';
 
 /**
  * 1:1 voice / video call signalling + lifecycle API (OneHookBackend/docs/voice-video-calls.md §8).
@@ -270,10 +271,10 @@ async function graphql<T>(query: string, variables: Record<string, unknown>): Pr
   } catch (raw) {
     // Amplify rejects with a plain `{ data, errors }` object, not an Error; converting here keeps the
     // server's `errorType` (CallNotAllowed, Throttled, Conflict, …) so callers can map it to copy.
-    throw toGraphQLError(raw, 'The call service could not be reached.');
+    throw reportingRestriction(toGraphQLError(raw, 'The call service could not be reached.'));
   }
   if (hasGraphQLErrors(res)) {
-    throw toGraphQLError(res, 'The call service rejected the request.');
+    throw reportingRestriction(toGraphQLError(res, 'The call service rejected the request.'));
   }
   return (res as { data: T }).data;
 }
@@ -415,7 +416,11 @@ export const CallApi = {
         if (data?.onCallEvent) onEvent(data.onCallEvent);
       },
       // Never log the event body (it carries sealed ciphertext); only the subscription-level error.
-      error: (err) => console.error('[calls] onCallEvent subscription error', err),
+      error: (err) => {
+        // Suspended or banned while signed in: the app signs out (lib/account-restricted.ts).
+        if (reportIfAccountRestricted(err)) return;
+        console.error('[calls] onCallEvent subscription error', err);
+      },
     });
     return () => sub.unsubscribe();
   },

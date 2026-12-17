@@ -5,6 +5,7 @@ import { ApiError } from '../lib/api-client';
 import { errorCode, errorMessage, errorStatus } from '../lib/api-errors';
 import { isDeviceRevoked, isSignedOutRefusal, reportChatDeviceRevoked, reportChatSignedOut } from '../lib/chat-refusals';
 import { API_OPERATIONS } from '../lib/analytics/generated/apiManifest';
+import { reportIfAccountRestricted } from '../lib/account-restricted';
 
 async function getAuthToken(): Promise<string | null> {
   if (typeof window === 'undefined') return null;
@@ -141,6 +142,24 @@ sdkClient.middlewareStack.add(
     }
   },
   { step: 'initialize', name: 'chatDeviceRevoked', override: true }
+);
+
+/**
+ * `403 {code: ACCOUNT_SUSPENDED | ACCOUNT_BANNED, signOut: true, until?}` from any member route: the
+ * account was suspended or banned while this browser was signed in. Reported app-wide
+ * (lib/account-restricted.ts): the app signs out, keeps its message keys and shows the restricted screen
+ * (hooks/use-session-ended.ts). RegisterPhone's refusal has no `signOut` and is not reported.
+ */
+sdkClient.middlewareStack.add(
+  (next) => async (args) => {
+    try {
+      return await next(args);
+    } catch (err) {
+      reportIfAccountRestricted(err);
+      throw err;
+    }
+  },
+  { step: 'initialize', name: 'accountRestricted', override: true }
 );
 
 /**

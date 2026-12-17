@@ -35,7 +35,9 @@ import {
   accountUnavailableMessage,
   registrationOutcome,
   signInRefusalMessage,
+  signInRestriction,
 } from '../../lib/existing-account';
+import { registrationRestriction, restrictedLocationState } from '../../lib/account-restricted';
 
 type Step = 'invite' | 'phone' | 'otp' | 'welcome';
 
@@ -219,6 +221,11 @@ function RedeemInviteFlow() {
         try {
           await getCognitoAuth().signInWithTicket(outcome.username, outcome.ticket);
         } catch (signInErr) {
+          const restricted = signInRestriction(signInErr);
+          if (restricted) {
+            navigate('/login', { replace: true, state: restrictedLocationState(restricted) });
+            return;
+          }
           setError(signInRefusalMessage(signInErr) ?? EXISTING_ACCOUNT_COPY.signInFailed);
           setOfferSignIn(true);
           return;
@@ -245,6 +252,13 @@ function RedeemInviteFlow() {
       showToast('Account created! Please sign in to continue.', 'success');
       navigate('/login', { replace: true });
     } catch (err) {
+      // A suspended or banned number (an account, or the ban ledger): the restricted screen, with the
+      // appeal ticket RegisterPhone answered (lib/account-restricted.ts).
+      const restricted = registrationRestriction(err);
+      if (restricted) {
+        navigate('/login', { replace: true, state: restrictedLocationState(restricted) });
+        return;
+      }
       const refusal = codeRefusalReason(errorCode(err));
       if (refusal) {
         // Stay on the code step: retype a mistyped code, or ask for a new one (no wait for the timer).

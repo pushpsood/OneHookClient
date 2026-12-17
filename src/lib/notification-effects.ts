@@ -3,6 +3,7 @@
  * is unit-tested; `use-app-notifications.ts` applies it.
  */
 import type { AppNotification } from '../api/notifications';
+import { notificationRestriction, type AccountRestriction } from './account-restricted';
 
 export type AppNotificationDestination =
   | { kind: 'conversation'; matchId: string }
@@ -37,6 +38,11 @@ export interface NotificationEffect {
   deviceRemoved?: { deviceId: string | null };
   /** `SIGNED_OUT`: one of the member's devices was signed out from another one (it keeps its keys). */
   deviceSignedOut?: { deviceId: string | null };
+  /**
+   * `ACCOUNT_RESTRICTED`: the member's account was suspended or banned. Every session signs out keeping
+   * its message keys and shows the restricted screen (lib/account-restricted.ts).
+   */
+  accountRestricted?: Pick<AccountRestriction, 'state' | 'until'>;
 }
 
 const NONE: NotificationEffect = {
@@ -222,6 +228,9 @@ export function notificationEffect(n: AppNotification): NotificationEffect {
       const deviceId = typeof raw === 'string' && raw.trim() ? raw.trim() : null;
       return { ...NONE, deviceSignedOut: { deviceId } };
     }
+    case 'ACCOUNT_RESTRICTED':
+      // No toast: the restricted screen says why.
+      return { ...NONE, accountRestricted: notificationRestriction(n) };
     default:
       return NONE;
   }

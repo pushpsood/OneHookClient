@@ -4,6 +4,7 @@ import type {
 } from 'onehook-api-client/graphql';
 import { appSyncClient, subscribeToField } from './chat';
 import { hasGraphQLErrors, toGraphQLError } from './graphql-error';
+import { reportingRestriction } from '../lib/account-restricted';
 
 /**
  * History-key recovery transport (AppSync GraphQL).
@@ -103,10 +104,10 @@ async function graphql<T>(query: string, variables: Record<string, unknown>): Pr
     // Without this the resolver's precise reason (for instance "That device is not registered on your
     // account.") is lost, because Amplify rejects with a plain object rather than an Error and the UI
     // falls back to a generic "could not reach your other device".
-    throw toGraphQLError(raw, 'The recovery service could not be reached.');
+    throw reportingRestriction(toGraphQLError(raw, 'The recovery service could not be reached.'));
   }
   if (hasGraphQLErrors(res)) {
-    throw toGraphQLError(res, 'The recovery service rejected the request.');
+    throw reportingRestriction(toGraphQLError(res, 'The recovery service rejected the request.'));
   }
   return (res as { data: T }).data;
 }

@@ -264,6 +264,20 @@ describe('deviceWrapConfirmedEpoch: a sign-out that can no longer ask the server
     expect(after?.deviceId).toBe(deviceId);
   });
 
+  it('a sign-out after a suspension or ban (403 ACCOUNT_SUSPENDED / ACCOUNT_BANNED, signOut) follows the same rule', async () => {
+    const deviceId = await deviceWithKeyAndOwnWrapSeen();
+    api.getHistoryState.mockRejectedValue(
+      Object.assign(new Error('Your account has been suspended.'), { status: 403, code: 'ACCOUNT_SUSPENDED', signOut: true })
+    );
+
+    await secureHistoryKeyForSignOut(USER_A);
+
+    const after = await readRecord(USER_A);
+    expect(after?.historyKeySealed).toBeUndefined();
+    expect(after?.devicePrivateKey).toBeTruthy();
+    expect(after?.deviceId).toBe(deviceId);
+  });
+
   it('a timeout counts as unreachable too', async () => {
     await deviceWithKeyAndOwnWrapSeen();
     api.getHistoryState.mockImplementation(() => new Promise(() => undefined));

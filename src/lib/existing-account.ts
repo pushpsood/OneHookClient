@@ -14,6 +14,8 @@
  * unless the ticket could not be stored, so the app signs in to it without a second code.
  */
 
+import type { AccountRestriction } from './account-restricted';
+
 export type RegistrationOutcome =
   | { kind: 'created'; signIn?: { username: string; ticket: string } }
   | { kind: 'existing'; username: string; ticket: string }
@@ -129,6 +131,38 @@ export const SIGN_IN_REFUSAL_COPY = {
 
 /** An auth-router refusal code in Cognito's text ("<Trigger> failed with error CODE[:n]."). */
 const ROUTER_CODE = /\b(ACCOUNT_DELETING|ACCOUNT_BANNED|ACCOUNT_SUSPENDED|ACCOUNT_NOT_FOUND|OTP_ATTEMPTS_EXCEEDED)(?::(\d+))?/;
+
+/**
+ * The appeal ticket the auth-router appends to a ban or suspension refusal after a correct code
+ * ("…ACCOUNT_BANNED;ticket=<t>.", "…ACCOUNT_SUSPENDED:<untilMs>;ticket=<t>."). Cognito's closing `.` is
+ * not part of it.
+ */
+const APPEAL_TICKET = /;ticket=([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/;
+
+/**
+ * A sign-in refused because the account is banned or suspended, for the restricted screen
+ * (lib/account-restricted.ts), or null for any other error (an account being deleted included). The
+ * ticket is absent when the backend could not sign one; the screen then offers to verify again.
+ */
+export function signInRestriction(err: unknown): AccountRestriction | null {
+  if (accountDeletingMessage(err)) return null;
+  for (const text of errorTexts(err)) {
+    const match = ROUTER_CODE.exec(text);
+    if (!match) continue;
+    if (match[1] !== 'ACCOUNT_BANNED' && match[1] !== 'ACCOUNT_SUSPENDED') return null;
+    const state = match[1] === 'ACCOUNT_BANNED' ? 'BANNED' : 'SUSPENDED';
+    const until = state === 'SUSPENDED' && match[2] ? Number(match[2]) : NaN;
+    const ticket = APPEAL_TICKET.exec(text)?.[1];
+    return {
+      state,
+      ...(Number.isFinite(until) && until > 0 ? { until } : {}),
+      ...(ticket ? { ticket } : {}),
+      subject: 'account',
+      source: 'sign-in',
+    };
+  }
+  return null;
+}
 
 /** The auth-router code a failed sign-in carries, or null. */
 export function signInRefusalCode(err: unknown): string | null {

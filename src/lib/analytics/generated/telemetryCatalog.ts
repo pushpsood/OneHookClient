@@ -1,16 +1,16 @@
 // GENERATED FILE - DO NOT EDIT.
-// telemetry-integrity: sha256 d45b4ce65f8e5139ffaf8575c993be28ac9bfa02e704c1fcfd01237660dafff9
+// telemetry-integrity: sha256 58aa9cc097751019218ff628923085d30b6a3ec3a93afaa65415c6d396c191f2
 // Source of truth: OneHookBackend/packages/telemetry/src/catalog.ts
 // Regenerate: (OneHookBackend) npm run telemetry:generate && npm run telemetry:sync.
 // iOS / Android copies: pulled from onehook-api-client (telemetry/) by OneHookPlatform scripts/sync-api-specs.mjs.
-// Catalog version 1.48.0, hash 0914454dcefb9218.
+// Catalog version 1.48.0, hash 542e40a2f6829767.
 //
 // HARD RULE: every user interaction MUST emit ui_interaction with an id from THIS file, and
 // ids are controlled by the backend. Read TELEMETRY_CONTRACT.txt (printed by every build).
 /* eslint-disable */
 
 export const TELEMETRY_CATALOG_VERSION = "1.48.0";
-export const TELEMETRY_CATALOG_HASH = "0914454dcefb9218";
+export const TELEMETRY_CATALOG_HASH = "542e40a2f6829767";
 
 /** Every signal type the ingest accepts. */
 export const SignalType = {
@@ -782,9 +782,9 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "redeem_invite.close": { screen: "REDEEM_INVITE", kind: "button", actions: ["tap"], values: null, platforms: ["ios", "android"] },
   "redeem_invite.resend_code": { screen: "REDEEM_INVITE", kind: "link", actions: ["tap"], values: null, platforms: ["web", "ios"] },
   "redeem_invite.get_invite_video": { screen: "REDEEM_INVITE", kind: "button", actions: ["tap"], values: null, platforms: ["ios", "android"] },
-  "account_restricted.appeal_submit": { screen: "ACCOUNT_RESTRICTED", kind: "button", actions: ["submit"], values: ["banned", "suspended", "ledger"], platforms: ["ios", "android"] },
-  "account_restricted.delete_data": { screen: "ACCOUNT_RESTRICTED", kind: "button", actions: ["tap"], values: null, platforms: ["ios", "android"] },
-  "account_restricted.delete_data_confirm": { screen: "ACCOUNT_RESTRICTED", kind: "dialog_button", actions: ["submit", "dismiss"], values: null, platforms: ["ios", "android"] },
+  "account_restricted.appeal_submit": { screen: "ACCOUNT_RESTRICTED", kind: "button", actions: ["submit"], values: ["banned", "suspended", "ledger"], platforms: ["web", "ios", "android"] },
+  "account_restricted.delete_data": { screen: "ACCOUNT_RESTRICTED", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
+  "account_restricted.delete_data_confirm": { screen: "ACCOUNT_RESTRICTED", kind: "dialog_button", actions: ["submit", "dismiss"], values: null, platforms: ["web", "ios", "android"] },
   "admissions.submit": { screen: "ADMISSIONS", kind: "button", actions: ["submit"], values: ["send_code", "verify_code", "submit_application"], platforms: ["ios", "android"] },
   "admissions.resend_code": { screen: "ADMISSIONS", kind: "link", actions: ["tap"], values: null, platforms: ["ios", "android"] },
   "admissions.consent_toggle": { screen: "ADMISSIONS", kind: "toggle", actions: ["toggle"], values: ["checked", "unchecked"], platforms: ["ios", "android"] },

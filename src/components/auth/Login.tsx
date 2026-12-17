@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { AlertCircle, ChevronDown, Fingerprint, KeyRound, Loader, Trash2 } from 'lucide-react';
 import { getCognitoAuth } from '../../lib/cognito-auth';
@@ -54,7 +54,10 @@ import {
   isTriggerFailureText,
   signInRefusalCode,
   signInRefusalMessage,
+  signInRestriction,
 } from '../../lib/existing-account';
+import { restrictedLocationState, restrictionFromLocationState } from '../../lib/account-restricted';
+import { AccountRestricted } from './AccountRestricted';
 import { clearDeletedAccountLocalData } from '../../lib/deleted-account-cleanup';
 import { SMS_CODE_COPY, lockedLabel, smsCodeRefusal } from '../../lib/sms-code-request';
 import { useSendLock } from '../../hooks/use-send-lock';
@@ -168,7 +171,31 @@ export const SIGN_IN_COPY = {
 /** `force`: a newly set password, offered even when this identifier is already saved (it replaces it). */
 type PasswordToSave = { id: string; password: string; force?: boolean };
 
+/**
+ * The sign-in route. A sign-in refused because the account is banned or suspended, or a session ended for
+ * that reason (hooks/use-session-ended.ts), hands the restriction over as location state; the route then
+ * shows the restricted screen (components/auth/AccountRestricted.tsx) until the member chooses to verify
+ * their number, which brings the sign-in form back.
+ */
 export function Login() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const restriction = restrictionFromLocationState(location.state);
+  if (restriction) {
+    return (
+      <>
+        <Seo {...ROUTE_SEO['/login']} path="/login" />
+        <AccountRestricted
+          restriction={restriction}
+          onVerify={() => navigate('/login', { replace: true, state: null })}
+        />
+      </>
+    );
+  }
+  return <SignInForm />;
+}
+
+function SignInForm() {
   // Sign in with Apple and passkeys can't run on localhost (lib/local-dev.ts).
   const localDev = isLocalDevHost();
   const navigate = useNavigate();
@@ -335,6 +362,17 @@ export function Login() {
     }
   }, [secretMasked]);
 
+  /**
+   * A sign-in refused because the account is banned or suspended: the restricted screen, with the appeal
+   * ticket the refusal carries (lib/existing-account.ts `signInRestriction`). True when it was one.
+   */
+  const showRestricted = (err: unknown): boolean => {
+    const restriction = signInRestriction(err);
+    if (!restriction) return false;
+    navigate('/login', { replace: true, state: restrictedLocationState(restriction) });
+    return true;
+  };
+
   const isSignedInStep = (res: { isSignedIn?: boolean; nextStep?: { signInStep?: string } }) =>
     res?.isSignedIn || res?.nextStep?.signInStep === 'DONE';
 
@@ -454,6 +492,7 @@ export function Login() {
       }
     } catch (err: any) {
       console.error('Login error details:', err, JSON.stringify(err));
+      if (showRestricted(err)) return;
       // Map Cognito errors to user-friendly messages
       let message = codeRequestFailureMessage(err, 'Sign in failed. Please try again.');
       // The box still holds what was submitted (this render's state).
@@ -532,6 +571,7 @@ export function Login() {
           : undefined;
       finishPasswordSignIn(await signInWithCodeBoxPassword(saved.password), alsoSave);
     } catch (err) {
+      if (showRestricted(err)) return;
       const message = signInFailureMessage(err, 'Sign in failed. Please try again.');
       setError(message);
       showToast(message, 'error');
@@ -582,6 +622,7 @@ export function Login() {
     try {
       finishPasswordSignIn(await getCognitoAuth().loginWithPassword(id, saved.password));
     } catch (err) {
+      if (showRestricted(err)) return;
       const message = signInFailureMessage(err, 'Sign in failed. Please try again.');
       setError(message);
       showToast(message, 'error');
@@ -632,6 +673,7 @@ export function Login() {
         throw new Error('Invalid verification code. Please try again.');
       }
     } catch (err) {
+      if (showRestricted(err)) return;
       if (signInRefusalCode(err) === 'OTP_ATTEMPTS_EXCEEDED') {
         // The code was deleted after too many wrong tries: only a new one works (Resend at once).
         setCodeSessionLive(false);
@@ -689,7 +731,8 @@ export function Login() {
         setPassword('');
         setConfirmPassword('');
         return;
-      } catch {
+      } catch (signInErr) {
+        if (showRestricted(signInErr)) return;
         // Fall through to the old behaviour.
       }
       showToast('Password set. Sign in with your new password.', 'success');
@@ -714,6 +757,7 @@ export function Login() {
       setAuthenticated(true);
       navigate('/auth/setup', { replace: true });
     } catch (err) {
+      if (showRestricted(err)) return;
       const message = signInFailureMessage(err, 'Google sign-in failed.');
       setError(message);
       showToast(message, 'error');
@@ -730,6 +774,7 @@ export function Login() {
       setAuthenticated(true);
       navigate('/auth/setup', { replace: true });
     } catch (err) {
+      if (showRestricted(err)) return;
       const message = signInFailureMessage(err, 'Apple sign-in failed.');
       setError(message);
       showToast(message, 'error');
@@ -845,6 +890,7 @@ export function Login() {
       return;
     }
     if (outcome.kind === 'error') {
+      if (showRestricted(outcome.error)) return;
       const failure = describePasskeySignInError(outcome.error);
       showFailure(failure.message);
       return;
@@ -1004,6 +1050,7 @@ export function Login() {
       passkeyBackToMain();
       return;
     }
+    if (showRestricted(outcome.error)) return;
     const failure = describePasskeySignInError(outcome.error);
     showFailure(failure.message);
     if (failure.kind === 'not_found' && target.account) setForgetOffer(target.account);
@@ -1034,6 +1081,7 @@ export function Login() {
       }
       setError(PASSKEY_SIGN_IN_COPY.noPasskey);
     } catch (err) {
+      if (showRestricted(err)) return;
       const failure = describePasskeySignInError(err);
       setError(failure.message);
       if (failure.kind === 'not_found' && options.account) setForgetOffer(options.account);

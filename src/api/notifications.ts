@@ -1,4 +1,5 @@
 import { appSyncClient } from './chat';
+import { reportIfAccountRestricted } from '../lib/account-restricted';
 
 /**
  * In-app notifications for the signed-in member (AppSync `onNotification(userId)`; schema.graphql).
@@ -28,7 +29,9 @@ export type NotificationKind =
   /** One of the member's devices was removed (`deviceId`); that device signs out at once. */
   | 'DEVICE_REMOVED'
   /** One of the member's devices was signed out from another one (`deviceId`); it signs out, keeping its keys. */
-  | 'SIGNED_OUT';
+  | 'SIGNED_OUT'
+  /** The member's account was suspended or banned (`state`, `until`): every session signs out, keeping its keys. */
+  | 'ACCOUNT_RESTRICTED';
 
 export interface AppNotification {
   id: string;
@@ -42,6 +45,10 @@ export interface AppNotification {
    * schema made us subscribe without it.
    */
   deviceId?: string | null;
+  /** ACCOUNT_RESTRICTED: `SUSPENDED` or `BANNED`. Absent when an older AppSync schema made us subscribe without it. */
+  state?: string | null;
+  /** ACCOUNT_RESTRICTED for a suspension: when it ends, epoch ms. */
+  until?: number | null;
   createdAt: number;
 }
 
@@ -55,25 +62,39 @@ const ON_NOTIFICATION = /* GraphQL */ `
       body
       matchId
       deviceId
+      state
+      until
       createdAt
     }
   }
 `;
 
-/** The selection without `deviceId`, for an AppSync schema that does not have the field yet. */
-const ON_NOTIFICATION_WITHOUT_DEVICE_ID = ON_NOTIFICATION.replace(/^\s*deviceId\n/m, '');
+/** The selection without `state` / `until` (ACCOUNT_RESTRICTED), for an AppSync schema without them yet. */
+const ON_NOTIFICATION_WITHOUT_RESTRICTION = ON_NOTIFICATION.replace(/^\s*state\n\s*until\n/m, '');
+
+/** The selection without `deviceId` (nor `state` / `until`), for an AppSync schema older still. */
+const ON_NOTIFICATION_WITHOUT_DEVICE_ID = ON_NOTIFICATION_WITHOUT_RESTRICTION.replace(/^\s*deviceId\n/m, '');
+
+function errorText(err: unknown): string {
+  try {
+    return `${(err as { message?: unknown } | null)?.message ?? ''} ${JSON.stringify(err) ?? ''}`;
+  } catch {
+    return String(err);
+  }
+}
+
+/** AppSync rejected the selection because the Notification type lacks `state` or `until`. */
+export function isMissingRestrictionFieldError(err: unknown): boolean {
+  const text = errorText(err);
+  return /'(state|until)'|onNotification\/(state|until)/.test(text) && /FieldUndefined|Validation|undefined|unknown field/i.test(text);
+}
 
 /**
  * AppSync rejects the whole subscription when it selects a field its schema lacks ("Validation error
  * of type FieldUndefined: Field 'deviceId' in type 'Notification' is undefined").
  */
 export function isMissingDeviceIdFieldError(err: unknown): boolean {
-  let text = '';
-  try {
-    text = `${(err as { message?: unknown } | null)?.message ?? ''} ${JSON.stringify(err) ?? ''}`;
-  } catch {
-    text = String(err);
-  }
+  const text = errorText(err);
   return /deviceId/.test(text) && /FieldUndefined|Validation|undefined|unknown field/i.test(text);
 }
 
@@ -104,12 +125,27 @@ export const NotificationsApi = {
   /** Subscribes to the member's notifications. Returns an unsubscribe function. */
   subscribe: (userId: string, onNotification: (n: AppNotification) => void): (() => void) => {
     let closed = false;
-    const logError = (err: unknown) => console.error('[notifications] onNotification subscription error', err);
+    const logError = (err: unknown) => {
+      // Suspended or banned while signed in: the app signs out (lib/account-restricted.ts).
+      if (reportIfAccountRestricted(err)) return;
+      console.error('[notifications] onNotification subscription error', err);
+    };
+    // Deployed before the backend added `deviceId`: listen without it rather than not at all.
+    const withoutDeviceId = (err: unknown): boolean => {
+      if (closed || !isMissingDeviceIdFieldError(err)) return false;
+      console.warn('[notifications] schema has no Notification.deviceId yet; subscribing without it');
+      sub = subscribeWith(ON_NOTIFICATION_WITHOUT_DEVICE_ID, userId, onNotification, logError);
+      return true;
+    };
     let sub: NotificationSubscription = subscribeWith(ON_NOTIFICATION, userId, onNotification, (err) => {
-      // Deployed before the backend added `deviceId`: listen without it rather than not at all.
-      if (!closed && isMissingDeviceIdFieldError(err)) {
-        console.warn('[notifications] schema has no Notification.deviceId yet; subscribing without it');
-        sub = subscribeWith(ON_NOTIFICATION_WITHOUT_DEVICE_ID, userId, onNotification, logError);
+      if (withoutDeviceId(err)) return;
+      // Deployed before the backend added `state` / `until`: listen without them (ACCOUNT_RESTRICTED still
+      // arrives; its state is then read from the body).
+      if (!closed && isMissingRestrictionFieldError(err)) {
+        console.warn('[notifications] schema has no Notification.state / until yet; subscribing without them');
+        sub = subscribeWith(ON_NOTIFICATION_WITHOUT_RESTRICTION, userId, onNotification, (next) => {
+          if (!withoutDeviceId(next)) logError(next);
+        });
         return;
       }
       logError(err);

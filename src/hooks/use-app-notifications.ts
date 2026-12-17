@@ -13,6 +13,7 @@ import { useOptionalToast } from '../components/common/Toast';
 import { refreshUserStateInStore } from './use-api';
 import { requestSessionEnd } from '../lib/session-ended';
 import { applyDeviceRemoved, applyDeviceSignedOut } from '../lib/device-removed';
+import { reportAccountRestricted } from '../lib/account-restricted';
 
 /**
  * Listens to the member's in-app notifications while the app shell is mounted and applies each one
@@ -21,7 +22,8 @@ import { applyDeviceRemoved, applyDeviceSignedOut } from '../lib/device-removed'
  * `ACCOUNT_CLOSED` ends the session instead (lib/session-ended.ts, hooks/use-session-ended.ts);
  * `DEVICE_REMOVED` signs this browser out when it names it, else re-reads the device list; `SIGNED_OUT`
  * likewise, keeping this browser's device key
- * (lib/device-removed.ts).
+ * (lib/device-removed.ts). `ACCOUNT_RESTRICTED` (suspended or banned) signs out keeping the keys and shows
+ * the restricted screen (lib/account-restricted.ts, hooks/use-session-ended.ts).
  *
  * A conversation Chat says was erased (CONVERSATION_ERASED from getMessages, a match subscription or
  * the peer registry; lib/chat-refusals.ts) is handled exactly like a `HOOK_ENDED` this device missed:
@@ -85,6 +87,10 @@ export function useAppNotifications(
           }
           return;
         }
+        if (effect.accountRestricted) {
+          if (!n.userId || n.userId === userId) reportAccountRestricted(effect.accountRestricted);
+          return;
+        }
         if (effect.deviceSignedOut) {
           if (!n.userId || n.userId === userId) {
             void applyDeviceSignedOut(userId, effect.deviceSignedOut.deviceId).catch((err) =>
@@ -143,9 +149,10 @@ export function useAppNotifications(
 }
 
 /**
- * `ACCOUNT_CLOSED` only, for signed-in screens outside the app shell (the onboarding wizard): the
- * member's account is being deleted from another device, so the session ends exactly as in the app
- * (use-session-ended.ts must be mounted alongside). Every other notification is ignored there.
+ * `ACCOUNT_CLOSED` and `ACCOUNT_RESTRICTED` only, for signed-in screens outside the app shell (the
+ * onboarding wizard): the member's account is being deleted from another device, or was suspended or
+ * banned, so the session ends exactly as in the app (use-session-ended.ts must be mounted alongside).
+ * Every other notification is ignored there.
  */
 export function useAccountClosedNotifications(userId: string | undefined) {
   useEffect(() => {
@@ -154,7 +161,9 @@ export function useAccountClosedNotifications(userId: string | undefined) {
     try {
       unsubscribe = NotificationsApi.subscribe(userId, (n) => {
         const effect = notificationEffect(n);
-        if (effect.endSession && (!n.userId || n.userId === userId)) requestSessionEnd(effect.endSession);
+        if (n.userId && n.userId !== userId) return;
+        if (effect.endSession) requestSessionEnd(effect.endSession);
+        else if (effect.accountRestricted) reportAccountRestricted(effect.accountRestricted);
       });
     } catch (err) {
       console.warn('Notifications unavailable:', err);

@@ -15,6 +15,7 @@
 import { Amplify } from 'aws-amplify';
 import { appSyncClient } from './chat';
 import { hasGraphQLErrors, toGraphQLError } from './graphql-error';
+import { reportIfAccountRestricted, reportingRestriction } from '../lib/account-restricted';
 import type { LiveLocationRow } from '../lib/live-location';
 
 export type LiveLocationUpdate = LiveLocationRow;
@@ -86,10 +87,10 @@ async function run(query: string, variables: Record<string, unknown>): Promise<u
   try {
     res = await appSyncClient().graphql({ query, variables });
   } catch (raw) {
-    throw toGraphQLError(raw, 'The chat service could not be reached.');
+    throw reportingRestriction(toGraphQLError(raw, 'The chat service could not be reached.'));
   }
   if (hasGraphQLErrors(res)) {
-    throw toGraphQLError(res, 'The chat service rejected the request.');
+    throw reportingRestriction(toGraphQLError(res, 'The chat service rejected the request.'));
   }
   return res;
 }
@@ -209,7 +210,11 @@ export const LiveLocationApi = {
         const row = data?.onLiveLocation;
         if (isRow(row)) onUpdate(row);
       },
-      error: (err) => console.error('[chat] onLiveLocation subscription error', err),
+      error: (err) => {
+        // Suspended or banned while signed in: the app signs out (lib/account-restricted.ts).
+        if (reportIfAccountRestricted(err)) return;
+        console.error('[chat] onLiveLocation subscription error', err);
+      },
     });
     return () => sub.unsubscribe();
   },

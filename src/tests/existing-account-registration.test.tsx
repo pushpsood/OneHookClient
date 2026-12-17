@@ -3,8 +3,10 @@
  * Registration with a number that already has an account (lib/existing-account.ts,
  * components/auth/RedeemInvite.tsx). After a valid code, Identity RegisterPhone answers EXISTING_ACCOUNT
  * with a single-use sign-in ticket: the member is signed in with it (no second code) and told "welcome
- * back", unfinished or set up, and that the invite was not used. ACCOUNT_UNAVAILABLE (being deleted) and
- * a refused sign-in (suspended / banned) say so instead of the old dead end "Invalid registration state."
+ * back", unfinished or set up, and that the invite was not used. ACCOUNT_UNAVAILABLE (being deleted) says
+ * so instead of the old dead end "Invalid registration state."; a refused sign-in (suspended / banned) and
+ * RegisterPhone's 403 ACCOUNT_BANNED / ACCOUNT_SUSPENDED (an account, or a ban-ledger number) open the
+ * restricted screen with the appeal ticket (lib/account-restricted.ts).
  * ACCOUNT_UNAVAILABLE never shows a time (a time shown only without a hold would reveal the hold) and
  * leaves the code step. A new account (ONBOARDING) with a ticket is signed in without a second code. The
  * 409s after the code (REGISTRATION_*, NUMBER_NOT_RELEASED) and INVITE_PHONE_MISMATCH have their own
@@ -12,7 +14,7 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
 vi.mock('../api/sdk-client', () => ({ sdkClient: {} }));
 // Web sign-up is off (config/signup.config.ts); the flow it hides is still maintained and tested.
@@ -35,6 +37,7 @@ import {
   signInRefusalMessage,
 } from '../lib/existing-account';
 import { REGISTRATION_REFUSAL_COPY, registrationRefusalReason } from '../lib/registration-code';
+import { restrictionFromLocationState } from '../lib/account-restricted';
 import { PHONE_BOUND_INVITE_NOTE, inviteUnavailableCopy, inviteUnavailableReason } from '../lib/invitation';
 
 /** Intl puts a narrow no-break space before AM/PM; compare with plain spaces. */
@@ -191,7 +194,7 @@ describe('RedeemInvite with a number that already has an account', () => {
           <Routes>
             <Route path="/redeem" element={<RedeemInvite />} />
             <Route path="/auth/setup" element={<p>setup screen</p>} />
-            <Route path="/login" element={<p>login screen</p>} />
+            <Route path="/login" element={<LoginProbe />} />
           </Routes>
         </ToastProvider>
       </MemoryRouter>
@@ -205,6 +208,25 @@ describe('RedeemInvite with a number that already has an account', () => {
   }
 
   const existing = { userId: 'u1', status: 'EXISTING_ACCOUNT', signInUsername: 'oh_abc', signInTicket: 'T'.repeat(43) };
+
+  /** The sign-in route, showing the restriction it was handed (the restricted screen's input). */
+  function LoginProbe() {
+    const restriction = restrictionFromLocationState(useLocation().state);
+    return (
+      <>
+        <p>login screen</p>
+        {restriction && <pre data-testid="restriction">{JSON.stringify(restriction)}</pre>}
+      </>
+    );
+  }
+  const handedRestriction = async () => JSON.parse((await screen.findByTestId('restriction')).textContent ?? 'null');
+
+  /** An appeal ticket whose payload names `subject` (`<base64url JSON>.<mac>`). */
+  const ticketFor = (subject: string) =>
+    `${btoa(JSON.stringify({ v: 1, p: 'appeal', s: subject, e: Date.now() + 1_800_000 })).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')}.bWFj`;
+  /** The SDK exception for RegisterPhone's 403 AccountRestrictedError. */
+  const restrictedRefusal = (body: Record<string, unknown>) =>
+    Object.assign(new Error('UnknownError'), { name: 'AccountRestrictedError', $metadata: { httpStatusCode: 403 }, error: 'Restricted', ...body });
 
   it('signs an unfinished account in with the ticket, says welcome back, then continues to setup', async () => {
     vi.spyOn(IdentityApi, 'registerPhone').mockResolvedValue(existing as never);
@@ -254,13 +276,45 @@ describe('RedeemInvite with a number that already has an account', () => {
     expect(screen.getByLabelText(/phone number/i)).toBeTruthy();
   });
 
-  it('shows a refused sign-in (suspended) and offers the sign-in screen', async () => {
+  it('a refused ticket sign-in (suspended) opens the restricted screen, with the appeal ticket it carries', async () => {
     vi.spyOn(IdentityApi, 'registerPhone').mockResolvedValue(existing as never);
-    auth.signInWithTicket.mockRejectedValue(new Error('PreTokenGeneration failed with error ACCOUNT_SUSPENDED.'));
+    const until = Date.UTC(2031, 0, 2, 10, 30);
+    auth.signInWithTicket.mockRejectedValue(
+      new Error(`PreTokenGeneration failed with error ACCOUNT_SUSPENDED:${until};ticket=abc_-1.def-_2.`)
+    );
     await submitCode();
-    expect(await screen.findByText('This account is paused for now.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in with your number' }));
-    expect(await screen.findByText('login screen')).toBeTruthy();
+    expect(await handedRestriction()).toEqual({
+      state: 'SUSPENDED',
+      until,
+      ticket: 'abc_-1.def-_2',
+      subject: 'account',
+      source: 'sign-in',
+    });
+  });
+
+  it('RegisterPhone 403 ACCOUNT_BANNED for an existing account: the restricted screen, with its ticket', async () => {
+    const ticket = ticketFor('9b2f6c1e-1111-4222-8333-444455556666');
+    vi.spyOn(IdentityApi, 'registerPhone').mockRejectedValue(restrictedRefusal({ code: 'ACCOUNT_BANNED', appealTicket: ticket }));
+    await submitCode();
+    expect(await handedRestriction()).toEqual({ state: 'BANNED', ticket, subject: 'account', source: 'registration' });
+    expect(auth.signInWithTicket).not.toHaveBeenCalled();
+  });
+
+  it('RegisterPhone 403 ACCOUNT_BANNED for a ban-ledger number (no account): the ledger variant', async () => {
+    const ticket = ticketFor(`ledger:${'a'.repeat(64)}`);
+    vi.spyOn(IdentityApi, 'registerPhone').mockRejectedValue(restrictedRefusal({ code: 'ACCOUNT_BANNED', appealTicket: ticket }));
+    await submitCode();
+    expect(await handedRestriction()).toEqual({ state: 'BANNED', ticket, subject: 'ledger', source: 'registration' });
+  });
+
+  it('RegisterPhone 403 ACCOUNT_SUSPENDED keeps `until`', async () => {
+    const ticket = ticketFor('9b2f6c1e-1111-4222-8333-444455556666');
+    const until = Date.UTC(2031, 5, 1);
+    vi.spyOn(IdentityApi, 'registerPhone').mockRejectedValue(
+      restrictedRefusal({ code: 'ACCOUNT_SUSPENDED', until, appealTicket: ticket })
+    );
+    await submitCode();
+    expect(await handedRestriction()).toEqual({ state: 'SUSPENDED', until, ticket, subject: 'account', source: 'registration' });
   });
 
   it('falls back to the generic message when the ticket sign-in fails for another reason', async () => {
