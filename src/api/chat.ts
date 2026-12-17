@@ -7,7 +7,7 @@ import type {
 } from 'onehook-api-client';
 import { callSdk, sdkClient } from './sdk-client';
 import { hasGraphQLErrors, toGraphQLError } from './graphql-error';
-import { reportIfConversationClosed } from '../lib/chat-refusals';
+import { reportIfConversationClosed, reportIfSessionEnded } from '../lib/chat-refusals';
 import type {
   Message as ChatMessage,
   MessageReceipt,
@@ -384,6 +384,8 @@ export function subscribeToField<F extends SubscriptionField>(
         // A conversation that is over refuses its subscriptions (CONVERSATION_ERASED): say so app-wide.
         const matchId = typeof variables.matchId === 'string' ? variables.matchId : undefined;
         if (reportIfConversationClosed(matchId, err)) return;
+        // This sign-in ended (signed out or removed from another device): the app signs out.
+        if (reportIfSessionEnded(err)) return;
         console.error(`[${logTag}] ${String(field)} subscription error`, err);
       },
     });
@@ -394,7 +396,7 @@ async function graphql<T>(query: string, variables: Record<string, unknown>): Pr
   const matchId = typeof variables.matchId === 'string' ? variables.matchId : undefined;
   // A conversation that is over (errorInfo.reason CONVERSATION_ERASED) is reported app-wide.
   const failed = (error: Error): Error => {
-    reportIfConversationClosed(matchId, error);
+    if (!reportIfConversationClosed(matchId, error)) reportIfSessionEnded(error);
     return error;
   };
   let res: unknown;

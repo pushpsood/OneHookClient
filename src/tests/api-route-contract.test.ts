@@ -81,6 +81,22 @@ type Exception = RouteException | SiteException;
  */
 const EXCEPTIONS: readonly Exception[] = [
   {
+    kind: 'route',
+    base: 'api',
+    method: 'POST',
+    path: '/chat/devices/{deviceId}/sign-out',
+    reason:
+      'TEMPORARY: Sign out one device (api/devices.ts, SignOutDevice). The Chat route ships with this change and the installed onehook-api-client (2.36.0) has no operation for it yet. Call it through sdkClient and delete this entry once onehook-api-client 2.37.0 is installed.',
+  },
+  {
+    kind: 'route',
+    base: 'api',
+    method: 'POST',
+    path: '/chat/devices/remove-others',
+    reason:
+      'TEMPORARY: Remove all other devices (api/devices.ts, RemoveOtherDevices). The Chat route ships with this change and the installed onehook-api-client (2.36.0) has no operation for it yet. Call it through sdkClient and delete this entry once onehook-api-client 2.37.0 is installed.',
+  },
+  {
     kind: 'site',
     file: 'src/api/profile.ts',
     owner: 'downloadPhoto',
@@ -309,6 +325,13 @@ describe('web → API route contract (Smithy manifest)', () => {
     expect(publishedTemporaryExceptions(EXCEPTIONS)).toEqual([]);
     // Research consent goes through the SDK: no hand-built call to its routes is left.
     expect(scan.routes.filter((r) => r.path.startsWith('/identity/user/research-consent'))).toEqual([]);
+    // The device-action exceptions are matched: the scan sees both hand-built calls.
+    for (const [method, path] of [
+      ['POST', '/chat/devices/{deviceId}/sign-out'],
+      ['POST', '/chat/devices/remove-others'],
+    ]) {
+      expect(scan.routes.some((r) => r.file === 'src/api/devices.ts' && routeKey(r.method, r.path) === routeKey(method, path))).toBe(true);
+    }
   });
 
   it('pins the exported request helpers nothing calls', () => {

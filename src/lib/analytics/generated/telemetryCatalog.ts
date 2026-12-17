@@ -1,16 +1,16 @@
 // GENERATED FILE - DO NOT EDIT.
-// telemetry-integrity: sha256 716d66f368c5407b109235637f6274f9fad469a2aa6babc33c705075a78731aa
+// telemetry-integrity: sha256 2aac70756ce694e141c43ab9866d5ec0818e04b83962d8a500f44d248400633a
 // Source of truth: OneHookBackend/packages/telemetry/src/catalog.ts
 // Regenerate: (OneHookBackend) npm run telemetry:generate && npm run telemetry:sync.
 // iOS / Android copies: pulled from onehook-api-client (telemetry/) by OneHookPlatform scripts/sync-api-specs.mjs.
-// Catalog version 1.46.0, hash 539323406a723752.
+// Catalog version 1.46.0, hash d5fd08420a917c9d.
 //
 // HARD RULE: every user interaction MUST emit ui_interaction with an id from THIS file, and
 // ids are controlled by the backend. Read TELEMETRY_CONTRACT.txt (printed by every build).
 /* eslint-disable */
 
 export const TELEMETRY_CATALOG_VERSION = "1.46.0";
-export const TELEMETRY_CATALOG_HASH = "539323406a723752";
+export const TELEMETRY_CATALOG_HASH = "d5fd08420a917c9d";
 
 /** Every signal type the ingest accepts. */
 export const SignalType = {
@@ -639,6 +639,11 @@ export const UiElement = {
   SETTINGS_DEVICE_REVOKE_CONFIRM: "settings.device_revoke_confirm",
   SETTINGS_SIGN_OUT_OTHERS: "settings.sign_out_others",
   SETTINGS_SIGN_OUT_OTHERS_CONFIRM: "settings.sign_out_others_confirm",
+  SETTINGS_DEVICE_SIGN_OUT: "settings.device_sign_out",
+  SETTINGS_DEVICE_SIGN_OUT_CONFIRM: "settings.device_sign_out_confirm",
+  SETTINGS_REMOVE_OTHERS: "settings.remove_others",
+  SETTINGS_REMOVE_OTHERS_CONFIRM: "settings.remove_others_confirm",
+  SETTINGS_REMOVE_OTHERS_WARNING: "settings.remove_others_warning",
   SETTINGS_SAFETY_OPEN: "settings.safety_open",
   SETTINGS_THEME_SELECT: "settings.theme_select",
   SETTINGS_THEME_OPEN: "settings.theme_open",
@@ -1079,8 +1084,13 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "settings.devices_retry": { screen: "SETTINGS", kind: "button", actions: ["tap"], values: null, platforms: ["ios"] },
   "settings.device_revoke": { screen: "SETTINGS", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
   "settings.device_revoke_confirm": { screen: "SETTINGS", kind: "dialog_button", actions: ["submit", "dismiss"], values: ["remove", "remove_sign_out_all", "remove_start_over"], platforms: ["web", "ios", "android"] },
-  "settings.sign_out_others": { screen: "SETTINGS", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios"] },
-  "settings.sign_out_others_confirm": { screen: "SETTINGS", kind: "dialog_button", actions: ["submit", "dismiss"], values: null, platforms: ["web", "ios"] },
+  "settings.sign_out_others": { screen: "SETTINGS", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
+  "settings.sign_out_others_confirm": { screen: "SETTINGS", kind: "dialog_button", actions: ["submit", "dismiss"], values: null, platforms: ["web", "ios", "android"] },
+  "settings.device_sign_out": { screen: "SETTINGS", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
+  "settings.device_sign_out_confirm": { screen: "SETTINGS", kind: "dialog_button", actions: ["submit", "dismiss"], values: null, platforms: ["web", "ios", "android"] },
+  "settings.remove_others": { screen: "SETTINGS", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
+  "settings.remove_others_confirm": { screen: "SETTINGS", kind: "dialog_button", actions: ["submit", "dismiss"], values: null, platforms: ["web", "ios", "android"] },
+  "settings.remove_others_warning": { screen: "SETTINGS", kind: "dialog_button", actions: ["submit", "dismiss"], values: ["setup_recovery", "remove_anyway"], platforms: ["web", "ios", "android"] },
   "settings.safety_open": { screen: "SETTINGS", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["ios"] },
   "settings.theme_select": { screen: "SETTINGS", kind: "segmented", actions: ["select", "tap"], values: ["light", "dark", "system"], platforms: ["web", "ios", "android"] },
   "settings.theme_open": { screen: "SETTINGS", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["web", "ios", "android"] },

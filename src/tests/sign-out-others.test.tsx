@@ -70,7 +70,8 @@ afterEach(() => {
 describe('SessionsApi.signOutOthers', () => {
   it('POSTs /chat/sessions/sign-out-others with the SDK auth headers and reads {"revoked": n}', async () => {
     answer(200, { revoked: 3 });
-    await expect(SessionsApi.signOutOthers()).resolves.toEqual({ revoked: 3 });
+    // An older backend without signedOutDevices: the session count stands in for it.
+    await expect(SessionsApi.signOutOthers()).resolves.toEqual({ revoked: 3, devices: 3 });
     const request = fetchMock.mock.calls[0][0] as Request;
     expect(new URL(request.url).pathname).toBe('/chat/sessions/sign-out-others');
     expect(request.method).toBe('POST');
@@ -80,9 +81,16 @@ describe('SessionsApi.signOutOthers', () => {
 
   it('reads revoked defensively (missing or negative counts are 0)', async () => {
     answer(200, {});
-    await expect(SessionsApi.signOutOthers()).resolves.toEqual({ revoked: 0 });
+    await expect(SessionsApi.signOutOthers()).resolves.toEqual({ revoked: 0, devices: 0 });
     answer(200, { revoked: -1 });
-    await expect(SessionsApi.signOutOthers()).resolves.toEqual({ revoked: 0 });
+    await expect(SessionsApi.signOutOthers()).resolves.toEqual({ revoked: 0, devices: 0 });
+  });
+
+  it('TEMPORARY: the installed SDK (2.36.0) drops signedOutDevices, so the session count is shown until it is published', async () => {
+    // When onehook-api-client 2.37.0 (SignOutOtherSessionsResponse.signedOutDevices) is installed this
+    // fails: then expect { revoked: 4, devices: 2 } and drop "TEMPORARY" from this test's name.
+    answer(200, { revoked: 4, signedOutDevices: 2 });
+    await expect(SessionsApi.signOutOthers()).resolves.toEqual({ revoked: 4, devices: 4 });
   });
 
   it('throws ApiError with status and code (409 SESSION_TRACKING_OFF)', async () => {
@@ -122,7 +130,7 @@ describe('SignOutOthersCard', () => {
       </ToastProvider>
     );
   const open = () => fireEvent.click(screen.getByRole('button', { name: SIGN_OUT_OTHERS_COPY.button }));
-  const confirm = () => act(async () => fireEvent.click(screen.getByRole('button', { name: 'Sign out others' })));
+  const confirm = () => act(async () => fireEvent.click(screen.getByRole('button', { name: SIGN_OUT_OTHERS_COPY.confirm })));
 
   it('the button and the dialog carry the catalog ids and actions', () => {
     renderCard();
@@ -130,8 +138,11 @@ describe('SignOutOthersCard', () => {
     expect(uiInteractionFromTarget(button)).toEqual({ elementId: 'settings.sign_out_others', action: 'tap' });
     open();
     expect(screen.getByRole('heading', { name: 'Sign out of all other devices?' })).toBeTruthy();
-    expect(screen.getByText('You\u2019ll stay signed in here.')).toBeTruthy();
-    expect(uiInteractionFromTarget(screen.getByRole('button', { name: 'Sign out others' }))).toEqual({
+    expect(screen.getByText(SIGN_OUT_OTHERS_COPY.message)).toBeTruthy();
+    expect(SIGN_OUT_OTHERS_COPY.message).toBe(
+      'They stop using your account now and keep their message keys, so signing in on them again brings your messages back right away. Use Remove all other devices if one of them is lost or not yours.'
+    );
+    expect(uiInteractionFromTarget(screen.getByRole('button', { name: SIGN_OUT_OTHERS_COPY.confirm }))).toEqual({
       elementId: 'settings.sign_out_others_confirm',
       action: 'submit',
     });

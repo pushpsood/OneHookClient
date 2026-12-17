@@ -26,7 +26,9 @@ export type NotificationKind =
   /** The member's own account is being deleted (from any device): every session signs out. */
   | 'ACCOUNT_CLOSED'
   /** One of the member's devices was removed (`deviceId`); that device signs out at once. */
-  | 'DEVICE_REMOVED';
+  | 'DEVICE_REMOVED'
+  /** One of the member's devices was signed out from another one (`deviceId`); it signs out, keeping its keys. */
+  | 'SIGNED_OUT';
 
 export interface AppNotification {
   id: string;
@@ -36,7 +38,7 @@ export interface AppNotification {
   body: string;
   matchId?: string | null;
   /**
-   * DEVICE_REMOVED: the removed device's chat device id. Nullable, and absent when an older AppSync
+   * DEVICE_REMOVED / SIGNED_OUT: the removed or signed-out device's chat device id. Nullable, and absent when an older AppSync
    * schema made us subscribe without it.
    */
   deviceId?: string | null;

@@ -35,6 +35,8 @@ export interface NotificationEffect {
    * the one named, else the device list is re-read. `deviceId` is null when the notification has none.
    */
   deviceRemoved?: { deviceId: string | null };
+  /** `SIGNED_OUT`: one of the member's devices was signed out from another one (it keeps its keys). */
+  deviceSignedOut?: { deviceId: string | null };
 }
 
 const NONE: NotificationEffect = {
@@ -213,6 +215,12 @@ export function notificationEffect(n: AppNotification): NotificationEffect {
       const deviceId = typeof raw === 'string' && raw.trim() ? raw.trim() : null;
       // No toast: the removed device's sign-in screen says why; the others just refresh their list.
       return { ...NONE, deviceRemoved: { deviceId } };
+    }
+    case 'SIGNED_OUT': {
+      // Same shape as DEVICE_REMOVED. No toast: the signed-out device's sign-in screen says why.
+      const raw = n.deviceId;
+      const deviceId = typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+      return { ...NONE, deviceSignedOut: { deviceId } };
     }
     default:
       return NONE;

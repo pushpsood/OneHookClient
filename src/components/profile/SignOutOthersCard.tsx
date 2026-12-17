@@ -11,8 +11,9 @@ import { ICON_SECTION } from '../../lib/icon-tokens';
 export const SIGN_OUT_OTHERS_COPY = {
   button: 'Sign out of all other devices',
   title: 'Sign out of all other devices?',
-  message: 'You\u2019ll stay signed in here.',
-  confirm: 'Sign out others',
+  message:
+    'They stop using your account now and keep their message keys, so signing in on them again brings your messages back right away. Use Remove all other devices if one of them is lost or not yours.',
+  confirm: 'Sign out',
   revoked: (n: number) => `Signed out of ${n} other device${n === 1 ? '' : 's'}.`,
   noneSignedIn: 'No other devices were signed in.',
   unavailable: 'Signing out other devices isn\u2019t available yet.',
@@ -31,9 +32,10 @@ export function signOutOthersErrorMessage(err: unknown): string {
 }
 
 /**
- * "Sign out of all other devices" (Account settings). Ends every other session of the account on the
- * server (`POST /chat/sessions/sign-out-others`); this browser stays signed in. Separate from removing
- * a device (DeviceManagementCard), which signs out only that device.
+ * "Sign out of all other devices", below the device list (DeviceManagementCard). Ends every other session
+ * of the account on the server (`POST /chat/sessions/sign-out-others`); this browser stays signed in, and
+ * the other devices keep their message keys (OneHookBackend docs/history-restore-plan.md 5.13). Separate
+ * from Remove all other devices, which also deletes their keys.
  */
 export function SignOutOthersCard() {
   const { showToast } = useToast();
@@ -44,10 +46,10 @@ export function SignOutOthersCard() {
     if (busy) return;
     setBusy(true);
     try {
-      const { revoked } = await SessionsApi.signOutOthers();
+      const { devices } = await SessionsApi.signOutOthers();
       setConfirmOpen(false);
-      showToast(signOutOthersResultMessage(revoked), revoked > 0 ? 'success' : 'info');
-      if (revoked > 0) notifyAccountChanged('devices');
+      showToast(signOutOthersResultMessage(devices), devices > 0 ? 'success' : 'info');
+      if (devices > 0) notifyAccountChanged('devices');
     } catch (err) {
       setConfirmOpen(false);
       showToast(signOutOthersErrorMessage(err), 'error');
@@ -57,13 +59,13 @@ export function SignOutOthersCard() {
   };
 
   return (
-    <div className="bg-surface-card border border-border p-4 sm:p-6 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
       <div className="flex items-start gap-3 min-w-0">
         <MonitorSmartphone className={`${ICON_SECTION.section.rowIcon} text-text-secondary mt-0.5 shrink-0`} />
         <div className="min-w-0">
           <div className="text-sm font-medium text-text">Other devices</div>
           <p className="text-xs text-text-secondary mt-0.5">
-            Signed in somewhere you no longer use? Sign out everywhere else and stay signed in here.
+            Signed in somewhere you don&rsquo;t use right now? Sign out everywhere else and stay signed in here.
           </p>
         </div>
       </div>

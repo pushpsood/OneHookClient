@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ToastProvider } from '../components/common/Toast';
 import * as cognitoMod from '../lib/cognito-auth';
 import { useAppStore } from '../store/app-store';
@@ -89,22 +89,24 @@ const wrap = (node: ReactNode) => <ToastProvider>{node}</ToastProvider>;
 describe('removing a device', () => {
   it('explains what removal does, then removes the device', async () => {
     render(wrap(<DeviceManagementCard />));
-    fireEvent.click(await screen.findByRole('button', { name: /Remove/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
     expect(screen.getByText(REMOVE_DEVICE_COPY.message)).toBeTruthy();
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Remove device' })));
+    expect(screen.getByText(REMOVE_DEVICE_COPY.title('Old iPhone'))).toBeTruthy();
+    await act(async () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: REMOVE_DEVICE_COPY.confirm })));
     expect(enc.revokeDevice).toHaveBeenCalledWith('d2');
     expect(auth.logout).not.toHaveBeenCalled();
-    expect(await screen.findByText(REMOVE_DEVICE_COPY.removed)).toBeTruthy();
+    expect(await screen.findByText(REMOVE_DEVICE_COPY.removed('Old iPhone'))).toBeTruthy();
   });
 
-  it('offers Remove device, Start over and Cancel only, never "sign out all my devices"', async () => {
+  it('offers Remove, Start over and Cancel only, never "sign out all my devices"', async () => {
     render(wrap(<DeviceManagementCard />));
-    fireEvent.click(await screen.findByRole('button', { name: /Remove/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
     const dialog = screen.getByRole('dialog');
     expect(dialog.querySelector('input[type="checkbox"]')).toBeNull();
     expect(screen.queryByText(/sign out all my other devices/i)).toBeNull();
-    // Removing a device always signs it out (server side), and the dialog says so.
-    expect(REMOVE_DEVICE_COPY.message).toMatch(/signs it out/);
+    // Removing a device always signs it out (server side) and deletes its keys, and the dialog says so.
+    expect(REMOVE_DEVICE_COPY.message).toMatch(/signed out and its message keys are deleted/);
+    expect(REMOVE_DEVICE_COPY.message).toMatch(/passkey or a QR code/);
     const buttons = Array.from(dialog.querySelectorAll('button')).map((b) => ({
       name: b.textContent?.trim(),
       id: b.getAttribute('data-track-id'),
@@ -114,15 +116,15 @@ describe('removing a device', () => {
     expect(buttons).toEqual([
       { name: 'Cancel', id: 'settings.device_revoke_confirm', action: 'dismiss', value: null },
       { name: REMOVE_DEVICE_COPY.removeAndStartOver, id: 'settings.device_revoke_confirm', action: null, value: 'remove_start_over' },
-      { name: 'Remove device', id: 'settings.device_revoke_confirm', action: null, value: 'remove' },
+      { name: REMOVE_DEVICE_COPY.confirm, id: 'settings.device_revoke_confirm', action: null, value: 'remove' },
     ]);
     expect(dialog.innerHTML).not.toContain('remove_sign_out_all');
   });
 
   it('Remove device never signs this browser out (no Cognito global sign-out)', async () => {
     render(wrap(<DeviceManagementCard />));
-    fireEvent.click(await screen.findByRole('button', { name: /Remove/ }));
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Remove device' })));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    await act(async () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: REMOVE_DEVICE_COPY.confirm })));
     expect(enc.revokeDevice).toHaveBeenCalledWith('d2');
     expect(auth.logout).not.toHaveBeenCalled();
     expect(useAppStore.getState().currentUser).toBeTruthy();
@@ -130,14 +132,14 @@ describe('removing a device', () => {
 
   it('Cancel removes nothing', async () => {
     render(wrap(<DeviceManagementCard />));
-    fireEvent.click(await screen.findByRole('button', { name: /Remove/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     expect(enc.revokeDevice).not.toHaveBeenCalled();
   });
 
   it('re-reads the device list when another device was removed (account change "devices")', async () => {
     render(wrap(<DeviceManagementCard />));
-    await screen.findByRole('button', { name: /Remove/ });
+    await screen.findByRole('button', { name: 'Remove' });
     const before = enc.getDeviceOverview.mock.calls.length;
     await act(async () => notifyAccountChanged('devices'));
     await waitFor(() => expect(enc.getDeviceOverview.mock.calls.length).toBe(before + 1));
@@ -145,8 +147,8 @@ describe('removing a device', () => {
 
   it('offers Start over for a lost device', async () => {
     render(wrap(<DeviceManagementCard />));
-    fireEvent.click(await screen.findByRole('button', { name: /Remove/ }));
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: REMOVE_DEVICE_COPY.removeAndStartOver })));
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    await act(async () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: REMOVE_DEVICE_COPY.removeAndStartOver })));
     expect(enc.revokeDevice).toHaveBeenCalledWith('d2');
     expect(screen.getByRole('dialog', { name: /Start over with new encryption keys/ })).toBeTruthy();
   });

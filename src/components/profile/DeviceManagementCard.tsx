@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Loader, MonitorSmartphone, ShieldCheck, History, Trash2, RotateCcw } from 'lucide-react';
+import { Loader, LogOut, MonitorSmartphone, ShieldCheck, History, Trash2, RotateCcw } from 'lucide-react';
 import { ChatEncryptionManager, type DeviceOverview } from '../../lib/chat-encryption';
 import { useAppStore } from '../../store/app-store';
 import { useToast } from '../common/Toast';
@@ -7,26 +7,72 @@ import { HistoryRecoveryModal } from '../chat/HistoryRecoveryModal';
 import { SecondPasskeyNudge } from './SecondPasskeyNudge';
 import { ModalDialog } from '../common/ModalDialog';
 import { StartOverDialog } from './StartOverDialog';
-import { onAccountChanged } from '../../lib/account-events';
+import { notifyAccountChanged, onAccountChanged, requestAccountRecoveryOpen } from '../../lib/account-events';
+import { DevicesApi, ONLY_HISTORY_HOLDERS, OWN_DEVICE } from '../../api/devices';
+import { SignOutOthersCard } from './SignOutOthersCard';
 import { Screen, UiElement, trackProps } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
-import { errorMessage } from '../../lib/api-errors';
+import { errorCode, errorMessage, errorStatus } from '../../lib/api-errors';
 
+/** Remove (one device): OneHookBackend docs/history-restore-plan.md 5.13, "What the member sees". */
 export const REMOVE_DEVICE_COPY = {
+  title: (device: string) => `Remove ${device}?`,
   message:
-    'Removing a device signs it out straight away and stops new messages reaching it. Anything already on it stays there. If someone else has it, choose Start over so they can’t read new messages with the key it already has.',
-  removed: 'Device removed.',
+    'It is signed out and its message keys are deleted from it. To read messages there again, sign in and restore them with your passkey or a QR code. It can’t read anything new unless you sign in again.',
+  confirm: 'Remove',
+  removed: (device: string) => `${device} is removed.`,
   removeAndStartOver: 'Remove and start over',
 } as const;
 
+/** Sign out (one device): it keeps its keys and stays on the list. */
+export const SIGN_OUT_DEVICE_COPY = {
+  button: 'Sign out',
+  title: (device: string) => `Sign out ${device}?`,
+  message:
+    'It stops using your account now. Its message keys stay on it, so if you sign in there again your messages come back right away. Use Remove if you no longer trust this device.',
+  confirm: 'Sign out',
+  signedOut: (device: string) => `${device} is signed out.`,
+  ownDevice: 'Use Sign out in Settings to sign out this browser.',
+  gone: 'That device is no longer on your account.',
+  failed: 'Could not sign out the device.',
+} as const;
+
+/** Remove all other devices, and the warning when they are the only places the history is kept. */
+export const REMOVE_OTHERS_COPY = {
+  button: 'Remove all other devices',
+  title: 'Remove all other devices?',
+  message:
+    'They are signed out and their message keys are deleted. To use one again, sign in and restore your messages with your passkey or a QR code.',
+  confirm: 'Remove',
+  removed: (n: number) => `Removed ${n} other device${n === 1 ? '' : 's'}.`,
+  failed: 'Could not remove your other devices.',
+  warningTitle: 'Your message history',
+  warning:
+    'Your other devices are the only places your message history is kept. Set up account recovery first, or remove them anyway and lose your old messages.',
+  setUpRecovery: 'Set up recovery',
+  removeAnyway: 'Remove anyway',
+} as const;
+
+/** The toast for a failed Sign out (exported for tests). */
+export function signOutDeviceErrorMessage(err: unknown): string {
+  if (errorStatus(err) === 409 && errorCode(err) === OWN_DEVICE) return SIGN_OUT_DEVICE_COPY.ownDevice;
+  if (errorStatus(err) === 404) return SIGN_OUT_DEVICE_COPY.gone;
+  return errorMessage(err, SIGN_OUT_DEVICE_COPY.failed);
+}
+
+const deviceLabel = (device: { displayName?: string; platform: string }) =>
+  device.displayName || `${device.platform} device`;
+
 /**
  * Shows the devices registered for end-to-end encrypted chat (wire v2), the account-history key
- * status, and lets the member remove a device (OneHookBackend docs/history-restore-plan.md §5.13).
- * Removing signs that device out (the backend ends its session), deletes its entry, push tokens and
- * history-key copies, and stops it registering again with the same id. For a lost device Start over is
- * offered. Signing out every other device is a separate action in Account settings
- * (SignOutOthersCard); it is not offered here, because the old "sign out all my devices" option used
- * Cognito global sign-out and signed this browser out too.
+ * status, and the four device actions (OneHookBackend docs/history-restore-plan.md §5.13):
+ *  - per other device, **Sign out** (ends only its sign-in; it keeps its keys and stays on the list) and
+ *    **Remove** (signs it out, deletes its entry, push tokens and history-key copies; it deletes its keys
+ *    and can't register again with the same id; Start over is offered for a lost device);
+ *  - below the list, **Sign out of all other devices** (SignOutOthersCard) and **Remove all other
+ *    devices** (with the ONLY_HISTORY_HOLDERS warning when the others are the only places the message
+ *    history is kept).
+ * Each action is confirmed first and reports its result. This browser itself uses the normal sign-out.
  */
 export function DeviceManagementCard() {
   const { showToast } = useToast();
@@ -43,6 +89,11 @@ export function DeviceManagementCard() {
   const [error, setError] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<string | null>(null);
   const [confirmRevoke, setConfirmRevoke] = useState<{ deviceId: string; label: string } | null>(null);
+  const [confirmSignOut, setConfirmSignOut] = useState<{ deviceId: string; label: string } | null>(null);
+  const [signingOut, setSigningOut] = useState<string | null>(null);
+  const [confirmRemoveOthers, setConfirmRemoveOthers] = useState(false);
+  const [historyWarning, setHistoryWarning] = useState(false);
+  const [removingOthers, setRemovingOthers] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [startOverOpen, setStartOverOpen] = useState(false);
 
@@ -75,7 +126,7 @@ export function DeviceManagementCard() {
   }, [load]);
 
   const handleRevoke = useCallback(
-    async (deviceId: string, options: { startOver: boolean }) => {
+    async (deviceId: string, label: string, options: { startOver: boolean }) => {
       if (!manager) return;
       try {
         setRevoking(deviceId);
@@ -86,11 +137,64 @@ export function DeviceManagementCard() {
         return;
       }
       setRevoking(null);
-      showToast(REMOVE_DEVICE_COPY.removed, 'success');
+      showToast(REMOVE_DEVICE_COPY.removed(label), 'success');
       if (options.startOver) setStartOverOpen(true);
       await load();
     },
     [manager, showToast, load]
+  );
+
+  const handleSignOut = useCallback(
+    async (deviceId: string, label: string) => {
+      try {
+        setSigningOut(deviceId);
+        await DevicesApi.signOutDevice(deviceId);
+        showToast(SIGN_OUT_DEVICE_COPY.signedOut(label), 'success');
+      } catch (err) {
+        showToast(signOutDeviceErrorMessage(err), 'error');
+      } finally {
+        setSigningOut(null);
+      }
+      await load();
+    },
+    [showToast, load]
+  );
+
+  const otherDevices = useMemo(
+    () => (overview?.devices ?? []).filter((d) => !d.isCurrentDevice && !d.revoked),
+    [overview]
+  );
+
+  const handleRemoveOthers = useCallback(
+    async (acknowledgeHistoryLoss: boolean) => {
+      const deviceId = overview?.currentDeviceId ?? overview?.devices.find((d) => d.isCurrentDevice)?.deviceId;
+      if (!deviceId) {
+        showToast(REMOVE_OTHERS_COPY.failed, 'error');
+        return;
+      }
+      setRemovingOthers(true);
+      try {
+        const { removed } = await DevicesApi.removeOtherDevices({
+          deviceId,
+          holdsHistoryKey: overview?.historyStatus === 'holding',
+          acknowledgeHistoryLoss,
+        });
+        setHistoryWarning(false);
+        showToast(REMOVE_OTHERS_COPY.removed(removed), 'success');
+        notifyAccountChanged('devices');
+      } catch (err) {
+        if (errorStatus(err) === 409 && errorCode(err) === ONLY_HISTORY_HOLDERS) {
+          setHistoryWarning(true);
+          return;
+        }
+        setHistoryWarning(false);
+        showToast(errorMessage(err, REMOVE_OTHERS_COPY.failed), 'error');
+      } finally {
+        setRemovingOthers(false);
+      }
+      await load();
+    },
+    [overview, showToast, load]
   );
 
   const historyLabel = useMemo(() => {
@@ -229,28 +333,65 @@ export function DeviceManagementCard() {
                   </div>
                 </div>
                 {!device.isCurrentDevice && !device.revoked && (
-                  <button
-                    onClick={() =>
-                      setConfirmRevoke({
-                        deviceId: device.deviceId,
-                        label: device.displayName || `${device.platform} device`,
-                      })
-                    }
-                    disabled={revoking === device.deviceId}
-                    {...trackProps(UiElement.SETTINGS_DEVICE_REVOKE)}
-                    className="self-start sm:self-auto py-2 px-4 border border-border text-text hover:bg-surface-hover text-[10px] uppercase tracking-[0.2em] font-bold hover:border-red-500 hover:text-red-500 transition-colors disabled:opacity-50 inline-flex items-center gap-2 shrink-0"
-                  >
-                    {revoking === device.deviceId ? (
-                      <Loader className={`${ICON_SECTION.section.actionIcon} animate-spin`} />
-                    ) : (
-                      <Trash2 className={ICON_SECTION.section.actionIcon} />
-                    )}
-                    Remove
-                  </button>
+                  <div className="self-start sm:self-auto flex flex-wrap gap-2 shrink-0">
+                    <button
+                      onClick={() => setConfirmSignOut({ deviceId: device.deviceId, label: deviceLabel(device) })}
+                      disabled={signingOut === device.deviceId || revoking === device.deviceId}
+                      {...trackProps(UiElement.SETTINGS_DEVICE_SIGN_OUT)}
+                      className="py-2 px-4 border border-border text-text hover:bg-surface-hover text-[10px] uppercase tracking-[0.2em] font-bold hover:border-accent hover:text-accent transition-colors disabled:opacity-50 inline-flex items-center gap-2"
+                    >
+                      {signingOut === device.deviceId ? (
+                        <Loader className={`${ICON_SECTION.section.actionIcon} animate-spin`} />
+                      ) : (
+                        <LogOut className={ICON_SECTION.section.actionIcon} />
+                      )}
+                      {SIGN_OUT_DEVICE_COPY.button}
+                    </button>
+                    <button
+                      onClick={() => setConfirmRevoke({ deviceId: device.deviceId, label: deviceLabel(device) })}
+                      disabled={revoking === device.deviceId || signingOut === device.deviceId}
+                      {...trackProps(UiElement.SETTINGS_DEVICE_REVOKE)}
+                      className="py-2 px-4 border border-border text-text hover:bg-surface-hover text-[10px] uppercase tracking-[0.2em] font-bold hover:border-red-500 hover:text-red-500 transition-colors disabled:opacity-50 inline-flex items-center gap-2"
+                    >
+                      {revoking === device.deviceId ? (
+                        <Loader className={`${ICON_SECTION.section.actionIcon} animate-spin`} />
+                      ) : (
+                        <Trash2 className={ICON_SECTION.section.actionIcon} />
+                      )}
+                      Remove
+                    </button>
+                  </div>
                 )}
               </li>
             ))}
           </ul>
+        )}
+      </div>
+
+      {/* Below the list: the "all other devices" actions. */}
+      <div className="space-y-4 pt-4 border-t border-border">
+        <SignOutOthersCard />
+        {otherDevices.length > 0 && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3 min-w-0">
+              <Trash2 className={`${ICON_SECTION.section.rowIcon} text-text-secondary mt-0.5 shrink-0`} />
+              <div className="min-w-0">
+                <div className="text-sm font-medium text-text">{REMOVE_OTHERS_COPY.button}</div>
+                <p className="text-xs text-text-secondary mt-0.5">
+                  Lost a device, or one isn&rsquo;t yours? Remove every other device and delete its message keys.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setConfirmRemoveOthers(true)}
+              disabled={removingOthers}
+              {...trackProps(UiElement.SETTINGS_REMOVE_OTHERS)}
+              className="self-start sm:self-auto px-4 py-2 border border-border rounded-xl text-xs font-medium text-red-600 hover:bg-surface-hover shrink-0 disabled:opacity-50"
+            >
+              {REMOVE_OTHERS_COPY.button}
+            </button>
+          </div>
         )}
       </div>
 
@@ -276,7 +417,7 @@ export function DeviceManagementCard() {
         className="max-w-sm max-h-[90dvh] overflow-y-auto rounded-2xl bg-surface-card border border-border p-5 sm:p-6 space-y-4 shadow-2xl"
       >
         <h3 id="revoke-device-title" className="text-sm font-semibold text-text">
-          Remove {confirmRevoke?.label ?? 'device'}?
+          {REMOVE_DEVICE_COPY.title(confirmRevoke?.label ?? 'this device')}
         </h3>
         <p className="text-xs text-text-secondary leading-relaxed">{REMOVE_DEVICE_COPY.message}</p>
         <div className="flex flex-wrap justify-end gap-2 pt-2">
@@ -294,9 +435,9 @@ export function DeviceManagementCard() {
             disabled={!confirmRevoke || revoking === confirmRevoke.deviceId}
             onClick={async () => {
               if (!confirmRevoke) return;
-              const id = confirmRevoke.deviceId;
+              const { deviceId: id, label } = confirmRevoke;
               setConfirmRevoke(null);
-              await handleRevoke(id, { startOver: true });
+              await handleRevoke(id, label, { startOver: true });
             }}
             {...trackProps(UiElement.SETTINGS_DEVICE_REVOKE_CONFIRM, { value: 'remove_start_over' })}
             className="px-4 py-2 border border-red-600 text-red-600 rounded-lg text-xs font-semibold hover:opacity-90 disabled:opacity-50"
@@ -308,14 +449,129 @@ export function DeviceManagementCard() {
             disabled={!confirmRevoke || revoking === confirmRevoke.deviceId}
             onClick={async () => {
               if (!confirmRevoke) return;
-              const id = confirmRevoke.deviceId;
+              const { deviceId: id, label } = confirmRevoke;
               setConfirmRevoke(null);
-              await handleRevoke(id, { startOver: false });
+              await handleRevoke(id, label, { startOver: false });
             }}
             {...trackProps(UiElement.SETTINGS_DEVICE_REVOKE_CONFIRM, { value: 'remove' })}
             className="px-4 py-2 bg-red-600 text-white rounded-lg text-xs font-semibold hover:opacity-90 disabled:opacity-50"
           >
-            Remove device
+            {REMOVE_DEVICE_COPY.confirm}
+          </button>
+        </div>
+      </ModalDialog>
+
+      <ModalDialog
+        open={Boolean(confirmSignOut)}
+        onClose={() => setConfirmSignOut(null)}
+        labelledBy="sign-out-device-title"
+        className="max-w-sm max-h-[90dvh] overflow-y-auto rounded-2xl bg-surface-card border border-border p-5 sm:p-6 space-y-4 shadow-2xl"
+      >
+        <h3 id="sign-out-device-title" className="text-sm font-semibold text-text">
+          {SIGN_OUT_DEVICE_COPY.title(confirmSignOut?.label ?? 'this device')}
+        </h3>
+        <p className="text-xs text-text-secondary leading-relaxed">{SIGN_OUT_DEVICE_COPY.message}</p>
+        <div className="flex flex-wrap justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onClick={() => setConfirmSignOut(null)}
+            {...trackProps(UiElement.SETTINGS_DEVICE_SIGN_OUT_CONFIRM, { action: 'dismiss' })}
+            className="px-4 py-2 border border-border rounded-lg text-xs font-medium text-text hover:bg-surface-hover"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={!confirmSignOut || signingOut === confirmSignOut.deviceId}
+            onClick={async () => {
+              if (!confirmSignOut) return;
+              const { deviceId: id, label } = confirmSignOut;
+              setConfirmSignOut(null);
+              await handleSignOut(id, label);
+            }}
+            {...trackProps(UiElement.SETTINGS_DEVICE_SIGN_OUT_CONFIRM, { action: 'submit' })}
+            className="px-4 py-2 bg-accent text-white rounded-lg text-xs font-semibold hover:opacity-90 disabled:opacity-50"
+          >
+            {SIGN_OUT_DEVICE_COPY.confirm}
+          </button>
+        </div>
+      </ModalDialog>
+
+      <ModalDialog
+        open={confirmRemoveOthers}
+        onClose={() => !removingOthers && setConfirmRemoveOthers(false)}
+        labelledBy="remove-others-title"
+        className="max-w-sm max-h-[90dvh] overflow-y-auto rounded-2xl bg-surface-card border border-border p-5 sm:p-6 space-y-4 shadow-2xl"
+      >
+        <h3 id="remove-others-title" className="text-sm font-semibold text-text">
+          {REMOVE_OTHERS_COPY.title}
+        </h3>
+        <p className="text-xs text-text-secondary leading-relaxed">{REMOVE_OTHERS_COPY.message}</p>
+        <div className="flex flex-wrap justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onClick={() => setConfirmRemoveOthers(false)}
+            disabled={removingOthers}
+            {...trackProps(UiElement.SETTINGS_REMOVE_OTHERS_CONFIRM, { action: 'dismiss' })}
+            className="px-4 py-2 border border-border rounded-lg text-xs font-medium text-text hover:bg-surface-hover disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={removingOthers}
+            onClick={async () => {
+              setConfirmRemoveOthers(false);
+              await handleRemoveOthers(false);
+            }}
+            {...trackProps(UiElement.SETTINGS_REMOVE_OTHERS_CONFIRM, { action: 'submit' })}
+            className="px-4 py-2 bg-red-600 text-white rounded-lg text-xs font-semibold hover:opacity-90 disabled:opacity-50"
+          >
+            {REMOVE_OTHERS_COPY.confirm}
+          </button>
+        </div>
+      </ModalDialog>
+
+      <ModalDialog
+        open={historyWarning}
+        onClose={() => !removingOthers && setHistoryWarning(false)}
+        labelledBy="remove-others-warning-title"
+        className="max-w-sm max-h-[90dvh] overflow-y-auto rounded-2xl bg-surface-card border border-border p-5 sm:p-6 space-y-4 shadow-2xl"
+      >
+        <h3 id="remove-others-warning-title" className="text-sm font-semibold text-text">
+          {REMOVE_OTHERS_COPY.warningTitle}
+        </h3>
+        <p className="text-xs text-text-secondary leading-relaxed">{REMOVE_OTHERS_COPY.warning}</p>
+        <div className="flex flex-wrap justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onClick={() => setHistoryWarning(false)}
+            disabled={removingOthers}
+            {...trackProps(UiElement.SETTINGS_REMOVE_OTHERS_WARNING, { action: 'dismiss' })}
+            className="px-4 py-2 border border-border rounded-lg text-xs font-medium text-text hover:bg-surface-hover disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={removingOthers}
+            onClick={() => {
+              setHistoryWarning(false);
+              requestAccountRecoveryOpen();
+            }}
+            {...trackProps(UiElement.SETTINGS_REMOVE_OTHERS_WARNING, { value: 'setup_recovery' })}
+            className="px-4 py-2 border border-accent text-accent rounded-lg text-xs font-semibold hover:opacity-90 disabled:opacity-50"
+          >
+            {REMOVE_OTHERS_COPY.setUpRecovery}
+          </button>
+          <button
+            type="button"
+            disabled={removingOthers}
+            onClick={() => void handleRemoveOthers(true)}
+            {...trackProps(UiElement.SETTINGS_REMOVE_OTHERS_WARNING, { value: 'remove_anyway' })}
+            className="px-4 py-2 bg-red-600 text-white rounded-lg text-xs font-semibold hover:opacity-90 disabled:opacity-50"
+          >
+            {REMOVE_OTHERS_COPY.removeAnyway}
           </button>
         </div>
       </ModalDialog>

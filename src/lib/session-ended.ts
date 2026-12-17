@@ -12,11 +12,19 @@
  * sign-out, so it is neither signed out twice nor shown a second notice.
  */
 
-export type SessionEndReason = 'account-closed' | 'revoked';
+/**
+ * `signed-out`: this browser was signed out from another device (Sign out, Sign out of all other
+ * devices: the `SIGNED_OUT` notification naming this browser's device, or a Chat refusal `SIGNED_OUT`).
+ * It signs out like the member's own sign-out and keeps its device key (OneHookBackend
+ * docs/history-restore-plan.md 5.13).
+ */
+export type SessionEndReason = 'account-closed' | 'revoked' | 'signed-out';
 
 export const SESSION_ENDED_COPY: Record<SessionEndReason, string> = {
   'account-closed': 'Your account is being deleted, so you\u2019ve been signed out.',
   revoked: 'You\u2019ve been signed out.',
+  'signed-out':
+    'You were signed out from another device. Your messages are still on this device; sign in to continue.',
 };
 
 /** The authoritative check runs at most this often (tab shown / window focused). */

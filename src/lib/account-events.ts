@@ -23,3 +23,21 @@ export function onAccountChanged(listener: (change: AccountChange) => void): () 
   window.addEventListener(EVENT, handler);
   return () => window.removeEventListener(EVENT, handler);
 }
+
+const OPEN_RECOVERY_EVENT = 'onehook:open-account-recovery';
+
+/**
+ * Asks the account recovery panel (Settings > Account recovery, Profile > Account recovery) to open: the
+ * "Set up recovery" button of the Remove all other devices warning (DeviceManagementCard).
+ */
+export function requestAccountRecoveryOpen(): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(OPEN_RECOVERY_EVENT));
+}
+
+/** Subscribes to {@link requestAccountRecoveryOpen}; returns the unsubscribe function. */
+export function onAccountRecoveryOpenRequested(listener: () => void): () => void {
+  if (typeof window === 'undefined') return () => undefined;
+  window.addEventListener(OPEN_RECOVERY_EVENT, listener);
+  return () => window.removeEventListener(OPEN_RECOVERY_EVENT, listener);
+}

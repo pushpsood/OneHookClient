@@ -153,6 +153,13 @@ interface StoredIdentity {
    * `withHistoryKeyBytes`.
    */
   historyKeySealed?: SealedHistoryKey;
+  /**
+   * The epoch for which this browser last SAW (`GET /chat/history`) or UPLOADED its own `DEVICE` wrap on the
+   * server. A sign-out that can no longer ask the server (the sign-in already ended: a forced sign-out, the
+   * `SIGNED_OUT` notice) drops the history key only when this equals {@link historyEpoch}: the server still
+   * holds this device's copy, so signing in again unwraps it. Never drops the only copy otherwise.
+   */
+  deviceWrapConfirmedEpoch?: number;
 }
 
 /** The history key's PKCS#8 bytes, AES-256-GCM encrypted with the per-browser storage key. */
@@ -438,10 +445,17 @@ export function resetSharedEncryptionState(): void {
   revokedHandled.clear();
 }
 
+/**
+ * What this browser says after it was removed from the account (Remove, Remove all other devices): its
+ * message keys are already deleted (OneHookBackend docs/history-restore-plan.md 5.13).
+ */
+export const DEVICE_REMOVED_MESSAGE =
+  'This device was removed from your account and its message keys were deleted. Sign in again and restore your messages with your passkey or a QR code.';
+
 /** Thrown when the backend refuses to register this device because it was removed from the account. */
 export class DeviceRevokedError extends Error {
   constructor() {
-    super('This device was removed from your account. Sign in again to use it.');
+    super(DEVICE_REMOVED_MESSAGE);
     this.name = 'DeviceRevokedError';
   }
 }
@@ -561,16 +575,42 @@ export async function secureHistoryKeyForSignOut(userId: string, timeoutMs = 400
   try {
     const manager = new ChatEncryptionManager(userId);
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<false>((resolve) => {
-      timer = setTimeout(() => resolve(false), timeoutMs);
+    const timeout = new Promise<'unreachable'>((resolve) => {
+      timer = setTimeout(() => resolve('unreachable'), timeoutMs);
     });
-    const safeToDrop = await Promise.race([manager.ensureRecoverableOnThisDevice(), timeout]);
+    // `false`: the server answered and this device has no copy there (or none can be made): keep the key.
+    // 'unreachable': the server could not be asked (offline, timed out, or this sign-in already ended:
+    // a forced sign-out or the SIGNED_OUT notice). Then the last confirmation decides.
+    const outcome: boolean | 'unreachable' = await Promise.race([
+      manager.ensureRecoverableOnThisDevice().catch(() => 'unreachable' as const),
+      timeout,
+    ]);
     clearTimeout(timer);
-    if (safeToDrop) await manager.dropLocalHistoryKey();
+    if (outcome === true || (outcome === 'unreachable' && (await deviceWrapConfirmedForHeldKey(userId)))) {
+      await manager.dropLocalHistoryKey();
+    }
   } catch {
     /* keep the key: never destroy what may be the only copy */
   } finally {
     resetSharedEncryptionState();
+  }
+}
+
+/**
+ * Whether this browser last confirmed its own `DEVICE` wrap on the server for the very epoch of the history
+ * key it holds (`deviceWrapConfirmedEpoch`). False when it holds no history key or never confirmed one.
+ */
+export async function deviceWrapConfirmedForHeldKey(userId: string): Promise<boolean> {
+  try {
+    const stored = await readIdentity(await openDatabase(), userId);
+    if (!stored || (!stored.historyKeySealed && !stored.historyPrivateKey)) return false;
+    return (
+      typeof stored.deviceWrapConfirmedEpoch === 'number' &&
+      typeof stored.historyEpoch === 'number' &&
+      stored.deviceWrapConfirmedEpoch === stored.historyEpoch
+    );
+  } catch {
+    return false;
   }
 }
 
@@ -968,6 +1008,7 @@ export class ChatEncryptionManager {
           ),
         });
         this.invalidateHistoryState();
+        await this.confirmDeviceWrap(epochRecord.epoch);
       }
     } catch {
       /* retried by ensureHistoryEpoch/unlockHistoryKey on the next sign-in */
@@ -1000,6 +1041,7 @@ export class ChatEncryptionManager {
         await writeIdentity(await openDatabase(), identity);
         this.identity = Promise.resolve(identity);
       }
+      if (this.hasOwnDeviceWrap(state, identity.deviceId)) await this.confirmDeviceWrap(state.activeEpoch);
       return;
     }
 
@@ -1036,6 +1078,8 @@ export class ChatEncryptionManager {
       if (!result.established) return;
 
       await this.storeHistoryKey(identity, { keyId, epoch: 1, pkcs8, publicKey: pair.publicKey });
+      // Epoch 1 was established WITH this device's own DEVICE wrap.
+      await this.confirmDeviceWrap(1);
     } finally {
       pkcs8.fill(0);
     }
@@ -1103,6 +1147,7 @@ export class ChatEncryptionManager {
       } finally {
         pkcs8.fill(0);
       }
+      await this.confirmDeviceWrap(activeEpoch);
       offerUpdate();
       return 'device-wrap';
     }
@@ -1283,6 +1328,7 @@ export class ChatEncryptionManager {
           ),
         });
         this.invalidateHistoryState();
+        await this.confirmDeviceWrap(epoch);
       } catch {
         /* the next sign-in retries via ensureHistoryEpoch/unlock */
       }
@@ -1467,6 +1513,8 @@ export class ChatEncryptionManager {
       if (!established.established) return false;
 
       await this.storeHistoryKey(identity, { keyId, epoch: nextEpoch, pkcs8, publicKey: pair.publicKey });
+      // The new epoch was established WITH this device's own DEVICE wrap.
+      await this.confirmDeviceWrap(nextEpoch);
       // New messages must wrap to the NEW history public key, which the registry now advertises.
       this.selfRegistry = null;
       return true;
@@ -1769,10 +1817,10 @@ export class ChatEncryptionManager {
     const activeEpoch = state.activeEpoch;
     if (!activeEpoch) return false;
 
-    const hasWrap = (state.wraps ?? []).some(
-      (w) => w.method === 'DEVICE' && w.wrapId === identity.deviceId && Boolean(w.wrappedKey)
-    );
-    if (hasWrap) return true;
+    if (this.hasOwnDeviceWrap(state, identity.deviceId)) {
+      await this.confirmDeviceWrap(activeEpoch);
+      return true;
+    }
 
     // Only a key this device holds for the ACTIVE epoch, with its raw bytes, can be re-wrapped.
     if (!identity.historyKeySealed || identity.historyEpoch !== activeEpoch) return false;
@@ -1784,7 +1832,35 @@ export class ChatEncryptionManager {
     );
     await ChatApi.putHistoryWrap({ epoch: activeEpoch, method: 'DEVICE', wrapId: deviceId, wrappedKey });
     this.invalidateHistoryState();
+    await this.confirmDeviceWrap(activeEpoch);
     return true;
+  }
+
+  /** Whether the server's active-epoch wraps include this device's own DEVICE wrap. */
+  private hasOwnDeviceWrap(state: HistoryState, deviceId: string | undefined): boolean {
+    if (!deviceId || !state.activeEpoch) return false;
+    return (state.wraps ?? []).some(
+      (w) => w.method === 'DEVICE' && w.wrapId === deviceId && Boolean(w.wrappedKey) && w.epoch === state.activeEpoch
+    );
+  }
+
+  /**
+   * Records `deviceWrapConfirmedEpoch` (see {@link StoredIdentity}) on the stored identity and the cached
+   * one, so a later write of the cached identity keeps it. Best effort: it only helps a later sign-out.
+   */
+  private async confirmDeviceWrap(epoch: number | undefined): Promise<void> {
+    if (!epoch) return;
+    try {
+      const cached = this.identity ? await this.identity.catch(() => null) : null;
+      if (cached) cached.deviceWrapConfirmedEpoch = epoch;
+      const db = await openDatabase();
+      const stored = await readIdentity(db, this.userId);
+      if (!stored || stored.deviceWrapConfirmedEpoch === epoch) return;
+      stored.deviceWrapConfirmedEpoch = epoch;
+      await writeIdentity(db, stored);
+    } catch {
+      /* never fails the caller */
+    }
   }
 
   /**

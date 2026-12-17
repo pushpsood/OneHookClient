@@ -3,7 +3,7 @@ import { ChevronRight, Heart, ShieldCheck } from 'lucide-react';
 import { AccountRecoveryDialog } from '../../components/profile/AccountRecoveryDialog';
 import { readRecoveryChecklist } from '../../lib/account-recovery';
 import { RECOVERY_CHECKLIST_COPY, type RecoveryChecklist } from '../../lib/passkey-status';
-import { onAccountChanged } from '../../lib/account-events';
+import { onAccountChanged, onAccountRecoveryOpenRequested } from '../../lib/account-events';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
 import { MATCHING_INTRO_COPY } from '../matching/MatchingIntroView';
 import { ICON_SECTION } from '../../lib/icon-tokens';
@@ -73,6 +73,8 @@ function RecoveryRowButton({
 export function AccountRecoveryCard({ userId }: { userId?: string }) {
   const { recoveryOpen, setRecoveryOpen, recoveryChecklist, setRecoveryChecklist } =
     useRecoveryChecklistState(userId);
+  // "Set up recovery" in the Remove all other devices warning (DeviceManagementCard).
+  useEffect(() => onAccountRecoveryOpenRequested(() => setRecoveryOpen(true)), [setRecoveryOpen]);
 
   return (
     <>
@@ -116,6 +118,8 @@ export function ProfileAccountRows({
 }) {
   const { recoveryOpen, setRecoveryOpen, recoveryChecklist, setRecoveryChecklist } =
     useRecoveryChecklistState(userId);
+  // "Set up recovery" in the Remove all other devices warning (DeviceManagementCard).
+  useEffect(() => onAccountRecoveryOpenRequested(() => setRecoveryOpen(true)), [setRecoveryOpen]);
 
   const rowClass =
     'w-full flex items-center justify-between gap-4 px-4 py-3.5 text-left hover:bg-surface-hover transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';

@@ -23,7 +23,8 @@ import {
  * deleted it (lib/delete-account.ts).
  *
  * Listens for, while signed in:
- *  - `requestSessionEnd` (the `ACCOUNT_CLOSED` notification, use-app-notifications.ts);
+ *  - `requestSessionEnd` (the `ACCOUNT_CLOSED` notification, use-app-notifications.ts; `signed-out`: the
+ *    `SIGNED_OUT` notification naming this browser, or a Chat `SIGNED_OUT` refusal, use-chat-refusals.ts);
  *  - Amplify Hub `tokenRefresh_failure` with `NotAuthorizedException` (any token refresh, anywhere);
  *  - the authoritative Cognito check on mount, and when the tab is shown or the window focused, at
  *    most once per {@link SESSION_CHECK_THROTTLE_MS}.

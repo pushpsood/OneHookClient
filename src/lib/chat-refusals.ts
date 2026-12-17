@@ -1,8 +1,10 @@
 /**
  * Chat refusals the whole app reacts to, whichever call met them (OneHookBackend chat.smithy):
  *
- *  - `DEVICE_REVOKED` (403): this device was removed from the account, or this sign-in is a removed
- *    device's. `RegisterDevice` also says `signOut`: `false` only when the member signed in again after
+ *  - `SIGNED_OUT` (401, or AppSync `errorInfo.reason` `SIGNED_OUT`): this sign-in was signed out from
+ *    another device (Sign out, Sign out of all other devices). Sign out and keep the device key;
+ *  - `DEVICE_REVOKED` (403, or AppSync `errorInfo.reason` `DEVICE_REVOKED`): this device was removed from
+ *    the account, or this sign-in is a removed device's. `RegisterDevice` also says `signOut`: `false` only when the member signed in again after
  *    the removal, so the device deletes its keys and registers as a new device WITHOUT signing out (it
  *    already signed out once). Absent or `true`: sign out. Every other Chat route answers a removed
  *    device's sign-in with a bare `DEVICE_REVOKED` (no `signOut`), handled like the refused
@@ -92,9 +94,43 @@ export function conversationClosedReason(err: unknown): ConversationClosedReason
   return null;
 }
 
-/** True for a Chat `DEVICE_REVOKED` refusal. */
+/** The AppSync `errorInfo.reason` of an ended sign-in (verify-session.js), in any shape Amplify reports. */
+function sessionReason(err: unknown): string | null {
+  const reasons: unknown[] = [];
+  if (err instanceof GraphQLOperationError) reasons.push(record(err.errorInfo)?.reason);
+  for (const source of sources(err)) {
+    reasons.push(record(source.errorInfo)?.reason);
+    const text = source.message;
+    if (typeof text === 'string') {
+      const match = /"reason"\s*:\s*"(SIGNED_OUT|DEVICE_REVOKED)"/.exec(text);
+      if (match) reasons.push(match[1]);
+    }
+  }
+  if (reasons.includes('DEVICE_REVOKED')) return 'DEVICE_REVOKED';
+  if (reasons.includes('SIGNED_OUT')) return 'SIGNED_OUT';
+  return null;
+}
+
+/**
+ * True for a Chat `DEVICE_REVOKED` refusal: REST 403 `DEVICE_REVOKED`, or AppSync `Unauthorized` with
+ * `errorInfo.reason` `DEVICE_REVOKED` (verify-session.js: this sign-in is a removed device's).
+ */
 export function isDeviceRevoked(err: unknown): boolean {
-  return errorCode(err) === 'DEVICE_REVOKED' || sources(err).some((s) => s.code === 'DEVICE_REVOKED');
+  return (
+    errorCode(err) === 'DEVICE_REVOKED' ||
+    sources(err).some((s) => s.code === 'DEVICE_REVOKED') ||
+    sessionReason(err) === 'DEVICE_REVOKED'
+  );
+}
+
+/**
+ * True for a Chat refusal saying this sign-in was signed out from another device (Sign out, Sign out of
+ * all other devices): REST 401 `SIGNED_OUT`, or AppSync `errorInfo.reason` `SIGNED_OUT`. The app signs out
+ * and keeps this browser's device key. A removal (`DEVICE_REVOKED`) wins.
+ */
+export function isSignedOutRefusal(err: unknown): boolean {
+  if (isDeviceRevoked(err)) return false;
+  return errorCode(err) === 'SIGNED_OUT' || sources(err).some((s) => s.code === 'SIGNED_OUT') || sessionReason(err) === 'SIGNED_OUT';
 }
 
 /**
@@ -119,6 +155,34 @@ export function onChatDeviceRevoked(listener: DeviceRevokedListener): () => void
 
 export function reportChatDeviceRevoked(err: unknown): void {
   for (const listener of deviceRevokedListeners) listener(err);
+}
+
+const signedOutListeners = new Set<DeviceRevokedListener>();
+
+/** Called for every Chat refusal saying this sign-in was signed out from another device. */
+export function onChatSignedOut(listener: DeviceRevokedListener): () => void {
+  signedOutListeners.add(listener);
+  return () => signedOutListeners.delete(listener);
+}
+
+export function reportChatSignedOut(err: unknown): void {
+  for (const listener of signedOutListeners) listener(err);
+}
+
+/**
+ * An AppSync Chat call or subscription refused because this sign-in ended (verify-session.js): reports it
+ * app-wide like the REST refusals (`DEVICE_REVOKED` → removed, `SIGNED_OUT` → signed out). True when it was.
+ */
+export function reportIfSessionEnded(err: unknown): boolean {
+  if (isDeviceRevoked(err)) {
+    reportChatDeviceRevoked(err);
+    return true;
+  }
+  if (isSignedOutRefusal(err)) {
+    reportChatSignedOut(err);
+    return true;
+  }
+  return false;
 }
 
 /** Called whenever a Chat call learns that a conversation is over. */

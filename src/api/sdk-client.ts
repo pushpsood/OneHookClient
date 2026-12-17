@@ -3,7 +3,7 @@ import { apiBaseUrl, cognitoRegion } from '../utils/env.config';
 import { FetchHttpHandler } from '@smithy/fetch-http-handler';
 import { ApiError } from '../lib/api-client';
 import { errorCode, errorMessage, errorStatus } from '../lib/api-errors';
-import { isDeviceRevoked, reportChatDeviceRevoked } from '../lib/chat-refusals';
+import { isDeviceRevoked, isSignedOutRefusal, reportChatDeviceRevoked, reportChatSignedOut } from '../lib/chat-refusals';
 import { API_OPERATIONS } from '../lib/analytics/generated/apiManifest';
 
 async function getAuthToken(): Promise<string | null> {
@@ -86,6 +86,17 @@ function parseJwtSub(token: string): string | null {
   }
 }
 
+/**
+ * The headers the SDK adds to every request (below), for the few TEMPORARY hand-built requests to
+ * operations the installed `onehook-api-client` does not have yet (api/devices.ts).
+ */
+export async function authorizationHeaders(): Promise<Record<string, string>> {
+  const token = await getAuthToken();
+  if (!token) return {};
+  const sub = parseJwtSub(token);
+  return { Authorization: `Bearer ${token}`, ...(sub ? { 'X-User-Id': sub } : {}) };
+}
+
 sdkClient.middlewareStack.add(
   (next) => async (args) => {
     const token = await getAuthToken();
@@ -122,7 +133,9 @@ const CHAT_COMMANDS = new Set(API_OPERATIONS.filter((op) => op.service === 'chat
 /**
  * `DEVICE_REVOKED` from any Chat REST route is reported app-wide (lib/chat-refusals.ts): this device was
  * removed, so it is handled like a refused registration. RegisterDevice's own refusal is not: the
- * registering manager handles it, with its `signOut` (chat-encryption.ts).
+ * registering manager handles it, with its `signOut` (chat-encryption.ts). `401 SIGNED_OUT` from any
+ * Chat route (this sign-in was signed out from another device) is reported too: the app signs out and
+ * keeps this browser's device key.
  */
 sdkClient.middlewareStack.add(
   (next, context) => async (args) => {
@@ -133,6 +146,8 @@ sdkClient.middlewareStack.add(
       if (CHAT_COMMANDS.has(command) && command !== 'RegisterDeviceCommand' && isDeviceRevoked(err)) {
         reportChatDeviceRevoked(err);
       }
+      // Signed out from another device: every Chat route, RegisterDevice included (it keeps its keys).
+      if (CHAT_COMMANDS.has(command) && isSignedOutRefusal(err)) reportChatSignedOut(err);
       throw err;
     }
   },

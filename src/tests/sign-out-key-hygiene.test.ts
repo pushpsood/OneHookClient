@@ -214,6 +214,101 @@ describe('sign-out', () => {
   });
 });
 
+describe('deviceWrapConfirmedEpoch: a sign-out that can no longer ask the server', () => {
+  const EPOCH_1 = { epochs: [{ epoch: 1, keyId: 'hk-1', publicKey: 'x', createdAt: 1 }], activeEpoch: 1 };
+  /** 401 SIGNED_OUT: this sign-in was ended from another device, so the server check cannot run. */
+  const signedOut = () => Object.assign(new Error('You were signed out from another device.'), { status: 401, code: 'SIGNED_OUT' });
+
+  async function deviceWithKeyAndOwnWrapSeen(): Promise<string> {
+    api.getHistoryState.mockResolvedValue({ ...EPOCH_1, wraps: [] });
+    await new ChatEncryptionManager(USER_A).initialize();
+    await giveHistoryKey(USER_A);
+    const deviceId = (await readRecord(USER_A))!.deviceId as string;
+    // The next read sees this device's own DEVICE wrap on epoch 1.
+    api.getHistoryState.mockResolvedValue({
+      ...EPOCH_1,
+      wraps: [{ epoch: 1, method: 'DEVICE', wrapId: deviceId, wrappedKey: 'sealed', createdAt: 1 }],
+    });
+    resetSharedEncryptionState();
+    await new ChatEncryptionManager(USER_A).ensureHistoryEpoch();
+    resetSharedEncryptionState();
+    return deviceId;
+  }
+
+  it('is set when this browser SEES its own DEVICE wrap for the epoch', async () => {
+    await deviceWithKeyAndOwnWrapSeen();
+    expect((await readRecord(USER_A))?.deviceWrapConfirmedEpoch).toBe(1);
+  });
+
+  it('is set when this browser UPLOADS its own DEVICE wrap (and kept when the cached identity is written again)', async () => {
+    api.getHistoryState.mockResolvedValue({ ...EPOCH_1, wraps: [] });
+    await new ChatEncryptionManager(USER_A).initialize();
+    await giveHistoryKey(USER_A);
+    resetSharedEncryptionState();
+    const manager = new ChatEncryptionManager(USER_A);
+    await expect(manager.ensureRecoverableOnThisDevice()).resolves.toBe(true);
+    expect(api.putHistoryWrap).toHaveBeenCalledTimes(1);
+    expect((await readRecord(USER_A))?.deviceWrapConfirmedEpoch).toBe(1);
+  });
+
+  it('a forced sign-out (server unreachable: 401 SIGNED_OUT) drops the history key when the flag matches, keeping the device key', async () => {
+    const deviceId = await deviceWithKeyAndOwnWrapSeen();
+    api.getHistoryState.mockRejectedValue(signedOut());
+
+    await secureHistoryKeyForSignOut(USER_A);
+
+    const after = await readRecord(USER_A);
+    expect(after?.historyKeySealed).toBeUndefined();
+    expect(after?.historyPrivateKey).toBeUndefined();
+    expect(after?.devicePrivateKey).toBeTruthy();
+    expect(after?.deviceId).toBe(deviceId);
+  });
+
+  it('a timeout counts as unreachable too', async () => {
+    await deviceWithKeyAndOwnWrapSeen();
+    api.getHistoryState.mockImplementation(() => new Promise(() => undefined));
+    await secureHistoryKeyForSignOut(USER_A, 50);
+    expect((await readRecord(USER_A))?.historyKeySealed).toBeUndefined();
+  });
+
+  it('KEEPS the key when unreachable and the flag is for another epoch than the key held', async () => {
+    await deviceWithKeyAndOwnWrapSeen();
+    // The browser now holds an epoch-2 key; its last confirmed wrap was for epoch 1.
+    const record = (await readRecord(USER_A))!;
+    record.historyEpoch = 2;
+    await writeRecord(record);
+    api.getHistoryState.mockRejectedValue(signedOut());
+
+    await secureHistoryKeyForSignOut(USER_A);
+
+    expect((await readRecord(USER_A))?.historyKeySealed).toBeTruthy();
+  });
+
+  it('KEEPS the key when unreachable and no wrap was ever confirmed', async () => {
+    api.getHistoryState.mockResolvedValue({ ...EPOCH_1, wraps: [] });
+    await new ChatEncryptionManager(USER_A).initialize();
+    await giveHistoryKey(USER_A);
+    resetSharedEncryptionState();
+    api.getHistoryState.mockRejectedValue(signedOut());
+
+    await secureHistoryKeyForSignOut(USER_A);
+
+    const after = await readRecord(USER_A);
+    expect(after?.deviceWrapConfirmedEpoch).toBeUndefined();
+    expect(after?.historyKeySealed).toBeTruthy();
+  });
+
+  it('KEEPS the key when the server answers that nothing can be confirmed, whatever the flag says', async () => {
+    await deviceWithKeyAndOwnWrapSeen();
+    // Reachable, but no active epoch: ensureRecoverableOnThisDevice answers false. The flag never overrides it.
+    api.getHistoryState.mockResolvedValue({ epochs: [], wraps: [] });
+
+    await secureHistoryKeyForSignOut(USER_A);
+
+    expect((await readRecord(USER_A))?.historyKeySealed).toBeTruthy();
+  });
+});
+
 describe('sign-out wiring', () => {
   const src = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
