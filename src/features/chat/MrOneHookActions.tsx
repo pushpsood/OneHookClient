@@ -1,8 +1,9 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { CalendarDays, ChevronRight, Search, Sparkles, X } from 'lucide-react';
 import { searchDateCities } from '../../api/date-cities';
-import { UiElement, trackProps } from '../../lib/analytics/analytics';
+import { Screen, UiElement, trackProps } from '../../lib/analytics/analytics';
 import type { MrOneHookMessage } from '../../lib/mr-onehook-contract';
+import { GuideButton, replyGuide } from './MrOneHookGuide';
 
 const preview = /^You mentioned [a-z, -]+\. Replace your current Discover preference with this one\? Nothing has changed yet\.\n\nReply “Confirm ([0-9A-F]{10})” or “Cancel \1” in this chat within five minutes\.$/;
 
@@ -17,15 +18,15 @@ export function previewCode(last?: MrOneHookMessage) {
 export function DiscoverDecision({ code, send, topics }: { code: string; send: (text: string) => void; topics?: string[] }) {
   const browse = useContext(BrowseInterests);
   return <div role="group" aria-label="Review Discover preference" className="flex items-center gap-2 py-1 overflow-x-auto whitespace-nowrap">
-    {browse && !!topics?.length && <button type="button" {...trackProps(UiElement.DISCOVER_CATEGORY_SELECT)}
+    {browse && !!topics?.length && <GuideButton guide="browse" {...trackProps(UiElement.NAV_TAB_SELECT, { value: Screen.DISCOVER })}
       className="min-h-11 rounded-full px-4 text-sm font-medium cursor-pointer bg-ig-blue text-white"
-      onClick={() => browse(topics)}>Show profiles</button>}
+      onClick={() => browse(topics)}>Show profiles</GuideButton>}
     {['Confirm', 'Cancel'].map((verb, index) =>
-      <button type="button" key={verb} {...trackProps(UiElement.CHAT_SEND_BUTTON)}
+      <GuideButton guide={index ? 'cancel' : 'confirm'} key={verb + code} {...trackProps(UiElement.CHAT_SEND_BUTTON)}
         onClick={() => send(verb + ' ' + code)}
         className={'min-h-11 rounded-full px-4 text-sm font-medium cursor-pointer ' + (index || topics?.length ? 'text-text' : 'bg-ig-blue text-white')}>
         {index ? 'Cancel' : topics?.length ? 'Save for Discover' : 'Confirm Discover'}
-      </button>)}
+      </GuideButton>)}
   </div>;
 }
 
@@ -34,14 +35,14 @@ export function SuggestedReplies({ last, send, personal }: { last?: MrOneHookMes
   const step = last?.role === 'assistant' && !last.isError && last.nextStep;
   if (!step || !(Date.parse(step.expiresAt) > Date.now())) return null;
   if (personal && browse && step.kind === 'browse' && step.topics?.length) {
-    return <button type="button" {...trackProps(UiElement.DISCOVER_CATEGORY_SELECT)}
-      onClick={() => browse(step.topics!)} className="min-h-11 rounded-full bg-surface-hover text-accent px-4">Show profiles</button>;
+    return <GuideButton guide="browse" {...trackProps(UiElement.NAV_TAB_SELECT, { value: Screen.DISCOVER })}
+      onClick={() => browse(step.topics!)} className="min-h-11 rounded-full bg-surface-hover text-accent px-4">Show profiles</GuideButton>;
   }
   if (!step.replies?.length) return null;
   return <div className="flex gap-2 py-1 overflow-x-auto whitespace-nowrap" aria-label="Suggested replies">
-    {step.replies.map(text => <button type="button" key={text} {...trackProps(UiElement.CHAT_SEND_BUTTON)}
+    {step.replies.map(text => <GuideButton guide={replyGuide(step.kind, text)} key={text + step.expiresAt} {...trackProps(UiElement.CHAT_SEND_BUTTON)}
       className="min-h-11 rounded-full bg-surface-hover text-accent text-sm px-4 cursor-pointer"
-      onClick={() => send(text)}>{text}</button>)}
+      onClick={() => send(text)}>{text}</GuideButton>)}
   </div>;
 }
 
@@ -94,30 +95,37 @@ export function MrOneHookActions({ personal, send }: { personal: boolean; send: 
     setNotice('');
   }
   function submit(message: string) { close(); send(message); }
-  const rows = personal ? [['Review Discover', 'Review my matches'], ['Weekly check-in', 'Weekly check-in'],
-    ['Reflect together', 'Help me reflect'], ['My saved preferences', 'Show my memory']] :
-    [['Common ground', 'What do we have in common?'], ['Weekly check-in', 'Weekly check-in'],
-      ['Start a conversation', 'Give me an icebreaker'], ['Repair a misunderstanding', 'Help me apologize']];
+  const rows = personal ? [
+    ['Review Discover', 'Review my matches', 'discover'],
+    ['Weekly check-in', 'Weekly check-in', 'checkIn'],
+    ['Reflect together', 'Help me reflect', 'reflect'],
+    ['My saved preferences', 'Show my memory', 'memory'],
+  ] as const : [
+    ['Common ground', 'What do we have in common?', 'common'],
+    ['Weekly check-in', 'Weekly check-in', 'checkIn'],
+    ['Start a conversation', 'Give me an icebreaker', 'icebreaker'],
+    ['Repair a misunderstanding', 'Help me apologize', 'repair'],
+  ] as const;
   const row = 'flex w-full items-center gap-3 text-left px-3 py-2.5 min-h-11 rounded-xl hover:bg-surface-hover cursor-pointer';
   const field = 'block w-full rounded-xl border border-border bg-surface px-3 py-3 mt-1.5 text-base text-text focus:outline-accent';
   return <>
-    <button type="button" aria-label="Mr OneHook tools" aria-haspopup="dialog" {...trackProps(UiElement.CHAT_MR_ONEHOOK_OPEN)}
+    <GuideButton guide="tools" aria-label="Mr OneHook tools" aria-haspopup="dialog" {...trackProps(UiElement.CHAT_MR_ONEHOOK_OPEN)}
       onClick={() => setMode('home')} className="grid size-11 place-items-center text-accent rounded-full hover:bg-surface-hover cursor-pointer">
       <Sparkles size={19} aria-hidden="true" />
-    </button>
+    </GuideButton>
     {mode && <dialog ref={dialog} aria-label="Mr OneHook tools" onCancel={close}
       className="m-auto max-h-[86dvh] w-[min(26rem,92vw)] overflow-auto rounded-3xl p-4 text-text bg-surface-card backdrop:bg-black/30 shadow-xl">
       <div className="flex items-center justify-between pl-3">
         <h2 className="font-semibold">{mode === 'home' ? 'Mr OneHook' : city ? 'Plan a date' : 'Discover by interest'}</h2>
-        <button type="button" {...trackProps(UiElement.CHAT_MR_ONEHOOK_OPEN)} aria-label="Close tools" onClick={close} className="grid size-11 place-items-center cursor-pointer"><X size={18} /></button>
+        <GuideButton guide="close" {...trackProps(UiElement.CHAT_MR_ONEHOOK_OPEN)} aria-label="Close tools" onClick={close} className="grid size-11 place-items-center cursor-pointer"><X size={18} /></GuideButton>
       </div>
       {mode === 'home' ? <div className="text-sm">
-        <button type="button" {...trackProps(UiElement.CHAT_MR_ONEHOOK_OPEN)} className={row} onClick={() => setMode('city')}><CalendarDays size={17} />Plan a date</button>
-        {personal && <button type="button" {...trackProps(UiElement.CHAT_MR_ONEHOOK_OPEN)} className={row} onClick={() => setMode('interest')}><Search size={17} />Discover by interest</button>}
-        {rows.map(([title, text]) =>
-          <button key={title} type="button" className={row} onClick={() => submit(text)} {...trackProps(UiElement.CHAT_SEND_BUTTON)}>
+        <GuideButton guide="date" {...trackProps(UiElement.CHAT_MR_ONEHOOK_OPEN)} className={row} onClick={() => setMode('city')}><CalendarDays size={17} />Plan a date</GuideButton>
+        {personal && <GuideButton guide="interests" {...trackProps(UiElement.CHAT_MR_ONEHOOK_OPEN)} className={row} onClick={() => setMode('interest')}><Search size={17} />Discover by interest</GuideButton>}
+        {rows.map(([title, text, guide]) =>
+          <GuideButton guide={guide} key={title} className={row} onClick={() => submit(text)} {...trackProps(UiElement.CHAT_SEND_BUTTON)}>
             <ChevronRight size={17} />{title}
-          </button>)}
+          </GuideButton>)}
       </div> : <form className="space-y-3 p-2 text-sm" onSubmit={e => {
         e.preventDefault();
         if (query) submit(city ? 'Plan a date in ' + query + (details.trim() ? ' with ' + details.trim() : ' now') : 'Find me someone who enjoys ' + query);
@@ -128,22 +136,22 @@ export function MrOneHookActions({ personal, send }: { personal: boolean; send: 
             onChange={e => { setChosen(false); setTyped(e.target.value); setNotice(''); setSuggestions([]); }} />
         </label>
         {suggestions.length > 0 && <div>{suggestions.map(name =>
-          <button key={name} type="button" {...trackProps(UiElement.CHAT_MR_ONEHOOK_OPEN)} className={row} onClick={() => {
+          <GuideButton guide="city" key={name} {...trackProps(UiElement.CHAT_MR_ONEHOOK_OPEN)} className={row} onClick={() => {
             setTyped(name); setChosen(true); setSuggestions([]);
-          }}>{name}</button>)}</div>}
+          }}>{name}</GuideButton>)}</div>}
         {notice && <div role="status" className="text-text-muted">{notice}</div>}
-        {!city && !query && <button type="button" className="text-accent font-semibold py-2 cursor-pointer"
+        {!city && !query && <GuideButton guide="reuse" className="text-accent font-semibold py-2 cursor-pointer"
           {...trackProps(UiElement.CHAT_SEND_BUTTON)} onClick={() => submit('Preview my saved interests for Discover')}>
           Preview saved interests
-        </button>}
+        </GuideButton>}
         {city ? <label className="block">Time and preferences
           <input className={field} value={details} maxLength={200} onChange={e => setDetails(e.target.value)}
             placeholder="Now, or add a time, interests or budget" />
         </label> : <p>Review the suggestion before changing Discover.</p>}
-        <button type="submit" disabled={!query} {...trackProps(UiElement.CHAT_SEND_BUTTON)}
+        <GuideButton guide={city ? 'plan' : 'preview'} type="submit" disabled={!query} {...trackProps(UiElement.CHAT_SEND_BUTTON)}
           className="w-full min-h-11 rounded-full bg-ig-blue font-semibold text-white disabled:opacity-50 cursor-pointer">
           {city ? 'Plan here' : 'Preview preference'}
-        </button>
+        </GuideButton>
       </form>}
     </dialog>}
   </>;

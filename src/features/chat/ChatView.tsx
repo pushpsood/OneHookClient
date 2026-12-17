@@ -1,7 +1,7 @@
-import { MrOneHookActions, MrOneHookReply, DiscoverDecision, SuggestedReplies, previewCode } from './MrOneHookActions';
+import { BrowseInterests, MrOneHookActions, MrOneHookReply, DiscoverDecision, SuggestedReplies, previewCode } from './MrOneHookActions';
 import { trackConversationOpened, trackProfileRevisit, trackSafetyUiOpen, Screen, UiElement, trackProps, trackUi } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { MessageStatus } from 'onehook-api-client/graphql';
@@ -3459,6 +3459,7 @@ export function MrOneHookChatBody({
   const action = composerAction(pro.plan, attachments.items, input);
   // Out of today's free messages: the composer offers Pro instead of sending.
   const limitUpsell = availability === 'LIMIT_REACHED' && pro.proVisible;
+  const canBrowse = !!useContext(BrowseInterests);
   const idle = !input && !loading && !pendingReview && !unavailable && !limitUpsell && !askContext && !attachments.items.length;
   const code = scopeType === 'product' ? previewCode(messages[messages.length - 1]) : undefined;
 
@@ -3633,7 +3634,9 @@ export function MrOneHookChatBody({
                   }`}
                 >
                   {m.role === 'assistant' && !m.isError ? <MrOneHookReply text={m.nextStep?.kind === 'discover' && m.nextStep.topics?.length
-                    ? 'Search Discover for ' + m.nextStep.topics.join(', ') + '. Only Save changes your preference.'
+                    ? canBrowse
+                      ? 'For ' + m.nextStep.topics.join(', ') + ', choose Show profiles to browse once or Save for Discover to update future suggestions.'
+                      : 'Save ' + m.nextStep.topics.join(', ') + ' for future suggestions in Discover? Saving replaces your previous interests.'
                     : m.content} /> :
                     <span className="whitespace-pre-wrap">{m.role === 'user' && /^(Confirm|Cancel) [0-9A-F]{10}$/.test(m.content)
                       ? m.content.startsWith('Confirm') ? 'Save for Discover' : 'Cancel'
