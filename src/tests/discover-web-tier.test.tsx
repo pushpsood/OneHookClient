@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import * as analytics from '../lib/analytics/analytics';
 import { MatchingApi } from '../api/matching';
 import { ProfileApi } from '../api/profile';
 import { ApiError } from '../lib/api-client';
@@ -42,6 +43,7 @@ describe('Discover on the web: Infinity only', () => {
   });
 
   it('shows the ranked first card promptly and discards late profiles after clearing search', async () => {
+    const track = vi.spyOn(analytics, 'trackDeckPerformance').mockImplementation(() => undefined);
     const page = (...ids: string[]) => ({
       candidates: ids.map(userId => ({ userId, distanceKm: 1, score: 0.8,
         matchFinder: 'MR_ONEHOOK' as const, matchFinderLabel: 'Mr OneHook', reasoning: 'Related to your search' })),
@@ -57,15 +59,24 @@ describe('Discover on the web: Infinity only', () => {
       return { userId, displayName: userId, bio: 'Mountain trails', interests: [] };
     });
     const { result, rerender } = renderHook((topics: string[]) =>
-      useCandidates({ lat: 20, lon: 70 }, { enabled: true, topics }), { initialProps: ['hiking'] });
+      useCandidates({ lat: 20, lon: 70 }, { enabled: true, topics, visible: true }), { initialProps: ['hiking'] });
     await waitFor(() => expect(result.current.candidates.map(c => c.id)).toEqual(['first']));
     expect(result.current.loading).toBe(false);
     expect(discover).toHaveBeenCalledWith(20, 70, 'ALL', ['hiking']);
+    expect(track).not.toHaveBeenCalled();
+    const search = result.current.timing;
+    expect(search).toBeDefined();
+    search?.displayed('CARD');
+    expect(track).toHaveBeenCalledWith('SEARCH', 'CARD', expect.any(Number), expect.any(Number));
     rerender([]);
     expect(result.current.candidates).toHaveLength(0);
     await waitFor(() => expect(result.current.candidates.map(c => c.id)).toEqual(['ordinary']));
     await act(async () => { finish(); await delayed; });
     expect(result.current.candidates.map(c => c.id)).toEqual(['ordinary']);
+    search?.displayed('ERROR');
+    result.current.timing?.displayed('CARD');
+    expect(track).toHaveBeenCalledTimes(2);
+    expect(track).toHaveBeenLastCalledWith('DISCOVER', 'CARD', expect.any(Number), expect.any(Number));
     expect(discover).toHaveBeenCalledTimes(2);
   });
 

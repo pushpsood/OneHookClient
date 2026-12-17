@@ -6,8 +6,11 @@
  * injected mock transport so no network or real config is required.
  */
 import { describe, it, expect, vi } from 'vitest';
+import { config } from '../utils/env.config';
+import { signalsTransport } from '../api/analytics';
 import type { Signal, AnalyticsTransport } from '../lib/analytics/analyticsClient';
 import {
+  trackDeckPerformance,
   __createIsolatedAnalytics,
   isAnalyticsConsented,
   setAnalyticsConsent,
@@ -29,6 +32,25 @@ describe('analytics gating', () => {
   it('is disabled by default on the current stage (enableAnalytics=false)', () => {
     // The bundled gamma config ships enableAnalytics=false, so nothing emits regardless of consent.
     expect(isAnalyticsConsented()).toBe(false);
+  });
+
+  it('allows just the matching sample behind its separate build flag and respects opt-out', () => {
+    const send = vi.spyOn(signalsTransport, 'send').mockResolvedValue(undefined);
+    const initial = config.matchingTiming;
+    try {
+      config.matchingTiming = true;
+      setAnalyticsConsent(true);
+      trackDeckPerformance('DISCOVER', 'CARD', 20, 90);
+      setAnalyticsConsent(false);
+      trackDeckPerformance('SEARCH', 'EMPTY', 40, 100);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send.mock.calls[0][0]).toMatchObject([{ type: 'deck_performance',
+        attributes: { mode: 'DISCOVER', result: 'CARD', apiMs: 20, visibleMs: 90 } }]);
+      expect(isAnalyticsConsented()).toBe(false);
+    } finally {
+      config.matchingTiming = initial;
+      send.mockRestore();
+    }
   });
 
   it('consent cannot enable analytics when the stage flag is off', () => {

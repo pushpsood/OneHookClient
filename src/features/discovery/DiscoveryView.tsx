@@ -1,3 +1,4 @@
+import type { DeckTiming } from './deck-timing';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { BellRing, RotateCcw, SlidersHorizontal } from 'lucide-react';
@@ -44,6 +45,7 @@ import { ICON_SECTION } from '../../lib/icon-tokens';
  */
 export function DiscoveryView({
   candidate: currentCandidate,
+  timing,
   topics,
   onClearTopics,
   onUndo,
@@ -62,6 +64,7 @@ export function DiscoveryView({
 }: {
   key?: string;
   candidate?: DiscoveryCandidate;
+  timing?: DeckTiming;
   topics?: string[];
   onClearTopics?: () => void;
   onUndo?: () => void;
@@ -90,6 +93,14 @@ export function DiscoveryView({
   const userState = useAppStore((s) => s.userState);
   const allowance = useArchiveStore((s) => s.list?.allowance);
   const discoveryEligible = hasDiscoveryAccess(userState);
+  const result = error ? 'ERROR' : currentCandidate ? 'CARD' : 'EMPTY';
+  useEffect(() => {
+    if (loading || !timing || document.hidden) return;
+    // Let React commit the first terminal state before sampling the next frame.
+    const frame = requestAnimationFrame(() => { if (!document.hidden) timing.displayed(result); });
+    return () => cancelAnimationFrame(frame);
+  }, [loading, timing, result]);
+
   const scroller = useRef<HTMLDivElement>(null);
   const [boostOpen, setBoostOpen] = useState(false);
   const [pendingNoticeOpen, setPendingNoticeOpen] = useState(false);

@@ -136,6 +136,10 @@ When the production backend has been deployed and validated, add a source-contro
 then change only the production build's `VITE_BACKEND_STAGE` selector. Do not switch production URLs
 independently in pipeline settings.
 
+### Discover timing
+
+`VITE_MATCHING_TIMING=true` enables just the matching timing sample when general analytics is off. It defaults off and respects the analytics opt-out. Builds with general analytics already enabled use the existing queue. One visible request reports Discover or search, card or empty or error, API duration, and time to the first committed result. Background, superseded and stale loads are discarded. Search terms, member IDs, location and card details are excluded.
+
 ## Application Overview
 
 ### Routes
