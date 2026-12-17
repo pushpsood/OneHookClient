@@ -705,7 +705,7 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
       const content = !outcome || outcome.status === 'MATCHING_OFF' ? result.reply
         : outcome.status === 'PREMIUM_REQUIRED' ? matchSuggestionNote(outcome)
         : `${result.reply}\n\n${matchSuggestionNote(outcome)}`;
-      setMessages((prev) => [...prev, { role: 'assistant', content, ...(result.nextStep && { nextStep: result.nextStep }) }]);
+      setMessages((prev) => [...prev, { role: 'assistant', content, ...(result.feedbackToken && { feedbackToken: result.feedbackToken }), ...(result.nextStep && { nextStep: result.nextStep }) }]);
       setMood(result.mood || 'Happy');
       setRemainingMessages(result.remainingMessages);
     },
@@ -1006,6 +1006,7 @@ function sessionTurnsToMessages(turns: MrOneHookMessage[]): MrOneHookMessage[] {
   return turns.map((m) => ({
     role: m.role,
     content: m.content,
+    ...(m.feedbackToken && { feedbackToken: m.feedbackToken }),
     ...(m.nextStep && { nextStep: m.nextStep }),
     ...(m.attachments && m.attachments.length > 0 ? { attachments: m.attachments } : {}),
   }));

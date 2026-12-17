@@ -55,6 +55,7 @@ function parseNextStep(value: unknown): ChatNextStep | undefined {
 }
 
 export interface MrOneHookMessage {
+  feedbackToken?: string;
   nextStep?: ChatNextStep;
   role: 'user' | 'assistant';
   content: string;
@@ -282,6 +283,7 @@ export function matchSuggestionNote(suggestion: MemberMatchSuggestion): string {
 }
 
 export interface MemberChatResponse {
+  feedbackToken?: string;
   nextStep?: ChatNextStep;
   reply: string;
   mood: MrOneHookMood;
@@ -364,6 +366,7 @@ export function parseMemberChatResponse(data: unknown): MemberChatResponse {
     mood: isMood(data.mood) ? data.mood : 'Neutral',
     needsMoreContext: data.needsMoreContext === true,
   };
+  if (typeof data.feedbackToken === 'string') response.feedbackToken = data.feedbackToken;
   const step = parseNextStep(data.nextStep);
   if (step) response.nextStep = step;
   if (response.needsMoreContext) {
@@ -454,6 +457,7 @@ export function parseSessionDetail(value: unknown): SessionDetail | undefined {
     .map((m) => {
       const attachments = parseAttachmentRefs(m.attachments);
       return {
+        ...(m.role === 'assistant' && typeof m.feedbackToken === 'string' ? { feedbackToken: m.feedbackToken } : {}),
         ...(m.role === 'assistant' && m.nextStep ? { nextStep: parseNextStep(m.nextStep) } : {}),
         role: m.role as 'user' | 'assistant',
         content: m.content as string,
@@ -472,6 +476,7 @@ export function parseSessionDetail(value: unknown): SessionDetail | undefined {
 }
 
 export interface SessionTurn {
+  feedbackToken?: string;
   nextStep?: ChatNextStep;
   role: 'user' | 'assistant';
   content: string;

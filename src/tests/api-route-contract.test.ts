@@ -82,6 +82,13 @@ type Exception = RouteException | SiteException;
 const EXCEPTIONS: readonly Exception[] = [
   {
     kind: 'route',
+    base: 'mr-onehook',
+    method: 'POST',
+    path: '/api/member/product-connection-chat/feedback',
+    reason: 'TEMPORARY: SubmitChatFeedback (OneHookUXEnhancement ecd563d) is absent from the 3.0 SDK. Replace with the generated operation when published.',
+  },
+  {
+    kind: 'route',
     base: 'api',
     method: 'POST',
     path: '/chat/devices/{deviceId}/sign-out',

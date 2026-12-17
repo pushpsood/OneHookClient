@@ -74,15 +74,16 @@ stripSdkHeaders(mrOneHookClient as unknown as StrippableClient);
 
 // The 3.0 SDK whitelists top-level fields. Preserve the additive nextStep from
 // this response until the npm client includes it. Never share state across turns.
-const steps = new WeakMap<object, Promise<unknown>>();
+interface FeedbackFields { feedbackToken?: string; nextStep?: unknown }
+const steps = new WeakMap<object, Promise<(FeedbackFields & { session?: { messages?: FeedbackFields[] } }) | undefined>>();
 mrOneHookClient.middlewareStack.addRelativeTo(
   (next, context) => async args => {
     const result = await next(args);
     const response = result.response as { statusCode?: number; body?: ReadableStream<Uint8Array> };
-    if (context.commandName === 'ProductConnectionChatCommand' && response.statusCode === 200 && response.body?.tee) {
+    if (['ProductConnectionChatCommand', 'GetChatSessionCommand'].includes(context.commandName || '') && response.statusCode === 200 && response.body?.tee) {
       const [body, copy] = response.body.tee();
       response.body = body;
-      steps.set(response, new Response(copy).json().then(data => data.nextStep).catch(() => undefined));
+      steps.set(response, new Response(copy).json().catch(() => undefined));
     }
     return result;
   },
@@ -91,8 +92,16 @@ mrOneHookClient.middlewareStack.addRelativeTo(
 mrOneHookClient.middlewareStack.addRelativeTo(
   next => async args => {
     const result = await next(args);
-    const step = await steps.get(result.response as object);
-    if (step && result.output && !('nextStep' in result.output)) Object.assign(result.output, { nextStep: step });
+    const source = await steps.get(result.response as object);
+    function preserve(row: object, raw?: FeedbackFields) {
+      if (raw?.nextStep && !('nextStep' in row)) Object.assign(row, { nextStep: raw.nextStep });
+      if (typeof raw?.feedbackToken === 'string' && !('feedbackToken' in row)) Object.assign(row, { feedbackToken: raw.feedbackToken });
+    }
+    if (result.output && source) {
+      preserve(result.output, source);
+      const history = (result.output as { session?: { messages?: object[] } }).session;
+      history?.messages?.forEach((row, index) => preserve(row, source.session?.messages?.[index]));
+    }
     return result;
   },
   { name: 'restoreNextStep', relation: 'before', toMiddleware: 'deserializerMiddleware' }
@@ -148,4 +157,15 @@ export function sdkFailure(err: unknown): SdkFailure | null {
 export function withoutMetadata<T extends object>(out: T): Omit<T, '$metadata'> {
   const { $metadata: _metadata, ...rest } = out as T & { $metadata?: unknown };
   return rest;
+}
+
+// Additive endpoint in the Smithy contract, ahead of the published 3.0 SDK.
+export async function submitChatFeedback(feedbackToken: string, helpful: boolean, detail?: string) {
+  const { token } = await bearerToken();
+  const response = await fetch(`${chatbotUrl}/api/member/product-connection-chat/feedback`, {
+    method: 'POST', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000),
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ feedbackToken, helpful, detail }),
+  });
+  if (!response.ok || (await response.json()).accepted !== true) throw new Error('Feedback unavailable');
 }

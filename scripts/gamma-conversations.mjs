@@ -8,10 +8,10 @@ import { chromium } from 'playwright-core';
 
 const path = process.env.ONEHOOK_GAMMA_TEST_FILE;
 assert.ok(path && ((await stat(path)).mode & 0o077) === 0, 'Private gamma fixture required');
-const { token, match, target, lat, lon, query } = JSON.parse(await readFile(path, 'utf8'));
+const { token, match, target, lat, lon, query, feedbackOnly } = JSON.parse(await readFile(path, 'utf8'));
 const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url'));
 assert.ok(/^mr-onehook-qa-[a-f0-9]{26}$/.test(claims['cognito:username']) &&
-  claims.iss?.endsWith('/ap-south-1_7cHT1Kxr6') && claims.exp > Date.now() / 1000 && /^[a-f0-9-]{36}$/i.test(match ?? target));
+  claims.iss?.endsWith('/ap-south-1_7cHT1Kxr6') && claims.exp > Date.now() / 1000 && (feedbackOnly === true || /^[a-f0-9-]{36}$/i.test(match ?? target)));
 if (target) assert.ok(Number.isFinite(lat) && Number.isFinite(lon) && query);
 
 const app = `
@@ -85,7 +85,8 @@ const server = await createServer({
     transform(source, id) {
       if (id.endsWith('/src/api/external-sdk-clients.ts') || id.endsWith('/src/api/sdk-client.ts')) return source
         .replace("const session = await fetchAuthSession();", "const session = {tokens:{idToken:window.fixture.token}};")
-        .replace('absolute(chatbotUrl)', 'window.location.origin');
+        .replace('absolute(chatbotUrl)', 'window.location.origin')
+        .replace('${chatbotUrl}/api/member/', '${window.location.origin}/api/member/');
     },
   }],
 });
@@ -124,12 +125,39 @@ try {
     console.log(turn.nextStep?.kind || 'reply', Math.round(performance.now() - start), 'ms');
     return turn;
   }
-  for (const pair of (target ? [false] : [false, true])) {
+  for (const pair of (target || feedbackOnly ? [false] : [false, true])) {
     if (pair) await page.goto('about:blank');
     await page.goto(origin + '/' + (pair ? '#pair' : ''));
     await input.waitFor();
     await page.waitForFunction(() => !!window.journey);
     try {
+      if (feedbackOnly) {
+        const rate = async action => {
+          const [res] = await Promise.all([
+            page.waitForResponse(r => r.url().endsWith('/feedback') && r.request().method() === 'POST'),
+            action(),
+          ]);
+          assert.equal(res.status(), 200);
+          assert.equal((await res.json()).accepted, true);
+        };
+        await send('Weekly check-in');
+        await rate(() => button('Helpful').last().click());
+        await button('Add details').last().waitFor();
+        await send('Help me apologize');
+        await rate(() => button('Not helpful').last().click());
+        await button('Add details').last().click();
+        await button('Skip').click();
+        await button('Add details').last().click();
+        await page.getByLabel(/What went wrong/).fill('Synthetic gamma QA. This should be more specific to the request.');
+        await rate(() => button('Send details').click());
+        await page.getByText('Details sent').waitFor();
+        assert.ok((await send('What is a hook?')).content.length > 10);
+        assert.ok((await send('I feel lonely')).content.length > 10);
+        assert.ok((await send('Plan a date in Kyoto')).content.includes('Kyoto'));
+        assert.ok((await send('Find me someone who enjoys icecreams')).nextStep?.topics?.includes('ice cream'));
+        console.log('Gamma feedback, skip, note and specialist journeys passed');
+        continue;
+      }
       if (target) {
         const reply = await send(query);
         assert.ok(reply.nextStep?.topics?.length);

@@ -1,3 +1,4 @@
+import { MrOneHookFeedback } from './MrOneHookFeedback';
 import { BrowseInterests, PlanLinks, MrOneHookActions, MrOneHookReply, DiscoverDecision, SuggestedReplies, previewCode } from './MrOneHookActions';
 import { trackConversationOpened, trackProfileRevisit, trackSafetyUiOpen, Screen, UiElement, trackProps, trackUi } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
@@ -3616,7 +3617,7 @@ export function MrOneHookChatBody({
             </div>
           ) : (
             messages.map((m: MrOneHookMessage, i) => (
-              <div key={i} className={`max-w-md ${m.role === 'user' ? 'ml-auto' : ''}`}>
+              <div key={m.feedbackToken ?? i} className={`max-w-md ${m.role === 'user' ? 'ml-auto' : ''}`}>
                 <div
                   className={`text-[9px] uppercase tracking-widest opacity-40 mb-1 ${
                     m.role === 'user' ? 'text-right' : ''
@@ -3653,6 +3654,8 @@ export function MrOneHookChatBody({
                     />
                   )}
                 </div>
+                {m.role === 'assistant' && !m.isError && m.feedbackToken &&
+                  <MrOneHookFeedback token={m.feedbackToken} />}
               </div>
             ))
           )}
