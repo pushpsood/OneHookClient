@@ -1,16 +1,16 @@
 // GENERATED FILE - DO NOT EDIT.
-// telemetry-integrity: sha256 848d416a9182dbba67b3301140fa8971c5ec361bfe7ab09298212a4c4f0fe607
+// telemetry-integrity: sha256 d45b4ce65f8e5139ffaf8575c993be28ac9bfa02e704c1fcfd01237660dafff9
 // Source of truth: OneHookBackend/packages/telemetry/src/catalog.ts
 // Regenerate: (OneHookBackend) npm run telemetry:generate && npm run telemetry:sync.
 // iOS / Android copies: pulled from onehook-api-client (telemetry/) by OneHookPlatform scripts/sync-api-specs.mjs.
-// Catalog version 1.47.0, hash 833b891883f685c4.
+// Catalog version 1.48.0, hash 0914454dcefb9218.
 //
 // HARD RULE: every user interaction MUST emit ui_interaction with an id from THIS file, and
 // ids are controlled by the backend. Read TELEMETRY_CONTRACT.txt (printed by every build).
 /* eslint-disable */
 
-export const TELEMETRY_CATALOG_VERSION = "1.47.0";
-export const TELEMETRY_CATALOG_HASH = "833b891883f685c4";
+export const TELEMETRY_CATALOG_VERSION = "1.48.0";
+export const TELEMETRY_CATALOG_HASH = "0914454dcefb9218";
 
 /** Every signal type the ingest accepts. */
 export const SignalType = {
@@ -65,6 +65,7 @@ export const Screen = {
   NAV: "NAV",
   LANDING: "LANDING",
   LOGIN: "LOGIN",
+  ACCOUNT_RESTRICTED: "ACCOUNT_RESTRICTED",
   REDEEM_INVITE: "REDEEM_INVITE",
   ADMISSIONS: "ADMISSIONS",
   ADMISSIONS_STATUS: "ADMISSIONS_STATUS",
@@ -97,6 +98,7 @@ export type Screen = (typeof Screen)[keyof typeof Screen];
 export const ViewableScreen = {
   LANDING: "LANDING",
   LOGIN: "LOGIN",
+  ACCOUNT_RESTRICTED: "ACCOUNT_RESTRICTED",
   REDEEM_INVITE: "REDEEM_INVITE",
   ADMISSIONS: "ADMISSIONS",
   ADMISSIONS_STATUS: "ADMISSIONS_STATUS",
@@ -330,6 +332,9 @@ export const UiElement = {
   REDEEM_INVITE_CLOSE: "redeem_invite.close",
   REDEEM_INVITE_RESEND_CODE: "redeem_invite.resend_code",
   REDEEM_INVITE_GET_INVITE_VIDEO: "redeem_invite.get_invite_video",
+  ACCOUNT_RESTRICTED_APPEAL_SUBMIT: "account_restricted.appeal_submit",
+  ACCOUNT_RESTRICTED_DELETE_DATA: "account_restricted.delete_data",
+  ACCOUNT_RESTRICTED_DELETE_DATA_CONFIRM: "account_restricted.delete_data_confirm",
   ADMISSIONS_SUBMIT: "admissions.submit",
   ADMISSIONS_RESEND_CODE: "admissions.resend_code",
   ADMISSIONS_CONSENT_TOGGLE: "admissions.consent_toggle",
@@ -777,6 +782,9 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "redeem_invite.close": { screen: "REDEEM_INVITE", kind: "button", actions: ["tap"], values: null, platforms: ["ios", "android"] },
   "redeem_invite.resend_code": { screen: "REDEEM_INVITE", kind: "link", actions: ["tap"], values: null, platforms: ["web", "ios"] },
   "redeem_invite.get_invite_video": { screen: "REDEEM_INVITE", kind: "button", actions: ["tap"], values: null, platforms: ["ios", "android"] },
+  "account_restricted.appeal_submit": { screen: "ACCOUNT_RESTRICTED", kind: "button", actions: ["submit"], values: ["banned", "suspended", "ledger"], platforms: ["ios", "android"] },
+  "account_restricted.delete_data": { screen: "ACCOUNT_RESTRICTED", kind: "button", actions: ["tap"], values: null, platforms: ["ios", "android"] },
+  "account_restricted.delete_data_confirm": { screen: "ACCOUNT_RESTRICTED", kind: "dialog_button", actions: ["submit", "dismiss"], values: null, platforms: ["ios", "android"] },
   "admissions.submit": { screen: "ADMISSIONS", kind: "button", actions: ["submit"], values: ["send_code", "verify_code", "submit_application"], platforms: ["ios", "android"] },
   "admissions.resend_code": { screen: "ADMISSIONS", kind: "link", actions: ["tap"], values: null, platforms: ["ios", "android"] },
   "admissions.consent_toggle": { screen: "ADMISSIONS", kind: "toggle", actions: ["toggle"], values: ["checked", "unchecked"], platforms: ["ios", "android"] },
