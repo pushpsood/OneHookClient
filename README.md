@@ -760,8 +760,10 @@ available for break-glass recovery, not the normal release path.
 
 [Azure Pipelines](https://dev.azure.com/onehookclub/OneHook/_build) runs
 [`azure-pipelines-crux.yml`](azure-pipelines-crux.yml) for changes to the root `CRUX.md` on
-GitHub `main`. The job runs independently of the website and chatbot releases. It has no
-production target.
+GitHub `main`. The repository sends signed push events to the Azure DevOps incoming webhook
+`OneHookClientGammaContext`. Azure filters by repository and branch, then checks all commits in
+the push for the file before starting an agent. Forced pushes also recheck the file. The job
+runs independently of website and chatbot releases and has no production target.
 
 The `onehook-client-crux-gamma` service connection uses workload identity federation.
 Azure DevOps enforces `refs/heads/main` and grants the connection only to the context pipeline.

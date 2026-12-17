@@ -1,11 +1,25 @@
-# GitHub is the source. The Azure service connection also enforces main.
-trigger:
-  batch: false
-  branches:
-    include: [main]
-  paths:
-    include: [CRUX.md]
+# Accept signed GitHub push events without granting the GitHub App write access.
+trigger: none
 pr: none
+
+resources:
+  webhooks:
+    - webhook: ClientPush
+      connection: OneHookClientGammaContext
+      filters:
+        - path: ref
+          value: refs/heads/main
+        - path: repository.full_name
+          value: pushpsood/OneHookClient
+
+# Look at all commits in the push, including merges. Only booleans from the
+# payload reach the job. Also check forced, new or potentially truncated pushes.
+variables:
+  checkContext: >-
+    ${{ or(contains(convertToJson(parameters.ClientPush.commits), '"CRUX.md"'),
+           eq(parameters.ClientPush.forced, true),
+           eq(parameters.ClientPush.created, true),
+           ge(length(coalesce(parameters.ClientPush.commits, ' ')), 2048)) }}
 
 pool:
   vmImage: ubuntu-24.04
@@ -13,7 +27,12 @@ pool:
 jobs:
   - job: PublishGammaContext
     displayName: Publish Mr OneHook product context to gamma
-    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['Build.Reason'], 'PullRequest'), eq(variables['Build.Repository.Name'], 'pushpsood/OneHookClient'))
+    condition: |
+      and(succeeded(),
+          eq(variables['Build.SourceBranch'], 'refs/heads/main'),
+          eq(variables['Build.Repository.Name'], 'pushpsood/OneHookClient'),
+          or(eq(variables['Build.Reason'], 'Manual'),
+             and(eq(variables['Build.Reason'], 'ResourceTrigger'), eq(variables['checkContext'], 'True'))))
     timeoutInMinutes: 6
     steps:
       - checkout: self
