@@ -162,12 +162,12 @@ export function withoutMetadata<T extends object>(out: T): Omit<T, '$metadata'> 
 }
 
 // Additive endpoint in the Smithy contract, ahead of the published 3.0 SDK.
-export async function submitChatFeedback(feedbackToken: string, helpful: boolean, detail?: string) {
+export async function submitChatFeedback(feedbackToken: string, helpful: boolean, detail?: string, extend?: true) {
   const { token } = await bearerToken();
   const response = await fetch(`${chatbotUrl}/api/member/product-connection-chat/feedback`, {
     method: 'POST', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000),
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ feedbackToken, helpful, detail }),
+    body: JSON.stringify(extend ? { feedbackToken, helpful, extend } : { feedbackToken, helpful, detail }),
   });
   if (response.status === 409) throw new RatingLocked();
   if (!response.ok) throw new Error('Feedback unavailable');

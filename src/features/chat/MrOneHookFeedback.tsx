@@ -7,18 +7,22 @@ export function MrOneHookFeedback({ token, rating }: { token: string; rating?: R
   const [saved, setSaved] = useState(rating);
   const [locked, setLocked] = useState(false);
   const busy = useRef(false);
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const lastEdit = useRef(0);
+  const retryAfter = useRef(0);
+  const [extending, setExtending] = useState(false);
   const vote = saved?.helpful;
   const sent = saved?.hasDetail;
   const deadline = saved?.explainUntil ? Date.parse(saved.explainUntil) : 0;
   const [now, setNow] = useState(Date.now);
   const remaining = Math.max(0, Math.ceil((deadline - now) / 1000));
-  const canExplain = !locked && !sent && remaining > 0;
+  const canExplain = !locked && !sent && (remaining > 0 || extending);
   useEffect(() => {
     if (!deadline) return;
     const tick = () => {
       const time = Date.now();
       setNow(time);
-      if (time >= deadline) {
+      if (time >= deadline && !extending) {
         clearInterval(timer);
         setEditing(false);
         setDetail('');
@@ -27,12 +31,33 @@ export function MrOneHookFeedback({ token, rating }: { token: string; rating?: R
     const timer = setInterval(tick, 1000);
     tick();
     return () => clearInterval(timer);
-  }, [deadline]);
+  }, [deadline, extending]);
   const [pending, setPending] = useState(false);
   const [editing, setEditing] = useState(false);
   const [detail, setDetail] = useState('');
   const [error, setError] = useState(false);
   const notice = useId();
+
+  useEffect(() => {
+    const time = Date.now();
+    if (!editing || pending || extending || saved?.extensionUsed || vote === undefined || locked || sent ||
+        time < retryAfter.current || time >= deadline || deadline - time > 10000 ||
+        !lastEdit.current || time - lastEdit.current > 10000 || document.visibilityState === 'hidden' ||
+        !editor.current || editor.current !== document.activeElement || !detail.trim()) return;
+    retryAfter.current = time + 3000;
+    setExtending(true);
+    void submitChatFeedback(token, vote, undefined, true).then(result => {
+      // A delayed acknowledgement cannot undo a submitted explanation.
+      if (result.extensionUsed && result.explainUntil) {
+        setSaved(current => current?.explainUntil === saved?.explainUntil && !current?.hasDetail ? result : current);
+      }
+    }).catch(() => {
+      retryAfter.current = Date.now() + 3000;
+    }).finally(() => {
+      setExtending(false);
+      setNow(Date.now());
+    });
+  }, [deadline, detail, editing, extending, locked, now, pending, saved, sent, token, vote]);
 
   async function rate(helpful: boolean, note?: string) {
     if (busy.current || locked || (saved && (!note || saved.helpful !== helpful || sent || deadline <= Date.now()))) return;
@@ -75,7 +100,7 @@ export function MrOneHookFeedback({ token, rating }: { token: string; rating?: R
         <span role="status" className="inline-flex items-center gap-1">
           {pending ? 'Saving…' : vote !== undefined && <><Check size={14}/>{sent ? 'Details sent' : vote ? 'Rated helpful' : 'Rated not helpful'}</>}
         </span>
-        {canExplain && <span className="tabular-nums opacity-70">{remaining}s left</span>}
+        {canExplain && <span className="tabular-nums opacity-70">{saved?.extensionUsed && 'Extended · '}{Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2,'0')} left</span>}
         {vote !== undefined && !editing && canExplain &&
           <button data-track-exempt="disabled: private review controls are excluded from interaction analytics" type="button" disabled={pending} onClick={() => setEditing(true)}
             className="min-h-11 px-2 font-semibold underline underline-offset-2">Add details</button>}
@@ -86,13 +111,16 @@ export function MrOneHookFeedback({ token, rating }: { token: string; rating?: R
         <form onSubmit={e => { e.preventDefault(); if (detail.trim()) void rate(vote, detail.trim()); }}>
           <label className="block font-medium">
             {vote ? 'What went well?' : 'What went wrong?'} (optional, send once)
-            <textarea autoFocus value={detail} maxLength={1000} rows={2} disabled={pending}
-              onChange={e => setDetail(e.target.value)} placeholder="Please leave out private details"
+            <textarea ref={editor} autoFocus value={detail} maxLength={1000} rows={2} disabled={pending}
+              onChange={e => {
+                lastEdit.current = e.target.value.trim() ? Date.now() : 0;
+                setDetail(e.target.value);
+              }} placeholder="Please leave out private details"
               className="w-full mt-1 p-3 text-base rounded-xl border border-border bg-surface" />
           </label>
           <div className="flex justify-end gap-3">
             <button data-track-exempt="disabled: private review controls are excluded from interaction analytics" type="button" disabled={pending} className="px-3 min-h-11" onClick={() => {
-              setEditing(false); setError(false); setDetail('');
+              lastEdit.current = 0; setEditing(false); setError(false); setDetail('');
             }}>Skip</button>
             <button data-track-exempt="disabled: private review controls are excluded from interaction analytics" type="submit" disabled={!detail.trim() || pending} className="font-semibold min-h-11 px-3 disabled:opacity-50">
               Send details

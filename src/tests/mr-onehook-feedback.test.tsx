@@ -66,3 +66,29 @@ it('closes the form when the original server deadline expires, even while editin
     expect(submitChatFeedback).not.toHaveBeenCalled();
   } finally {vi.useRealTimers();}
 });
+
+it('extends once near expiry for recent typing without sending a draft or clearing it', async () => {
+  vi.useFakeTimers();
+  try {
+    const now = Date.now();
+    const request = vi.mocked(submitChatFeedback);
+    const initial = {helpful:false, hasDetail:false, explainUntil:new Date(now+300000).toISOString()};
+    request.mockResolvedValueOnce({...initial, extensionUsed:true, explainUntil:new Date(now+420000).toISOString()});
+    render(<MrOneHookFeedback token="receipt" rating={initial}/>);
+    fireEvent.click(screen.getByText('Add details'));
+    const input = screen.getByRole('textbox') as HTMLTextAreaElement;
+    input.focus();
+    fireEvent.change(input, {target:{value:'early edit'}});
+    act(()=>vi.advanceTimersByTime(291000));
+    expect(request).not.toHaveBeenCalled();
+    await act(async()=>{ fireEvent.change(input,{target:{value:'private draft'}}); });
+    expect(request).toHaveBeenCalledWith('receipt',false,undefined,true);
+    expect(screen.getByText(/Extended/)).toBeTruthy();
+    act(()=>vi.advanceTimersByTime(120000));
+    expect(input.value).toBe('private draft');
+    fireEvent.change(input,{target:{value:'more text'}});
+    expect(request).toHaveBeenCalledTimes(1);
+    act(()=>vi.advanceTimersByTime(9000));
+    expect(screen.queryByRole('textbox')).toBeNull();
+  } finally {vi.useRealTimers();}
+});

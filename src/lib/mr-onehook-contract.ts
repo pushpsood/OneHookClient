@@ -60,15 +60,17 @@ export interface ReplyRating {
   helpful: boolean;
   hasDetail: boolean;
   explainUntil?: string;
+  extensionUsed?: boolean;
 }
 
 export function parseReplyRating(raw: unknown): ReplyRating | undefined {
   if (!raw || typeof raw !== 'object') return;
-  const { helpful, hasDetail, explainUntil } = raw as Record<string, unknown>;
+  const { helpful, hasDetail, explainUntil, extensionUsed } = raw as Record<string, unknown>;
   if (typeof helpful !== 'boolean' || typeof hasDetail !== 'boolean') return;
   return {
     helpful,
     hasDetail,
+    ...(extensionUsed === true && { extensionUsed: true }),
     ...(!hasDetail && typeof explainUntil === 'string' && Number.isFinite(Date.parse(explainUntil)) && { explainUntil }),
   };
 }

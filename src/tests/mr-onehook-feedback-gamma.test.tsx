@@ -69,7 +69,22 @@ it.skipIf(!file)(
       expect(screen.getByRole('button', { name: 'Helpful' }).hasAttribute('disabled')).toBe(true);
       expect(screen.queryByRole('button', { name: 'Not helpful' })).toBeNull();
       fireEvent.click(screen.getByText('Add details'));
-      fireEvent.change(screen.getByRole('textbox'), {
+      if (process.env.ONEHOOK_GAMMA_REALTIME_EXTENSION === '1') {
+      const before = Date.parse(saved.rating?.explainUntil ?? '');
+      const wait = before - Date.now() - 9000;
+      expect(wait).toBeGreaterThan(250000);
+      await new Promise(resolve => setTimeout(resolve, wait));
+      const field = screen.getByRole('textbox') as HTMLTextAreaElement;
+      field.focus();
+      fireEvent.change(field, {target:{ value: 'Local draft' }});
+      await screen.findByText(/Extended/, {}, {timeout: 9000});
+      expect(field.value).toBe('Local draft');
+      const extended = await readLast();
+      expect(extended.rating?.extensionUsed).toBe(true);
+      expect(Date.parse(extended.rating?.explainUntil ?? '')).toBe(before + 120000);
+      expect(extended.rating?.hasDetail).toBe(false);
+    }
+    fireEvent.change(screen.getByRole('textbox'), {
         target: { value: 'Synthetic web check. The one question helped.' },
       });
       fireEvent.click(screen.getByText('Send details'));
@@ -84,5 +99,5 @@ it.skipIf(!file)(
       await mrOneHookClient.deleteChatSession({ sessionId });
     }
   },
-  60000
+  process.env.ONEHOOK_GAMMA_REALTIME_EXTENSION === '1' ? 360000 : 60000
 );
