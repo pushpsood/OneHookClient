@@ -28,7 +28,7 @@ export function MatchingSettingsCard({
   onOpenMatchingProfile?: () => void;
 }) {
   const { showToast } = useToast();
-  const { busy, gaps, enable, disable } = useMatchingMode(onChanged);
+  const { busy, gaps, enable, disable } = useMatchingMode(user.id, onChanged);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [compareOpen, setCompareOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -40,7 +40,7 @@ export function MatchingSettingsCard({
   const turnOn = async () => {
     setMessage(null);
     const result = await enable();
-    if (result.ok) showToast('Matching is on. Discover is ready for you.', 'success');
+    if (result.ok) showToast('Matching is on.', 'success');
     else setMessage(result.message);
   };
 

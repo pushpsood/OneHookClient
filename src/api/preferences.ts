@@ -18,8 +18,11 @@ export const PreferencesApi = {
       datingGoalMode: ready ? (!goal || goal === 'EXPLORING' ? 'OPEN' : required ? 'REQUIRED' : 'PREFERRED') : undefined,
       importantPreferences: ready ? priorities : undefined,
     }),
-  get: async (userId: string): Promise<UserPreferences> => {
-    return (await sdkClient.getPreferences({ userId })) as unknown as UserPreferences;
+  get: async (userId: string, abortSignal?: AbortSignal): Promise<UserPreferences> => {
+    const prefs = abortSignal
+      ? await sdkClient.getPreferences({ userId }, { abortSignal })
+      : await sdkClient.getPreferences({ userId });
+    return prefs as unknown as UserPreferences;
   },
 
   upsert: async (userId: string, prefs: Partial<UserPreferences>) => {

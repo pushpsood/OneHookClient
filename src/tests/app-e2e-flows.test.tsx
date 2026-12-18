@@ -237,7 +237,7 @@ describe('Full AppContent E2E flows', () => {
         hooks: [{ matchId: 'match-1', peerId: 'peer-1', origin: HookOrigin.DISCOVERY, hookedAt: 1_700_000_000, suspended: false }],
         activeConnections: 1,
       });
-      return {} as never;
+      return { status: MatchingMode.ON, generation: 2 } as never;
     });
     vi.spyOn(StateApi, 'disableMatching').mockImplementation(async () => {
       serverState = makeState({

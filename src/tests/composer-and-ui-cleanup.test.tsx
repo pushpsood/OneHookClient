@@ -13,6 +13,7 @@ import { MrOneHookPlan } from 'onehook-mr-onehook-client';
 import { ToastProvider } from '../components/common/Toast';
 import { Composer, MrOneHookChatBody, MrOneHookConversation } from '../features/chat/ChatView';
 import { ProfileView } from '../features/profile/ProfileView';
+import { PreferencesApi } from '../api/preferences';
 import { SettingsView } from '../features/settings/SettingsView';
 import { MatchingMode, SubscriptionTier, UserState, type UserProfile, type UserStateSnapshot } from '../types';
 import { useAppStore } from '../store/app-store';
@@ -232,7 +233,9 @@ describe('Matching toggles in Profile vs Settings', () => {
         matching: { status: MatchingMode.OFF, generation: 1 },
       }),
     });
-    const enableSpy = vi.spyOn(StateApi, 'enableMatching').mockResolvedValue({} as never);
+    const enableSpy = vi.spyOn(StateApi, 'enableMatching').mockResolvedValue({ status: 'ON', generation: 2 } as never);
+    vi.spyOn(PreferencesApi, 'get').mockResolvedValue({} as never);
+    vi.spyOn(StateApi, 'getUserState').mockResolvedValue(makeState({ matching: { status: MatchingMode.ON, generation: 2 } }));
     const onMatchingChanged = vi.fn();
 
     render(
