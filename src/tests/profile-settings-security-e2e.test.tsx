@@ -165,6 +165,18 @@ describe('Profile Hub, Settings & Security end-to-end flows', () => {
     cleanup();
     render(wrap(<SettingsView user={makeUser()} onLogout={() => {}} onOpenMrOneHookChat={() => {}} />));
 
+    const share = () => screen.getByRole('switch', { name: 'Share matching load times' });
+    const privacy = () => fireEvent.click(screen.getByRole('tab', { name: 'Privacy' }));
+    privacy();
+    expect(share().getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(share());
+    fireEvent.click(screen.getByRole('tab', { name: 'General' }));
+    privacy();
+    expect(share().getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(share());
+    expect(share().getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(screen.getByRole('tab', { name: 'General' }));
+
     // Top selector separates General, Account, and Mr.OneHook cleanly.
     expect(screen.getByRole('tab', { name: 'General' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByText('How OneHook works')).toBeTruthy();

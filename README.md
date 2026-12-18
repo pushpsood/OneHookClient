@@ -138,7 +138,7 @@ independently in pipeline settings.
 
 ### Discover timing
 
-`VITE_MATCHING_TIMING=true` enables just the matching timing sample when general analytics is off. It defaults off and respects the analytics opt-out. Builds with general analytics already enabled use the existing queue. One visible request reports Discover or search, card or empty or error, API duration, and time to the first committed result. Background, superseded and stale loads are discarded. Search terms, member IDs, location and card details are excluded.
+Settings → Privacy → **Share matching load times** is off by default for this browser. Set `VITE_MATCHING_TIMING=false` to disable timing in the build. A general analytics opt-out also blocks it. With consent, Discover, Search, Likes and Best Fit can report load results and timings. Likes loads up to four profiles concurrently and renders usable rows without waiting for every response. Profile and photo times are separate. Only successful cards enter the visible-time percentiles. More pages are tracked separately. The sample excludes identities, photos, counts, filters and search text.
 
 ## Application Overview
 

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { subscriptionTierDisplayName } from 'onehook-api-client/membership';
+import { config } from '../../utils/env.config';
 import { MOST_POPULAR_TIER } from '../../config/membership.config';
 import { useActivatingMembershipPoll, useMrOneHookPro } from '../../store/mr-onehook-pro-store';
 import { buildProScreenModel } from '../../lib/mr-onehook-pro';
@@ -20,12 +21,31 @@ import {
   WalletTilesCard,
 } from '../profile/ProfileHubCards';
 import { ChatIntroStoriesDialog } from '../../components/chat/ChatOverlays';
-import { UiElement, trackProps } from '../../lib/analytics/analytics';
+import { UiElement, trackProps, matchingTimingAllowed, setMatchingTiming } from '../../lib/analytics/analytics';
 import { MatchingSettingsCard } from './MatchingSettingsCard';
 import { MatchingTabToggleCard } from './MatchingTabToggleCard';
 import { ResearchConsentCard } from '../research/ResearchConsentCard';
 import { hasDiscoveryAccess, isMatchingOn } from '../../lib/app-mode';
 import { ICON_SECTION } from '../../lib/icon-tokens';
+
+function MatchingTimingSwitch() {
+  const [checked, setChecked] = useState(matchingTimingAllowed);
+  return <div className="flex items-center justify-between gap-4 rounded-2xl border border-border bg-surface-card p-6">
+    <div>
+      <h3 id="timing-label" className="font-bold text-text">Share matching load times</h3>
+      <p id="timing-note" className="text-xs text-text-secondary">
+        Help improve Discover, Search and Likes on this device. Share load times, including photo loading, and result types without names,
+        profile details or search text. You can turn this off at any time.
+      </p>
+    </div>
+    <button type="button" role="switch" aria-labelledby="timing-label" aria-describedby="timing-note" aria-checked={checked}
+      className="min-h-11 min-w-14 rounded-full border border-border px-3 font-semibold text-text"
+      onClick={() => setChecked(setMatchingTiming(!checked))}
+      {...trackProps(UiElement.SETTINGS_MATCHING_TIMING_TOGGLE, { action: 'toggle', value: checked ? 'off' : 'on' })}>
+      {checked ? 'On' : 'Off'}
+    </button>
+  </div>;
+}
 
 const LivenessVerification = lazy(() =>
   import('../../components/profile/LivenessVerification').then((module) => ({
@@ -297,10 +317,11 @@ export function SettingsView({
           panelId="settings-panel-privacy"
           labelledBy="settings-tab-privacy"
           icon={<Lock className={ICON_SECTION.section.headingIcon} />}
-          title="Research"
-          description="Optional research and model training. Off unless you turn it on."
+          title="Privacy"
+          description="Research and load time reports are separate choices. Both start off."
         >
           <ResearchConsentCard />
+          {config.matchingTiming && <MatchingTimingSwitch />}
         </SettingsSection>
       )}
 

@@ -452,6 +452,7 @@ export function useReceivedLikes(enabled = true, sort?: ReceivedLikesSort) {
   const [readyUntil, setReadyUntil] = useState<string>();
   const [windowGoal, setWindowGoal] = useState<{goal?: string; mode?: string}>({});
   const [loadedSort, setLoadedSort] = useState(sort);
+  const [sample, setSample] = useState<{ start: number; end: number; offset: number; more: boolean }>();
   const [count, setCount] = useState(0);
   const [loading, setLoading] = useState(enabled);
   const [error, setError] = useState<ApiError | null>(null);
@@ -479,6 +480,9 @@ export function useReceivedLikes(enabled = true, sort?: ReceivedLikesSort) {
       return;
     }
     setLoading(true);
+    setSample(undefined);
+    const start = performance.now();
+    const visible = !document.hidden;
     MatchingApi.getReceivedLikes(sort)
       .then((res) => {
         if (!active) return;
@@ -495,7 +499,10 @@ export function useReceivedLikes(enabled = true, sort?: ReceivedLikesSort) {
         setError(err instanceof ApiError ? err : new ApiError(errorMessage(err, 'Failed to load likes'), err?.status || 500, err?.code));
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active) {
+          if (visible && !document.hidden) setSample({ start, end: performance.now(), offset: 0, more: false });
+          setLoading(false);
+        }
       });
     return () => {
       active = false;
@@ -516,6 +523,9 @@ export function useReceivedLikes(enabled = true, sort?: ReceivedLikesSort) {
     if (!enabled || loading || loadingMore || !nextPage || loadedSort !== sort) return;
     const current = generation.current;
     setLoadingMore(true);
+    setSample(undefined);
+    const start = performance.now();
+    const visible = !document.hidden;
     try {
       const page = await MatchingApi.getReceivedLikes(sort, nextPage);
       if (current !== generation.current) return;
@@ -524,6 +534,7 @@ export function useReceivedLikes(enabled = true, sort?: ReceivedLikesSort) {
         const seen = new Set(previous.map((like) => like.fromUserId));
         return [...previous, ...page.likes.filter((like) => !seen.has(like.fromUserId))];
       });
+      if (visible && !document.hidden) setSample({ start, end: performance.now(), offset: likes.length, more: true });
       setNextPage(page.nextPageToken);
       setCount(page.count);
     } catch {
@@ -532,10 +543,11 @@ export function useReceivedLikes(enabled = true, sort?: ReceivedLikesSort) {
     } finally {
       if (current === generation.current) setLoadingMore(false);
     }
-  }, [enabled, loading, loadingMore, nextPage, loadedSort, sort, readyUntil, refresh]);
+  }, [enabled, loading, loadingMore, nextPage, loadedSort, sort, readyUntil, refresh, likes.length]);
 
   const switching = enabled && loadedSort !== sort;
   return {
+    sample: switching ? undefined : sample,
     likes: switching ? [] : likes,
     hasMore: !switching && !!nextPage,
     loadMore,

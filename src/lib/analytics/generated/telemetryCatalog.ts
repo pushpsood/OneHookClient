@@ -1,16 +1,16 @@
 // GENERATED FILE - DO NOT EDIT.
-// telemetry-integrity: sha256 e4706bab4aab25c2d5260fa71376ed072b27af99d2a1e1abbae0adfe74e52e69
+// telemetry-integrity: sha256 7f7ec5d79ecb04c3899469aab71e1aed0d258edb444635c774ca198af48d6f68
 // Source of truth: OneHookBackend/packages/telemetry/src/catalog.ts
 // Regenerate: (OneHookBackend) npm run telemetry:generate && npm run telemetry:sync.
 // iOS / Android copies: pulled from onehook-api-client (telemetry/) by OneHookPlatform scripts/sync-api-specs.mjs.
-// Catalog version 1.48.0, hash d1a44c3115b8deb4.
+// Catalog version 1.49.0, hash a851e8e1f84f3b75.
 //
 // HARD RULE: every user interaction MUST emit ui_interaction with an id from THIS file, and
 // ids are controlled by the backend. Read TELEMETRY_CONTRACT.txt (printed by every build).
 /* eslint-disable */
 
-export const TELEMETRY_CATALOG_VERSION = "1.48.0";
-export const TELEMETRY_CATALOG_HASH = "d1a44c3115b8deb4";
+export const TELEMETRY_CATALOG_VERSION = "1.49.0";
+export const TELEMETRY_CATALOG_HASH = "a851e8e1f84f3b75";
 
 /** Every signal type the ingest accepts. */
 export const SignalType = {
@@ -41,14 +41,17 @@ export type SignalType = (typeof SignalType)[keyof typeof SignalType];
 export const DeckMode = {
   DISCOVER: "DISCOVER",
   SEARCH: "SEARCH",
+  LIKES: "LIKES",
+  BEST_FIT: "BEST_FIT",
 } as const;
 export type DeckMode = (typeof DeckMode)[keyof typeof DeckMode];
 
-/** First terminal state of a visible deck. */
+/** First terminal state or separate image success for the first usable card. */
 export const DeckResult = {
   CARD: "CARD",
   EMPTY: "EMPTY",
   ERROR: "ERROR",
+  IMAGE: "IMAGE",
 } as const;
 export type DeckResult = (typeof DeckResult)[keyof typeof DeckResult];
 
@@ -669,6 +672,7 @@ export const UiElement = {
   SETTINGS_THEME_SELECT: "settings.theme_select",
   SETTINGS_THEME_OPEN: "settings.theme_open",
   SETTINGS_SIGN_OUT: "settings.sign_out",
+  SETTINGS_MATCHING_TIMING_TOGGLE: "settings.matching_timing_toggle",
   SETTINGS_RESEARCH_CONSENT_TOGGLE: "settings.research_consent_toggle",
   SETTINGS_RESEARCH_CONSENT_CONFIRM: "settings.research_consent_confirm",
   SETTINGS_RESEARCH_CONSENT_TEXT_EXPAND: "settings.research_consent_text_expand",
@@ -1119,6 +1123,7 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "settings.theme_select": { screen: "SETTINGS", kind: "segmented", actions: ["select", "tap"], values: ["light", "dark", "system"], platforms: ["web", "ios", "android"] },
   "settings.theme_open": { screen: "SETTINGS", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["web", "ios", "android"] },
   "settings.sign_out": { screen: "SETTINGS", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
+  "settings.matching_timing_toggle": { screen: "SETTINGS", kind: "toggle", actions: ["toggle"], values: ["on", "off"], platforms: ["web", "ios", "android"] },
   "settings.research_consent_toggle": { screen: "SETTINGS", kind: "toggle", actions: ["toggle"], values: ["on", "off"], platforms: ["web", "ios"] },
   "settings.research_consent_confirm": { screen: "SETTINGS", kind: "dialog_button", actions: ["submit", "dismiss"], values: null, platforms: ["web", "ios"] },
   "settings.research_consent_text_expand": { screen: "SETTINGS", kind: "button", actions: ["tap"], values: ["expand", "collapse"], platforms: ["web", "ios"] },

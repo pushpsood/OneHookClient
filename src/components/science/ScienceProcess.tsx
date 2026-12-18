@@ -147,6 +147,7 @@ const PROMISES = [
     'Your goal and priorities stay off your card. A person who requires a shared goal may still infer yours.',
   ],
   ['You can stop', 'Leaving Best fit removes your active window, goal and priority settings.'],
+  ['How we check our suggestions', 'We count how often people who opt in start a conversation within seven days and both send a message within 72 hours of connecting. That tells us whether a conversation started. Only you can say whether you wanted it to continue. Private feedback is optional.'],
   ['A reason to look', 'You see a reason for each introduction. Your score stays private.'],
 ] as const;
 
@@ -1237,7 +1238,7 @@ export function ScienceProcess({
                 You decide when you’re <em className="font-serif text-[#1F3A6B]">ready</em>
               </>
             }
-            body="Only you can opt in. For up to 72 hours, Discover puts eligible people who opted in first. Best fit starts with people who already liked you."
+            body="Only you can opt in. For up to 72 hours, Discover looks for people who are ready too and puts them first among the eligible profiles it finds. Best fit starts with people who already liked you."
             active={state.active === 'time'}
           >
             <FlatChoices

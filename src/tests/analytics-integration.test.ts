@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * Integration tests for the app analytics wiring (src/lib/analytics/analytics.ts).
  *
@@ -10,7 +11,7 @@ import { config } from '../utils/env.config';
 import { signalsTransport } from '../api/analytics';
 import type { Signal, AnalyticsTransport } from '../lib/analytics/analyticsClient';
 import {
-  trackDeckPerformance,
+  trackDeckPerformance, matchingTimingAllowed, setMatchingTiming,
   __createIsolatedAnalytics,
   isAnalyticsConsented,
   setAnalyticsConsent,
@@ -37,9 +38,14 @@ describe('analytics gating', () => {
   it('allows just the matching sample behind its separate build flag and respects opt-out', () => {
     const send = vi.spyOn(signalsTransport, 'send').mockResolvedValue(undefined);
     const initial = config.matchingTiming;
+    vi.stubGlobal('localStorage', window.sessionStorage);
     try {
       config.matchingTiming = true;
       setAnalyticsConsent(true);
+      setMatchingTiming(false);
+      expect(matchingTimingAllowed()).toBe(false);
+      trackDeckPerformance('LIKES', 'EMPTY', 10, 30);
+      expect(setMatchingTiming(true)).toBe(true);
       trackDeckPerformance('DISCOVER', 'CARD', 20, 90);
       setAnalyticsConsent(false);
       trackDeckPerformance('SEARCH', 'EMPTY', 40, 100);
@@ -48,6 +54,8 @@ describe('analytics gating', () => {
         attributes: { mode: 'DISCOVER', result: 'CARD', apiMs: 20, visibleMs: 90 } }]);
       expect(isAnalyticsConsented()).toBe(false);
     } finally {
+      setMatchingTiming(false);
+      vi.unstubAllGlobals();
       config.matchingTiming = initial;
       send.mockRestore();
     }
