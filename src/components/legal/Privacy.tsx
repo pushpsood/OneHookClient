@@ -45,7 +45,7 @@ export function Privacy() {
             Privacy Policy
           </h1>
           <p className="text-lg opacity-60">
-            Last updated: December 14, 2026
+            Last updated: December 18, 2026
             <br />
             Effective from: May 23, 2026
           </p>
@@ -233,7 +233,9 @@ export function Privacy() {
                     sender and message identifiers and timestamps to count confirmed conversations
                     and whether both people sent a message within 72 hours. We keep these records
                     separately from your introduction window, as described in section 9.
-                    We record when you join, the algorithm version and list sizes for Best fit and Discover.
+                    We record when you join, the algorithm version, the ranking settings version
+                    and list sizes for Best fit and Discover. We use these versions to compare
+                    how often introductions lead to a conversation where both people reply.
                     For Best fit, the apps may also report that you expanded the list or saw a card
                     at a particular position. Those reports include your account ID and time.
                     They omit the invitation key and the identity of the person on that card.
@@ -242,6 +244,18 @@ export function Privacy() {
                     works. Matching data erasure covers these observations for either person.
                     We exclude permission identifiers, deadlines and availability versions from these analytics. We do not use private match chat text to rank
                     introductions. Reporting a conversation is covered in section 5.
+                  </p>
+                  <p>
+                    <strong>Optional matching performance reports.</strong> You can turn on
+                    “Share matching load times” in Settings on the web or Profile in the app.
+                    It starts off on each browser or device. Reports tell us which platform and
+                    screen you used, whether a list showed a card, was empty or failed, whether
+                    you loaded more, and how long the list, first usable profile and photo took
+                    to load. They cover Discover, Search, Likes and Best fit. We authenticate the
+                    request and check for duplicates. We send only the screen, platform, result
+                    and timing measurements to our performance monitoring service, without names,
+                    account or profile IDs, photos, messages, search terms or dating preferences.
+                    You can stop future reports at any time. This setting is separate from research consent.
                   </p>
                   <p>
                     <strong>Optional private feedback.</strong> In the first 30 days of an active
@@ -1099,7 +1113,7 @@ export function Privacy() {
           {/* Footer */}
           <div className="pt-8 mt-12 border-t border-border">
             <p className="text-sm opacity-50 text-center">
-              © 2026 OneHook. Your privacy is our priority. Last updated December 14, 2026.
+              © 2026 OneHook. Your privacy is our priority. Last updated December 18, 2026.
             </p>
           </div>
         </motion.div>

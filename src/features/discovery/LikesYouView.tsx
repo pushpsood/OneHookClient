@@ -5,6 +5,7 @@
  *  - Compare mode (select up to 5 likers for side-by-side comparison on Super/Infinity, or Must teaser)
  *  - Tapping a liker opens `LikerProfileDialog` with Hinge-style Like Back flow
  */
+import { trackDeckPerformance } from '../../lib/analytics/analytics';
 import { observeIntroductions } from '../../api/introduction-outcomes';
 import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { createPortal } from 'react-dom';
@@ -31,6 +32,7 @@ import { usePhotoLightbox } from '../../components/common/PhotoLightbox';
 import { useReceivedLikes } from '../../hooks/use-api';
 import { trackLikesYouView, Screen, UiElement, trackProps } from '../../lib/analytics/analytics';
 import { ProfileApi } from '../../api/profile';
+import { FALLBACK_PROFILE_IMAGE } from '../../utils/profile-image';
 import { MediaImage } from '../../components/common/MediaImage';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import type { ReceivedLike } from '../../api/rest';
@@ -153,6 +155,7 @@ function LikeRow({
   selectedForCompare,
   onToggleCompare,
   onOpenProfile,
+  onPhoto,
 }: {
   key?: string;
   like: ReceivedLike;
@@ -162,6 +165,7 @@ function LikeRow({
   selectedForCompare: boolean;
   onToggleCompare: () => void;
   onOpenProfile: () => void;
+  onPhoto?: () => void;
 }) {
   const meta = (like.likeTargetType && TYPE_META[like.likeTargetType]) || {
     label: 'your profile',
@@ -226,6 +230,9 @@ function LikeRow({
       >
         <MediaImage
           src={entry?.photo}
+          onLoad={event => {
+            if (entry?.photo && event.currentTarget.getAttribute('src') !== FALLBACK_PROFILE_IMAGE) onPhoto?.();
+          }}
           alt={name}
           loading="lazy"
           decoding="async"
@@ -307,7 +314,7 @@ export function LikesYouView({
   onMatched?: (matchId?: string) => Promise<void> | void;
 } = {}) {
   const [sort, setSort] = useState<ReceivedLikesSort>(ReceivedLikesSort.NEWEST);
-  const { likes, count, readyUntil, windowGoal, loading, error, refresh, hasMore, loadMore, loadingMore } = useReceivedLikes(true, sort);
+  const { likes, sample, count, readyUntil, windowGoal, loading, error, refresh, hasMore, loadMore, loadingMore } = useReceivedLikes(true, sort);
   const focused = sort === ReceivedLikesSort.BEST_FIT;
   const [expanded, setExpanded] = useState(false);
   const list = useRef<HTMLDivElement>(null);
@@ -349,39 +356,61 @@ export function LikesYouView({
   }, [loading]);
 
   useEffect(() => {
+    if (loading) { setProfiles(previous => Object.keys(previous).length ? {} : previous); return; }
     let active = true;
-    const seen = new Set<string>();
-    const ids: string[] = [];
-    for (const l of likes) {
-      const id = l.fromUserId;
-      if (id && !seen.has(id) && profiles[id] === undefined) {
-        seen.add(id);
-        ids.push(id);
-      }
-    }
-    if (ids.length === 0) return;
-    void Promise.all(
-      ids.map(async (id): Promise<[string, LikerEntry]> => {
+    const ids = [...new Set<string>(likes.map(like => like.fromUserId).filter(Boolean))];
+    // Preserve server order. The first profile can render without waiting for the slowest
+    // request on a 20-person page. Superseded loads cannot populate the next screen.
+    let next = 0;
+    const drain = async () => {
+      while (active && next < ids.length) {
+        const id = ids[next++];
+        if (profiles[id]?.profile) continue;
+        let entry: LikerEntry;
         try {
-          const p = await ProfileApi.getMatching(id);
-          const photos: string[] = p?.pictures ?? [];
-          return [id, { profile: p, displayName: p?.displayName, photo: photos[0] }];
-        } catch {
-          return [id, { profile: null }];
-        }
-      })
-    ).then((entries) => {
-      if (!active) return;
-      setProfiles((prev) => {
-        const next = { ...prev };
-        for (const [id, prof] of entries) next[id] = prof;
-        return next;
-      });
-    });
-    return () => {
-      active = false;
+          const profile = await ProfileApi.getMatching(id);
+          if (!profile || profile.userId !== id) throw new Error('Profile unavailable');
+          entry = { profile, displayName: profile.displayName, photo: profile.pictures?.[0] };
+        } catch { entry = { profile: null }; }
+        if (active) setProfiles(previous => ({ ...previous, [id]: entry }));
+      }
     };
-  }, [likes]);
+    for (let i = 0; i < Math.min(4, ids.length); ++i) void drain();
+    return () => { active = false; };
+    // Take the profile snapshot once when the page changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [likes, loading]);
+
+  const reported = useRef<typeof sample>(undefined);
+  const imageReported = useRef<typeof sample>(undefined);
+  const page = sample ? likes.slice(sample.offset) : [];
+  const firstUsable = page.find(l => profiles[l.fromUserId]?.profile);
+  const hasCard = !!firstUsable;
+  const pendingProfiles = !error && !hasCard && page.some(l => !profiles[l.fromUserId]);
+  const result = error ? 'ERROR' : !page.length ? 'EMPTY' : hasCard ? 'CARD' : 'ERROR';
+  const onPhoto = (like: ReceivedLike) => {
+    if (!sample || like !== firstUsable || loading || document.hidden || imageReported.current === sample) return;
+    imageReported.current = sample;
+    const elapsed = Math.round(performance.now() - sample.start);
+    if (elapsed <= 120_000) trackDeckPerformance(focused ? 'BEST_FIT' : 'LIKES', 'IMAGE',
+      Math.round(sample.end - sample.start), elapsed, { more: sample.more });
+  };
+  useEffect(() => {
+    if (!sample || reported.current === sample || loading || document.hidden || pendingProfiles) return;
+    const ready = performance.now();
+    const frame = requestAnimationFrame(() => {
+      if (document.hidden || reported.current === sample) return;
+      reported.current = sample;
+      const elapsed = Math.round(performance.now() - sample.start);
+      if (elapsed > 120_000) return;
+      trackDeckPerformance(focused ? 'BEST_FIT' : 'LIKES', result,
+        Math.round(sample.end - sample.start), elapsed, {
+          more: sample.more,
+          ...(hasCard ? { profileMs: Math.max(0, Math.round(ready - sample.end)) } : {}),
+        });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [sample, loading, pendingProfiles, hasCard, result, focused]);
 
   const sortedLikes = useMemo(() => sortLikesList(likes, sort, profiles), [likes, sort, profiles]);
 
@@ -485,6 +514,7 @@ export function LikesYouView({
               key={`${like.fromUserId}-${like.createdAt}-${i}`}
               like={like}
               entry={profiles[like.fromUserId]}
+              onPhoto={() => onPhoto(like)}
               index={i}
               compareMode={compareMode}
               selectedForCompare={compareIds.includes(like.fromUserId)}
@@ -649,6 +679,7 @@ export function LikesYouView({
               <LikeRow
                 like={like}
                 entry={profiles[like.fromUserId]}
+                onPhoto={() => onPhoto(like)}
                 index={i}
                 compareMode={compareMode}
                 selectedForCompare={compareIds.includes(like.fromUserId)}

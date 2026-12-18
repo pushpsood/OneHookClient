@@ -175,19 +175,30 @@ export function trackUi(elementId: UiElementId, opts?: UiTrackOptions): void {
   if (interaction) getAnalytics().track('ui_interaction', { ...interaction });
 }
 
-export function trackDeckPerformance(mode: 'DISCOVER' | 'SEARCH', result: 'CARD' | 'ERROR' | 'EMPTY',
-                                     apiMs: number, visibleMs: number) {
-  const fields = { mode, result, apiMs, visibleMs };
-  if (config.enableAnalytics) {
-    getAnalytics().track('deck_performance', fields);
-  } else if (config.matchingTiming) {
-    // One best-effort sample. Do not start UI tracking, heartbeats or a general analytics queue.
-    new AnalyticsClient({
-      transport: signalsTransport,
-      isConsented: () => consentOverride ?? readStoredConsent() ?? true,
-      maxBatchSize: 1,
-    }).track('deck_performance', fields);
-  }
+const TIMING_CHOICE = 'onehook.matching.timing';
+
+export function matchingTimingAllowed(): boolean {
+  try {
+    return config.matchingTiming && window.localStorage.getItem(TIMING_CHOICE) === '1' &&
+      (consentOverride ?? readStoredConsent() ?? true);
+  } catch { return false; }
+}
+
+export function setMatchingTiming(allow: boolean) {
+  try { window.localStorage.setItem(TIMING_CHOICE, allow ? '1' : '0'); } catch { /* unavailable */ }
+  return matchingTimingAllowed();
+}
+
+export function trackDeckPerformance(mode: 'DISCOVER' | 'SEARCH' | 'LIKES' | 'BEST_FIT',
+                                     result: 'CARD' | 'ERROR' | 'EMPTY' | 'IMAGE', apiMs: number, visibleMs: number,
+                                     extra?: { profileMs?: number; more: boolean }) {
+  if (!matchingTimingAllowed()) return;
+  // Keep operating timings out of the general queue, even when both are enabled.
+  new AnalyticsClient({
+    transport: signalsTransport,
+    isConsented: matchingTimingAllowed,
+    maxBatchSize: 1,
+  }).track('deck_performance', { mode, result, apiMs, visibleMs, ...extra });
 }
 
 /** A discovery card was shown to the user. `dwellMs` (time on screen) enables GCP dwell velocity. */

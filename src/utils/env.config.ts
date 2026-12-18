@@ -181,7 +181,7 @@ export function createEnvConfig(envName: Environment = detectEnvironment()): Env
     googleLinkUsesCodeFlow: resolvedGoogleClientId === deployment.googleClientId,
     appleServicesId: env.VITE_APPLE_SERVICES_ID?.trim() || deployment.appleServicesId || '',
     appleRedirectUri: normalizeUrl(env.VITE_APPLE_REDIRECT_URI, redirectOrigin),
-    matchingTiming: parseBoolean('VITE_MATCHING_TIMING', env.VITE_MATCHING_TIMING, false),
+    matchingTiming: parseBoolean('VITE_MATCHING_TIMING', env.VITE_MATCHING_TIMING, true),
     enableAnalytics: parseBoolean(
       'VITE_ENABLE_ANALYTICS',
       env.VITE_ENABLE_ANALYTICS,

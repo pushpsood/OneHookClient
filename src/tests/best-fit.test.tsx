@@ -12,6 +12,8 @@ import { confirmIntroduction } from '../lib/confirm-introduction';
 import { ApiError } from '../lib/api-client';
 import { PreferencesApi } from '../api/preferences';
 import { MatchingApi } from '../api/matching';
+import { signalsTransport } from '../api/analytics';
+import { setMatchingTiming } from '../lib/analytics/analytics';
 import { ProfileApi } from '../api/profile';
 import { StateApi } from '../api/state';
 import { sdkClient } from '../api/sdk-client';
@@ -176,6 +178,29 @@ describe('Best fit', () => {
     expect(screen.queryByText('I’m ready for 72 hours')).toBeNull();
     rerender(<BestFitControls readyUntil={readyUntil} refresh={vi.fn()} />);
     expect(screen.getByText('Stop introductions')).toBeTruthy();
+  });
+
+  it('shows the first usable profile while another profile is pending', async () => {
+    vi.spyOn(MatchingApi, 'getReceivedLikes').mockResolvedValue({ likes, count: likes.length });
+    vi.spyOn(ProfileApi, 'getMatching').mockImplementation(async (id) =>
+      id === 'a' ? { userId: id, displayName: 'Fast reader', pictures: [] } as never : new Promise<never>(() => {}));
+    vi.stubGlobal('localStorage', window.sessionStorage);
+    const send = vi.spyOn(signalsTransport, 'send').mockResolvedValue(undefined);
+    try {
+      expect(setMatchingTiming(true)).toBe(true);
+      showLikes();
+      expect(await screen.findByText('Fast reader')).toBeTruthy();
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      const sample = send.mock.calls[0][0][0];
+      expect(sample.type).toBe('deck_performance');
+      expect(sample.attributes).toEqual({
+        mode: 'LIKES', result: 'CARD', more: false, apiMs: expect.any(Number),
+        visibleMs: expect.any(Number), profileMs: expect.any(Number),
+      });
+    } finally {
+      setMatchingTiming(false);
+      vi.unstubAllGlobals();
+    }
   });
 
   it('reports only a displayed position, once per invitation, even if observation fails', async () => {
