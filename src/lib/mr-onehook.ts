@@ -1007,6 +1007,7 @@ function sessionTurnsToMessages(turns: MrOneHookMessage[]): MrOneHookMessage[] {
     role: m.role,
     content: m.content,
     ...(m.feedbackToken && { feedbackToken: m.feedbackToken }),
+    ...(m.rating && { rating: m.rating }),
     ...(m.nextStep && { nextStep: m.nextStep }),
     ...(m.attachments && m.attachments.length > 0 ? { attachments: m.attachments } : {}),
   }));

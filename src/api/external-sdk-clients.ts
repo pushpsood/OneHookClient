@@ -13,6 +13,7 @@
  * the evidence flow does its own bounded retry of `complete`. The `amz-sdk-*` and `x-amz-user-agent`
  * headers are dropped so neither service has to allow them in CORS.
  */
+import { parseReplyRating, RatingLocked } from '../lib/mr-onehook-contract';
 import { MrOneHookService } from 'onehook-mr-onehook-client';
 import { createPortalClient, portalTenantFromUrl, type PortalClient } from 'saha-equation-admin-portal-client';
 import { FetchHttpHandler } from '@smithy/fetch-http-handler';
@@ -74,7 +75,7 @@ stripSdkHeaders(mrOneHookClient as unknown as StrippableClient);
 
 // The 3.0 SDK whitelists top-level fields. Preserve the additive nextStep from
 // this response until the npm client includes it. Never share state across turns.
-interface FeedbackFields { feedbackToken?: string; nextStep?: unknown }
+interface FeedbackFields { rating?: unknown; feedbackToken?: string; nextStep?: unknown }
 const steps = new WeakMap<object, Promise<(FeedbackFields & { session?: { messages?: FeedbackFields[] } }) | undefined>>();
 mrOneHookClient.middlewareStack.addRelativeTo(
   (next, context) => async args => {
@@ -94,6 +95,7 @@ mrOneHookClient.middlewareStack.addRelativeTo(
     const result = await next(args);
     const source = await steps.get(result.response as object);
     function preserve(row: object, raw?: FeedbackFields) {
+      if (raw?.rating && !('rating' in row)) Object.assign(row, { rating: raw.rating });
       if (raw?.nextStep && !('nextStep' in row)) Object.assign(row, { nextStep: raw.nextStep });
       if (typeof raw?.feedbackToken === 'string' && !('feedbackToken' in row)) Object.assign(row, { feedbackToken: raw.feedbackToken });
     }
@@ -167,5 +169,9 @@ export async function submitChatFeedback(feedbackToken: string, helpful: boolean
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     body: JSON.stringify({ feedbackToken, helpful, detail }),
   });
-  if (!response.ok || (await response.json()).accepted !== true) throw new Error('Feedback unavailable');
+  if (response.status === 409) throw new RatingLocked();
+  if (!response.ok) throw new Error('Feedback unavailable');
+  const result = await response.json();
+  if (result.accepted !== true) throw new Error('Feedback unavailable');
+  return parseReplyRating(result.rating) ?? { helpful, hasDetail: !!detail };
 }

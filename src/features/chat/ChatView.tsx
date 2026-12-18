@@ -3659,7 +3659,7 @@ export function MrOneHookChatBody({
                   )}
                 </div>
                 {m.role === 'assistant' && !m.isError && m.feedbackToken &&
-                  <MrOneHookFeedback token={m.feedbackToken} />}
+                  <MrOneHookFeedback token={m.feedbackToken} rating={m.rating} />}
               </div>
             ))
           )}

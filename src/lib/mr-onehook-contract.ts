@@ -54,7 +54,27 @@ function parseNextStep(value: unknown): ChatNextStep | undefined {
   return result;
 }
 
+export class RatingLocked extends Error {}
+
+export interface ReplyRating {
+  helpful: boolean;
+  hasDetail: boolean;
+  explainUntil?: string;
+}
+
+export function parseReplyRating(raw: unknown): ReplyRating | undefined {
+  if (!raw || typeof raw !== 'object') return;
+  const { helpful, hasDetail, explainUntil } = raw as Record<string, unknown>;
+  if (typeof helpful !== 'boolean' || typeof hasDetail !== 'boolean') return;
+  return {
+    helpful,
+    hasDetail,
+    ...(!hasDetail && typeof explainUntil === 'string' && Number.isFinite(Date.parse(explainUntil)) && { explainUntil }),
+  };
+}
+
 export interface MrOneHookMessage {
+  rating?: ReplyRating;
   feedbackToken?: string;
   nextStep?: ChatNextStep;
   role: 'user' | 'assistant';
@@ -456,7 +476,9 @@ export function parseSessionDetail(value: unknown): SessionDetail | undefined {
     .filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
     .map((m) => {
       const attachments = parseAttachmentRefs(m.attachments);
+      const rating = m.role === 'assistant' ? parseReplyRating(m.rating) : undefined;
       return {
+        ...(rating && { rating }),
         ...(m.role === 'assistant' && typeof m.feedbackToken === 'string' ? { feedbackToken: m.feedbackToken } : {}),
         ...(m.role === 'assistant' && m.nextStep ? { nextStep: parseNextStep(m.nextStep) } : {}),
         role: m.role as 'user' | 'assistant',
@@ -476,6 +498,7 @@ export function parseSessionDetail(value: unknown): SessionDetail | undefined {
 }
 
 export interface SessionTurn {
+  rating?: ReplyRating;
   feedbackToken?: string;
   nextStep?: ChatNextStep;
   role: 'user' | 'assistant';
