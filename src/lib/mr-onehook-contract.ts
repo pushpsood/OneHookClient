@@ -54,7 +54,12 @@ function parseNextStep(value: unknown): ChatNextStep | undefined {
   return result;
 }
 
-export class RatingLocked extends Error {}
+export class RatingLocked extends Error {
+  constructor(readonly code = 'FEEDBACK_LOCKED', readonly rating?: ReplyRating) {
+    super(code);
+    this.name = 'RatingLocked';
+  }
+}
 
 export interface ReplyRating {
   helpful: boolean;

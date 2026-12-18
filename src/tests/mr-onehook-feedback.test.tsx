@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MrOneHookFeedback } from '../features/chat/MrOneHookFeedback';
 import { submitChatFeedback } from '../api/external-sdk-clients';
-import { parseMemberChatResponse, parseSessionDetail } from '../lib/mr-onehook-contract';
+import { RatingLocked, parseMemberChatResponse, parseSessionDetail } from '../lib/mr-onehook-contract';
 
 vi.mock('../api/external-sdk-clients', () => ({ submitChatFeedback: vi.fn() }));
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
@@ -60,11 +60,62 @@ it('closes the form when the original server deadline expires, even while editin
     render(<MrOneHookFeedback token="short" rating={{helpful:true,hasDetail:false,explainUntil:new Date(Date.now()+900).toISOString()}}/>);
     fireEvent.click(screen.getByText('Add details'));
     expect(screen.getByRole('textbox')).toBeTruthy();
-    act(()=>vi.advanceTimersByTime(1050));
+    act(()=>vi.advanceTimersByTime(900));
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.queryByText('Add details')).toBeNull();
     expect(submitChatFeedback).not.toHaveBeenCalled();
   } finally {vi.useRealTimers();}
+});
+
+it('shows the saved thumb after a conflict with another device and never offers another vote', async () => {
+  const request = vi.mocked(submitChatFeedback);
+  request.mockRejectedValueOnce(new RatingLocked('FEEDBACK_VOTE_LOCKED',{helpful:false,hasDetail:false}));
+  render(<MrOneHookFeedback token="conflict"/>);
+  fireEvent.click(screen.getByRole('button',{name:'Helpful'}));
+  await screen.findByText('Rated not helpful');
+  expect(screen.queryByRole('button',{name:'Helpful'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Not helpful'}));
+  expect(screen.queryByText('Add details')).toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it('hides editing exactly at expiry while awaiting confirmation and never sends a late draft', async () => {
+  vi.useFakeTimers();
+  try {
+    const now = Date.now();
+    const request = vi.mocked(submitChatFeedback);
+    const initial = {helpful:false,hasDetail:false,explainUntil:new Date(now+749).toISOString()};
+    let resolve!: (rating: typeof initial & {extensionUsed:true}) => void;
+    request.mockReturnValueOnce(new Promise(done=>{resolve=done;}));
+    render(<MrOneHookFeedback token="slow" rating={initial}/>);
+    fireEvent.click(screen.getByText('Add details'));
+    const input = screen.getByRole('textbox');
+    input.focus();
+    fireEvent.change(input,{target:{value:'draft'}});
+    expect(request).toHaveBeenCalledWith('slow',false,undefined,true);
+    act(()=>vi.advanceTimersByTime(749));
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByText('Add details')).toBeNull();
+    expect(screen.queryByText('Send details')).toBeNull();
+    await act(async()=>resolve({...initial,extensionUsed:true,explainUntil:new Date(now+120749).toISOString()}));
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('draft');
+    act(()=>vi.advanceTimersByTime(120000));
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(request).toHaveBeenCalledTimes(1);
+  } finally {vi.useRealTimers();}
+});
+
+it('a forced late note closes stale UI without suggesting a retry', async () => {
+  const request = vi.mocked(submitChatFeedback);
+  request.mockRejectedValueOnce(new RatingLocked('FEEDBACK_WINDOW_EXPIRED',{helpful:true,hasDetail:false}));
+  render(<MrOneHookFeedback token="stale" rating={{helpful:true,hasDetail:false,explainUntil:new Date(Date.now()+30000).toISOString()}}/>);
+  fireEvent.click(screen.getByText('Add details'));
+  fireEvent.change(screen.getByRole('textbox'),{target:{value:'late'}});
+  await act(async()=>fireEvent.click(screen.getByText('Send details')));
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.queryByText('Add details')).toBeNull();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByRole('button',{name:'Helpful'}).hasAttribute('disabled')).toBe(true);
 });
 
 it('extends once near expiry for recent typing without sending a draft or clearing it', async () => {
