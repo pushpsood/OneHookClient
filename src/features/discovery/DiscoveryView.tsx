@@ -106,6 +106,7 @@ export function DiscoveryView({
   const [pendingNoticeOpen, setPendingNoticeOpen] = useState(false);
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [guardPrompt, setGuardPrompt] = useState<HookFormingPromptSpec | null>(null);
+  const [guardBusy, setGuardBusy] = useState(false);
   const [pendingComment, setPendingComment] = useState<string | null>(null);
 
   // The element being commented on (composer open). `kind` distinguishes a normal like from a rose.
@@ -382,12 +383,16 @@ export function DiscoveryView({
       {sharedDialogs}
       <HookFormingGuardDialog
         prompt={guardPrompt}
+        busy={guardBusy}
         onConfirm={() => {
-          const comment = pendingComment ?? '';
+          if (guardBusy || pendingComment === null) return;
+          setGuardBusy(true);
           markFirstLikeConfirmedToday(userState?.userId);
-          setGuardPrompt(null);
-          setPendingComment(null);
-          void sendLikeNow(comment).catch(() => undefined);
+          void sendLikeNow(pendingComment).catch(() => undefined).finally(() => {
+            setGuardBusy(false);
+            setGuardPrompt(null);
+            setPendingComment(null);
+          });
         }}
         onCancel={() => {
           setGuardPrompt(null);

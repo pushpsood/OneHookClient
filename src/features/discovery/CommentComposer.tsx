@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
+import { ModalDialog } from '../../components/common/ModalDialog';
 import { X, Send, Image as ImageIcon, Video, Volume2, MessageSquareQuote, Sparkles, Tag } from 'lucide-react';
 import { LIKE_COMMENT_MAX_CHARS } from '../../api/rest';
 import { SubscriptionTier } from '../../types';
@@ -96,14 +97,6 @@ export function CommentComposer({
     textareaRef.current?.focus();
   }, []);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !submitting) onCancel();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onCancel, submitting]);
-
   const meta = target.type === 'FIELD' ? { ...TYPE_META.FIELD, label: target.label } : TYPE_META[target.type];
   const Icon = meta.icon;
   const trimmedLength = comment.trim().length;
@@ -123,10 +116,11 @@ export function CommentComposer({
     submittedRef.current = true;
     try {
       await onSubmit(value);
-      // Parent closes the composer and advances on success.
     } catch (err: any) {
       submittedRef.current = false;
       setError(errorMessage(err, 'We couldn’t send that just now. Please try again.'));
+    } finally {
+      // The parent may have opened a confirmation. Cancelling it returns to this draft.
       setSubmitting(false);
     }
   };
@@ -137,26 +131,20 @@ export function CommentComposer({
   };
 
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 sm:p-8"
-      onClick={() => {
-        if (!submitting) onCancel();
-      }}
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Comment on ${targetName}'s ${meta.label.toLowerCase()}`}
-      data-track-exempt="backdrop: click-away that cancels the like composer; the explicit cancel control (like_composer.cancel) is tracked."
+    // A profile opened with showModal() makes ordinary overlays outside it inert.
+    // Open this editor in the same browser top layer and let Escape close only the top dialog.
+    <ModalDialog
+      open
+      label={`Comment on ${targetName}'s ${meta.label.toLowerCase()}`}
+      dismissOnBackdrop={!submitting}
+      onClose={() => { if (!submitting) onCancel(); }}
+      className="max-w-[460px]"
     >
       <motion.div
         initial={{ y: 24, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         exit={{ y: 24, opacity: 0 }}
         className="w-full max-w-[460px] max-h-[90dvh] flex flex-col overflow-hidden bg-white border border-border shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-        data-track-exempt="backdrop: modal container; stops backdrop dismissal, not an interactive control."
       >
         {/* Header: what is being commented on */}
         <div className="flex items-start justify-between gap-4 p-4 sm:p-5 border-b border-border shrink-0">
@@ -274,6 +262,6 @@ export function CommentComposer({
           </div>
         </div>
       </motion.div>
-    </motion.div>
+    </ModalDialog>
   );
 }

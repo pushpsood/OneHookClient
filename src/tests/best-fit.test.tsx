@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ReceivedLikesSort } from 'onehook-api-client';
 import { ToastProvider } from '../components/common/Toast';
@@ -178,6 +178,39 @@ describe('Best fit', () => {
     expect(screen.queryByText('I’m ready for 72 hours')).toBeNull();
     rerender(<BestFitControls readyUntil={readyUntil} refresh={vi.fn()} />);
     expect(screen.getByText('Stop introductions')).toBeTruthy();
+  });
+
+  it('opens a modal above the Best Fit profile and keeps a cancelled confirmation editable', async () => {
+    useAppStore.setState({ userState: member({
+      pending: { hookRequestsIn: 1, hookRequestsOut: 0, archiveRequestsIn: 0, archiveRequestsOut: 0 },
+    }) });
+    vi.spyOn(MatchingApi, 'getReceivedLikes')
+      .mockResolvedValueOnce({ likes: [], count: 0 })
+      .mockResolvedValue({ likes: [likes[0]], count: 1, readyUntil });
+    vi.spyOn(ProfileApi, 'getMatching').mockResolvedValue({ userId: 'a', displayName: 'Reader', pictures: [] } as never);
+    vi.spyOn(MatchingApi, 'rosesRemaining').mockResolvedValue({ remaining: 0 } as never);
+    const submit = vi.spyOn(MatchingApi, 'like').mockRejectedValue(new Error('offline'));
+    showLikes();
+    fireEvent.change(await screen.findByLabelText('Sort likes'), { target: { value: 'BEST_FIT' } });
+    fireEvent.click(await screen.findByText('Reader'));
+    fireEvent.click(await screen.findByText('Like back'));
+    const editor = await screen.findByRole('dialog', { name: /Comment on Reader/ });
+    // JSDOM cannot simulate the inert background that showModal() enforces in browsers.
+    expect(editor.matches('dialog[open]')).toBe(true);
+    const draft = within(editor).getByRole('textbox') as HTMLTextAreaElement;
+    fireEvent.change(draft, { target: { value: 'A question about your favourite weekend walk' } });
+    fireEvent.click(within(editor).getByText('Send Like'));
+    const guard = await screen.findByRole('dialog', { name: 'Connect with Reader?' });
+    fireEvent.click(within(guard).getByText('Cancel'));
+    expect(submit).not.toHaveBeenCalled();
+    expect(draft.disabled).toBe(false);
+    expect(draft.value).toBe('A question about your favourite weekend walk');
+    fireEvent.change(draft, { target: { value: 'An edited question about your weekend walk' } });
+    fireEvent.click(within(editor).getByText('Send Like'));
+    fireEvent.click(await screen.findByText('Continue'));
+    await waitFor(() => expect(submit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      targetId: 'a', introductionKey: 'key-a', comment: 'An edited question about your weekend walk',
+    })));
   });
 
   it('shows the first usable profile while another profile is pending', async () => {

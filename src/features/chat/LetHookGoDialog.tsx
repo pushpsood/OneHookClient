@@ -165,7 +165,13 @@ export function HookFormingGuardDialog({
   if (!prompt) return null;
 
   return (
-    <ModalDialog open={Boolean(prompt)} onClose={onCancel} labelledBy="hook-forming-guard-title" className="max-w-sm">
+    <ModalDialog
+      open={Boolean(prompt)}
+      dismissOnBackdrop={!busy}
+      onClose={() => { if (!busy) onCancel(); }}
+      labelledBy="hook-forming-guard-title"
+      className="max-w-sm"
+    >
       <div className="px-5 py-4 border-b border-border flex items-center justify-between gap-3 shrink-0">
         <h1 id="hook-forming-guard-title" className="text-base font-bold text-text min-w-0 truncate">
           {prompt.title}
