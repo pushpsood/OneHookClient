@@ -161,6 +161,16 @@ Inside `/app` the tabs depend on the matching mode (`src/lib/app-mode.ts`). With
 Discover, Likes, Chat, Profile and Settings. A chat-only member gets the Matching intro (unless hidden
 in Settings), Chat, Profile and Settings, and nothing that calls `/matching/*` is mounted.
 
+### Turning on matching
+
+State can accept activation a few seconds before Matching has the member's row. Both the profile
+builder and Settings wait for a successful preferences read, then confirm that State still shows
+the same member, activation generation and ON status before refreshing the screen. Only a
+`403 MATCHING_OFF` on this read triggers a retry. The client makes at most eleven probes over
+25 seconds and cancels them on a screen or account change. It never retries an activation, location
+write or preference update as part of this check. If confirmation takes too long, the screen says
+setup is still syncing. Discover also checks hydration, subscription and available capacity.
+
 ### Best fit in Likes
 
 [OneHook Science](https://github.com/pushpsood/OneHookBackend/blob/main/packages/matching/README.md) uses two kinds of lists. In a window, **Discover** puts ready members first within its eligible pool, even if they have never liked the viewer. Discover on the web requires Infinity. **Best fit** in Likes requires a pending like sent during the sender's current window, two active windows and eligibility in both directions.

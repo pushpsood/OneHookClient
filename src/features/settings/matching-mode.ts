@@ -8,7 +8,8 @@
  *    holds about the member is erased; hooks, chats, blocks and requests are kept in State, and come
  *    back into discovery if the member turns matching on again.
  */
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { PreferencesApi } from '../../api/preferences';
 import { StateApi } from '../../api/state';
 import { errorCode, errorGaps, errorStatus } from '../../lib/api-errors';
 
@@ -65,27 +66,78 @@ export function enableFailure(err: unknown): { gaps: string[]; message: string }
   return { gaps: [], message: "We couldn't turn matching on. Please try again." };
 }
 
-export function useMatchingMode(onChanged: () => Promise<void> | void) {
+// State commits ON before Profile publishes the generation and Matching installs it.
+// Probe a read with no impressions or location writes. Never replay the enable or a preferences edit.
+export async function waitForMatching(userId: string, generation: number, signal: AbortSignal) {
+  for (const delay of [0, 150, 300, 600, 1200, 2000, 3000, 4000, 4000, 4000, 4000]) {
+    if (signal.aborted) return false;
+    if (delay) {
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          signal.removeEventListener('abort', done);
+          resolve();
+        };
+        const timer = setTimeout(done, delay);
+        signal.addEventListener('abort', done, { once: true });
+      });
+    }
+    if (signal.aborted) return false;
+    try {
+      await PreferencesApi.get(userId, signal);
+    } catch (error) {
+      if (errorStatus(error) === 403 && errorCode(error) === 'MATCHING_OFF') continue;
+      throw error;
+    }
+    if (signal.aborted) return false;
+    const latest = await StateApi.getUserState(userId, signal);
+    return !signal.aborted && latest.userId === userId && latest.matching.status === 'ON'
+      && latest.matching.generation === generation;
+  }
+  return false;
+}
+
+export function useMatchingMode(userId: string, onChanged: () => Promise<void> | void) {
+  const activation = useRef<AbortController | null>(null);
+  useEffect(() => () => { activation.current?.abort(); }, [userId]);
   const [busy, setBusy] = useState(false);
   const [gaps, setGaps] = useState<string[]>([]);
 
   const enable = useCallback(async (): Promise<EnableResult> => {
+    const pending = { ok: false as const, gaps: [], message: 'Matching setup is still syncing. Check your profile again shortly.' };
+    if (activation.current) return pending;
+    const controller = new AbortController();
+    activation.current = controller;
     setBusy(true);
+    let accepted = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      await StateApi.enableMatching();
+      const result = await StateApi.enableMatching();
+      if (controller.signal.aborted) return pending;
+      accepted = true;
       setGaps([]);
+      timer = setTimeout(() => controller.abort(), 25_000);
+      if (result.status !== 'ON' || !await waitForMatching(userId, result.generation, controller.signal)
+          || controller.signal.aborted) return pending;
+      clearTimeout(timer);
       await onChanged();
+      if (controller.signal.aborted) return pending;
       return { ok: true };
     } catch (err) {
+      if (controller.signal.aborted) return pending;
+      if (accepted) return { ...pending, message: "We couldn't confirm your matching settings. Refresh your profile before trying again." };
       const failure = enableFailure(err);
       setGaps(failure.gaps);
       return { ok: false, ...failure };
     } finally {
+      clearTimeout(timer);
+      activation.current = null;
       setBusy(false);
     }
-  }, [onChanged]);
+  }, [userId, onChanged]);
 
   const disable = useCallback(async (): Promise<boolean> => {
+    activation.current?.abort();
     setBusy(true);
     try {
       await StateApi.disableMatching();

@@ -255,7 +255,7 @@ export function ProfileView({
     onMatchingBuilderOpened?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openMatchingBuilder]);
-  const matchingMode = useMatchingMode(async () => {
+  const matchingMode = useMatchingMode(user.id, async () => {
     if (onMatchingChanged) {
       await onMatchingChanged();
     } else {
@@ -486,7 +486,7 @@ export function ProfileView({
     setEnableMessage(null);
     const result = await matchingMode.enable();
     if (result.ok) {
-      showToast('Matching is on. Discover is ready for you.', 'success');
+      showToast('Matching is on.', 'success');
     } else {
       setEnableMessage(result.message);
     }

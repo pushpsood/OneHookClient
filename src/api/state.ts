@@ -160,8 +160,10 @@ export const StateApi = {
    * Authoritative state for the caller (who may only read their own). Remembers the chat view pass,
    * which is what opens every hook partner's chat profile.
    */
-  getUserState: async (userId: string): Promise<UserStateSnapshot> => {
-    const snapshot = toUserStateSnapshot(await withViewPassRetry(() => sdkClient.getState({ userId })));
+  getUserState: async (userId: string, abortSignal?: AbortSignal): Promise<UserStateSnapshot> => {
+    const snapshot = toUserStateSnapshot(await withViewPassRetry(() =>
+      abortSignal ? sdkClient.getState({ userId }, { abortSignal }) : sdkClient.getState({ userId })
+    ));
     viewPasses.add(snapshot.chatViewPass);
     return snapshot;
   },
