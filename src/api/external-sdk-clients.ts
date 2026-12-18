@@ -169,7 +169,12 @@ export async function submitChatFeedback(feedbackToken: string, helpful: boolean
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     body: JSON.stringify(extend ? { feedbackToken, helpful, extend } : { feedbackToken, helpful, detail }),
   });
-  if (response.status === 409) throw new RatingLocked();
+  if (response.status === 409 || response.status === 410) {
+    const conflict = await response.json().catch(() => undefined);
+    const code = typeof conflict?.error === 'string' && /^FEEDBACK_[A-Z_]{1,40}$/.test(conflict.error)
+      ? conflict.error : 'FEEDBACK_LOCKED';
+    throw new RatingLocked(code, parseReplyRating(conflict?.rating));
+  }
   if (!response.ok) throw new Error('Feedback unavailable');
   const result = await response.json();
   if (result.accepted !== true) throw new Error('Feedback unavailable');

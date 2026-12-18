@@ -90,6 +90,11 @@ it.skipIf(!file)(
       fireEvent.click(screen.getByText('Send details'));
       await screen.findByText('Details sent', {}, { timeout: 10000 });
       expect((await readLast()).rating).toEqual({ helpful: true, hasDetail: true });
+      await expect(submitChatFeedback(saved.token, true)).rejects.toMatchObject({
+        code: 'FEEDBACK_VOTE_LOCKED', rating: { helpful: true, hasDetail: true },
+      });
+      await expect(submitChatFeedback(saved.token, true, 'Synthetic web check. The one question helped.'))
+        .rejects.toMatchObject({ code: 'FEEDBACK_DETAIL_LOCKED' });
       await expect(submitChatFeedback(saved.token, false)).rejects.toBeInstanceOf(RatingLocked);
       await expect(submitChatFeedback(saved.token, true, 'Another note')).rejects.toBeInstanceOf(
         RatingLocked

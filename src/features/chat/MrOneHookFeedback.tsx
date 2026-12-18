@@ -4,7 +4,17 @@ import { RatingLocked, type ReplyRating } from '../../lib/mr-onehook-contract';
 import { submitChatFeedback } from '../../api/external-sdk-clients';
 
 export function MrOneHookFeedback({ token, rating }: { token: string; rating?: ReplyRating }) {
+  // A recycled message row must not inherit another reply's vote or private draft.
+  return <ReplyFeedback key={token} token={token} rating={rating} />;
+}
+
+function ReplyFeedback({ token, rating }: { key?: string; token: string; rating?: ReplyRating }) {
   const [saved, setSaved] = useState(rating);
+  useEffect(() => {
+    if (!rating) return;
+    setSaved(current => !current || (!current.hasDetail && (rating.hasDetail || !rating.explainUntil ||
+      (!current.extensionUsed && rating.extensionUsed))) ? rating : current);
+  }, [rating]);
   const [locked, setLocked] = useState(false);
   const busy = useRef(false);
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -16,22 +26,36 @@ export function MrOneHookFeedback({ token, rating }: { token: string; rating?: R
   const deadline = saved?.explainUntil ? Date.parse(saved.explainUntil) : 0;
   const [now, setNow] = useState(Date.now);
   const remaining = Math.max(0, Math.ceil((deadline - now) / 1000));
-  const canExplain = !locked && !sent && (remaining > 0 || extending);
+  const canExplain = !locked && !sent && remaining > 0 && Date.now() < deadline;
   useEffect(() => {
-    if (!deadline) return;
+    if (!saved) return;
+    let timer: ReturnType<typeof setTimeout>;
     const tick = () => {
+      clearTimeout(timer);
       const time = Date.now();
       setNow(time);
-      if (time >= deadline && !extending) {
-        clearInterval(timer);
-        setEditing(false);
-        setDetail('');
+      if (!deadline || time >= deadline || locked || sent) {
+        // Hide the editor immediately. Keep the unsent draft in memory only while
+        // waiting for confirmation of an extension that was requested in time.
+        if (!extending || locked || sent) {
+          setEditing(false);
+          setDetail('');
+          setError(false);
+        }
+        return;
       }
+      timer = setTimeout(tick, Math.min(1000, deadline - time));
     };
-    const timer = setInterval(tick, 1000);
     tick();
-    return () => clearInterval(timer);
-  }, [deadline, extending]);
+    if (!deadline || locked || sent || Date.now() >= deadline) return () => clearTimeout(timer);
+    document.addEventListener('visibilitychange', tick);
+    window.addEventListener('focus', tick);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', tick);
+      window.removeEventListener('focus', tick);
+    };
+  }, [deadline, extending, locked, saved, sent]);
   const [pending, setPending] = useState(false);
   const [editing, setEditing] = useState(false);
   const [detail, setDetail] = useState('');
@@ -51,7 +75,13 @@ export function MrOneHookFeedback({ token, rating }: { token: string; rating?: R
       if (result.extensionUsed && result.explainUntil) {
         setSaved(current => current?.explainUntil === saved?.explainUntil && !current?.hasDetail ? result : current);
       }
-    }).catch(() => {
+    }).catch(error => {
+      if (error instanceof RatingLocked) {
+        const confirmed = error.rating;
+        if (confirmed) {
+          setSaved(current => current?.hasDetail ? current : confirmed);
+        } else setLocked(true);
+      }
       retryAfter.current = Date.now() + 3000;
     }).finally(() => {
       setExtending(false);
@@ -72,7 +102,9 @@ export function MrOneHookFeedback({ token, rating }: { token: string; rating?: R
       setDetail('');
     } catch (e) {
       if (e instanceof RatingLocked) {
-        setLocked(true);
+        if (e.rating) setSaved(e.rating);
+        else setLocked(true);
+        setNow(Date.now());
         setEditing(false);
         setDetail('');
       } else setError(true);
@@ -85,7 +117,7 @@ export function MrOneHookFeedback({ token, rating }: { token: string; rating?: R
   return (
     <div className="text-xs text-text mt-0.5" role="group" aria-label="Rate this reply">
       <div className="flex flex-wrap items-center gap-x-2">
-        {(vote === undefined ? [true, false] : [vote]).map(helpful => {
+        {(vote === undefined ? (locked ? [] : [true, false]) : [vote]).map(helpful => {
           const Icon = helpful ? ThumbsUp : ThumbsDown;
           return <button data-track-exempt="disabled: private review controls are excluded from interaction analytics" key={String(helpful)} type="button" disabled={pending || vote !== undefined || locked}
             aria-pressed={vote === helpful} aria-describedby={notice} aria-label={helpful ? 'Helpful' : 'Not helpful'}
@@ -94,7 +126,7 @@ export function MrOneHookFeedback({ token, rating }: { token: string; rating?: R
             <Icon size={17} fill={vote === helpful ? 'currentColor' : 'none'} />
           </button>;
         })}
-        <span id={notice} className="flex-1 leading-tight opacity-75" hidden={vote !== undefined}>
+        <span id={notice} className="flex-1 leading-tight opacity-75" hidden={vote !== undefined || locked}>
           Your vote is final. Rated excerpts stay for review after chat deletion.
         </span>
         <span role="status" className="inline-flex items-center gap-1">
@@ -102,11 +134,11 @@ export function MrOneHookFeedback({ token, rating }: { token: string; rating?: R
         </span>
         {canExplain && <span className="tabular-nums opacity-70">{saved?.extensionUsed && 'Extended · '}{Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2,'0')} left</span>}
         {vote !== undefined && !editing && canExplain &&
-          <button data-track-exempt="disabled: private review controls are excluded from interaction analytics" type="button" disabled={pending} onClick={() => setEditing(true)}
+          <button data-track-exempt="disabled: private review controls are excluded from interaction analytics" type="button" disabled={pending} onClick={() => { if (Date.now() < deadline) setEditing(true); else setNow(Date.now()); }}
             className="min-h-11 px-2 font-semibold underline underline-offset-2">Add details</button>}
       </div>
       {locked && <p role="status">Feedback is locked. Reopen the chat to see your saved rating.</p>}
-      {error && <p role="alert">Couldn’t save. Try again or reopen the chat.</p>}
+      {error && (!saved || canExplain) && <p role="alert">Couldn’t save. Try again or reopen the chat.</p>}
       {editing && canExplain && vote !== undefined && (
         <form onSubmit={e => { e.preventDefault(); if (detail.trim()) void rate(vote, detail.trim()); }}>
           <label className="block font-medium">
