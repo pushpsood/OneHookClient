@@ -35,7 +35,7 @@ export class ChatbotDnsStack extends Stack {
         recordName: cfg.hostname,
         domainName: cfg.azureHost,
         ttl: Duration.minutes(5),
-        comment: `Mr OneHook chatbot (${stage}) -> Azure App Service`,
+        comment: `Mr OneHook chatbot (${stage}) -> Azure ${stage === 'gamma' ? 'Container Apps' : 'App Service'}`,
       });
 
       // Azure domain-ownership proof; required before App Service binds the hostname.

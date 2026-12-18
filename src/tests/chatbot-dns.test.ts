@@ -9,7 +9,7 @@ import { BACKEND_DEPLOYMENTS } from '../config/deployment.config';
  * Guards the Mr OneHook chatbot custom domains:
  *   - hostnames follow the platform stage convention (stage segment before the apex, none in prod),
  *     exactly like api.gamma.onehook.club / api.onehook.club;
- *   - each stage gets a CNAME to its Azure App Service plus the asuid TXT ownership proof, in the
+ *   - each stage gets a CNAME to its Azure host plus the asuid TXT ownership proof, in the
  *     frontend-owned apex zone;
  *   - the web client points at the custom domain, never a raw *.azurewebsites.net host.
  */
@@ -27,6 +27,11 @@ describe('chatbot custom-domain DNS', () => {
   it('follows the api.<stage>.onehook.club naming convention', () => {
     expect(CHATBOT_DOMAINS.stages.gamma.hostname).toBe('chatbot.gamma.onehook.club');
     expect(CHATBOT_DOMAINS.stages.prod.hostname).toBe('chatbot.onehook.club');
+  });
+
+  it('moves only gamma to Container Apps', () => {
+    expect(CHATBOT_DOMAINS.stages.gamma.azureHost).toBe('mr-gamma-api.victoriousmushroom-b64e4ae5.southindia.azurecontainerapps.io');
+    expect(CHATBOT_DOMAINS.stages.prod.azureHost).toBe('onehook-chatbot-api-prod.azurewebsites.net');
   });
 
   it('creates exactly a CNAME + asuid TXT per stage in the apex zone', () => {

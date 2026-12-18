@@ -85,7 +85,7 @@ export const CHATBOT_DOMAINS = {
   stages: {
     gamma: {
       hostname: 'chatbot.gamma.onehook.club',
-      azureHost: 'onehook-chatbot-api.azurewebsites.net',
+      azureHost: 'mr-gamma-api.victoriousmushroom-b64e4ae5.southindia.azurecontainerapps.io',
     },
     prod: {
       hostname: 'chatbot.onehook.club',
