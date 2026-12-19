@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * Every source of a suspension or ban refusal (lib/account-restricted.ts, lib/existing-account.ts;
- * worktrees/ban-appeals-contract.md):
+ * OneHookBackend/docs/contracts/ban-appeals.md):
  *
  *  - the sign-in refusal "PreTokenGeneration failed with error ACCOUNT_BANNED;ticket=<t>." /
  *    "…ACCOUNT_SUSPENDED:<untilMs>;ticket=<t>." (the ticket may be absent; the older parsing of the code

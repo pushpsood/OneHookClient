@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The restricted screen (components/auth/AccountRestricted.tsx, lib/account-restricted.ts; ban appeals,
- * worktrees/ban-appeals-contract.md "Client screen"): the banned / suspended / ban-ledger variants with
+ * OneHookBackend/docs/contracts/ban-appeals.md "Client screen"): the banned / suspended / ban-ledger variants with
  * the contract's exact texts, the appeal form (counter, 10 to 1000 characters), the open-appeal,
  * too-soon and last-decision states, "Delete my data" with its confirmation and done state, the expired
  * ticket (401 APPEAL_TICKET_INVALID: back through the code), NOT_RESTRICTED, and the no-ticket screen.
