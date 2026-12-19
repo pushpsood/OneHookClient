@@ -4,6 +4,12 @@
 
 The main site's viewer-request function in `infra/stacks/frontend-stack.ts` redirects exactly `/onehook` and `/onehook/` on the apex and www hosts to the canonical URL. It keeps query parameters. Changes to the redirect belong with the main frontend release. The introduction stack owns the subdomain and its A and AAAA records.
 
+## Pricing
+
+[Mr.OneHook pricing](https://mr.onehook.club/pricing) compares Free and Pro. The introduction and pricing page are pre-rendered by the same build. CloudFront maps both `/pricing` and `/pricing/` to `/pricing/index.html` on the Mr.OneHook host. [OneHook membership pricing](https://onehook.club/pricing) stays on the main site.
+
+The public INR amounts are in `src/mr-onehook/Pricing.tsx`. When `MR_ONEHOOK_PRO_PRICES` in OneHookUXEnhancement changes, update these amounts and the pricing tests in the same release. Public prices are in rupees and backend values are in paise. Only the signed-in app checks eligibility and loads member offers.
+
 ## Public questions
 
 The browser loads the generated Mr OneHook SDK on the first question. It sends up to nine recent messages through the same origin. The only API behavior is an uncached JSON POST to `/api/public/product-chat`, backed by the same gamma chatbot as the main site. It has no login or member API routes. Closing the dialog clears the conversation in memory and cancels a pending request. The video loads only when the visitor opens the player.

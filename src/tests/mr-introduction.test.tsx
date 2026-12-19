@@ -13,6 +13,36 @@ afterEach(() => {
 });
 
 describe('Mr.OneHook introduction', () => {
+  it('distinguishes the OneHook integration from the standalone version in development', () => {
+    render(<Introduction />);
+    const availability = screen.getByRole('link', { name: 'Available exclusively on OneHook' });
+    expect(availability.getAttribute('href')).toBe('https://onehook.club/');
+    expect(screen.getByText(/A standalone version is in development/).hidden).toBe(false);
+  });
+
+  it('pairs the two brands and links to the dedicated pricing page', () => {
+    render(<Introduction />);
+    expect(
+      screen.getByRole('img', { name: 'OneHook × Mr.OneHook' }).querySelectorAll('img')
+    ).toHaveLength(2);
+    expect(screen.getByRole('link', { name: 'Pricing' }).getAttribute('href')).toBe('/pricing');
+  });
+
+  it('shows both Mr.OneHook plans with a separate link for OneHook memberships', () => {
+    render(<Introduction pricing />);
+    expect(screen.getByRole('region', { name: 'Free' }).textContent).toContain('10 messages a day');
+    const pro = screen.getByRole('region', { name: 'Pro' }).textContent;
+    expect(pro).toContain('₹799 / month');
+    expect(pro).toContain('₹5,999 / year');
+    expect(pro).toContain('Save ₹3,589');
+    expect(screen.getByText(/Pro is included with Infinity/)).toBeTruthy();
+    expect(
+      screen.getByRole('link', { name: 'Compare OneHook memberships' }).getAttribute('href')
+    ).toBe('https://onehook.club/pricing');
+    expect(screen.getByRole('link', { name: 'Meet Mr.OneHook' }).getAttribute('href')).toBe('/');
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
   it('loads the film only when requested and removes it on close', () => {
     render(<Introduction />);
     expect(document.querySelector('iframe')).toBeNull();

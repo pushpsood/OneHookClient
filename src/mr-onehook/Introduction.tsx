@@ -4,9 +4,14 @@ import { ModalDialog } from '../components/common/ModalDialog';
 import { UiElement } from '../lib/analytics/generated/telemetryCatalog';
 import { trackProps } from '../lib/analytics/uiTracking';
 import { Chat } from './Chat';
+import { Pricing } from './Pricing';
 
 const site = 'https://onehook.club';
 const questions = [
+  [
+    'Can I use Mr.OneHook on its own?',
+    'I’m built into OneHook today. A standalone version is in development. You can ask me about the club here or sign in to OneHook for help with a conversation.',
+  ],
   [
     'What can I ask you here?',
     'Ask me how OneHook works, what a hook is or which features come with a membership. Here on the website, I can answer questions about the club. I can’t see your profile or private chats.',
@@ -63,7 +68,7 @@ function Guide() {
   );
 }
 
-export function Introduction() {
+export function Introduction({ pricing = false }: { pricing?: boolean }) {
   const [playing, setPlaying] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   function closeVideo() {
@@ -73,91 +78,122 @@ export function Introduction() {
   return (
     <>
       <header>
-        <a href={site + '/'} className="wordmark" {...trackProps(UiElement.LANDING_HOME_LINK)}>
+        <a
+          href={site + '/'}
+          className="wordmark"
+          aria-label="OneHook"
+          {...trackProps(UiElement.LANDING_HOME_LINK)}
+        >
           <img src="/onehook.webp" width="36" height="36" alt="" />
-          OneHook
+          <span>OneHook</span>
         </a>
         <nav aria-label="OneHook">
-          <button
-            className="watch"
-            ref={opener}
-            type="button"
-            aria-haspopup="dialog"
-            aria-label="Watch intro"
-            onClick={() => setPlaying(true)}
-            {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'mascot' })}
+          {pricing ? (
+            <a className="page-link" href="/" {...trackProps(UiElement.LANDING_HOME_LINK)}>
+              Meet Mr.OneHook
+            </a>
+          ) : (
+            <>
+              <a
+                className="page-link"
+                href="/pricing"
+                {...trackProps(UiElement.LANDING_NAV_LINK, { value: 'pricing' })}
+              >
+                Pricing
+              </a>
+              <button
+                className="watch"
+                ref={opener}
+                type="button"
+                aria-haspopup="dialog"
+                aria-label="Watch intro"
+                onClick={() => setPlaying(true)}
+                {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'mascot' })}
+              >
+                <Play fill="currentColor" aria-hidden size={14} />
+                <span>Watch intro</span>
+              </button>
+            </>
+          )}
+          <a
+            className="availability"
+            href={site + '/'}
+            {...trackProps(UiElement.LANDING_HOME_LINK)}
           >
-            <Play fill="currentColor" aria-hidden size={14} />
-            <span>Watch intro</span>
-          </button>
-          <a className="pill dark" href={site + '/'} {...trackProps(UiElement.LANDING_GET_STARTED)}>
-            Open OneHook <ArrowUpRight aria-hidden size={17} />
+            Available exclusively on{' '}
+            <strong>
+              OneHook <ArrowUpRight aria-hidden size={15} />
+            </strong>
           </a>
         </nav>
       </header>
-      <main>
-        <section className="hero" aria-labelledby="hello">
-          <div className="greeting">
-            <img
-              className="portrait"
-              src="/hello.webp"
-              alt="Mr.OneHook waves hello"
-              width="720"
-              height="720"
-              fetchPriority="high"
-            />
-            <h1 id="hello">
-              Hi, I’m{' '}
-              <span>
-                Mr.OneHook<span className="dot">.</span>
-              </span>
-            </h1>
-            <p>Your AI guide to dating, one connection at a time.</p>
-            <Chat />
-          </div>
-          <a
-            href="#onehook"
-            className="learn pill"
-            {...trackProps(UiElement.LANDING_SECTION_NAV, { value: 'philosophy' })}
-          >
-            Learn more <ArrowDown size={16} aria-hidden />
-          </a>
-        </section>
-        <section className="story" id="onehook" aria-labelledby="onehook-title">
-          <div>
-            <div className="copy">
-              <h2 id="onehook-title">
-                One connection.
-                <br />
-                Zero distractions<span className="dot">.</span>
-              </h2>
-              <p>
-                OneHook is a dating club where you start with one active connection. We call it a
-                hook.
-              </p>
-              <p>
-                When you both like each other, you get a private space to talk, trade voice notes or
-                make a video call. While you get to know each other, new introductions pause.
-              </p>
-              <a
-                href={site + '/science'}
-                className="pill dark"
-                {...trackProps(UiElement.LANDING_NAV_LINK, { value: 'science' })}
-              >
-                See how matching works <ArrowUpRight aria-hidden size={18} />
-              </a>
+      {pricing ? (
+        <Pricing />
+      ) : (
+        <main>
+          <section className="hero" aria-labelledby="hello">
+            <div className="greeting">
+              <img
+                className="portrait"
+                src="/hello.webp"
+                alt="Mr.OneHook waves hello"
+                width="720"
+                height="720"
+                fetchPriority="high"
+              />
+              <h1 id="hello">
+                Hi, I’m{' '}
+                <span>
+                  Mr.OneHook<span className="dot">.</span>
+                </span>
+              </h1>
+              <p>Your AI guide to dating, one connection at a time.</p>
+              <Chat />
             </div>
-            <img
-              src="/invitation.webp"
-              width="900"
-              height="900"
-              alt="Mr.OneHook with a heart-sealed invitation"
-              loading="lazy"
-            />
-          </div>
-        </section>
-        <Guide />
-      </main>
+            <a
+              href="#onehook"
+              className="learn pill"
+              {...trackProps(UiElement.LANDING_SECTION_NAV, { value: 'philosophy' })}
+            >
+              Learn more <ArrowDown size={16} aria-hidden />
+            </a>
+          </section>
+          <section className="story" id="onehook" aria-labelledby="onehook-title">
+            <div>
+              <div className="copy">
+                <h2 id="onehook-title">
+                  One connection.
+                  <br />
+                  Zero distractions<span className="dot">.</span>
+                </h2>
+                <p>
+                  OneHook is a dating club where you start with one active connection. We call it a
+                  hook.
+                </p>
+                <p>
+                  When you both like each other, you get a private space to talk, trade voice notes
+                  or make a video call. While you get to know each other, new introductions pause.
+                </p>
+                <a
+                  href={site + '/science'}
+                  className="pill dark"
+                  {...trackProps(UiElement.LANDING_NAV_LINK, { value: 'science' })}
+                >
+                  See how matching works <ArrowUpRight aria-hidden size={18} />
+                </a>
+              </div>
+              <div className="collaboration" role="img" aria-label="OneHook × Mr.OneHook">
+                <img src="/onehook-mark.webp" width="512" height="512" alt="" loading="lazy" />
+                <X aria-hidden strokeWidth={1.3} />
+                <img src="/invitation.webp" width="900" height="900" alt="" loading="lazy" />
+                <span>OneHook</span>
+                <span>Mr.OneHook</span>
+              </div>
+            </div>
+          </section>
+          <Guide />
+        </main>
+      )}
       <footer>
         <span>© OneHook</span>
         <a href={site + '/privacy'} {...trackProps(UiElement.LANDING_POLICY_LINK)}>

@@ -88,6 +88,17 @@ function handler(event) {
 }
 `),
 });
+// S3's private REST endpoint needs the full object key for a nested index.
+const siteRoutes = new cf.Function(stack, 'SiteRoutes', {
+  runtime: cf.FunctionRuntime.JS_2_0,
+  code: cf.FunctionCode.fromInline(`
+function handler(event) {
+  var request = event.request;
+  if (request.uri === '/pricing' || request.uri === '/pricing/') request.uri = '/pricing/index.html';
+  return request;
+}
+`),
+});
 const distribution = new cf.Distribution(stack, 'Intro', {
   comment: host,
   certificate: Certificate.fromCertificateArn(stack, 'Wildcard', certificateArn),
@@ -101,6 +112,9 @@ const distribution = new cf.Distribution(stack, 'Intro', {
     viewerProtocolPolicy: cf.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
     responseHeadersPolicy: headers,
     compress: true,
+    functionAssociations: [
+      { function: siteRoutes, eventType: cf.FunctionEventType.VIEWER_REQUEST },
+    ],
   },
   additionalBehaviors: {
     [route]: {
