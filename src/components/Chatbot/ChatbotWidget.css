@@ -86,10 +86,18 @@
   bottom: calc(5rem + env(safe-area-inset-bottom));
 }
 
-/* Keep the mascot beside the bottom bar while Get the app is on screen.
-   The chat icon still appears only while the in-page portrait is visible. */
+/* On a landscape tablet the wider bar includes the tagline and reaches
+   under the mascot. Leave space for its taller buttons. */
+@media (min-width: 768px) and (max-width: 1023px) and (orientation: landscape) {
+  .chatbot-widget-container[data-above-cta='true'] {
+    bottom: calc(6rem + env(safe-area-inset-bottom));
+  }
+}
+
+/* Only the compact chat button sits beside the bar. When the portrait leaves
+   the viewport, the original full-size mascot goes back above the bar. */
 @media (max-width: 959px) {
-  body:has(.chatbot-trigger.compact, #get-app[data-in-view='true']) {
+  body:has(.chatbot-trigger.compact) {
     #sticky-cta {
       right: 3.5rem;
       max-width: calc(100% - 5.5rem);
@@ -109,21 +117,6 @@
       #sticky-cta .flex-1 {
         padding-inline: 0.125rem;
       }
-    }
-  }
-
-  body:has(#get-app[data-in-view='true']) .chatbot-trigger:not(.compact) {
-    background: var(--color-accent);
-    padding: 0.25rem;
-    box-shadow: 0 4px 12px rgb(0 0 0 / 14%);
-
-    .interactive-text {
-      display: none;
-    }
-
-    svg {
-      width: 2.25rem;
-      height: 2.25rem;
     }
   }
 }

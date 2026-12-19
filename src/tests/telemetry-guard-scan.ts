@@ -4,7 +4,7 @@
  *
  * Uses the TypeScript compiler API (already a dependency) — never regex — for three things:
  *
- *  1. REACHABILITY. Starting at the app entry (`src/main.tsx` -> `App.tsx`), it follows every static
+ *  1. REACHABILITY. Starting at both browser entries (the app and Mr.OneHook), it follows every static
  *     `import ... from './x'` AND every dynamic `import('./x')` to build the set of first-party
  *     modules the shipped app can actually load. The product control surface is every reachable file
  *     that can host JSX (`.tsx`/`.jsx`, plus any `.ts` that actually contains JSX). There is NO
@@ -137,10 +137,10 @@ function importSpecifiers(file: string): string[] {
   return specs;
 }
 
-/** BFS the module graph from the entry; returns every reachable first-party source file. */
-export function reachableFiles(srcRoot: string, entry = join(srcRoot, 'main.tsx')): Set<string> {
+/** Walk both deployed sites and return every reachable first-party source file. */
+export function reachableFiles(srcRoot: string): Set<string> {
   const seen = new Set<string>();
-  const queue: string[] = [entry];
+  const queue = [join(srcRoot, 'main.tsx'), join(srcRoot, 'mr-onehook/main.tsx')];
   while (queue.length) {
     const file = queue.shift()!;
     if (seen.has(file) || !existsSync(file)) continue;

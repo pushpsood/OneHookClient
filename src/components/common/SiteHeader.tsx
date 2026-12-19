@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Smartphone, X } from 'lucide-react';
+import { ProductMenu } from './ProductMenu';
 import { BrandWordmark } from './BrandWordmark';
 import { GetAppLink } from './GetAppLink';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
@@ -35,6 +36,7 @@ export function SiteHeader({
 }) {
   const navigate = useNavigate();
   const mobile = isMobileDevice();
+  const products = STORY_PAGE_TITLES.some((title) => title === pageTitle);
 
   // While everything fits: full "logo + ONEHOOK." wordmark, title centred. If the centred title
   // would touch the wordmark or the actions on the right (e.g. "Open in app"), drop the name to the
@@ -87,27 +89,27 @@ export function SiteHeader({
 
   return (
     <header className="sticky top-0 z-40 w-full border-b border-border bg-white/80 backdrop-blur-md">
-      <div ref={rowRef} className="relative max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
+      <div ref={rowRef} className={`relative max-w-7xl mx-auto flex items-center justify-between ${products ? 'oh-product-header' : 'px-6 py-4'}`}>
         {/* invisible measuring copy of the full wordmark (same classes) */}
         <div ref={measureRef} aria-hidden="true" className="pointer-events-none invisible absolute left-0 top-0 w-max">
           <BrandWordmark className="text-xl sm:text-2xl font-bold tracking-tighter uppercase whitespace-nowrap" />
         </div>
         {pageTitle && (
           <div ref={measureTitleRef} aria-hidden="true" className="pointer-events-none invisible absolute left-0 top-0 w-max whitespace-nowrap text-xs sm:text-sm font-black uppercase tracking-[0.2em]">
-            {[pageTitle, ...(fitTitles ?? [])].map((t, i) => (
+            {products ? <div className="w-max"><ProductMenu measure /></div> : [pageTitle, ...(fitTitles ?? [])].map((t, i) => (
               <div key={`${i}-${t}`} className="w-max">
                 {t}
               </div>
             ))}
           </div>
         )}
-        <div className="flex min-w-0 items-center gap-3 pr-3">
+        <div className={`flex min-w-0 items-center gap-3 ${products ? '' : 'pr-3'}`}>
           <button
             type="button"
             onClick={() => navigate('/')}
             aria-label="OneHook home"
             {...trackProps(UiElement.LANDING_HOME_LINK)}
-            className="flex shrink-0 items-center leading-none hover:opacity-80 transition-opacity"
+            className={`flex shrink-0 items-center leading-none hover:opacity-80 transition-opacity ${products ? 'max-sm:w-9 max-sm:justify-center' : ''}`}
           >
             <BrandWordmark
               className="text-xl sm:text-2xl font-bold tracking-tighter uppercase whitespace-nowrap"
@@ -115,13 +117,17 @@ export function SiteHeader({
             />
           </button>
           {/* compact: the title sits left-aligned beside the logo */}
-          {pageTitle && compact && (
+          {pageTitle && !products && compact && (
             <div className="min-w-0 truncate text-xs sm:text-sm font-black uppercase leading-none tracking-[0.2em] opacity-70">{pageTitle}</div>
           )}
         </div>
 
         {/* Optional page title in center (while there's room) */}
-        {pageTitle && !compact && (
+        {products ? (
+          <nav aria-label="OneHook products" className={compact ? 'flex' : 'absolute left-1/2 flex -translate-x-1/2'}>
+            <ProductMenu />
+          </nav>
+        ) : pageTitle && !compact && (
           <div className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap text-xs sm:text-sm font-black uppercase tracking-[0.2em] opacity-70">
             {pageTitle}
           </div>
@@ -131,11 +137,18 @@ export function SiteHeader({
           <div ref={actionsRef} className="flex shrink-0 items-center gap-2 sm:gap-3">
             {/* Mobile menu: Open-in-app (store when live, else the homepage get-app section) */}
             <GetAppLink
-              className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 bg-accent text-white text-[10px] font-black uppercase tracking-[0.2em] rounded-full hover:opacity-90 transition-opacity whitespace-nowrap"
+              aria-label="Open in app"
+              className={`inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 bg-accent text-white text-[10px] font-black uppercase tracking-[0.2em] rounded-full hover:opacity-90 transition-opacity whitespace-nowrap ${products ? 'max-sm:size-9 max-sm:justify-center max-sm:px-0' : ''}`}
             >
               <Smartphone className={ICON_SECTION.header.pillIcon} />{' '}
-              <span className={pageTitle && compact ? 'max-[430px]:hidden' : 'max-[359px]:hidden'}>Open in app</span>
-              <span className={pageTitle && compact ? 'hidden max-[430px]:inline' : 'hidden max-[359px]:inline'}>App</span>
+              {products ? (
+                <span className="hidden sm:inline">Open in app</span>
+              ) : (
+                <>
+                  <span className={pageTitle && compact ? 'max-[430px]:hidden' : 'max-[359px]:hidden'}>Open in app</span>
+                  <span className={pageTitle && compact ? 'hidden max-[430px]:inline' : 'hidden max-[359px]:inline'}>App</span>
+                </>
+              )}
             </GetAppLink>
             {/* once the name has collapsed to the logo, also offer a plain way back home */}
             {compact && (
@@ -144,7 +157,7 @@ export function SiteHeader({
                 onClick={() => navigate('/')}
                 aria-label="Close and return home"
                 {...trackProps(UiElement.LANDING_HOME_LINK)}
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border opacity-60 transition-all hover:bg-black/5 hover:opacity-100"
+                className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border opacity-60 transition-all hover:bg-black/5 hover:opacity-100 ${products ? 'max-[400px]:hidden' : ''}`}
               >
                 <X className={ICON_SECTION.header.icon} />
               </button>

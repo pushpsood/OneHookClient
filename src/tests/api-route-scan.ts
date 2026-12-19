@@ -135,7 +135,15 @@ export const SDK_CLIENTS: Readonly<
     service: 'mr-onehook',
     module: /(^|\/)external-sdk-clients$/,
     file: 'src/api/external-sdk-clients.ts',
-    ctors: ['MrOneHookService', 'MrOneHookServiceClient'],
+    ctors: ['MrOneHookService'],
+    subpath: 'onehook-mr-onehook-client',
+  },
+  // Standalone public site. Only its own entry can instantiate the command-only client.
+  introChatClient: {
+    service: 'mr-onehook',
+    module: /(^|\/)mr-onehook\/publicChat$/,
+    file: 'src/mr-onehook/publicChat.ts',
+    ctors: ['MrOneHookServiceClient'],
     subpath: 'onehook-mr-onehook-client',
   },
   /** A local `const evidenceClient = ...` built by `createModerationEvidenceClient` (evidence-api.ts). */

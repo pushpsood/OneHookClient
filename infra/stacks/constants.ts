@@ -8,7 +8,8 @@
  *   - The BACKEND account (627367419734) owns the API zones (`api.gamma.onehook.club`,
  *     `api.onehook.club`). The frontend never writes into the backend account.
  *
- * There is only one deployed site: production `onehook.club`. Local development and the production
+ * The member app is deployed at `onehook.club`. The introduction at `mr.onehook.club` has its own
+ * CDK app in mr-intro-app.ts. Local development and the production
  * build both point their browser traffic at the Gamma backend (`api.gamma.onehook.club`) until the
  * production backend is promoted; that selection lives in `src/config/deployment.config.ts`, not
  * here. The former `gamma.onehook.club` frontend website and its cross-account DNS delegation have

@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { PHONE_OWNER, PHONE_PROFILE, PHONE_THREAD } from './common/phone-demo';
+import { MrOneHookLink, ProductMenu } from './common/ProductMenu';
 import { BrandWordmark } from './common/BrandWordmark';
 import { Seo } from './common/Seo';
 import { ROUTE_SEO } from '../config/seo-routes';
@@ -1451,8 +1452,6 @@ export function Landing() {
     };
   }, []);
 
-  const getAppRef = useRef<HTMLElement>(null);
-  const appInView = useInView(getAppRef);
   // "Get the app": side by side (lg+) a small QR sits on the left and the copy slides out from behind
   // it toward the right when the section is reached. Below lg it's copy only plus the store badges
   // (a QR is pointless on the phone that would have to scan it), with a simple fade-up.
@@ -1821,11 +1820,7 @@ export function Landing() {
                 fits — level 0 everything inline, level 1 sections in Explore, level 2 all in Explore. */}
             <div aria-hidden="true" className="pointer-events-none invisible absolute left-0 top-0 flex flex-col">
               <div ref={measureFullRef} className="flex w-max items-center gap-4 whitespace-nowrap 2xl:gap-7">
-                <span className="inline-flex items-stretch rounded-full border">
-                  <span className={`${deskNav('')} pl-5 pr-4 py-2.5`}><span className="flex flex-col items-center leading-none"><span className="text-[8px]">Dating</span>Science</span></span>
-                  <span className="w-px" />
-                  <span className={`${deskNav('')} pl-4 pr-5 py-2.5`}><span className="flex flex-col items-center leading-none"><span className="text-[8px]">Private</span>Messenger</span></span>
-                </span>
+                <ProductMenu measure />
                 <span className="h-4 w-px" />
                 <span className={deskNav('')}>Philosophy</span>
                 <span className={deskNav('')}>How it works</span>
@@ -1835,11 +1830,7 @@ export function Landing() {
                 <span className={deskNav('')}>Pricing</span>
               </div>
               <div ref={measureSectionsRef} className="flex w-max items-center gap-4 whitespace-nowrap 2xl:gap-7">
-                <span className="inline-flex items-stretch rounded-full border">
-                  <span className={`${deskNav('')} pl-5 pr-4 py-2.5`}><span className="flex flex-col items-center leading-none"><span className="text-[8px]">Dating</span>Science</span></span>
-                  <span className="w-px" />
-                  <span className={`${deskNav('')} pl-4 pr-5 py-2.5`}><span className="flex flex-col items-center leading-none"><span className="text-[8px]">Private</span>Messenger</span></span>
-                </span>
+                <ProductMenu measure />
                 <span className="h-4 w-px" />
                 <span className="inline-flex items-center gap-1 text-xs font-bold uppercase tracking-[0.2em]">Explore<ChevronDown className="h-3.5 w-3.5" /></span>
                 <span className="h-4 w-px" />
@@ -1849,22 +1840,7 @@ export function Landing() {
 
             {navLevel < 2 && (
               <>
-                {/* the two product pages, in one polished-chrome capsule with a light sweep, so they read
-                    as the things worth opening */}
-                <span className="oh-chrome-pill relative inline-flex items-stretch overflow-hidden rounded-full border">
-                  <span aria-hidden="true" className="oh-chrome-shine pointer-events-none absolute inset-y-0 -left-1/2 w-1/3" />
-                  <Link to="/science" {...trackProps(UiElement.LANDING_NAV_LINK, { value: 'science' })}
-                    className="oh-chrome-seg relative z-[1] flex items-center whitespace-nowrap pl-5 pr-4 py-2.5 text-xs font-bold uppercase tracking-[0.2em] text-[#0A0B10]"
-                  >
-                    <span className="flex flex-col items-center leading-none"><span className="text-[8px] font-semibold uppercase tracking-[0.2em] text-[#1F3A6B]/70">Dating</span>Science</span>
-                  </Link>
-                  <span aria-hidden="true" className="relative z-[1] w-px bg-gradient-to-b from-transparent via-[#9AA1AB] to-transparent" />
-                  <Link to="/messenger" {...trackProps(UiElement.LANDING_NAV_LINK, { value: 'messenger' })}
-                    className="oh-chrome-seg relative z-[1] flex items-center whitespace-nowrap pl-4 pr-5 py-2.5 text-xs font-bold uppercase tracking-[0.2em] text-[#0A0B10]"
-                  >
-                    <span className="flex flex-col items-center leading-none"><span className="text-[8px] font-semibold uppercase tracking-[0.2em] text-[#1F3A6B]/70">Private</span>Messenger</span>
-                  </Link>
-                </span>
+                <ProductMenu />
                 <span aria-hidden="true" className="h-4 w-px bg-border" />
               </>
             )}
@@ -1915,6 +1891,7 @@ export function Landing() {
                           <Link to="/science" {...trackProps(UiElement.LANDING_NAV_LINK, { value: 'science' })} className={mobNav('science', false)}>
                             <span className="flex flex-col leading-none"><span className="text-[8px] font-semibold tracking-[0.2em] opacity-60">Dating</span><span className="mt-1">Science</span></span>
                           </Link>
+                          <MrOneHookLink className={`${mobNav('mr-onehook')} oh-product-dropdown`} />
                           <Link to="/messenger" {...trackProps(UiElement.LANDING_NAV_LINK, { value: 'messenger' })} className={mobNav('messenger')}>
                             <span className="flex flex-col leading-none"><span className="text-[8px] font-semibold tracking-[0.2em] opacity-60">Private</span><span className="mt-1">Messenger</span></span>
                           </Link>
@@ -1979,6 +1956,7 @@ export function Landing() {
                   <Link to="/science" {...trackProps(UiElement.LANDING_NAV_LINK, { value: 'science' })} className={mobNav('science', false)}>
                     <span className="flex flex-col leading-none"><span className="text-[8px] font-semibold tracking-[0.2em] opacity-60">Dating</span><span className="mt-1">Science</span></span>
                   </Link>
+                  <MrOneHookLink className={`${mobNav('mr-onehook')} oh-product-dropdown`} />
                   <Link to="/messenger" {...trackProps(UiElement.LANDING_NAV_LINK, { value: 'messenger' })} className={mobNav('messenger')}>
                     <span className="flex flex-col leading-none"><span className="text-[8px] font-semibold tracking-[0.2em] opacity-60">Private</span><span className="mt-1">Messenger</span></span>
                   </Link>
@@ -2761,8 +2739,6 @@ export function Landing() {
       {/* Get the App — QR + store badges */}
       <section
         id="get-app"
-        ref={getAppRef}
-        data-in-view={appInView}
         className="relative overflow-hidden scroll-mt-24 bg-white text-text px-4 sm:px-6 pt-24 pb-20 sm:pt-32 sm:pb-28"
       >
         {/* Close the black chapter with a shallow curve, echoing the arch above the galaxy. */}

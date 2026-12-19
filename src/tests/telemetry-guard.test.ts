@@ -10,7 +10,7 @@
  * with reason >= 8 chars). Parsing uses the TypeScript compiler API (see ./telemetry-guard-scan.ts),
  * not regex, so multi-line opening tags and member-expression tags are handled robustly.
  *
- * The product surface is defined by REACHABILITY from the entry (`main.tsx`): a file is scanned iff
+ * The product surface is defined by REACHABILITY from either site's main.tsx: a file is scanned iff
  * the shipped app can import it (`.tsx`/`.jsx`, or a `.ts` that contains JSX). There is NO
  * hand-maintained exclusion list — only tests and the generated catalog are skipped. Files the entry
  * cannot reach are genuinely dead code; the second test pins that unreachable set so the blind spot
