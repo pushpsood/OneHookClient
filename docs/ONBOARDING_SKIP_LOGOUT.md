@@ -13,18 +13,19 @@ have not finished onboarding.
 
 | File | What it holds |
 |---|---|
-| `src/components/onboarding/OnboardingWizard.tsx` | `handleSkipAndLogout` (lines 469-482) and the header button (lines 531-541) |
-| `src/lib/cognito-auth.ts` | `CognitoAuthService.logout` (lines 253-261) |
-| `src/lib/chat-encryption.ts` | `resetSharedEncryptionState` (line 334) and `secureHistoryKeyForSignOut` (lines 352-368) |
-| `src/store/app-store.ts` | the store `logout()` action (lines 74-87) |
-| `src/App.tsx` | `ProtectedRoute`, `OnboardedRoute` (line 72) and `OnboardingGuard` (line 100) |
+| `src/components/onboarding/OnboardingWizard.tsx` | `handleSkipAndLogout` (lines 568-581) and the header button (lines 644-655) |
+| `src/lib/cognito-auth.ts` | `CognitoAuthService.logout` (lines 450-467) |
+| `src/lib/chat-encryption.ts` | `resetSharedEncryptionState` (line 442) and `secureHistoryKeyForSignOut` (lines 573-597) |
+| `src/store/app-store.ts` | the store `logout()` action (lines 81-93) |
+| `src/App.tsx` | `ProtectedRoute`, `OnboardedRoute` (line 77) and `OnboardingGuard` (line 114) |
 | `src/hooks/use-registration-prerequisites.ts`, `src/lib/registration-prerequisites.ts` | the escrow check `OnboardingGuard` runs |
 | `src/tests/sign-out-key-hygiene.test.ts` | sign-out key-hygiene and wiring tests |
 
 ## The wizard
 
 The steps come from `ONBOARDING_STEPS` in `src/lib/account-setup.ts`: `basics` (name and date of
-birth), `photo`, `username`, `password`, `social` (link Google) and `recovery` (passkey).
+birth), `photo`, `username`, `password`, `social` (link Google) and `recovery` (passkey). The date
+of birth can be no later than today in UTC minus 18 years (`latestAllowedDob`, `src/utils/dob.ts`).
 `onboardingSteps(hasPassword)` drops the password step when the account already has a password. The
 header shows "Step N of M", the step title and a progress bar.
 
@@ -59,7 +60,7 @@ and continue later".
    4. calls Amplify `signOut()`.
 3. Calls the store `logout()`, which removes the `id_token`, `refresh_token` and `accessToken`
    `localStorage` keys, clears the view passes (`viewPasses.clear()`), and resets `currentUser`,
-   `userState`, `isAuthenticated`, `candidates`, `currentCandidate` and `error`.
+   `userState`, `isAuthenticated`, `erasedMatchIds` and `endedMatchIds`.
 4. Shows the info toast "You can continue your profile anytime. See you soon!"
 5. Navigates to `/` with `replace`.
 
@@ -122,6 +123,8 @@ They differ in what happens around it:
 | "Sign out to set a password" (`src/components/profile/SetPasswordCard.tsx`) | `useAppStore.getState().logout()` | stops; error toast; store kept | toast, `navigate('/')` |
 | Landing nav "Logout" (`src/components/Landing.tsx`) | `logout()` | ignored | stays on `/` |
 | Delete account (`src/components/profile/DeleteAccountSection.tsx`, in Account settings and the onboarding wizard) | none; the full page reload clears memory | ignored | `logout({ keysAlreadyGone: true })`, then the account's local data is removed (`clearDeletedAccountLocalData`); `window.location.href = '/'` after 2 seconds |
+| Under-18 date of birth in the wizard (400 `AGE_REQUIREMENT_NOT_MET`; the backend deletes the account, `src/lib/under-age.ts`) | `logout()` | ignored | the account is forgotten like Delete account (`forgetAccountDeletedByServer`, `signOutDeletedAccount`); `navigate('/login', { replace: true })`, which says the sign-up was cancelled |
+| Signed out from another device (`SIGNED_OUT`) or suspended / banned mid-session (`src/hooks/use-session-ended.ts`) | `logout()` | logged and ignored | the usual key hygiene, device key kept; `/login` shows the notice or the restricted screen |
 | Back to the identifier step in `Login` (`resetToIdentifier`) | none | ignored | stays on `/login` |
 
 The set-password sign-out used to set only `isAuthenticated = false`, so the next account signed in

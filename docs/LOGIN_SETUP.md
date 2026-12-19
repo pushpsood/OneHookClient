@@ -15,6 +15,8 @@ page adds the screen-level flow and troubleshooting.
 | `src/components/auth/Login.tsx` | `/login`: identifier, one-time code, password, set/reset password, Google, Apple |
 | `src/components/auth/AuthSetupWizard.tsx` | `/auth/setup`: optional email verification, then optional passkey |
 | `src/components/auth/RedeemInvite.tsx` | `/redeem`: shows `SignupInAppNotice` while web sign-up is off |
+| `src/components/auth/AccountRestricted.tsx`, `src/lib/account-restricted.ts`, `src/api/appeals.ts` | The suspended / banned screen on `/login`: appeal and "Delete my data" |
+| `src/lib/under-age.ts`, `src/utils/dob.ts` | The 18+ rule: the date-of-birth `max` and the cancelled sign-up |
 | `src/components/auth/FinishSetupInAppNotice.tsx` | Shown at `/onboarding` when native sign-up guarantees are missing |
 | `src/config/signup.config.ts` | `WEB_SIGNUP_ENABLED = false` and the app-store links |
 | `src/App.tsx` | Calls `initializeCognitoAuth`, checks the session at startup, defines the route guards |
@@ -148,8 +150,11 @@ Route guards then decide where the member lands:
 - The wizard also offers Delete account on every step (the Settings flow, `src/lib/delete-account.ts`),
   ends the session on `ACCOUNT_CLOSED` like the app shell, and shows State's complete-onboarding gate
   (`BIRTH_DATE_REQUIRED`, `PROFILE_REQUIRED`, `PROFILE_CHECK_UNAVAILABLE`, read from the start of the
-  error text because the body `code` is `CONFLICT`). An under-age date of birth refused by Profile is
-  final on this browser (`src/lib/age-gate.ts`).
+  error text because the body `code` is `CONFLICT`). The date-of-birth `max` is today in UTC minus 18
+  years. A confirmed under-18 date is sent at once; Profile answers 400 `AGE_REQUIREMENT_NOT_MET` and
+  the backend deletes the account, so the wizard forgets the account on this browser, signs out and
+  `/login` says "OneHook is for adults (18+) only. Your sign-up was cancelled and nothing was kept."
+  (`src/lib/under-age.ts`). Nothing about the refusal is stored.
 
 ## Sign-up and invite redemption
 
@@ -166,6 +171,33 @@ while the flag is off:
 1. `GET /identity/invite/validate/{inviteCode}`
 2. `POST /identity/auth/register/phone/request-otp`
 3. `POST /identity/auth/register/phone` with phone, code and invite code, then navigate to `/login`.
+   A 403 `ACCOUNT_BANNED` / `ACCOUNT_SUSPENDED` with `appealTicket` opens the restricted screen
+   (below). A 409 `REGISTRATION_IN_PROGRESS` (a simultaneous registration of the number won) says
+   "This number is already being registered. Sign in instead." with a "Sign in" action, instead of
+   another try with the same code.
+
+## Suspended or banned accounts
+
+`AccountRestricted` (shown on `/login`) has banned, suspended (with the end date) and ban-ledger
+variants. It loads `GetAppealStatus` and offers an appeal (10 to 1000 characters, with a counter),
+shows an open appeal or when the member can appeal again (with the last `UPHELD` decision), and
+offers "Delete my data" with a confirmation (`RequestDeletionWhileRestricted`). An expired ticket
+(401 `APPEAL_TICKET_INVALID`) sends the member back through the code; 409 `NOT_RESTRICTED` says the
+restriction was lifted.
+
+| Entry | Ticket |
+|---|---|
+| Sign-in refusal: Cognito `ACCOUNT_BANNED;ticket=<t>` or `ACCOUNT_SUSPENDED:<untilMs>;ticket=<t>` (`signInRestriction` in `src/lib/existing-account.ts`) | yes, unless the backend could not sign one |
+| RegisterPhone 403 (flow behind `WEB_SIGNUP_ENABLED`) | `appealTicket` |
+| Mid-session: a member REST route's 403 `signOut: true` (SDK middleware), AppSync `errorInfo.reason`, or the `ACCOUNT_RESTRICTED` notification | no |
+
+Mid-session refusals sign out keeping the message keys (as for `SIGNED_OUT`) and show the screen
+without a ticket; "Verify your number" runs a code sign-in, whose refusal carries one. Whether the
+screen is about an account (`subjectKind` `USER`: appeal and "Delete my data") or a ban-ledger number
+with no account (`LEDGER`: appeal only) comes from `subjectKind` on the RegisterPhone 403 and on
+`GetAppealStatus`. Without it the refusal is treated as an account, and a 409 `NO_ACCOUNT` from
+"Delete my data" switches to the ledger texts. The ticket is opaque: the app passes it back unchanged
+and `src/tests/appeal-ticket-opaque.test.tsx` fails if any source decodes it.
 
 ## Sessions and tokens
 
@@ -197,6 +229,13 @@ Every sign-out announces itself to the browser's other tabs (`src/lib/sign-out-s
 BroadcastChannel, with a localStorage `storage` event as the fallback). Each other tab drops its
 in-memory keys and signed-in state (`useSignOutSync`), and the protected routes send it to `/login`,
 which says "You've been signed out."
+
+A browser signed out from another device (Sign out, Sign out of all other devices: the `SIGNED_OUT`
+notification naming this browser's device, a Chat 401 `SIGNED_OUT`, or AppSync `errorInfo.reason`
+`SIGNED_OUT`) runs the same sign-out, keeps its device key, and `/login` says "You were signed out
+from another device. Your messages are still on this device; sign in to continue." A removed device
+(`DEVICE_REMOVED` naming it, or `DEVICE_REVOKED`) deletes its keys instead and says so. The device
+actions themselves are described in the README ("End-to-End Encrypted Chat").
 
 After an account is deleted (on the deleting browser, and on every browser told `ACCOUNT_CLOSED`) the
 browser signs out without securing the history key and then removes everything it keeps for the
@@ -239,6 +278,8 @@ bypasses Identity registration and the native key setup, and is not covered here
 | Signed in but sent to `/onboarding` | State says `ONBOARDING`, or has no record for the member (404). |
 | "We Couldn't Load Your Account" with Try Again | The State read failed for another reason (5xx, timeout, offline). |
 | `/onboarding` shows "Finish in the App" | The account's active history-key epoch has no platform-escrow wrap (or no epoch exists); finish sign-up in the native app. |
+| `/login` shows "Your account is suspended" / "is banned" | Identity refused the account; see "Suspended or banned accounts". |
+| `/login` says the sign-up was cancelled (18+) | The date of birth was under 18 in UTC; the account was deleted. |
 
 ## See also
 

@@ -46,10 +46,20 @@ Most REST calls go through the Smithy-generated `onehook-api-client` SDK, instan
 - `amz-sdk-request` and `amz-sdk-invocation-id` headers are stripped before sending.
 - Retries are whatever the generated client's default retry middleware does; `sdk-client.ts` does not
   configure them.
+- **App-wide refusals.** Middleware reports a member route's 403 `ACCOUNT_SUSPENDED` /
+  `ACCOUNT_BANNED` with `signOut: true` (the restricted screen), and a Chat route's `DEVICE_REVOKED`
+  or 401 `SIGNED_OUT` (this device was removed or signed out from another device); see
+  [LOGIN_SETUP.md](./LOGIN_SETUP.md#suspended-or-banned-accounts).
+
+The SDK is installed from npm and bumped with `npm install onehook-api-client@<version>`; see
+[Updating `onehook-api-client`](../README.md#updating-onehook-api-client) and
+[Synced generated files](../README.md#synced-generated-files).
 
 Service wrappers built on the SDK: `IdentityApi` (`identity.ts`), `ProfileApi` (`profile.ts`),
 `StateApi` (`state.ts`), `MatchingApi` (`matching.ts`), `PreferencesApi` (`preferences.ts`), `ChatApi`
-(device registry, history key, attachment URLs; `chat.ts`), the analytics ingest and photo stats
+(device registry, history key, attachment URLs; `chat.ts`), `DevicesApi` (sign out one device, remove
+all other devices; `devices.ts`), `SessionsApi` (sign out of all other devices; `sessions.ts`),
+`AppealsApi` (appeal status, submit, delete while restricted; `appeals.ts`), the analytics ingest and photo stats
 (`analytics.ts`), and `DistanceApi`, `SuggestionApi`, `TraditionApi`, `ChatSettingsApi`, `SwipeApi`,
 `RosesApi`, `ReceivedLikesApi` and `MatchingTabApi` (`rest.ts`).
 

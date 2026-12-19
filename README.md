@@ -18,9 +18,9 @@ Versions are the ranges declared in `package.json`.
 - **AWS Amplify 6** (`aws-amplify`, `@aws-amplify/ui-react`, `@aws-amplify/ui-react-liveness`):
   Cognito auth, AppSync GraphQL client and Face Liveness UI
 - **`onehook-api-client`**: Smithy-generated REST SDK for the OneHook backend, installed from the
-  npm registry (`^2.34.0`, pinned in `package-lock.json`)
-- **`onehook-mr-onehook-client`**: Smithy-generated SDK for Mr OneHook product & connection chat and AI session persistence (`^2.0.0`)
-- **`saha-equation-admin-portal-client`**: Smithy-generated SDK for admin portal feature gateways (moderation evidence and admissions) (`^2.0.0`)
+  npm registry (`^2.41.0`, pinned in `package-lock.json`; see "Updating `onehook-api-client`")
+- **`onehook-mr-onehook-client`**: Smithy-generated SDK for Mr OneHook product & connection chat and AI session persistence (`^3.0.0`)
+- **`saha-equation-admin-portal-client`**: Smithy-generated SDK for admin portal feature gateways (moderation evidence and admissions) (`^2.0.2`)
 - **`heic2any`** (`0.0.4`, exact): HEIC/HEIF to JPEG in the browser for Mr OneHook files, loaded on
   demand. Third-party licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 - **Vitest 4**: testing (`fake-indexeddb` for the E2EE key-store tests; `jsdom` and
@@ -150,7 +150,7 @@ Defined in `src/App.tsx`.
 |---|---|---|
 | `/` | Landing | public |
 | `/messenger`, `/science`, `/pricing`, `/careers`, `/contact`, `/privacy`, `/terms` | marketing and legal pages | public |
-| `/login` | sign in | signed-out only (`GuestOnlyRoute`) |
+| `/login` | sign in; also the suspended / banned screen (`AccountRestricted`) | signed-out only (`GuestOnlyRoute`) |
 | `/redeem` | invite redemption; shows the "sign up in the app" notice because web sign-up is off | signed-out only |
 | `/auth/setup` | post-sign-in email verification and passkey setup (`AuthSetupWizard`) | signed in |
 | `/onboarding` | profile onboarding (`OnboardingWizard`) | signed in, still `ONBOARDING`, and registration prerequisites met |
@@ -212,6 +212,34 @@ In an active Discovery chat under 30 days old, [contact info](src/features/chat/
 - **Cognito Identity Pool**: temporary credentials for Rekognition Face Liveness streaming
   (`src/api/liveness.ts`, `src/components/profile/LivenessVerification.tsx`).
 
+### Updating `onehook-api-client`
+
+OneHookBackend owns the SDK and publishes it to npm; this repository only installs it. To take a new
+version, run `npm install onehook-api-client@<version>` (the lockfile should change only that
+package), then `npm run lint` and `npm test`. `api-route-contract.test.ts` checks every SDK call
+against the synced route manifest, so take a new SDK together with the manifest sync below when it
+adds routes.
+
+GitHub Actions is not running, so the backend's `publish.yml` workflow does not release the SDK at
+the moment. Releases are made by hand in OneHookBackend: a `chore(release): onehook-api-client@<version>`
+commit, then `npm run publish-sdk` in `packages/api-models` (steps in OneHookBackend README
+"Publishing the SDK"). Check `npm view onehook-api-client version` before bumping here.
+
+### Synced generated files
+
+Two files under `src/lib/analytics/generated/` are written by OneHookBackend and must not be edited
+by hand:
+
+| File | Source in OneHookBackend | Re-sync (run in OneHookBackend) |
+|---|---|---|
+| `apiManifest.ts` (every backend HTTP operation) | `packages/api-models/model/smithy/*.smithy` | `npm --prefix packages/api-models run build && npm run api:sync` |
+| `telemetryCatalog.ts` (and the root `TELEMETRY_CONTRACT.txt`) | `packages/telemetry/src/catalog.ts` | `npm run telemetry:generate && npm run telemetry:sync` |
+
+Both scripts write to the sibling checkout `../OneHookClient`. To write into a worktree instead, set
+`API_MANIFEST_SYNC_WEB` / `TELEMETRY_SYNC_WEB` to the target file's path (`TELEMETRY_CONTRACT.txt`
+always goes to the sibling checkout). `npm run api:check-sync` and `npm run telemetry:check-sync`
+in OneHookBackend report a stale copy. Commit the synced files with the SDK bump they belong to.
+
 ## Authentication and Sessions
 
 `src/lib/cognito-auth.ts` configures Amplify and wraps every sign-in method:
@@ -237,7 +265,29 @@ In an active Discovery chat under 30 days old, [contact info](src/features/chat/
 device must put the account history key into platform escrow (iCloud Keychain or Android Block
 Store), which the web cannot do. `/onboarding` verifies this with `useRegistrationPrerequisites`
 (an `ESCROW` wrap is required; a passkey PRF wrap is recommended) and otherwise shows
-`FinishSetupInAppNotice`.
+`FinishSetupInAppNotice`. `RedeemInvite.tsx` keeps the native invite flow behind the flag; there a
+409 `REGISTRATION_IN_PROGRESS` (a simultaneous registration of the number won) reads "This number is
+already being registered. Sign in instead." with a "Sign in" action (`src/lib/registration-code.ts`).
+
+**Adults only.** Every date-of-birth input's `max` is today in UTC minus 18 years
+(`latestAllowedDob` in `src/utils/dob.ts`; on 29 February that is 28 February 18 years back), as on
+iOS and Android. An under-18 date the member confirms is still sent at once, so the account is
+cancelled on the server too: `PUT /profile/chat` answers 400 `AGE_REQUIREMENT_NOT_MET` and the
+backend deletes the account. The wizard then forgets the account
+like Delete account does, signs out and shows "OneHook is for adults (18+) only. Your sign-up was
+cancelled and nothing was kept." on `/login` (`src/lib/under-age.ts`). Nothing is kept on the
+browser; older lock keys (`onehook.onboarding.ageBlocked.<sub>`) are removed.
+
+**Suspended or banned.** `src/components/auth/AccountRestricted.tsx`, shown on `/login`, explains a
+suspension (with its end date) or a ban and offers an appeal (10 to 1000 characters) and "Delete my
+data" (`GetAppealStatus`, `SubmitAppeal`, `RequestDeletionWhileRestricted` in `src/api/appeals.ts`).
+It is reached from the sign-in refusal (`ACCOUNT_BANNED` / `ACCOUNT_SUSPENDED:<until>` with
+`;ticket=<t>`), the RegisterPhone 403, and mid-session refusals: a member REST route's 403 with
+`signOut: true`, AppSync `errorInfo.reason`, or the `ACCOUNT_RESTRICTED` notification. Those sign
+out keeping the message keys and show the screen without a ticket, which offers to verify the number
+again. The account or ban-ledger texts come from `subjectKind` (`USER` | `LEDGER`); the appeal ticket
+is opaque and never decoded (`src/tests/appeal-ticket-opaque.test.tsx`). Rules:
+`src/lib/account-restricted.ts`.
 
 **Sign-out** (`CognitoAuthService.logout`) first secures and removes this browser's history key (see
 below), resets the shared encryption state, then calls Amplify `signOut`. The "sign out to set a
@@ -246,7 +296,11 @@ the next account signed in from that tab does not inherit the previous member's 
 view passes. Every sign-out also signs out the browser's other tabs (`src/lib/sign-out-sync.ts`), and
 a deleted account leaves nothing behind on the browser (`clearDeletedAccountLocalData`, see
 docs/LOGIN_SETUP.md#sign-out). A skewed local clock never signs anyone out: only a session Cognito
-still refuses after one refresh counts as ended (`CognitoAuthService.checkSession`).
+still refuses after one refresh counts as ended (`CognitoAuthService.checkSession`). A browser signed
+out from another device (the `SIGNED_OUT` notification naming its device, a Chat REST 401
+or AppSync `errorInfo.reason` `SIGNED_OUT`) signs out like the member's own sign-out, keeps its device key, and
+`/login` says "You were signed out from another device." (`src/lib/session-ended.ts`). AppSync
+`DEVICE_REVOKED` takes the removed-device path instead (keys deleted).
 
 **Error text** comes from `errorMessage(err, fallback)` (`src/lib/api-errors.ts`), never from
 `err.message`: the SDK leaves `message` as "UnknownError". `src/tests/error-message-guard.test.ts`
@@ -270,11 +324,24 @@ been removed; a v1 envelope fails with an "old encryption format" error.
   is the manual fallback. Platform escrow is written only by the native apps.
 - **Sign-out key hygiene** (`secureHistoryKeyForSignOut`): confirms or publishes a device wrap for
   this browser, then deletes the history private key (CryptoKey and PKCS#8 bytes) from IndexedDB.
-  If the wrap cannot be confirmed the key is kept, because it may be the only copy. The step is
+  If the wrap cannot be confirmed the key is kept, because it may be the only copy. When the server
+  cannot be asked at all (offline, or the sign-in already ended, as after `SIGNED_OUT`), the key is
+  dropped only if `deviceWrapConfirmedEpoch` on the stored identity equals the held key's epoch, that
+  is, this browser last saw its own DEVICE wrap for that epoch. The step is
   bounded to 4 seconds and never throws. The device key stays, so the next sign-in re-opens history
   silently. Covered by `src/tests/sign-out-key-hygiene.test.ts`.
-- Settings and the account recovery dialog list registered devices and allow revoking one
-  (`DeviceManagementCard`, `DELETE /chat/devices/{deviceId}`).
+- **Device actions** (Settings and the account recovery dialog, `DeviceManagementCard`; OneHookBackend
+  `docs/history-restore-plan.md` §5.13). Each is confirmed first and reports its result:
+  - per other device, **Sign out** (`SignOutDevice`; it keeps its keys and stays listed) and
+    **Remove** (`RevokeDevice`, `DELETE /chat/devices/{deviceId}`; its keys are deleted);
+  - **Sign out of all other devices** (`SignOutOtherSessions`, `SignOutOthersCard`): the toast counts
+    `signedOutDevices` ("Signed out of N other devices."), or `revoked` from an older backend;
+  - **Remove all other devices** (`RemoveOtherDevices`): a 409 `ONLY_HISTORY_HOLDERS` (the other
+    devices hold the only copies of the history) shows a warning with Set up recovery / Remove anyway /
+    Cancel; Remove anyway retries with `acknowledgeHistoryLoss: true`.
+
+  This browser itself uses the normal sign-out. Calls are in `src/api/chat.ts`, `src/api/sessions.ts`
+  and `src/api/devices.ts`; tests in `src/tests/device-actions.test.tsx`.
 - **Structured messages (0x03 frame format)**: End-to-end encrypted rich payloads encapsulated in
   structured frames (`src/lib/chat-structured.ts`, rendered by `StructuredMessageBubble.tsx`):
   - **Location sharing**: Send current location once, or broadcast live location for 15 minutes, 1 hour,
@@ -455,11 +522,12 @@ is the Chat service's message certificates, not text the app wrote (OneHookBacke
 
 ## Telemetry Contract
 
-`TELEMETRY_CONTRACT.txt` (synced from OneHookBackend, catalog version `1.28.0`) is a hard rule: every
+`TELEMETRY_CONTRACT.txt` (synced from OneHookBackend, catalog version `1.49.0`) is a hard rule: every
 user interaction emits one `ui_interaction` with a backend-generated `UiElement` id via `trackProps` /
 `trackUi` (`src/lib/analytics/`). The generated catalog `src/lib/analytics/generated/telemetryCatalog.ts`
-must not be edited by hand. It covers chat reactions, message multi-select for Mr OneHook, structured
-location sharing (current and live duration options), and contact cards.
+must not be edited by hand; re-sync it as described in "Synced generated files". It covers chat
+reactions, message multi-select for Mr OneHook, structured location sharing (current and live
+duration options), contact cards, device actions and the `ACCOUNT_RESTRICTED` screen.
 
 `scripts/telemetry-contract.mjs` prints the contract, checks the catalog's sha256 integrity stamp,
 and runs the `telemetry-coverage`, `telemetry-guard`, `telemetry-sdk` and `telemetry-standard`

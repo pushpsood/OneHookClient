@@ -3,7 +3,8 @@
 OneHook is an intentional dating platform designed for meaningful connections, one at a time.
 
 The current, maintained reference for this web client is the repository [README](../README.md)
-(configuration, routes, auth, E2EE, Mr OneHook, telemetry, deployment and infrastructure).
+(configuration, routes, auth, E2EE, Mr OneHook, telemetry, SDK updates and synced generated files,
+deployment and infrastructure).
 
 ## 📚 Documents
 
@@ -11,7 +12,7 @@ These notes cover single topics in more depth than the README and were checked a
 The README stays the reference for configuration, auth, E2EE, Mr OneHook, telemetry and deployment.
 
 - [FRONTEND_PRODUCTION.md](./FRONTEND_PRODUCTION.md): Frontend architecture: source layout, backend integration (SDK, `fetch` helpers, GraphQL, view passes), state, hooks, error handling, build and deployment.
-- [LOGIN_SETUP.md](./LOGIN_SETUP.md): Sign-in methods (one-time code, password, Google, Apple), sessions and tokens, sign-out, and why invite redemption on the web shows an "install the app" notice.
+- [LOGIN_SETUP.md](./LOGIN_SETUP.md): Sign-in methods (one-time code, password, Google, Apple), sessions and tokens, sign-out (including from another device), the suspended / banned screen with appeals, the 18+ rule, and why invite redemption on the web shows an "install the app" notice.
 - [ONBOARDING_SKIP_LOGOUT.md](./ONBOARDING_SKIP_LOGOUT.md): The onboarding "Skip for now" action, which signs the user out (including E2EE key hygiene) and reopens onboarding on the next sign-in.
 - [LANDING_PAGE.md](./LANDING_PAGE.md): The landing page sections, copy sources, assets, animations, the mascot and the public Mr OneHook widget.
 - [OneHook Science and Best fit in Likes](../README.md#best-fit-in-likes) explains candidate retrieval, preferred and required goals during the 72-hour window, State confirmation, rank observations, private feedback and the Gamma API check. See [Science](../src/components/science/ScienceBestFit.tsx) and [Privacy](../src/components/legal/Privacy.tsx) for the public explanation.
