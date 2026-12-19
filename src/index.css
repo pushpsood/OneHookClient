@@ -375,7 +375,90 @@ body {
   }
 }
 
-/* Polished-chrome capsule around the header's Dating Science / Private Messenger links. */
+/* Shared product switcher in the landing, Science and Messenger headers. */
+.oh-product-menu {
+  display: inline-flex;
+  position: relative;
+  overflow: hidden;
+  border: 1px solid;
+  border-radius: 999px;
+  white-space: nowrap;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+.oh-product-menu .oh-chrome-seg {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 40px;
+  padding-inline: 16px;
+  color: #0a0b10;
+}
+.oh-product-menu .oh-chrome-seg:first-of-type {
+  padding-left: 20px;
+}
+.oh-product-menu .oh-chrome-seg:last-child {
+  padding-right: 20px;
+}
+.oh-product-menu .oh-chrome-seg + .oh-chrome-seg {
+  border-left: 1px solid #9aa1ab88;
+}
+.oh-product-menu small,
+.oh-product-dropdown small {
+  display: block;
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  opacity: 0.7;
+}
+.oh-product-dropdown small {
+  margin-bottom: 3px;
+}
+.oh-product-menu .oh-chrome-seg[aria-current="page"] {
+  background: linear-gradient(#254778, #12294d);
+  color: white;
+  box-shadow: inset 0 1px 4px #0003;
+}
+.oh-product-menu .oh-chrome-seg[aria-current="page"] small {
+  opacity: 0.9;
+}
+.oh-product-menu .oh-chrome-seg:focus-visible {
+  outline: 2px solid #ee498b;
+  outline-offset: -3px;
+}
+.oh-product-header {
+  height: 68px;
+  padding-inline: 24px;
+}
+@media (max-width: 639px) {
+  .oh-product-header {
+    padding-inline: 10px;
+  }
+  .oh-product-header .oh-chrome-seg {
+    padding-inline: 12px;
+  }
+  .oh-product-header .oh-product-menu {
+    font-size: 11px;
+    letter-spacing: 0.15em;
+  }
+}
+@media (max-width: 499px) {
+  .oh-product-header {
+    padding-inline: 6px;
+  }
+  .oh-product-header .oh-product-menu {
+    font-size: clamp(9px, 2.75vw, 11px);
+    letter-spacing: 0.1em;
+  }
+  .oh-product-header .oh-product-menu .oh-chrome-seg {
+    padding-inline: clamp(7px, 2.4vw, 12px);
+  }
+}
+
 .oh-chrome-pill {
   border-color: rgba(154, 161, 171, 0.65);
   background: linear-gradient(
@@ -402,8 +485,7 @@ body {
   transform: skewX(-20deg);
   animation: oh-chrome-sweep 4.8s ease-in-out infinite;
 }
-/* Each half fills its side edge to edge; the capsule's rounded border clips it, so a hovered half
-   is rounded on the outside and straight at the divider. Hover = a brighter, deeper chrome band. */
+/* Each segment fills the capsule from top to bottom. */
 .oh-chrome-seg {
   transition:
     background 200ms ease,
@@ -411,7 +493,7 @@ body {
 }
 .oh-chrome-seg:hover,
 .oh-chrome-seg:focus-visible {
-  /* edgeless navy glow rising from the bottom of the half — no hard lines, follows the capsule */
+  /* Navy glow along the lower edge of the hovered segment. */
   background: radial-gradient(
     85% 120% at 50% 110%,
     rgba(31, 58, 107, 0.18) 0%,
