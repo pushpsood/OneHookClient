@@ -153,7 +153,14 @@ export function ScienceEvidence() {
               </summary>
               <p>
                 We check whether you both send a message within 72 hours of the chat opening. You
-                can still reply later.
+                can still reply later. Messages from both people tell us a conversation started. They can’t
+                tell us whether you felt a connection.
+              </p>
+              <p>
+                When both people opt in to research, we can compare groups of introductions
+                with similar Best fit scores. We check whether patterns hold for a later group
+                of people before considering a change to the order. Your required preferences
+                still apply. We don’t read chat text for this research.
               </p>
               <p>
                 In chat details, you can tell us if you’d keep talking. Your feedback is optional,

@@ -45,7 +45,7 @@ export function Privacy() {
             Privacy Policy
           </h1>
           <p className="text-lg opacity-60">
-            Last updated: December 18, 2026
+            Last updated: December 19, 2026
             <br />
             Effective from: May 23, 2026
           </p>
@@ -242,8 +242,18 @@ export function Privacy() {
                     If you like back in Best fit, we can link both account IDs, a choice identifier
                     and a broad score range to the outcome. This helps us test how well the ranking
                     works. Matching data erasure covers these observations for either person.
-                    We exclude permission identifiers, deadlines and availability versions from these analytics. We do not use private match chat text to rank
-                    introductions. Reporting a conversation is covered in section 5.
+                    We exclude permission identifiers, deadlines and availability versions from
+                    these analytics. We do not use private match chat text to rank introductions.
+                    Reporting a conversation is covered in section 5.
+                  </p>
+                  <p>
+                    <strong>Research on Best fit.</strong> To test changes to the order of Best fit,
+                    we use pairs where both people opted in to “Help improve OneHook” before the
+                    study period. We check consent again before using the results. We use
+                    pseudonymous identifiers to count whether both people sent a message within
+                    72 hours of a confirmed introduction, grouped by score range. We leave out
+                    groups with fewer than 20 pairs. Chat text and private feedback are excluded.
+                    Section 10 explains how to change your research choice.
                   </p>
                   <p>
                     <strong>Optional matching performance reports.</strong> You can turn on
@@ -1113,7 +1123,7 @@ export function Privacy() {
           {/* Footer */}
           <div className="pt-8 mt-12 border-t border-border">
             <p className="text-sm opacity-50 text-center">
-              © 2026 OneHook. Your privacy is our priority. Last updated December 18, 2026.
+              © 2026 OneHook. Your privacy is our priority. Last updated December 19, 2026.
             </p>
           </div>
         </motion.div>

@@ -80,6 +80,11 @@ it('explains two-way ranking and links each research finding to its source', () 
   expect(screen.getByText(/never put a percentage on your chemistry/)).toBeTruthy();
   expect(screen.getByText(/opt in to Best fit for up to 72 hours/)).toBeTruthy();
   expect(screen.getByText(/You can still reply later/).closest('details')).toBeTruthy();
+  const study = screen.getByText(/both people opt in to research/);
+  expect(study.textContent).toMatch(/later group/);
+  expect(study.textContent).toMatch(/required preferences still apply/);
+  expect(study.textContent).toMatch(/don’t read chat text/);
+  expect(screen.getByText(/stays private and won’t affect your chat or ranking/)).toBeTruthy();
   const articles = screen.getAllByRole('article');
   expect(articles).toHaveLength(3);
   for (const article of articles) {
