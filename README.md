@@ -185,6 +185,8 @@ While you are ready, the service can retrieve up to 40 candidates for a 20-card 
 
 In an active Discovery chat under 30 days old, [contact info](src/features/chat/ChatContactInfoModal.tsx) lets either member privately answer “Would you choose to keep talking?” They can update their own answer. Keep the answer out of telemetry. It has no effect on the conversation or rank. See [storage and reporting](https://github.com/pushpsood/OneHookBackend/blob/main/packages/matching/README.md#outcome-measurement).
 
+The Science FAQ distinguishes a two-way exchange within 72 hours from compatibility. The optional Best fit study uses both people's research consent, supported score ranges and a later group of independent pairs. No client change activates a model. The server preserves the original score range and evaluates eligibility first. The web app sends no new fields. Run `npx vitest run src/tests/science-story.test.tsx` when changing this explanation.
+
 [Science](https://onehook.club/science#best-fit) uses fictional profiles to explain the two-way calculation and show how a required goal changes eligibility. [Privacy](https://onehook.club/privacy#matching) describes the controls. Run `npx vitest run src/tests/best-fit.test.tsx` and check both routes with `npm run dev`. The [Gamma API check](https://github.com/pushpsood/OneHookBackend/blob/main/packages/matching/README.md#gamma-verification) and [proposed ranking experiments](https://github.com/pushpsood/OneHookBackend/blob/main/docs/onehook-science-experiments.md) cover different questions about functionality and outcomes.
 
 ### Backend interfaces
