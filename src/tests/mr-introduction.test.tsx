@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Introduction } from '../mr-onehook/Introduction';
 import { ask } from '../mr-onehook/publicChat';
@@ -9,6 +9,8 @@ const button = (name: string) => screen.getByRole('button', { name });
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.resetAllMocks();
 });
 
@@ -18,6 +20,42 @@ describe('Mr.OneHook introduction', () => {
     const availability = screen.getByRole('link', { name: 'Available exclusively on OneHook' });
     expect(availability.getAttribute('href')).toBe('https://onehook.club/');
     expect(screen.getByText(/A standalone version is in development/).hidden).toBe(false);
+  });
+
+  it('cycles through everyday ideas and dating, and can pause and resume', () => {
+    vi.useFakeTimers();
+    render(<Introduction />);
+    const idea = () => document.querySelector('.ideas-list [aria-hidden="false"]')?.textContent;
+    const advance = () =>
+      act(() => {
+        vi.advanceTimersByTime(3600);
+      });
+    const first = idea();
+    expect(first).toMatch(/plan a weekend/);
+    advance();
+    expect(idea()).toMatch(/suggest/);
+    fireEvent.click(button('Pause conversation ideas'));
+    advance();
+    expect(idea()).toMatch(/suggest/);
+    fireEvent.click(button('Play conversation ideas'));
+    advance();
+    expect(idea()).toMatch(/talk through/);
+    advance();
+    expect(idea()).toMatch(/dating/);
+    advance();
+    expect(idea()).toMatch(/kinder/);
+    advance();
+    expect(idea()).toBe(first);
+  });
+
+  it('starts paused for visitors who prefer reduced motion', () => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    render(<Introduction />);
+    expect(button('Play conversation ideas')).toBeTruthy();
   });
 
   it('pairs the two brands and links to the dedicated pricing page', () => {

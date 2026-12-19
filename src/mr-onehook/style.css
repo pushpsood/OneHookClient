@@ -190,13 +190,51 @@ h1 > span {
 .dot {
   color: var(--pink);
 }
-.greeting > p {
+.ideas {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  margin: 15px auto 0;
+  color: var(--muted);
   font-size: clamp(18px, 1.54vw, 25px);
   line-height: 1.45;
-  color: var(--muted);
-  margin: 15px auto 0;
   letter-spacing: -0.034em;
-  text-wrap: balance;
+}
+/* Stack every ending in one grid cell so the surrounding text never moves. */
+.ideas-list {
+  display: inline-grid;
+  vertical-align: top;
+  text-align: left;
+  color: #c31a60;
+  font-weight: 560;
+}
+.ideas-list > span {
+  grid-area: 1 / 1;
+  transition:
+    opacity 320ms ease 150ms,
+    transform 380ms ease 150ms;
+}
+.ideas-list > [aria-hidden='true'] {
+  opacity: 0;
+  transform: translateY(0.28em);
+  transition:
+    opacity 150ms ease,
+    transform 150ms ease;
+}
+.ideas button {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  left: calc(100% + 4px);
+  bottom: calc(0.725em - 16px);
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: var(--muted);
+}
+.ideas button:hover {
+  background: #f5edf1;
+  color: var(--ink);
 }
 .ask {
   width: min(100%, 590px);
@@ -582,9 +620,7 @@ body:has(dialog[open]) {
   .portrait {
     width: clamp(154px, 24svh, 218px);
   }
-  .greeting > p {
-    max-width: 340px;
-    font-size: 18px;
+  .ideas {
     margin-top: 14px;
   }
   .ask {
@@ -666,9 +702,14 @@ body:has(dialog[open]) {
   .watch span {
     display: none;
   }
-  .greeting > p {
-    max-width: 295px;
+  .ideas {
     font-size: 17px;
+    max-width: calc(100% - 72px);
+  }
+  .ideas-list {
+    display: grid;
+    text-align: center;
+    text-wrap: balance;
   }
   .starters {
     max-width: 380px;
@@ -734,6 +775,11 @@ body:has(dialog[open]) {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .ideas-list > span,
+  .ideas-list > [aria-hidden='true'] {
+    transition: none;
+    transform: none;
+  }
   :root {
     scroll-behavior: auto;
   }

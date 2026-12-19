@@ -142,7 +142,7 @@ export function Chat() {
         <div className="dialog-bar">
           <img src="/hello.webp" alt="" width="44" height="44" />
           <div>
-            Mr.OneHook<small>AI guide to OneHook</small>
+            Mr.OneHook<small>OneHook questions</small>
           </div>
           <button
             type="button"

@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { ArrowDown, ArrowUpRight, Instagram, Play, Plus, X, Youtube } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowDown, ArrowUpRight, Instagram, Pause, Play, Plus, X, Youtube } from 'lucide-react';
 import { ModalDialog } from '../components/common/ModalDialog';
 import { UiElement } from '../lib/analytics/generated/telemetryCatalog';
 import { trackProps } from '../lib/analytics/uiTracking';
@@ -10,7 +10,7 @@ const site = 'https://onehook.club';
 const questions = [
   [
     'Can I use Mr.OneHook on its own?',
-    'I’m built into OneHook today. A standalone version is in development. You can ask me about the club here or sign in to OneHook for help with a conversation.',
+    'I’m an independent AI companion. You can chat with me inside OneHook today. A standalone version is in development.',
   ],
   [
     'What can I ask you here?',
@@ -33,6 +33,58 @@ const questions = [
     'Ask a member for an invite, then use the OneHook mobile app to set up your account. Already a member? You can sign in on the web.',
   ],
 ];
+
+const examples = [
+  'plan a weekend getaway.',
+  'suggest a spot for dinner.',
+  'talk through a tough day.',
+  'help you navigate dating.',
+  'find a kinder way to say it.',
+];
+
+function ConversationIdeas() {
+  const [current, setCurrent] = useState(0);
+  const [paused, setPaused] = useState(false);
+
+  useEffect(() => {
+    const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    if (!motion) return;
+    const sync = () => setPaused(motion.matches);
+    sync();
+    motion.addEventListener('change', sync);
+    return () => motion.removeEventListener('change', sync);
+  }, []);
+
+  useEffect(() => {
+    if (paused) return;
+    const timer = window.setInterval(() => setCurrent((i) => (i + 1) % examples.length), 3600);
+    return () => window.clearInterval(timer);
+  }, [paused]);
+
+  const Control = paused ? Play : Pause;
+  return (
+    <div className="ideas">
+      <p>
+        Ask me to{' '}
+        <span className="ideas-list" aria-live="off">
+          {examples.map((example, index) => (
+            <span key={example} aria-hidden={index !== current}>
+              {example}
+            </span>
+          ))}
+        </span>
+      </p>
+      <button
+        type="button"
+        aria-label={paused ? 'Play conversation ideas' : 'Pause conversation ideas'}
+        onClick={() => setPaused(!paused)}
+        {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'mascot' })}
+      >
+        <Control size={13} fill="currentColor" aria-hidden />
+      </button>
+    </div>
+  );
+}
 
 function Guide() {
   const [active, setActive] = useState<number | null>(0);
@@ -147,7 +199,7 @@ export function Introduction({ pricing = false }: { pricing?: boolean }) {
                   Mr.OneHook<span className="dot">.</span>
                 </span>
               </h1>
-              <p>Your AI guide to dating, one connection at a time.</p>
+              <ConversationIdeas />
               <Chat />
             </div>
             <a
