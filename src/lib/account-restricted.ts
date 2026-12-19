@@ -1,7 +1,8 @@
 /**
  * A SUSPENDED or BANNED member (ban appeals; OneHookBackend packages/identity/README.md "Ban ledger and
- * appeals", worktrees/ban-appeals-contract.md). The restricted screen (components/auth/AccountRestricted.tsx)
- * explains the state, takes an appeal and offers "Delete my data". It is reached from:
+ * appeals", OneHookBackend/docs/contracts/ban-appeals.md). The restricted screen
+ * (components/auth/AccountRestricted.tsx) explains the state, takes an appeal and offers "Delete my data".
+ * It is reached from:
  *
  *  - the sign-in refusal (Cognito "PreTokenGeneration failed with error ACCOUNT_BANNED;ticket=<t>." or
  *    "…ACCOUNT_SUSPENDED:<untilMs>;ticket=<t>."; lib/existing-account.ts `signInRestriction`). The ticket
