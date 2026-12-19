@@ -273,9 +273,16 @@ export function Pricing() {
         <section className="pricing-width py-5 text-center" aria-label="Mr OneHook plans">
           <h2 className="text-lg font-semibold">Mr OneHook Pro</h2>
           <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed">
-            Infinity includes Pro. You can also subscribe to Pro separately for chat features.
+            Infinity includes Pro. You can also subscribe to Pro separately for chat features.{' '}
             {DISCOVERY_PLAN_COPY}
           </p>
+          <a
+            href="https://mr.onehook.club/pricing"
+            className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold hover:underline"
+            {...trackProps(UiElement.LANDING_NAV_LINK, { value: 'pricing' })}
+          >
+            Compare Mr.OneHook plans <ArrowUpRight size={14} aria-hidden="true" />
+          </a>
         </section>
         <Comparison period={period} />
         <section className="pricing-close" {...hideMrOneHook}>

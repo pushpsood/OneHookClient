@@ -38,6 +38,7 @@ import { ROUTE_SEO } from '../config/seo-routes';
 import { AppleIcon, AndroidIcon } from './common/BrandIcons';
 import { SiteFooter } from './common/SiteFooter';
 import { StickyCta } from './common/StickyCta';
+import mrOneHookPortrait from '../mr-onehook/public/hello.webp';
 import { MascotReveal } from './mascot/MascotReveal';
 import { hideMrOneHook } from './Chatbot/ChatbotWidget';
 import { useAppStore } from '../store/app-store';
@@ -1321,6 +1322,25 @@ function RelationshipToggle({
   );
 }
 
+function MrOneHookLink({ className }: { className: string }) {
+  return (
+    <a
+      href="https://mr.onehook.club/"
+      aria-label="Mr.OneHook"
+      {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'mascot' })}
+      className={className}
+    >
+      <span className="flex items-center gap-1.5">
+        <img src={mrOneHookPortrait} alt="" width={30} height={30} className="h-7 w-7 sm:h-8 sm:w-8" />
+        <span className="flex flex-col items-center leading-none">
+          <span className="text-[8px] font-semibold tracking-[0.2em] opacity-75">Mr.</span>
+          OneHook
+        </span>
+      </span>
+    </a>
+  );
+}
+
 export function Landing() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -1704,6 +1724,15 @@ export function Landing() {
         ? 'opacity-100 after:opacity-100'
         : 'opacity-60 after:opacity-0 [@media(hover:hover)]:hover:opacity-100'
     }`;
+  const productNavMeasure = (
+    <span className="inline-flex items-stretch rounded-full border">
+      <span className={`${deskNav('')} pl-5 pr-4 py-2.5`}><span className="flex flex-col items-center leading-none"><span className="text-[8px]">Dating</span>Science</span></span>
+      <span className="w-px" />
+      <span className={`${deskNav('')} inline-flex items-center gap-1.5 px-3`}><span className="w-8" />OneHook</span>
+      <span className="w-px" />
+      <span className={`${deskNav('')} pl-4 pr-5 py-2.5`}><span className="flex flex-col items-center leading-none"><span className="text-[8px]">Private</span>Messenger</span></span>
+    </span>
+  );
   const mobNav = (id: string, topBorder = true) =>
     `block w-full text-left px-4 py-3 text-xs font-bold uppercase tracking-[0.2em] transition-opacity ${
       topBorder ? 'border-t border-border ' : ''
@@ -1712,6 +1741,9 @@ export function Landing() {
         ? 'opacity-100 underline underline-offset-4 decoration-2 decoration-accent'
         : 'opacity-70 [@media(hover:hover)]:hover:opacity-100'
     }`;
+
+  const productLink =
+    'flex h-[52px] flex-col items-center justify-center rounded border border-white/40 text-center text-[9px] min-[375px]:text-[10px] sm:text-xs leading-tight tracking-[0.1em] sm:tracking-[0.2em] lg:tracking-[0.3em] text-white backdrop-blur-sm transition-colors hover:bg-white/10';
 
   const goRedeemInvite = () => navigate('/redeem');
 
@@ -1821,11 +1853,7 @@ export function Landing() {
                 fits — level 0 everything inline, level 1 sections in Explore, level 2 all in Explore. */}
             <div aria-hidden="true" className="pointer-events-none invisible absolute left-0 top-0 flex flex-col">
               <div ref={measureFullRef} className="flex w-max items-center gap-4 whitespace-nowrap 2xl:gap-7">
-                <span className="inline-flex items-stretch rounded-full border">
-                  <span className={`${deskNav('')} pl-5 pr-4 py-2.5`}><span className="flex flex-col items-center leading-none"><span className="text-[8px]">Dating</span>Science</span></span>
-                  <span className="w-px" />
-                  <span className={`${deskNav('')} pl-4 pr-5 py-2.5`}><span className="flex flex-col items-center leading-none"><span className="text-[8px]">Private</span>Messenger</span></span>
-                </span>
+                {productNavMeasure}
                 <span className="h-4 w-px" />
                 <span className={deskNav('')}>Philosophy</span>
                 <span className={deskNav('')}>How it works</span>
@@ -1835,11 +1863,7 @@ export function Landing() {
                 <span className={deskNav('')}>Pricing</span>
               </div>
               <div ref={measureSectionsRef} className="flex w-max items-center gap-4 whitespace-nowrap 2xl:gap-7">
-                <span className="inline-flex items-stretch rounded-full border">
-                  <span className={`${deskNav('')} pl-5 pr-4 py-2.5`}><span className="flex flex-col items-center leading-none"><span className="text-[8px]">Dating</span>Science</span></span>
-                  <span className="w-px" />
-                  <span className={`${deskNav('')} pl-4 pr-5 py-2.5`}><span className="flex flex-col items-center leading-none"><span className="text-[8px]">Private</span>Messenger</span></span>
-                </span>
+                {productNavMeasure}
                 <span className="h-4 w-px" />
                 <span className="inline-flex items-center gap-1 text-xs font-bold uppercase tracking-[0.2em]">Explore<ChevronDown className="h-3.5 w-3.5" /></span>
                 <span className="h-4 w-px" />
@@ -1849,7 +1873,7 @@ export function Landing() {
 
             {navLevel < 2 && (
               <>
-                {/* the two product pages, in one polished-chrome capsule with a light sweep, so they read
+                {/* the three product pages, in one polished-chrome capsule with a light sweep, so they read
                     as the things worth opening */}
                 <span className="oh-chrome-pill relative inline-flex items-stretch overflow-hidden rounded-full border">
                   <span aria-hidden="true" className="oh-chrome-shine pointer-events-none absolute inset-y-0 -left-1/2 w-1/3" />
@@ -1858,6 +1882,8 @@ export function Landing() {
                   >
                     <span className="flex flex-col items-center leading-none"><span className="text-[8px] font-semibold uppercase tracking-[0.2em] text-[#1F3A6B]/70">Dating</span>Science</span>
                   </Link>
+                  <span aria-hidden="true" className="relative z-[1] w-px bg-gradient-to-b from-transparent via-[#9AA1AB] to-transparent" />
+                  <MrOneHookLink className="oh-chrome-seg relative z-[1] flex items-center px-3 text-xs font-bold uppercase tracking-[0.2em] text-[#0A0B10]" />
                   <span aria-hidden="true" className="relative z-[1] w-px bg-gradient-to-b from-transparent via-[#9AA1AB] to-transparent" />
                   <Link to="/messenger" {...trackProps(UiElement.LANDING_NAV_LINK, { value: 'messenger' })}
                     className="oh-chrome-seg relative z-[1] flex items-center whitespace-nowrap pl-4 pr-5 py-2.5 text-xs font-bold uppercase tracking-[0.2em] text-[#0A0B10]"
@@ -1915,6 +1941,7 @@ export function Landing() {
                           <Link to="/science" {...trackProps(UiElement.LANDING_NAV_LINK, { value: 'science' })} className={mobNav('science', false)}>
                             <span className="flex flex-col leading-none"><span className="text-[8px] font-semibold tracking-[0.2em] opacity-60">Dating</span><span className="mt-1">Science</span></span>
                           </Link>
+                          <MrOneHookLink className={mobNav('mr-onehook')} />
                           <Link to="/messenger" {...trackProps(UiElement.LANDING_NAV_LINK, { value: 'messenger' })} className={mobNav('messenger')}>
                             <span className="flex flex-col leading-none"><span className="text-[8px] font-semibold tracking-[0.2em] opacity-60">Private</span><span className="mt-1">Messenger</span></span>
                           </Link>
@@ -1979,6 +2006,7 @@ export function Landing() {
                   <Link to="/science" {...trackProps(UiElement.LANDING_NAV_LINK, { value: 'science' })} className={mobNav('science', false)}>
                     <span className="flex flex-col leading-none"><span className="text-[8px] font-semibold tracking-[0.2em] opacity-60">Dating</span><span className="mt-1">Science</span></span>
                   </Link>
+                  <MrOneHookLink className={mobNav('mr-onehook')} />
                   <Link to="/messenger" {...trackProps(UiElement.LANDING_NAV_LINK, { value: 'messenger' })} className={mobNav('messenger')}>
                     <span className="flex flex-col leading-none"><span className="text-[8px] font-semibold tracking-[0.2em] opacity-60">Private</span><span className="mt-1">Messenger</span></span>
                   </Link>
@@ -2136,29 +2164,18 @@ export function Landing() {
             </span>
           </p>
 
-          {/* Desktop: Dating Science | Redeem | Private Messenger in one row, all the same size.
-              Small screens: Redeem on top, the two explore buttons below it, side by side. */}
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ delay: 0.4, duration: 0.6 }}
-            // never wider than the "Zero distractions." line above
-            style={heroLineW ? { maxWidth: heroLineW } : undefined}
-            className="mx-auto grid w-full max-w-[420px] grid-cols-2 gap-3 lg:flex lg:max-w-none lg:items-center lg:justify-center lg:gap-4"
+            style={heroLineW ? { maxWidth: Math.max(360, heroLineW) } : undefined}
+            className="mx-auto grid w-full max-w-[420px] grid-cols-3 gap-x-1.5 gap-y-3 sm:min-w-[460px] sm:gap-x-3 lg:gap-x-4"
           >
-            <Link
-              to="/science"
-              {...trackProps(UiElement.LANDING_NAV_LINK, { value: 'science' })}
-              className="order-2 flex h-[52px] flex-col items-center justify-center rounded border border-white/40 px-4 text-center leading-tight text-white backdrop-blur-sm transition-colors hover:bg-white/10 lg:order-none lg:min-w-0 lg:flex-1 lg:basis-0"
-            >
-              <span className="text-[9px] font-semibold uppercase tracking-[0.3em] text-white/60">Dating</span>
-              <span className="text-xs font-black uppercase tracking-[0.3em]">Science</span>
-            </Link>
             <button
               ref={heroRedeemRef}
               onClick={goRedeemInvite} {...trackProps(UiElement.LANDING_GET_STARTED)}
               aria-label="Redeem your invite"
-              className="relative order-1 col-span-2 flex h-[52px] items-center justify-center gap-2 rounded bg-white px-8 text-xs font-black uppercase tracking-[0.3em] text-accent shadow-xl transition-opacity hover:opacity-90 whitespace-nowrap lg:order-none lg:min-w-0 lg:flex-1 lg:basis-0 lg:gap-1.5 lg:px-3 lg:tracking-[0.12em] xl:tracking-[0.18em]"
+              className="relative col-span-3 mx-auto flex w-full max-w-[280px] h-[52px] items-center justify-center gap-2 rounded bg-white px-8 text-xs font-black uppercase tracking-[0.3em] text-accent shadow-xl transition-opacity hover:opacity-90 whitespace-nowrap lg:gap-1.5 lg:px-3 lg:tracking-[0.12em] xl:tracking-[0.18em]"
             >
               <span
                 ref={heroRedeemMeasureRef}
@@ -2170,12 +2187,21 @@ export function Landing() {
               {heroRedeemShort ? 'Redeem invite' : 'Redeem your invite'} <ArrowRight className="w-4 h-4 shrink-0" />
             </button>
             <Link
+              to="/science"
+              {...trackProps(UiElement.LANDING_NAV_LINK, { value: 'science' })}
+              className={productLink}
+            >
+              <span className="text-[9px] font-semibold uppercase tracking-[0.3em] text-white/60">Dating</span>
+              <span className="font-black uppercase">Science</span>
+            </Link>
+            <MrOneHookLink className={`${productLink} font-black uppercase`} />
+            <Link
               to="/messenger"
               {...trackProps(UiElement.LANDING_NAV_LINK, { value: 'messenger' })}
-              className="order-3 flex h-[52px] flex-col items-center justify-center rounded border border-white/40 px-4 text-center leading-tight text-white backdrop-blur-sm transition-colors hover:bg-white/10 lg:order-none lg:min-w-0 lg:flex-1 lg:basis-0"
+              className={productLink}
             >
               <span className="text-[9px] font-semibold uppercase tracking-[0.3em] text-white/60">Private</span>
-              <span className="text-xs font-black uppercase tracking-[0.3em]">Messenger</span>
+              <span className="font-black uppercase">Messenger</span>
             </Link>
           </motion.div>
 
