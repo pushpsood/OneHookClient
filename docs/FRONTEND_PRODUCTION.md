@@ -177,15 +177,21 @@ Playwright is not installed or configured.
 
 ## Build and deployment
 
-`npm run build` (or `build:prod`) runs the telemetry contract gate, then `vite build --mode
+Locally, `npm run build` (or `npm run build:prod`) runs the telemetry contract gate, then `vite build --mode
 production`. After the client build, the `prerender-pages` plugin in `vite.config.ts` writes a
 static HTML file per SEO route, `404.html` and `sitemap.xml`.
 
-The normal release path is AWS CodePipeline; GitHub Actions does not deploy the site:
+GitHub Actions checks pull requests to `main` and `develop`. After a merge to `main`, AWS
+CodePipeline runs lint, catalog integrity and the full test suite once in `Verify`.
+`BuildProduction` uses the same source and skips the automatic `prebuild:prod` telemetry check.
 
 ```text
-Source (main) → Verify → BuildProduction (lint, test, build, synth cdk.out.prod)
-             → ApproveProduction → DeployProduction (cdk deploy --app cdk.out.prod) → SmokeProduction
+Source (main)
+→ Verify (lint, catalog integrity, full test suite including telemetry)
+→ BuildProduction (bundle, check endpoints, synthesize cdk.out.prod)
+→ ApproveProduction
+→ DeployProduction (cdk deploy --app cdk.out.prod)
+→ SmokeProduction
 ```
 
 The production artifact uses the Gamma backend entry until a `prod` entry is added to
