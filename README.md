@@ -600,7 +600,7 @@ manual approval), so only the latest tested assembly is deployed. The frontend l
 account `627367419734`, `api.onehook.club` in prod account `934140897625`); this pipeline never deploys
 backend resources.
 
-There is a single deployed site, production `onehook.club`. Both it and local development point
+The member app has one deployed site, production `onehook.club`. Both it and local development point
 their browser traffic at the Gamma backend for now (see "Runtime Configuration"). There is no
 separate `gamma.onehook.club` frontend website.
 
@@ -740,6 +740,7 @@ The production site is deployed as a static site via:
   viewer-request CloudFront Function redirects `www` to the apex with a 301 and maps
   `/<route>` to `/<route>/index.html`. Missing objects (S3 404 or 403) return `/404.html` with a
   real 404 status.
+- **[Mr.OneHook introduction](docs/MR_ONEHOOK_INTRO.md)** at `mr.onehook.club` has its own production stack. The main site's CloudFront function redirects `/onehook` and `/onehook/` there.
 - **`app.onehook.club` smart link**: a second CloudFront distribution whose viewer-request function
   302-redirects to the App Store or Play Store by User-Agent. Both store links are `null` today
   (`src/config/app-store-links.ts`), so every device goes to `https://onehook.club/login`.

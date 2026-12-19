@@ -1,0 +1,220 @@
+import { useRef, useState } from 'react';
+import { ArrowDown, ArrowUpRight, Instagram, Play, Plus, X, Youtube } from 'lucide-react';
+import { ModalDialog } from '../components/common/ModalDialog';
+import { UiElement } from '../lib/analytics/generated/telemetryCatalog';
+import { trackProps } from '../lib/analytics/uiTracking';
+import { Chat } from './Chat';
+
+const site = 'https://onehook.club';
+const questions = [
+  [
+    'What can I ask you here?',
+    'Ask me how OneHook works, what a hook is or which features come with a membership. Here on the website, I can answer questions about the club. I can’t see your profile or private chats.',
+  ],
+  [
+    'Can you help me meet someone?',
+    'In the app, turn on matching and tell me what you’re looking for. Try “I’d love to meet someone who spends Sundays hiking.” With Infinity, I can suggest profiles in Discover. You decide who to like, and it takes a like from both of you to connect.',
+  ],
+  [
+    'What if I don’t know what to say?',
+    'Ask me in OneHook for an opener based on something you noticed. If they love old movies, try “Which film would you give anything to see for the first time again?” You can change every word before you send it.',
+  ],
+  [
+    'Can you read my messages?',
+    'Your chats and calls with a match are end-to-end encrypted. If you ask me for help with a conversation in the app, you review and confirm which messages to share for that answer. Your match can keep their messages out.',
+  ],
+  [
+    'How do I join OneHook?',
+    'Ask a member for an invite, then use the OneHook mobile app to set up your account. Already a member? You can sign in on the web.',
+  ],
+];
+
+function Guide() {
+  const [active, setActive] = useState<number | null>(0);
+  return (
+    <section className="guide" aria-labelledby="guide-heading">
+      <h2 id="guide-heading">Get to know me</h2>
+      {questions.map(([question, answer], index) => (
+        <div className="question" key={question}>
+          <h3>
+            <button
+              type="button"
+              aria-expanded={active === index}
+              aria-controls={'answer-' + index}
+              {...trackProps(UiElement.LANDING_DEMO_INTERACT, {
+                value: 'how_it_works_step',
+                index,
+              })}
+              onClick={() => setActive(active === index ? null : index)}
+            >
+              {question}
+              <Plus size={21} aria-hidden />
+            </button>
+          </h3>
+          <p id={'answer-' + index} hidden={active !== index}>
+            {answer}
+          </p>
+        </div>
+      ))}
+      <a className="pill dark" href={site + '/login'} {...trackProps(UiElement.LANDING_LOGIN)}>
+        Sign in to OneHook <ArrowUpRight aria-hidden size={17} />
+      </a>
+    </section>
+  );
+}
+
+export function Introduction() {
+  const [playing, setPlaying] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  function closeVideo() {
+    setPlaying(false);
+    requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }));
+  }
+  return (
+    <>
+      <header>
+        <a href={site + '/'} className="wordmark" {...trackProps(UiElement.LANDING_HOME_LINK)}>
+          <img src="/onehook.webp" width="36" height="36" alt="" />
+          OneHook
+        </a>
+        <nav aria-label="OneHook">
+          <button
+            className="watch"
+            ref={opener}
+            type="button"
+            aria-haspopup="dialog"
+            aria-label="Watch intro"
+            onClick={() => setPlaying(true)}
+            {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'mascot' })}
+          >
+            <Play fill="currentColor" aria-hidden size={14} />
+            <span>Watch intro</span>
+          </button>
+          <a className="pill dark" href={site + '/'} {...trackProps(UiElement.LANDING_GET_STARTED)}>
+            Open OneHook <ArrowUpRight aria-hidden size={17} />
+          </a>
+        </nav>
+      </header>
+      <main>
+        <section className="hero" aria-labelledby="hello">
+          <div className="greeting">
+            <img
+              className="portrait"
+              src="/hello.webp"
+              alt="Mr.OneHook waves hello"
+              width="720"
+              height="720"
+              fetchPriority="high"
+            />
+            <h1 id="hello">
+              Hi, I’m{' '}
+              <span>
+                Mr.OneHook<span className="dot">.</span>
+              </span>
+            </h1>
+            <p>Your AI guide to dating, one connection at a time.</p>
+            <Chat />
+          </div>
+          <a
+            href="#onehook"
+            className="learn pill"
+            {...trackProps(UiElement.LANDING_SECTION_NAV, { value: 'philosophy' })}
+          >
+            Learn more <ArrowDown size={16} aria-hidden />
+          </a>
+        </section>
+        <section className="story" id="onehook" aria-labelledby="onehook-title">
+          <div>
+            <div className="copy">
+              <h2 id="onehook-title">
+                One connection.
+                <br />
+                Zero distractions<span className="dot">.</span>
+              </h2>
+              <p>
+                OneHook is a dating club where you start with one active connection. We call it a
+                hook.
+              </p>
+              <p>
+                When you both like each other, you get a private space to talk, trade voice notes or
+                make a video call. While you get to know each other, new introductions pause.
+              </p>
+              <a
+                href={site + '/science'}
+                className="pill dark"
+                {...trackProps(UiElement.LANDING_NAV_LINK, { value: 'science' })}
+              >
+                See how matching works <ArrowUpRight aria-hidden size={18} />
+              </a>
+            </div>
+            <img
+              src="/invitation.webp"
+              width="900"
+              height="900"
+              alt="Mr.OneHook with a heart-sealed invitation"
+              loading="lazy"
+            />
+          </div>
+        </section>
+        <Guide />
+      </main>
+      <footer>
+        <span>© OneHook</span>
+        <a href={site + '/privacy'} {...trackProps(UiElement.LANDING_POLICY_LINK)}>
+          Privacy
+        </a>
+        <a href={site + '/terms'} {...trackProps(UiElement.LANDING_POLICY_LINK)}>
+          Terms
+        </a>
+        <a
+          href={site + '/contact'}
+          {...trackProps(UiElement.LANDING_NAV_LINK, { value: 'contact' })}
+        >
+          Contact
+        </a>
+        <a
+          href="https://www.instagram.com/mr.onehook"
+          aria-label="Mr.OneHook on Instagram"
+          {...trackProps(UiElement.LANDING_SOCIAL_LINK, { value: 'instagram' })}
+        >
+          <Instagram size={19} />
+        </a>
+        <a
+          href="https://www.youtube.com/@mr.onehook"
+          aria-label="Mr.OneHook on YouTube"
+          {...trackProps(UiElement.LANDING_SOCIAL_LINK, { value: 'youtube' })}
+        >
+          <Youtube size={22} />
+        </a>
+      </footer>
+      <ModalDialog open={playing} onClose={closeVideo} label="OneHook explained" className="film">
+        <div className="dialog-bar">
+          <a
+            href="https://www.youtube.com/watch?v=Vphot1Wxvx8"
+            target="_blank"
+            rel="noreferrer"
+            {...trackProps(UiElement.LANDING_SOCIAL_LINK, { value: 'youtube' })}
+          >
+            Watch on YouTube <ArrowUpRight size={16} />
+          </a>
+          <button
+            className="close"
+            type="button"
+            onClick={closeVideo}
+            aria-label="Close video"
+            {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'mascot_video' })}
+          >
+            <X size={20} />
+          </button>
+        </div>
+        <iframe
+          title="Mr.OneHook introduces OneHook"
+          allow="autoplay; encrypted-media; picture-in-picture"
+          src="https://www.youtube-nocookie.com/embed/Vphot1Wxvx8?autoplay=1&rel=0"
+          allowFullScreen
+          referrerPolicy="strict-origin-when-cross-origin"
+        />
+      </ModalDialog>
+    </>
+  );
+}

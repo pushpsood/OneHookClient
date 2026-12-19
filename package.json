@@ -8,6 +8,8 @@
     "dev": "vite --port=3000 --mode development",
     "prebuild": "node scripts/telemetry-contract.mjs",
     "build": "vite build --mode production",
+    "prebuild:mr": "node scripts/telemetry-contract.mjs",
+    "build:mr": "tsx scripts/build-mr-onehook.ts",
     "prebuild:dev": "node scripts/telemetry-contract.mjs",
     "build:dev": "vite build --mode development",
     "prebuild:prod": "node scripts/telemetry-contract.mjs",

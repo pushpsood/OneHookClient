@@ -307,6 +307,15 @@ describe('web → API route contract (Smithy manifest)', () => {
     expect(v.unknownSdkCalls).toEqual([]);
   });
 
+  it('keeps the introduction on the anonymous Mr.OneHook operation', () => {
+    const intro = scan.sdkCalls.filter((call) => call.file.startsWith('src/mr-onehook/'));
+    expect(intro.some((call) => call.call.startsWith('introChatClient.send('))).toBe(true);
+    for (const call of intro) {
+      expect(call.service).toBe('mr-onehook');
+      expect(call.operationId).toBe('PublicProductChat');
+    }
+  });
+
   it('every exception is still needed and gives a reason', () => {
     expect(v.stale).toEqual([]);
     for (const e of EXCEPTIONS) expect(e.reason.length, JSON.stringify(e)).toBeGreaterThan(40);

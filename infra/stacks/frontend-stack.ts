@@ -155,7 +155,8 @@ export class FrontendStack extends Stack {
       ? [props.domainName, `www.${props.domainName}`]
       : [props.domainName];
 
-    // One viewer-request function (CloudFront allows one per event type) doing two things:
+    // One viewer-request function (CloudFront allows one per event type) handles the Mr.OneHook
+    // introduction first so even www goes there in one hop, then:
     // 1. www → apex: a permanent 301 from www.<domain> to <domain>, keeping the path and query string,
     //    so search engines see one copy of every page instead of two.
     // 2. Clean URLs for the pre-built marketing pages: /messenger → /messenger/index.html (and
@@ -183,6 +184,16 @@ function queryString(qs) {
 function handler(event) {
   var request = event.request;
   var host = request.headers.host ? request.headers.host.value.toLowerCase() : '';
+  if (request.uri === '/onehook' || request.uri === '/onehook/') {
+    return {
+      statusCode: 301,
+      statusDescription: 'Moved Permanently',
+      headers: {
+        location: { value: 'https://mr.' + APEX + '/' + queryString(request.querystring) },
+        'cache-control': { value: 'max-age=3600' },
+      },
+    };
+  }
   if (WWW_HOST && host === WWW_HOST) {
     return {
       statusCode: 301,
