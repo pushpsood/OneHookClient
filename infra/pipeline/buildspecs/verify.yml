@@ -12,9 +12,8 @@ phases:
     commands:
       - echo "Verifying commit ${SOURCE_COMMIT}"
       - npm run lint
-      - npm test
-      # HARD GATE: every interaction reported with a backend-controlled id (prints TELEMETRY_CONTRACT.txt).
-      - npm run telemetry:contract
+      # Check catalog integrity, then run npm test once, including the telemetry tests.
+      - npm run telemetry:contract -- --full-suite
 
 cache:
   paths:

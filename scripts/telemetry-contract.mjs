@@ -4,11 +4,11 @@
  *
  *  1. Prints TELEMETRY_CONTRACT.txt (backend-owned, synced by OneHookBackend `npm run telemetry:sync`).
  *  2. Verifies the generated catalog was not hand-edited (integrity stamp written by the backend).
- *  3. Runs the telemetry coverage / guard / SDK tests: every press is tracked, every id is a backend id.
+ *  3. Runs the telemetry tests, either alone or as part of npm test (--full-suite in AWS Verify).
  * Any failure exits non-zero and stops the build. `--banner-only` just prints the contract (dev server).
  */
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -52,9 +52,20 @@ if (actual !== stampLine.slice(MARKER.length).trim()) {
 console.log('[telemetry-contract] generated catalog integrity: OK');
 
 // 3. Every press tracked, only catalog ids, parity scope respected.
-const tests = ['telemetry-coverage', 'telemetry-guard', 'telemetry-sdk', 'telemetry-standard'].map((t) => `src/tests/${t}.test.ts`);
-const r = spawnSync('npx', ['vitest', 'run', ...tests], { cwd: root, stdio: 'inherit', shell: process.platform === 'win32' });
-if (r.status !== 0) {
-  fail('telemetry coverage/guard tests failed: a press is not reported, or an id is not from the backend catalog. See output above.');
+const tests = ['telemetry-coverage', 'telemetry-guard', 'telemetry-sdk', 'telemetry-standard'].map(
+  (t) => `src/tests/${t}.test.ts`
+);
+// A missing contract file must also fail when Vitest discovers the full suite.
+for (const test of tests) {
+  if (!existsSync(join(root, test))) fail(`Missing required telemetry test: ${test}`);
+}
+const fullSuite = process.argv.includes('--full-suite');
+const options = { cwd: root, stdio: 'inherit', shell: process.platform === 'win32' };
+const result = fullSuite
+  ? spawnSync('npm', ['test'], options)
+  : spawnSync('npx', ['vitest', 'run', ...tests], options);
+if (result.error) fail(result.error.message);
+if (result.status !== 0) {
+  fail(`${fullSuite ? 'Full test suite' : 'Telemetry tests'} failed. See output above.`);
 }
 console.log('[telemetry-contract] every interaction is reported with a backend-controlled id: OK\n');

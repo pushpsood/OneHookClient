@@ -531,9 +531,10 @@ duration options), contact cards, device actions and the `ACCOUNT_RESTRICTED` sc
 
 `scripts/telemetry-contract.mjs` prints the contract, checks the catalog's sha256 integrity stamp,
 and runs the `telemetry-coverage`, `telemetry-guard`, `telemetry-sdk` and `telemetry-standard`
-tests. It runs before every build (`prebuild*`), in GitHub CI, in the CodePipeline `Verify` stage,
-and in the `.githooks/pre-push` hook, which `scripts/install-git-hooks.mjs` activates
-(`core.hooksPath=.githooks`) on `npm install` and on build.
+tests. Local builds (`prebuild*`), GitHub pull requests and `.githooks/pre-push` use the
+standalone telemetry check. AWS `Verify` uses `--full-suite` to include those four files in
+the main test run. The hook installer in `scripts/install-git-hooks.mjs` configures
+`core.hooksPath=.githooks` on install and local builds.
 
 Events are batched to `POST /signals` with the caller's Cognito JWT. Emission is gated by
 `enableAnalytics` and the user's stored consent; the Gamma entry sets `enableAnalytics: false`, so the
@@ -570,20 +571,21 @@ Anything test-related that must exist locally belongs in your own untracked work
 
 ### Deployments are gated on tests
 
-`.github/workflows/ci.yml` remains a pull-request-only GitHub check (pull requests to `main` and
-`develop`) that runs `npm run lint`, `npm run telemetry:contract` and `npm test`. Deployment is
-independently gated inside the AWS pipeline because pull-request and `main` push events are
-separate: the CodePipeline `Verify` stage runs `npm run lint`, `npm test` and
-`npm run telemetry:contract` against the exact CodeConnections source revision before any
-deployment-capable CodeBuild project runs.
+`.github/workflows/ci.yml` runs `npm run lint`, `npm run telemetry:contract` and `npm test`
+on pull requests to `main` and `develop`.
 
-On every push to `main`, `BuildProduction` repeats type checking and tests, builds the production
-bundle (which runs the telemetry gate again), verifies its bundled endpoints (Gamma REST and GraphQL
-URLs present, `https://api.onehook.club` absent), and synthesizes a complete CDK cloud assembly.
-Only that immutable pipeline artifact reaches AWS manual approval. The post-approval project deploys
-the stored assembly with `--app cdk.out.prod`; it never runs Vite or CDK synthesis again.
+On every push to `main`, AWS CodePipeline checks the merged revision once before building it.
 
-A failed check, build, synth, or deployment therefore cannot reach production approval.
+1. `Verify` runs `npm run lint` and `npm run telemetry:contract -- --full-suite`. The latter
+   checks the generated catalog's integrity and runs `npm test` once, including the telemetry tests.
+2. `BuildProduction` uses the same source artifact. It runs `npm --ignore-scripts run build:prod`
+   to skip the automatic `prebuild:prod` telemetry check for this command only. It verifies the
+   bundled Gamma REST and GraphQL URLs, rejects `https://api.onehook.club`, and synthesizes the
+   production CDK assembly.
+3. After manual approval, `DeployProduction` deploys the stored assembly with `--app cdk.out.prod`.
+   `SmokeProduction` checks the live site.
+
+A failure in Verify or BuildProduction stops the pipeline before approval.
 
 > **Repository setting:** keep `lint-and-test` as a required GitHub status check for `main`, so a
 > failing pull request cannot merge. CodePipeline then independently verifies the merged commit
@@ -681,8 +683,8 @@ The pipeline is strictly sequential (`Source`, `Verify`, `BuildProduction`, `App
 
 ```text
 Source (exact main commit)
-→ Verify
-→ Build/test/check + synthesize production cloud assembly
+→ Verify (lint, catalog integrity, full test suite including telemetry)
+→ BuildProduction (bundle, check endpoints, synthesize production cloud assembly)
 → AWS manual approval
 → Deploy the exact approved assembly without rebuilding or re-synthesizing
 → Smoke-test production (https://onehook.club/ must return HTTP 200 within 10 attempts)

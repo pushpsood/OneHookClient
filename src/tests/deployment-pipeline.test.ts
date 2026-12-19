@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { FrontendPipelineStack } from '../../infra/pipeline/frontend-pipeline-stack';
 
 const root = new URL('../../', import.meta.url);
+const ci = readFileSync(new URL('.github/workflows/ci.yml', root), 'utf8');
+const verify = readFileSync(new URL('infra/pipeline/buildspecs/verify.yml', root), 'utf8');
 const smoke = readFileSync(
   new URL('infra/pipeline/buildspecs/smoke.yml', root),
   'utf8'
@@ -54,6 +56,11 @@ describe('AWS-native frontend deployment pipeline', () => {
       'DeployProduction',
       'SmokeProduction',
     ]);
+
+    // BuildProduction can rely on Verify only when both consume the same source.
+    for (const stage of [stages[1], stages[2]]) {
+      expect(stage.Actions).toMatchObject([{ InputArtifacts: [{ Name: 'Source' }] }]);
+    }
 
     const approvalAction = (stages[3].Actions as Array<Record<string, unknown>>)[0];
     const actionType = approvalAction.ActionTypeId as Record<string, unknown>;
@@ -122,6 +129,30 @@ describe('AWS-native frontend deployment pipeline', () => {
     expect(productionDeployPolicy).not.toContain('cdk-*');
   }, 15_000);
 
+  it('keeps PR checks on GitHub and runs the merged suite once in Verify', () => {
+    expect(ci).toContain('pull_request:');
+    expect(ci).toContain('branches: [main, develop]');
+    expect(ci).toContain('run: npm run lint');
+    expect(ci).toContain('run: npm run telemetry:contract');
+    expect(ci).toContain('run: npm test');
+
+    // --full-suite runs the catalog check followed by npm test, including telemetry.
+    const npmCommands = (spec: string) =>
+      spec
+        .split('\n')
+        .map((line) => line.trim().replace(/^- /, ''))
+        .filter((line) => line.startsWith('npm '));
+
+    expect(npmCommands(verify)).toEqual([
+      'npm --version',
+      'npm ci',
+      'npm run lint',
+      'npm run telemetry:contract -- --full-suite',
+    ]);
+    expect(npmCommands(productionBuild)).toEqual(['npm ci', 'npm --ignore-scripts run build:prod']);
+    expect(productionBuild).not.toMatch(/vitest|telemetry-contract\.mjs/);
+  });
+
   it('builds and synthesizes before approval, then deploys the exact assembly without rebuilding', () => {
     for (const strictBuildspec of [smoke, productionBuild, productionDeploy]) {
       expect(strictBuildspec).toContain('shell: bash');
@@ -132,9 +163,6 @@ describe('AWS-native frontend deployment pipeline', () => {
     expect(sourceConfig).toContain(
       "graphqlUrl: 'https://graphql.api.gamma.onehook.club/graphql'"
     );
-    expect(productionBuild).toContain('npm run lint');
-    expect(productionBuild).toContain('npm test');
-    expect(productionBuild).toContain('npm run build:prod');
     expect(productionBuild).toContain('https://api.gamma.onehook.club');
     expect(productionBuild).toContain('https://graphql.api.gamma.onehook.club/graphql');
     expect(productionBuild).toContain('npx cdk synth');
