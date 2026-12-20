@@ -2839,17 +2839,12 @@ function SceneProgress({ index }: { index: number }) {
   );
 }
 
-/** The stage's layout: illustration (flex-1), words, buttons, with room for a collapsed phone toolbar. */
+/** Live and finished scenes share the space above the persistent action row. */
 const STAGE_LAYOUT =
-  'flex flex-col items-center overflow-hidden px-4 pb-[calc(100lvh-100svh+12px)] pt-1 [@media(min-width:640px)_and_(min-height:600px)]:px-6 [@media(min-width:640px)_and_(min-height:600px)]:pb-[calc(100lvh-100svh+32px)] [@media(min-width:640px)_and_(min-height:600px)]:pt-6';
+  'flex flex-col items-center overflow-hidden px-4 pt-1 [@media(min-width:640px)_and_(min-height:600px)]:px-6 [@media(min-width:640px)_and_(min-height:600px)]:pt-6';
 
-/**
- * One loaded screen as a page: the same layout as the stage, in its finished state, placed at
- * `(i - pos)` screens from the top so the strip slides with the scroll. `buttons` is an invisible
- * copy of the stage's button row, so every slide lays out exactly like the stage (the real buttons
- * stay pinned above the strip).
- */
-function StorySlide({ i, pos, buttons }: { i: number; pos: MotionValue<number>; buttons: ReactNode }) {
+/** A finished scene slides with the scroll, positioned `(i - pos)` screens from the top. */
+function StorySlide({ i, pos }: { i: number; pos: MotionValue<number> }) {
   const y = useTransform(pos, (v) => `${(i - v) * 100}%`);
   const scene = SCENES[i];
   const n = SCENES.length;
@@ -2891,10 +2886,7 @@ function StorySlide({ i, pos, buttons }: { i: number; pos: MotionValue<number>; 
         )}
       </div>
       {finale && (
-        <div
-          className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center justify-center px-6 text-center"
-          style={{ bottom: 'clamp(76px, 14vh, 130px)' }}
-        >
+        <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center px-6 text-center">
           <p className="font-mono text-xs text-black/30 sm:text-sm">
             {String(n).padStart(2, '0')} / {String(n).padStart(2, '0')}
           </p>
@@ -2905,16 +2897,52 @@ function StorySlide({ i, pos, buttons }: { i: number; pos: MotionValue<number>; 
           <p className="mt-4 sm:mt-6 text-base font-light text-black/55 [@media(min-width:640px)_and_(min-height:600px)]:text-2xl">{scene.line}</p>
         </div>
       )}
-      <div className="invisible" inert>
-        {buttons}
-      </div>
     </motion.div>
+  );
+}
+
+/** Keep all three actions above the browser controls, outside the scrolling illustrations. */
+function MessengerStage({ headerH, children }: { headerH: number; children: ReactNode }) {
+  const navigate = useNavigate();
+  const action = 'inline-flex min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-2 text-[10px] font-black uppercase tracking-[0.04em] max-[360px]:text-[9px] min-[420px]:px-3 sm:gap-2 sm:px-6 sm:py-3.5 sm:text-[11px] sm:tracking-[0.22em]';
+  const icon = 'hidden size-3.5 min-[400px]:block sm:size-4';
+
+  return (
+    <div
+      className="sticky flex flex-col overflow-hidden"
+      style={{ top: headerH, height: `calc(100svh - ${headerH}px)` }}
+    >
+      <div className={`relative min-h-0 flex-1 ${STAGE_LAYOUT}`}>{children}</div>
+      <div
+        role="group"
+        aria-label="Messenger actions"
+        className="flex shrink-0 flex-wrap items-center justify-center gap-1.5 px-2 pt-2 pb-[max(12px,env(safe-area-inset-bottom))] sm:gap-3 [@media(min-width:640px)_and_(min-height:600px)]:pt-5 [@media(min-width:640px)_and_(min-height:600px)]:pb-[max(32px,env(safe-area-inset-bottom))]"
+      >
+        <GetAppLink className={`${action} bg-accent text-white transition-opacity hover:opacity-90`}>
+          <Smartphone className={icon} /> Get the app
+        </GetAppLink>
+        <button
+          type="button"
+          onClick={() => navigate('/redeem')}
+          {...trackProps(UiElement.LANDING_GET_STARTED)}
+          className={`${action} border border-black/15 bg-white text-text/80 transition-colors hover:bg-black/[0.04]`}
+        >
+          Start with an invite <ArrowRight className={icon} />
+        </button>
+        <a
+          href={DONATE_HREF}
+          {...trackProps(UiElement.LANDING_EMAIL_LINK, { value: 'other' })}
+          className={`${action} border border-[#ff8fc7]/60 bg-[#ff8fc7]/10 text-text/80 transition-colors hover:bg-[#ff8fc7]/20`}
+        >
+          <HandHeart className={icon} style={{ color: PINK }} /> Support
+        </a>
+      </div>
+    </div>
   );
 }
 
 export function Messenger() {
   const [lite] = useState(detectLite);
-  const navigate = useNavigate();
   const reduce = useReducedMotion();
   const storyRef = useRef<HTMLDivElement>(null);
   const headerH = useHeaderHeight();
@@ -3002,37 +3030,6 @@ export function Messenger() {
   const hideStage = strip === null ? undefined : ('hidden' as const);
   const slideStory = useMemo(() => ({ ...story, instant: true, reduce: true }), [story]);
 
-  // the same three buttons, always in the same place (also laid out, invisibly, in each page slide)
-  const buttonsRow = (
-    <motion.div
-      className="relative z-10 mt-2 flex shrink-0 flex-wrap items-center justify-center gap-1.5 sm:mt-5 sm:gap-3"
-      initial={false}
-      animate={{ opacity: 1 }}
-    >
-      <GetAppLink
-        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-accent px-3 py-2 text-[9px] font-black uppercase tracking-[0.1em] sm:gap-2 sm:px-6 sm:py-3.5 sm:text-[11px] sm:tracking-[0.22em] text-white transition-opacity hover:opacity-90"
-      >
-        <Smartphone className="h-3.5 w-3.5 sm:h-4 sm:w-4" /> Get the app
-      </GetAppLink>
-      <button
-        type="button"
-        onClick={() => navigate('/redeem')}
-        {...trackProps(UiElement.LANDING_GET_STARTED)}
-        // not on phones (/messenger): Get the app + Support only
-        className="hidden items-center gap-1.5 whitespace-nowrap rounded-full border border-black/15 bg-white px-3 py-2 text-[9px] font-black uppercase tracking-[0.1em] sm:inline-flex sm:gap-2 sm:px-6 sm:py-3.5 sm:text-[11px] sm:tracking-[0.22em] text-text/80 transition-colors hover:bg-black/[0.04]"
-      >
-        Start with an invite <ArrowRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-      </button>
-      <a
-        href={DONATE_HREF}
-        {...trackProps(UiElement.LANDING_EMAIL_LINK, { value: 'other' })}
-        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#ff8fc7]/60 bg-[#ff8fc7]/10 px-3 py-2 text-[9px] font-black uppercase tracking-[0.1em] sm:gap-2 sm:px-6 sm:py-3.5 sm:text-[11px] sm:tracking-[0.22em] text-text/80 transition-colors hover:bg-[#ff8fc7]/20"
-      >
-        <HandHeart className="h-3.5 w-3.5 sm:h-4 sm:w-4" style={{ color: PINK }} /> Support
-      </a>
-    </motion.div>
-  );
-
   const scene = SCENES[index];
   // Last screen ("Free forever"): the heart blurs and fades into the background, and the words take
   // over the whole stage—large and centred—with the buttons staying in their usual place.
@@ -3081,14 +3078,7 @@ export function Messenger() {
 
         {/* Seven viewport transitions and the final sticky screen. */}
         <div ref={storyRef} className="relative" style={{ height: storyTrackHeight(n, headerH) }}>
-          <div
-            // Stable on phones: the stage's background covers the whole screen even with the browser's
-            // toolbar collapsed (100lvh), but everything in it is laid out for the screen WITH the
-            // toolbar (100svh), so nothing re-sizes or moves when the toolbar shows or hides while
-            // scrolling. The extra strip the collapsed toolbar uncovers holds "Start with an invite".
-            className={`sticky ${STAGE_LAYOUT}`}
-            style={{ top: headerH, height: `calc(100lvh - ${headerH}px)` }}
-          >
+          <MessengerStage headerH={headerH}>
             {/* soft backdrop glow that drifts with the story */}
             <motion.div
               aria-hidden="true"
@@ -3107,7 +3097,7 @@ export function Messenger() {
                       .filter((i) => i <= index)
                       .map((i) => (
                         <Fragment key={i}>
-                          <StorySlide i={i} pos={pos} buttons={buttonsRow} />
+                          <StorySlide i={i} pos={pos} />
                         </Fragment>
                       ))}
                   </StoryTimelineProvider>
@@ -3115,9 +3105,7 @@ export function Messenger() {
               </div>
             )}
 
-            {storyDone ? (
-              <div className="flex-1" />
-            ) : (
+            {!storyDone && (
               <>
                 {/* screen 6: Mr OneHook peeking in from the edges */}
                 <div style={{ display: 'contents', visibility: hideStage }}>
@@ -3235,15 +3223,14 @@ export function Messenger() {
                   </AnimatePresence>
                 </div>
 
-                {/* finale: the words take the whole stage, centred (behind the buttons, above the faded heart) */}
+                {/* finale: centre the words above the actions and the faded heart */}
                 <div style={{ display: 'contents', visibility: hideStage }}>
                 <AnimatePresence>
                   {finale && (
                     <motion.div
                       key="finale-words"
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center justify-center px-6 text-center"
-                      style={{ bottom: 'clamp(76px, 14vh, 130px)' }}
+                      className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center px-6 text-center"
                       // rises from where the caption sat (below) into the centre, growing into focus — it
                       // starts while screen 7's words are still dissolving upward, so the two blend
                       initial={reduce ? { opacity: 0 } : lite ? { opacity: 0, y: '24vh', scale: 0.55 } : { opacity: 0, y: '24vh', scale: 0.55, filter: 'blur(6px)' }}
@@ -3300,24 +3287,8 @@ export function Messenger() {
               </>
             )}
 
-            {/* 3 — the same three buttons, always in the same place */}
-            {buttonsRow}
-
-            {/* phones: the strip a collapsed browser toolbar uncovers (100lvh − 100svh) — it shows only
-                then, and nothing else moves */}
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-center overflow-hidden sm:hidden" style={{ height: 'calc(100lvh - 100svh)' }}>
-              <button
-                type="button"
-                onClick={() => navigate('/redeem')}
-                {...trackProps(UiElement.LANDING_GET_STARTED)}
-                className="pointer-events-auto inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-black/15 bg-white px-3 py-2 text-[9px] font-black uppercase tracking-[0.1em] text-text/80 transition-colors hover:bg-black/[0.04]"
-              >
-                Start with an invite <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
             {/* the continuous thread: one pink line that fills as the story unfolds */}
-            <div aria-hidden="true" className="absolute right-6 top-1/2 hidden h-64 -translate-y-1/2 flex-col items-center sm:flex">
+            <div aria-hidden="true" className="absolute right-6 top-1/2 hidden h-64 max-h-[80%] -translate-y-1/2 flex-col items-center sm:flex">
               <div className="relative h-full w-[2px] rounded-full bg-black/10">
                 <motion.div className="absolute left-0 top-0 w-full rounded-full" style={{ height: threadHeight, background: PINK }} />
               </div>
@@ -3331,7 +3302,7 @@ export function Messenger() {
                 ))}
               </div>
             </div>
-          </div>
+          </MessengerStage>
         </div>
       </main>
 
