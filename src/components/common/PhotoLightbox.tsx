@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { ProfilePhoto, ProfileVideo } from './ProfileMedia';
 import type { PhotoStats } from '../../api/analytics';
 import { PhotoStatsBadge } from '../profile/PhotoStatsBadge';
+import { usePhoto } from '../../utils/media-url';
 import { MediaImage } from './MediaImage';
 import { trackMediaFullscreenOpen, UiElement, trackProps, type ViewableScreen } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
@@ -71,8 +72,9 @@ export function PhotoLightbox({ photos, startIndex, onClose, ownerName, styleFor
     trackMediaFullscreenOpen(photo, { index, viewedUserId, context: trackContext });
   }, [index, photos, trackContext, viewedUserId]);
 
-  if (photos.length === 0) return null;
   const photo = photos[index];
+  const full = usePhoto(profileMedia?.videos.has(photo) ? undefined : photo, 'SOURCE');
+  if (photos.length === 0) return null;
 
   return createPortal(
     <div
@@ -135,11 +137,11 @@ export function PhotoLightbox({ photos, startIndex, onClose, ownerName, styleFor
       ) : profileMedia ? (
         <div className="w-[min(100vw,75dvh)]" onClick={e => e.stopPropagation()}
           data-track-exempt="backdrop: prevent a tap on the photo from dismissing the viewer">
-          <ProfilePhoto key={photo} src={photo} alt={ownerName + ', photo ' + (index + 1) + ' of ' + photos.length}
+          <ProfilePhoto key={photo} src={full.url} alt={ownerName + ', photo ' + (index + 1) + ' of ' + photos.length}
             transform={profileMedia.transforms?.[photo]} eager />
         </div>
       ) : (
-        <MediaImage key={photo} src={photo} alt={ownerName + ', photo ' + (index + 1) + ' of ' + photos.length}
+        <MediaImage key={photo} src={full.url} alt={ownerName + ', photo ' + (index + 1) + ' of ' + photos.length}
           style={styleFor?.(photo)} onClick={e => e.stopPropagation()}
           className="max-h-[92dvh] max-w-[92vw] object-contain select-none" />
       )}
@@ -148,6 +150,8 @@ export function PhotoLightbox({ photos, startIndex, onClose, ownerName, styleFor
       </div>}
       <p aria-live="polite" className="absolute top-[max(1rem,env(safe-area-inset-top))] left-4 rounded-full bg-black/50 px-4 py-2.5 text-white text-sm">
         {index + 1} of {photos.length}
+        {full.actual === 'SOURCE' && <span className="ml-2 text-xs">Full size · Infinity</span>}
+        {full.actual === 'FULL' && <span className="ml-2 text-xs">Full size with Infinity</span>}
       </p>
     </div>,
     document.body

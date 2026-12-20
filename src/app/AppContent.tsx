@@ -32,6 +32,7 @@ import { Seo } from '../components/common/Seo';
 import { useToast } from '../components/common/Toast';
 import { BrowseInterests } from '../features/chat/MrOneHookActions';
 import { useMatchingReadiness } from '../features/settings/matching-mode';
+import { preloadPhoto } from '../utils/media-url';
 import { useDiscoveryDeck } from '../features/discovery/use-discovery-deck';
 import { DiscoveryView } from '../features/discovery/DiscoveryView';
 import { DiscoverySneakPeek } from '../features/discovery/DiscoverySneakPeek';
@@ -288,7 +289,12 @@ export function AppContent() {
   useEffect(() => {
     if (appState !== 'DISCOVERY' || !canUseDiscovery) setTopics([]);
   }, [appState, canUseDiscovery, userState?.userId]);
-  const { candidate, recordDecision, undoPass } = useDiscoveryDeck(candidates);
+  const { candidate, next, recordDecision, undoPass } = useDiscoveryDeck(candidates);
+  useEffect(() => {
+    if (appState === 'DISCOVERY' && canUseDiscovery && candidate && next) {
+      return preloadPhoto(next.photos?.[0]);
+    }
+  }, [appState, canUseDiscovery, candidate, next]);
   const { showToast } = useToast();
 
   // "Hide matching screen": the tab goes at once and the app shows Chat; a failure brings it back.
