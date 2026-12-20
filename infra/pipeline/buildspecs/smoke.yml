@@ -4,19 +4,22 @@ env:
   shell: bash
 
 phases:
+  install:
+    runtime-versions:
+      nodejs: 22
   build:
     commands:
       - |
         set -euo pipefail
-        echo "Smoke-testing ${SITE_URL} ..."
+        echo "Smoke-testing ${SITE_URL} and Mr.OneHook ..."
         for attempt in $(seq 1 10); do
           code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "${SITE_URL}/" || true)
           echo "Attempt ${attempt}: HTTP ${code}"
-          if [ "${code}" = "200" ]; then
-            echo "${SITE_URL} is serving successfully."
+          if [ "${code}" = "200" ] && node scripts/smoke-mr-onehook.mjs; then
+            echo "Both production sites passed."
             exit 0
           fi
           sleep 15
         done
-        echo "Smoke test failed: ${SITE_URL} never returned HTTP 200." >&2
+        echo "Production sites failed smoke checks after 10 attempts." >&2
         exit 1

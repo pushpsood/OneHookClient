@@ -1,6 +1,12 @@
 # Mr.OneHook
 
-[The introduction](https://mr.onehook.club/) is a standalone, pre-rendered React page. It has its own CloudFront distribution and private S3 bucket. Its CDK app imports the existing wildcard certificate in the frontend account. The main site's asset sync cannot prune its files.
+[The introduction](https://mr.onehook.club/) is a pre-rendered React site. It has its own CloudFront distribution and private S3 bucket. The main site's asset sync cannot prune its files.
+
+## Production releases
+
+The `OneHook-Frontend` pipeline builds both sites from the same commit on `main`. It packages `cdk.out.prod` and `cdk.out.mr` in one artifact for manual approval. After approval, it deploys the main stacks, then passes the existing wildcard certificate ARN from `OneHook-Certificate-prod` to `OneHook-MrIntro-prod`. This keeps the build free of AWS lookups. Each site retains its own CloudFront invalidation.
+
+The smoke stage checks the main site and runs `scripts/smoke-mr-onehook.mjs` against the introduction, pricing pages, assets and redirects. If the second deployment fails, the main site may already be updated. Resolve the failure and retry the deployment stage for the approved artifact.
 
 The main site's viewer-request function in `infra/stacks/frontend-stack.ts` redirects exactly `/onehook` and `/onehook/` on the apex and www hosts to the canonical URL. It keeps query parameters. Changes to the redirect belong with the main frontend release. The introduction stack owns the subdomain and its A and AAAA records.
 
@@ -16,7 +22,7 @@ The browser loads the generated Mr OneHook SDK on the first question. It sends u
 
 ## Build and publish the introduction alone
 
-Run from the OneHookClient root with the frontend account's AWS profile. The production build for the main app is independent.
+For a standalone recovery, run from the OneHookClient root with the frontend account's AWS profile. This deploys only the introduction and pricing pages.
 
 ```sh
 export AWS_PROFILE=pushp-sde-aws
@@ -28,9 +34,9 @@ cert=$(aws cloudformation describe-stack-resources --region us-east-1 \
   --stack-name OneHook-Certificate-prod \
   --query "StackResources[?ResourceType=='AWS::CertificateManager::Certificate'].PhysicalResourceId" --output text)
 npx cdk synth --strict --app 'npx tsx infra/stacks/mr-intro-app.ts' \
-  -c certificateArn="$cert" --output cdk.out.mr
-npx cdk diff --app cdk.out.mr OneHook-MrIntro-prod
-npx cdk deploy --app cdk.out.mr OneHook-MrIntro-prod
+  --output cdk.out.mr
+npx cdk diff --method=template --app cdk.out.mr OneHook-MrIntro-prod
+npx cdk deploy --app cdk.out.mr OneHook-MrIntro-prod --parameters "CertificateArn=$cert"
 node scripts/smoke-mr-onehook.mjs
 ```
 

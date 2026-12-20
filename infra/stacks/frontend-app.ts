@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { App, Stack, StackProps, Tags } from 'aws-cdk-lib';
+import { App, CfnOutput, Stack, StackProps, Tags } from 'aws-cdk-lib';
 import { HostedZone } from 'aws-cdk-lib/aws-route53';
 import { Certificate, CertificateValidation } from 'aws-cdk-lib/aws-certificatemanager';
 import { Construct } from 'constructs';
@@ -70,6 +70,8 @@ class CertificateStack extends Stack {
       validation: CertificateValidation.fromDns(zone),
     });
     this.certificateArn = cert.certificateArn;
+    // The deployment job passes this to Mr.OneHook without a lookup during the build.
+    new CfnOutput(this, 'CertificateArn', { value: this.certificateArn });
   }
 }
 

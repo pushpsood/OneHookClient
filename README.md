@@ -586,12 +586,12 @@ On every push to `main`, AWS CodePipeline checks the merged revision once before
 
 1. `Verify` runs `npm run lint` and `npm run telemetry:contract -- --full-suite`. The latter
    checks the generated catalog's integrity and runs `npm test` once, including the telemetry tests.
-2. `BuildProduction` uses the same source artifact. It runs `npm --ignore-scripts run build:prod`
-   to skip the automatic `prebuild:prod` telemetry check for this command only. It verifies the
-   bundled Gamma REST and GraphQL URLs, rejects `https://api.onehook.club`, and synthesizes the
-   production CDK assembly.
-3. After manual approval, `DeployProduction` deploys the stored assembly with `--app cdk.out.prod`.
-   `SmokeProduction` checks the live site.
+2. `BuildProduction` runs `build:prod` and `build:mr` from the same source artifact. Both use
+   `npm --ignore-scripts run` to avoid repeating the telemetry check. The build verifies the
+   bundled Gamma REST and GraphQL URLs, rejects `https://api.onehook.club`, and packages both
+   CDK assemblies in one artifact.
+3. After manual approval, `DeployProduction` deploys `cdk.out.prod` followed by `cdk.out.mr`.
+   `SmokeProduction` checks both live sites.
 
 A failure in Verify or BuildProduction stops the pipeline before approval.
 
@@ -692,14 +692,15 @@ The pipeline is strictly sequential (`Source`, `Verify`, `BuildProduction`, `App
 ```text
 Source (exact main commit)
 → Verify (lint, catalog integrity, full test suite including telemetry)
-→ BuildProduction (bundle, check endpoints, synthesize production cloud assembly)
+→ BuildProduction (bundle both sites, check endpoints, synthesize both assemblies)
 → AWS manual approval
-→ Deploy the exact approved assembly without rebuilding or re-synthesizing
-→ Smoke-test production (https://onehook.club/ must return HTTP 200 within 10 attempts)
+→ Deploy both assemblies from the approved artifact
+→ Smoke-test onehook.club and mr.onehook.club with up to 10 attempts
 ```
 
-`DeployProduction` deploys three stacks from the stored assembly: `OneHook-Certificate-prod`,
-`OneHook-Frontend-prod` and `OneHook-ChatbotDns-prod`.
+`DeployProduction` deploys `OneHook-Certificate-prod`, `OneHook-Frontend-prod` and
+`OneHook-ChatbotDns-prod` from `cdk.out.prod`. It passes the wildcard certificate output to
+`OneHook-MrIntro-prod` in `cdk.out.mr`. Both sites keep their own buckets and distributions.
 
 CodePipeline stores source and build outputs in its encrypted, private, versioned S3 artifact
 bucket. `BuildProduction` has only pipeline-required artifact-bucket and build-log access; it has no

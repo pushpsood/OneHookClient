@@ -66,6 +66,10 @@ describe('AWS-native frontend deployment pipeline', () => {
     const actionType = approvalAction.ActionTypeId as Record<string, unknown>;
     expect(actionType.Category).toBe('Approval');
     expect(actionType.Provider).toBe('Manual');
+    // Both sites must pass through the same approval, with no source checkout at deploy time.
+    expect(stages[2].Actions).toMatchObject([{ OutputArtifacts: [{ Name: 'ProductionAssembly' }] }]);
+    expect(stages[4].Actions).toMatchObject([{ InputArtifacts: [{ Name: 'ProductionAssembly' }] }]);
+    expect(stages[5].Actions).toMatchObject([{ InputArtifacts: [{ Name: 'Source' }] }]);
   }, 15_000);
 
   it('fetches only pushpsood/OneHookClient main through the CDK-managed connection', () => {
@@ -149,7 +153,11 @@ describe('AWS-native frontend deployment pipeline', () => {
       'npm run lint',
       'npm run telemetry:contract -- --full-suite',
     ]);
-    expect(npmCommands(productionBuild)).toEqual(['npm ci', 'npm --ignore-scripts run build:prod']);
+    expect(npmCommands(productionBuild)).toEqual([
+      'npm ci',
+      'npm --ignore-scripts run build:prod',
+      'npm --ignore-scripts run build:mr',
+    ]);
     expect(productionBuild).not.toMatch(/vitest|telemetry-contract\.mjs/);
   });
 
@@ -174,6 +182,23 @@ describe('AWS-native frontend deployment pipeline', () => {
     expect(productionDeploy).not.toContain('npm run build');
     expect(productionDeploy).not.toContain('npm test');
     expect(productionDeploy).not.toContain('cdk synth');
+  });
+
+  it('packages and deploys Mr.OneHook with the main site and checks both hosts', () => {
+    expect(productionBuild).toContain('test -s dist-infra/mr-onehook/index.html');
+    expect(productionBuild).toContain('test -s dist-infra/mr-onehook/pricing/index.html');
+    expect(productionBuild).toContain('infra/stacks/mr-intro-app.ts');
+    expect(productionBuild).toContain("'cdk.out.mr/**/*'");
+    expect(productionBuild).not.toContain('aws cloudformation');
+    for (const spec of [productionBuild, productionDeploy]) {
+      expect(spec).toContain('test -s cdk.out.mr/OneHook-MrIntro-prod.template.json');
+    }
+    expect(productionDeploy).toContain("['OneHook-Certificate-prod'].CertificateArn");
+    expect(productionDeploy).toContain('cdk deploy OneHook-MrIntro-prod');
+    expect(productionDeploy).toContain('--app cdk.out.mr');
+    expect(productionDeploy).toContain('--parameters "CertificateArn=$cert"');
+    expect(smoke).toContain('"${SITE_URL}/"');
+    expect(smoke).toContain('&& node scripts/smoke-mr-onehook.mjs');
   });
 
   it('has no GitHub Actions deployment workflow', () => {

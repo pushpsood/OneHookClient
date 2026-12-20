@@ -1,4 +1,4 @@
-import { App, CfnOutput, Duration, RemovalPolicy, Stack, Tags } from 'aws-cdk-lib';
+import { App, CfnOutput, CfnParameter, Duration, RemovalPolicy, Stack, Tags } from 'aws-cdk-lib';
 import { Certificate } from 'aws-cdk-lib/aws-certificatemanager';
 import * as cf from 'aws-cdk-lib/aws-cloudfront';
 import { HttpOrigin, S3BucketOrigin } from 'aws-cdk-lib/aws-cloudfront-origins';
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { ACCOUNTS, DOMAINS, PRODUCTION_HOSTED_ZONE_ID } from './constants.ts';
 import { BACKEND_DEPLOYMENTS } from '../../src/config/deployment.config.ts';
 
-// Standalone release. Neither this site's files nor its DNS depend on an app deploy.
+// Independently owned assets and DNS, packaged alongside the main site for production.
 const app = new App();
 const host = 'mr.' + DOMAINS.prod;
 const stack = new Stack(app, 'OneHook-MrIntro-prod', {
@@ -24,12 +24,12 @@ const zone = HostedZone.fromHostedZoneAttributes(stack, 'Zone', {
   hostedZoneId: PRODUCTION_HOSTED_ZONE_ID,
   zoneName: DOMAINS.prod,
 });
-const certificateArn = app.node.tryGetContext('certificateArn');
-if (!certificateArn?.startsWith('arn:aws:acm:us-east-1:' + ACCOUNTS.frontend + ':certificate/')) {
-  throw new Error(
-    'Pass the ARN of the existing OneHook-Certificate-prod certificate via -c certificateArn=...'
-  );
-}
+// The build role has no AWS lookup permissions. Resolve the existing certificate at deploy time.
+const certificateArn = new CfnParameter(stack, 'CertificateArn', {
+  type: 'String',
+  description: 'Wildcard certificate from OneHook-Certificate-prod',
+  allowedPattern: `arn:aws:acm:us-east-1:${ACCOUNTS.frontend}:certificate/[0-9a-fA-F-]{36}`,
+}).valueAsString;
 const storage = {
   blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
   encryption: BucketEncryption.S3_MANAGED,

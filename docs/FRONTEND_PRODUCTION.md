@@ -183,15 +183,16 @@ static HTML file per SEO route, `404.html` and `sitemap.xml`.
 
 GitHub Actions checks pull requests to `main` and `develop`. After a merge to `main`, AWS
 CodePipeline runs lint, catalog integrity and the full test suite once in `Verify`.
-`BuildProduction` uses the same source and skips the automatic `prebuild:prod` telemetry check.
+`BuildProduction` builds the main site and [Mr.OneHook](./MR_ONEHOOK_INTRO.md) from that source
+and skips the duplicate prebuild telemetry checks.
 
 ```text
 Source (main)
 → Verify (lint, catalog integrity, full test suite including telemetry)
-→ BuildProduction (bundle, check endpoints, synthesize cdk.out.prod)
+→ BuildProduction (bundle both sites, check endpoints, package cdk.out.prod and cdk.out.mr)
 → ApproveProduction
-→ DeployProduction (cdk deploy --app cdk.out.prod)
-→ SmokeProduction
+→ DeployProduction (deploy cdk.out.prod, then cdk.out.mr with the shared certificate)
+→ SmokeProduction (check both websites)
 ```
 
 The production artifact uses the Gamma backend entry until a `prod` entry is added to

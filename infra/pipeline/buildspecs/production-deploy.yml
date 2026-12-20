@@ -17,6 +17,8 @@ phases:
         test -s cdk.out.prod/OneHook-Frontend-prod.template.json
         test -s cdk.out.prod/OneHook-Certificate-prod.template.json
         test -s cdk.out.prod/OneHook-ChatbotDns-prod.template.json
+        test -s cdk.out.mr/manifest.json
+        test -s cdk.out.mr/OneHook-MrIntro-prod.template.json
         npx cdk deploy \
           OneHook-Certificate-prod \
           OneHook-Frontend-prod \
@@ -24,3 +26,10 @@ phases:
           --app cdk.out.prod \
           --require-approval never \
           --outputs-file production-outputs.json
+        cert=$(node -p "require('./production-outputs.json')['OneHook-Certificate-prod'].CertificateArn")
+        [[ "$cert" == "arn:aws:acm:us-east-1:${CDK_DEFAULT_ACCOUNT}:certificate/"* ]]
+        npx cdk deploy OneHook-MrIntro-prod \
+          --app cdk.out.mr \
+          --parameters "CertificateArn=$cert" \
+          --require-approval never \
+          --outputs-file mr-onehook-outputs.json
