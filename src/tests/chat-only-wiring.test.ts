@@ -44,7 +44,7 @@ describe('nothing calling /matching/* mounts for a chat-only member', () => {
   const app = read('app/AppContent.tsx');
 
   it('Live Discover and Likes mount only when matching is on (and Discovery requires Infinity)', () => {
-    expect(app).toContain("const discoveryReady = canDiscover(userState) && readiness.status === 'READY'");
+    expect(app).toContain("const discoveryReady = appState === 'DISCOVERY' && canDiscover(userState) && readiness.status === 'READY'");
     expect(app).toContain("appState === 'DISCOVERY' && discoveryReady");
     expect(app).toContain('matchingSynced = matchingOn && readiness.synced');
     expect(app).toContain("appState === 'LIKES' && matchingSynced");
