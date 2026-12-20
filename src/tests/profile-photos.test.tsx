@@ -70,7 +70,7 @@ describe('Gallery replacement', () => {
     expect(gallery({ ...me(), pictures: [chosen, old, chosen, other] })).toEqual([old, chosen, other]);
   });
 
-  it.each(['REJECTED', 'AI_GENERATED_IMAGE', 'APPROVED', 'PENDING', 'PENDING_REVIEW', 'UNDER_REVIEW', ''])('updates the actual avatar and moves the crop once from %s', async current => {
+  it.each(['REJECTED', 'AI_GENERATED_IMAGE'])('updates the actual avatar and moves the crop once from %s', async current => {
     const data = profile(current);
     vi.mocked(ProfileApi.getMine).mockResolvedValue(data);
     const preserve = !['REJECTED', 'AI_GENERATED_IMAGE'].includes(current);
@@ -172,46 +172,39 @@ describe('Gallery replacement', () => {
     expect(ProfileApi.upsertMatching).toHaveBeenCalledTimes(2);
   });
 
-  it('preserves each selected slot in a full gallery and aborts if the main photo cannot be backed up', async () => {
-    const data = profile('APPROVED');
-    vi.mocked(ProfileApi.getMine).mockResolvedValue(data);
+  it.each(['APPROVED', 'PENDING', 'UNDER_REVIEW', 'PENDING_REVIEW', ''])('swaps in one server transaction from %s', async current => {
+    const data = profile(current);
     for (let slot = 1; slot < 6; slot++) {
-      const pictures = [old, 'one', 'two', 'three', 'four', 'five'];
-      pictures[slot] = chosen;
+      const pictures = [old, other, fourth, '5', '6'];
+      pictures.splice(slot, 0, chosen);
       data.matching!.pictures = pictures;
+      const persisted = profile('PENDING');
+      persisted.chat!.avatarKey = saved;
+      persisted.matching!.pictures = pictures.map(p => p === chosen ? retained : p === old ? saved : p);
+      persisted.matching!.pictureTransforms = { [saved]: 'chosen-crop', [retained]: 'old-crop' };
+      vi.mocked(ProfileApi.getMine).mockResolvedValueOnce(data).mockResolvedValueOnce(persisted);
       const result = await promotePhoto(toUserProfile(data), chosen, yes, active);
-      const expected = [...pictures];
-      expected[0] = saved;
-      expected[slot] = retained;
-      expect(result?.user.pictures).toEqual(expected);
+      expect(ProfileApi.upsertChat).toHaveBeenLastCalledWith({ promotePictureKey: chosen, expectedAvatarKey: old });
+      expect(result?.user.avatarKey).toBe(saved);
+      expect(result?.user.pictures?.[slot]).toBe(retained);
+      expect(result?.user.pictureTransforms?.[retained]).toBe('old-crop');
+      expect(result?.user.pictureTransforms?.[saved]).toBe('chosen-crop');
     }
-    vi.mocked(ProfileApi.uploadMedia).mockImplementation(async (_, purpose) => {
-      if (purpose === 'MATCHING') throw new Error('Cannot copy');
-      return pending;
-    });
-    await expect(promotePhoto(toUserProfile(data), chosen, yes, active)).rejects.toThrow('Cannot copy');
     expect(ProfileApi.upsertChat).toHaveBeenCalledTimes(5);
-    expect(ProfileApi.upsertMatching).toHaveBeenCalledTimes(5);
+    expect(ProfileApi.upsertMatching).not.toHaveBeenCalled();
+    expect(ProfileApi.uploadMedia).not.toHaveBeenCalled();
+    expect(ProfileApi.getDownloadUrl).not.toHaveBeenCalled();
   });
 
-  it('fails safely when the old verdict changes and retries a saved swap with both crops', async () => {
+  it('aborts if the verdict changes or a server copy fails', async () => {
     const data = profile('PENDING');
     const user = toUserProfile(data);
     await expect(promotePhoto(user, chosen, yes, active)).rejects.toThrow();
+    vi.mocked(ProfileApi.getMine).mockResolvedValueOnce(data);
+    vi.mocked(ProfileApi.upsertChat).mockRejectedValueOnce(new Error('Cannot copy'));
+    await expect(promotePhoto(user, chosen, yes, active)).rejects.toThrow('Cannot copy');
     expect(ProfileApi.uploadMedia).not.toHaveBeenCalled();
-    vi.mocked(ProfileApi.getMine).mockResolvedValueOnce(data);
-    vi.mocked(ProfileApi.upsertMatching).mockRejectedValueOnce(new Error('Offline'));
-    const result = await promotePhoto(user, chosen, yes, active);
-    expect(result?.user.pictures).toEqual([saved, previous, other, fourth]);
-    data.chat!.avatarKey = saved;
-    data.matching!.pictures = [saved, other, chosen];
-    vi.mocked(ProfileApi.getMine).mockResolvedValueOnce(data);
-    const finished = await finishPhotoChange(result!.user, result!.unfinished!, active);
-    expect(finished.pictures).toEqual([saved, other, retained]);
-    expect(finished.pictureTransforms?.[retained]).toBe('old-crop');
-    expect(finished.pictureTransforms?.[saved]).toBe('chosen-crop');
-    expect(ProfileApi.upsertChat).toHaveBeenCalledTimes(1);
-    expect(ProfileApi.uploadMedia).toHaveBeenCalledTimes(2);
+    expect(ProfileApi.upsertMatching).not.toHaveBeenCalled();
   });
 
   it('marks the first matching upload as the avatar immediately and keeps the crop', () => {

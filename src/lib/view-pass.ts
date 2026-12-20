@@ -57,6 +57,11 @@ const EXPIRY_MARGIN_SECONDS = 20;
 
 export class ViewPassStore {
   private passes: DecodedViewPass[] = [];
+  private generation = 0;
+
+  get revision() {
+    return this.generation;
+  }
 
   constructor(private readonly nowSeconds: () => number = () => Math.floor(Date.now() / 1000)) {}
 
@@ -65,6 +70,7 @@ export class ViewPassStore {
     const decoded = decodeViewPass(token);
     if (!decoded) return;
     const now = this.nowSeconds();
+    if (this.passes[0]?.token !== token) this.generation++;
     this.passes = [decoded, ...this.passes.filter((p) => p.token !== decoded.token && p.exp > now)];
   }
 
@@ -77,6 +83,7 @@ export class ViewPassStore {
 
   /** Drops every pass (sign-out, or matching turned off for `profile.matching`). */
   clear(aud?: ViewPassAudience): void {
+    this.generation++;
     this.passes = aud ? this.passes.filter((p) => p.aud !== aud) : [];
   }
 }

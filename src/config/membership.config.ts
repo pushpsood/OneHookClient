@@ -167,6 +167,7 @@ const TIER_COPY: Readonly<Record<SubscriptionTier, TierCopy>> = {
     headline: `Keep ${INFINITY_ARCHIVES}`,
     highlights: [
       'Top priority in discovery',
+      'Full-size profile photos in full screen',
       `${INFINITY_INFO.archivePlanAllowance} archived chats for ${INFINITY_INFO.archiveValidityDays} days each`,
       MR_ONEHOOK_PRO_INCLUDED,
       INFINITY_BOOSTS,
@@ -175,6 +176,7 @@ const TIER_COPY: Readonly<Record<SubscriptionTier, TierCopy>> = {
     adds: [
       `${INFINITY_ARCHIVES}: let a hook go without losing the conversation`,
       'Top priority in discovery',
+      'Full-size profile photos in full screen',
       MR_ONEHOOK_PRO_INCLUDED,
       INFINITY_BOOSTS,
       INFINITY_INVITES,
@@ -325,6 +327,7 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
       { label: 'Profile view insights', values: { [MUST]: false, [SUPER]: true, [INFINITY]: true } },
       { label: 'Monthly invites', values: { [MUST]: '1', [SUPER]: '3', [INFINITY]: '5' } },
       { label: 'Monthly boosts', values: { [MUST]: false, [SUPER]: '1', [INFINITY]: '3' } },
+      { label: 'Full-size profile photos', values: { [MUST]: false, [SUPER]: false, [INFINITY]: true } },
       { label: 'Early access to new features', values: { [MUST]: false, [SUPER]: false, [INFINITY]: true } },
     ],
   },

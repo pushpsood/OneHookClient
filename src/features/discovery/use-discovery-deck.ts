@@ -30,5 +30,6 @@ export function useDiscoveryDeck(candidates: DiscoveryCandidate[]) {
     });
   }
 
-  return { candidate, recordDecision, undoPass: lastPass ? undoPass : undefined };
+  const next = candidates.find(({ id }) => id !== candidate?.id && !decisions.has(id));
+  return { candidate, next, recordDecision, undoPass: lastPass ? undoPass : undefined };
 }

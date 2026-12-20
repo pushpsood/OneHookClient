@@ -211,6 +211,21 @@ export async function promotePhoto(
     return { user: withSavedGallery(fresh, [key, ...others]) };
   }
 
+  if (preserve) {
+    const ok = await saveWithFaceCheck(keep => {
+      checkOwner();
+      return ProfileApi.upsertChat({ promotePictureKey: key, expectedAvatarKey: fresh.avatarKey,
+        ...(keep ? { keepUnverified: true } : {}) });
+    }, confirm);
+    if (!ok) return null;
+    checkOwner();
+    const stored = toUserProfile(await ProfileApi.getMine());
+    checkOwner();
+    if (stored.id !== owner.id || stored.avatarKey === fresh.avatarKey) throw new Error('Refresh your gallery to see the saved photos.');
+    return { user: stored };
+  }
+
+  // Replacing a rejected main may also need a new third photo.
   // Saving chat deletes its previous image. Prepare both originals first,
   // so failure to preserve the old main can never commit a replacement.
   checkOwner();
@@ -218,15 +233,14 @@ export async function promotePhoto(
   if (needsAnotherPhoto(fresh) && !additional) throw new Error('Add a photo to keep at least three.');
   const [selected, original] = await Promise.all([
     ProfileApi.downloadPhoto(key),
-    preserve ? ProfileApi.downloadPhoto(fresh.avatarKey) : additional,
+    additional,
   ]);
   checkOwner();
   const [uploaded, previous] = await Promise.all([
     ProfileApi.uploadMedia(selected, 'CHAT'),
     original ? ProfileApi.uploadMedia(original, 'MATCHING') : undefined,
   ]);
-  if (preserve && !previous) throw new Error('Could not preserve the previous picture');
-  const edit: GalleryEdit = { source: key, previous, previousCrop: preserve ? fresh.pictureTransforms?.[fresh.avatarKey] : undefined };
+  const edit: GalleryEdit = { source: key, previous };
   const saved = await saveWithFaceCheck(keep => {
     checkOwner();
     return ProfileApi.upsertChat({ avatarKey: uploaded, ...(keep && { keepUnverified: true }) });

@@ -97,7 +97,7 @@ export function LikesCompareDialog({
                 >
                   <div className="space-y-3">
                     <div className="relative aspect-[4/5] rounded-xl overflow-hidden border border-border bg-bg">
-                      <MediaImage src={photo} alt={name} className="w-full h-full object-cover" />
+                      <MediaImage variant="THUMBNAIL" src={photo} alt={name} className="w-full h-full object-cover" />
                       <button
                         type="button"
                         onClick={() => onRemove(like.fromUserId)}
