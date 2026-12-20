@@ -18,7 +18,7 @@ Versions are the ranges declared in `package.json`.
 - **AWS Amplify 6** (`aws-amplify`, `@aws-amplify/ui-react`, `@aws-amplify/ui-react-liveness`):
   Cognito auth, AppSync GraphQL client and Face Liveness UI
 - **`onehook-api-client`**: Smithy-generated REST SDK for the OneHook backend, installed from the
-  npm registry (`^2.41.0`, pinned in `package-lock.json`; see "Updating `onehook-api-client`")
+  npm registry (`^2.42.0`, pinned in `package-lock.json`; see "Updating `onehook-api-client`")
 - **`onehook-mr-onehook-client`**: Smithy-generated SDK for Mr OneHook product & connection chat and AI session persistence (`^3.0.0`)
 - **`saha-equation-admin-portal-client`**: Smithy-generated SDK for admin portal feature gateways (moderation evidence and admissions) (`^2.0.2`)
 - **`heic2any`** (`0.0.4`, exact): HEIC/HEIF to JPEG in the browser for Mr OneHook files, loaded on
@@ -163,13 +163,18 @@ in Settings), Chat, Profile and Settings, and nothing that calls `/matching/*` i
 
 ### Turning on matching
 
-State can accept activation a few seconds before Matching has the member's row. Both the profile
-builder and Settings wait for a successful preferences read, then confirm that State still shows
-the same member, activation generation and ON status before refreshing the screen. Only a
-`403 MATCHING_OFF` on this read triggers a retry. The client makes at most eleven probes over
-25 seconds and cancels them on a screen or account change. It never retries an activation, location
-write or preference update as part of this check. If confirmation takes too long, the screen says
-setup is still syncing. Discover also checks hydration, subscription and available capacity.
+State ON accepts the member’s choice. The profile builder and Settings wait for the signed-in member’s
+`GET /matching/activation` response to confirm the same generation. PREPARING means the profile or its
+relationship data is still loading. READY permits a discovery request if the tier and available slot allow it.
+PAUSED confirms setup while keeping discovery closed. OFF, ERASING, an obsolete generation or an
+inconsistent response cannot open discovery.
+
+The client makes up to 19 checks in 25 seconds with increasing intervals and cancels pending work on a
+screen or account change. It confirms the member and generation with State before announcing success.
+A retry after an accepted enable checks status again without replaying enable or saving preferences.
+A reload or new generation also waits for readiness before loading the deck. During a staggered rollout
+only the old gateway’s missing-method response falls back to checking preferences and State. Ordinary
+authentication and account errors stop the wait.
 
 ### Best fit in Likes
 

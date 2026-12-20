@@ -31,6 +31,7 @@ import { ACCOUNT_LOAD_ERROR_COPY, AccountLoadError } from '../components/common/
 import { Seo } from '../components/common/Seo';
 import { useToast } from '../components/common/Toast';
 import { BrowseInterests } from '../features/chat/MrOneHookActions';
+import { useMatchingReadiness } from '../features/settings/matching-mode';
 import { useDiscoveryDeck } from '../features/discovery/use-discovery-deck';
 import { DiscoveryView } from '../features/discovery/DiscoveryView';
 import { DiscoverySneakPeek } from '../features/discovery/DiscoverySneakPeek';
@@ -93,6 +94,10 @@ export function AppContent() {
   const [appState, setAppState] = useState<AppTab>(() => defaultTabFor(userState));
   const matchingOn = isMatchingOn(userState);
   const canUseDiscovery = matchingOn && hasDiscoveryAccess(userState);
+  const readiness = useMatchingReadiness(matchingOn && currentUser?.id === userState?.userId ? userState?.userId : undefined,
+    userState?.matching.generation, Boolean(userState?.discoveryPaused || userState?.selectionRequired));
+  const matchingSynced = matchingOn && readiness.synced;
+  const discoveryReady = canDiscover(userState) && readiness.status === 'READY';
   const tabs = appTabsFor(userState);
   // Set by every "Turn on matching" / "Edit matching profile" entry: Profile opens with the matching
   // profile builder showing, and clears it once it has done so.
@@ -131,7 +136,7 @@ export function AppContent() {
   const { loading: profileLoading, error: profileError, refetch: refetchProfile } = useProfile();
 
   const { refetch: refetchUserState } = useUserState();
-  useViewPassRefreshers(matchingOn);
+  useViewPassRefreshers(matchingSynced);
   const unreadChatCount = useChatActivityStore((s) =>
     s.hasNewActivity ? Math.max(1, s.unreadMatchIds.size) : 0
   );
@@ -161,7 +166,7 @@ export function AppContent() {
   }, [appState]);
 
   useEffect(() => {
-    if (!matchingOn) {
+    if (!matchingSynced) {
       setPendingLikesCount(0);
       return;
     }
@@ -179,7 +184,7 @@ export function AppContent() {
       active = false;
       window.removeEventListener('onehook:likes-updated', loadLikesCount);
     };
-  }, [matchingOn]);
+  }, [matchingSynced, userState?.userId]);
 
   useEffect(() => {
     if (!notifBanner) return;
@@ -231,7 +236,7 @@ export function AppContent() {
   const { coords: userCoords } = useUserLocation(
     currentUser?.id,
     currentUser?.currentLocation || currentUser?.hometown,
-    matchingOn
+    discoveryReady
   );
 
   const handleUpgrade = async () => {
@@ -269,11 +274,15 @@ export function AppContent() {
     setCategory: setDiscoveryCategory,
   } = useCandidates(userCoords, {
     topics,
-    enabled: canDiscover(userState),
-    visible: appState === 'DISCOVERY' && canUseDiscovery,
+    enabled: discoveryReady,
+    visible: appState === 'DISCOVERY' && discoveryReady,
     hooks: userState?.hooks,
     // 403 MATCHING_OFF / DISCOVERY_PAUSED: the state changed under us; re-read it.
-    onRefused: () => void refetchUserState(),
+    onRefused: () => {
+      // A more recent refusal outranks READY even if State hasn't reflected the change yet.
+      readiness.invalidate();
+      void refetchUserState();
+    },
   });
   const { pass, like, loading: swipePending } = useSwipe();
   useEffect(() => {
@@ -534,7 +543,21 @@ export function AppContent() {
             {/* Active Screen View */}
             <main className="flex-1 overflow-hidden min-h-0 bg-bg">
               <AnimatePresence mode="wait">
-                {appState === 'DISCOVERY' && matchingOn && hasDiscoveryAccess(userState) && (
+                {((appState === 'DISCOVERY' && canUseDiscovery && !discoveryPaused && !discoveryReady)
+                    || (appState === 'LIKES' && matchingOn && !matchingSynced)) && (
+                  <motion.div key="preparing" {...tabAnimation} className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
+                    <p role="status" className="text-sm text-text-secondary">
+                      {readiness.status === 'PENDING' ? 'Getting your matches ready…'
+                        : readiness.status === 'PAUSED' ? 'Discovery is paused.'
+                        : 'We couldn’t confirm matching is ready yet.'}
+                    </p>
+                    {readiness.status !== 'PENDING' && (
+                      <button type="button" {...trackProps(UiElement.DISCOVER_RETRY)} className="font-semibold text-ig-blue"
+                        onClick={() => { void refetchUserState(); readiness.retry(); }}>Check again</button>
+                    )}
+                  </motion.div>
+                )}
+                {appState === 'DISCOVERY' && discoveryReady && (
                   <motion.div key="discovery" {...tabAnimation} className="h-full">
                     <DiscoveryView
                       timing={deckTiming}
@@ -562,7 +585,7 @@ export function AppContent() {
                     <DiscoverySneakPeek />
                   </motion.div>
                 )}
-                {appState === 'LIKES' && matchingOn && (
+                {appState === 'LIKES' && matchingSynced && (
                   <motion.div key="likes" {...tabAnimation} className="h-full">
                     <LikesYouView
                       onOpenRequests={openRequests}

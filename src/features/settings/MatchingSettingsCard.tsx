@@ -170,7 +170,7 @@ export function MatchingSettingsCard({
               {...trackProps(UiElement.SETTINGS_MATCHING_ENABLE)}
               className="py-2.5 px-4 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity disabled:opacity-40 cursor-pointer"
             >
-              {busy ? 'Turning on…' : 'Turn on matching'}
+              {busy ? 'Getting your matches ready…' : 'Turn on matching'}
             </button>
           )}
           {discoveryEligible && onOpenMatchingProfile && (

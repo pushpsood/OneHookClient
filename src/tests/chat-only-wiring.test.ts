@@ -44,13 +44,15 @@ describe('nothing calling /matching/* mounts for a chat-only member', () => {
   const app = read('app/AppContent.tsx');
 
   it('Live Discover and Likes mount only when matching is on (and Discovery requires Infinity)', () => {
-    expect(app).toMatch(/appState === 'DISCOVERY' && matchingOn && hasDiscoveryAccess\(userState\)/);
-    expect(app).toMatch(/appState === 'LIKES' && matchingOn/);
+    expect(app).toContain("const discoveryReady = canDiscover(userState) && readiness.status === 'READY'");
+    expect(app).toContain("appState === 'DISCOVERY' && discoveryReady");
+    expect(app).toContain('matchingSynced = matchingOn && readiness.synced');
+    expect(app).toContain("appState === 'LIKES' && matchingSynced");
   });
 
   it('the deck, location and preferences are gated on the mode and match preferences live outside Profile', () => {
-    expect(app).toContain('enabled: canDiscover(userState)');
-    expect(app).toMatch(/useUserLocation\([\s\S]*?matchingOn\s*\)/);
+    expect(app).toContain('enabled: discoveryReady');
+    expect(app).toMatch(/useUserLocation\([\s\S]*?discoveryReady\s*\)/);
     const profileSrc = read('features/profile/ProfileView.tsx');
     expect(profileSrc).not.toContain('usePreferences');
     expect(profileSrc).not.toContain('SuggestionsSection');

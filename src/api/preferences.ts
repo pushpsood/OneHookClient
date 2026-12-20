@@ -10,6 +10,7 @@ import { UserPreferences } from '../types';
  * PREMIUM_REQUIRED to turn it on on another tier and ignores it after a downgrade.
  */
 export const PreferencesApi = {
+  activation: (abortSignal: AbortSignal) => sdkClient.getMatchingActivation({}, { abortSignal }),
   setIntroductions: (userId: string, ready: boolean, goal?: string, priorities?: string[], required = false) =>
     sdkClient.updatePreferences({
       userId,

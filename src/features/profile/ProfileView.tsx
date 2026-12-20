@@ -1804,7 +1804,7 @@ function MatchingStatusCard({
             </ul>
           )}
           {message && gaps.length === 0 && <p className="text-xs text-red-600" role="alert">{message}</p>}
-          {busy && <p className="text-xs text-text-secondary">Turning on…</p>}
+          {busy && <p role="status" className="text-xs text-text-secondary">Getting your matches ready…</p>}
           {(onOpenSettings || (!hasMatchingProfile && !building)) && (
             <div className="flex flex-wrap gap-2">
               {!hasMatchingProfile && !building && (
