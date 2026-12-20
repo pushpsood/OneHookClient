@@ -68,7 +68,14 @@ export function enableFailure(err: unknown): { gaps: string[]; message: string }
 
 // Only PREPARING is an invitation to poll. Never replay a mutation, submit a location or
 // request candidates to test readiness. A new generation supersedes the entire wait.
-const delays = [0, 100, 150, 200, 250, 300, 350, 400, 500, 650, 800, 1000, 1300, 1600, 2000, 2500, 3000, 4000, 4000];
+// A first activation after deployment can wait several seconds for Profile to restore.
+// Cap the gap through 8.5 s of waiting, then back off. Requests never overlap.
+// The 25 s deadline includes network time and may cancel before the last attempt.
+const delays = [
+  0, 100, 150, 200, 250, 300, 350, 400,
+  ...Array<number>(15).fill(450),
+  700, 1000, 1300, 1600, 2000, 2500, 3000, 4000,
+];
 type Readiness = 'READY' | 'PAUSED' | 'STALE' | 'PENDING';
 
 async function observe(userId: string, generation: number, signal: AbortSignal): Promise<Readiness> {
