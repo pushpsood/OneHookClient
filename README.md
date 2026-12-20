@@ -169,7 +169,8 @@ relationship data is still loading. READY permits a discovery request if the tie
 PAUSED confirms setup while keeping discovery closed. OFF, ERASING, an obsolete generation or an
 inconsistent response cannot open discovery.
 
-The client makes up to 19 checks in 25 seconds with increasing intervals and cancels pending work on a
+The client spaces checks by at most 450 ms for the first 8.5 seconds of waiting, then backs off.
+At most 31 sequential checks fit within the 25-second deadline. The client cancels pending work on a
 screen or account change. It confirms the member and generation with State before announcing success.
 A retry after an accepted enable checks status again without replaying enable or saving preferences.
 A reload or new generation also waits for readiness before loading the deck. During a staggered rollout

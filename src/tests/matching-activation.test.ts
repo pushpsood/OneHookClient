@@ -59,6 +59,28 @@ describe('matching activation', () => {
     expect(await waitForMatching('viewer', 3, new AbortController().signal)).toBe(false);
   });
 
+  it('checks within 450 ms after a seven-second first activation without overlapping reads', async () => {
+    const start = Date.now();
+    let inFlight = 0;
+    vi.mocked(PreferencesApi.activation).mockImplementation(async () => {
+      expect(++inFlight).toBe(1);
+      await new Promise(resolve => setTimeout(resolve, 40));
+      inFlight--;
+      return (Date.now() - start < 7_000 ? preparing : ready) as never;
+    });
+    const changed = vi.fn();
+    const { result } = renderHook(() => useMatchingMode('viewer', changed));
+    await act(async () => {
+      const activation = result.current.enable();
+      await vi.advanceTimersByTimeAsync(7_000);
+      expect(changed).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(450 + 40);
+      expect(changed).toHaveBeenCalledTimes(1);
+      expect((await activation).ok).toBe(true);
+    });
+    expect(StateApi.enableMatching).toHaveBeenCalledTimes(1);
+  });
+
   it('allows a slow projection to finish without another enable', async () => {
     const start = Date.now();
     vi.mocked(PreferencesApi.activation).mockImplementation(async () => {
@@ -87,7 +109,7 @@ describe('matching activation', () => {
       await vi.advanceTimersByTimeAsync(26_000);
       expect(await activation).toMatchObject({ ok: false, message: expect.stringContaining('syncing') });
     });
-    expect(PreferencesApi.activation).toHaveBeenCalledTimes(19);
+    expect(PreferencesApi.activation).toHaveBeenCalledTimes(31);
     expect(changed).not.toHaveBeenCalled();
     expect(result.current.busy).toBe(false);
   });
