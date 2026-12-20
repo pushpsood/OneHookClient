@@ -413,8 +413,8 @@ describe('E2E Verification of all 4 user goals', () => {
       .mockRejectedValueOnce({ status: 503 });
     useAppStore.setState({ currentUser: makeUser(), userState: state });
     render(wrap(<AppContent />));
-    expect(await screen.findByText(/Getting your matches ready/)).toBeTruthy();
-    const retry = await screen.findByRole('button', { name: 'Check again' });
+    expect(await screen.findByText(/getting your matches ready/i)).toBeTruthy();
+    const retry = await screen.findByRole('button', { name: 'Check again' }, { timeout: 3500 });
     expect(MatchingApi.discover).not.toHaveBeenCalled();
     expect(MatchingApi.pendingLikeCount).not.toHaveBeenCalled();
     expect(PreferencesApi.get).not.toHaveBeenCalled();

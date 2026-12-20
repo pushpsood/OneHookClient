@@ -163,19 +163,9 @@ in Settings), Chat, Profile and Settings, and nothing that calls `/matching/*` i
 
 ### Turning on matching
 
-State ON accepts the member’s choice. The profile builder and Settings wait for the signed-in member’s
-`GET /matching/activation` response to confirm the same generation. PREPARING means the profile or its
-relationship data is still loading. READY permits a discovery request if the tier and available slot allow it.
-PAUSED confirms setup while keeping discovery closed. OFF, ERASING, an obsolete generation or an
-inconsistent response cannot open discovery.
+State ON completes setup. No readiness loop runs in the profile builder or Settings. When Discover or Likes becomes visible, the app checks `GET /matching/activation` for that signed-in member and generation. PREPARING shows a setup message before any capacity prompt and permits two sequential retries at about 2 and 5 seconds after opening. After that, **Check again** makes one check without repeating enable. Leaving the screen, hiding the document or switching accounts cancels the wait.
 
-The client spaces checks by at most 450 ms for the first 8.5 seconds of waiting, then backs off.
-At most 31 sequential checks fit within the 25-second deadline. The client cancels pending work on a
-screen or account change. It confirms the member and generation with State before announcing success.
-A retry after an accepted enable checks status again without replaying enable or saving preferences.
-A reload or new generation also waits for readiness before loading the deck. During a staggered rollout
-only the old gateway’s missing-method response falls back to checking preferences and State. Ordinary
-authentication and account errors stop the wait.
+READY permits discovery subject to entitlement and capacity. PAUSED confirms setup while keeping the deck closed. Errors, obsolete generations and inconsistent responses leave the deck closed. The member can return to chats at any time.
 
 ### Best fit in Likes
 

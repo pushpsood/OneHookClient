@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PreferencesApi } from '../../api/preferences';
 import { StateApi } from '../../api/state';
-import { errorCode, errorGaps, errorMessage, errorStatus } from '../../lib/api-errors';
+import { errorCode, errorGaps, errorStatus } from '../../lib/api-errors';
 
 /** What Profile's readiness check can report missing (ProfileConstants GAP_*; State's NO_MATCHING_PROFILE). */
 const GAP_COPY: Record<string, string> = {
@@ -66,107 +66,81 @@ export function enableFailure(err: unknown): { gaps: string[]; message: string }
   return { gaps: [], message: "We couldn't turn matching on. Please try again." };
 }
 
-// Only PREPARING is an invitation to poll. Never replay a mutation, submit a location or
-// request candidates to test readiness. A new generation supersedes the entire wait.
-// A first activation after deployment can wait several seconds for Profile to restore.
-// Cap the gap through 8.5 s of waiting, then back off. Requests never overlap.
-// The 25 s deadline includes network time and may cancel before the last attempt.
-const delays = [
-  0, 100, 150, 200, 250, 300, 350, 400,
-  ...Array<number>(15).fill(450),
-  700, 1000, 1300, 1600, 2000, 2500, 3000, 4000,
-];
-type Readiness = 'READY' | 'PAUSED' | 'STALE' | 'PENDING';
+type Readiness = 'CHECKING' | 'PREPARING' | 'READY' | 'PAUSED' | 'STALE' | 'ERROR';
 
-async function observe(userId: string, generation: number, signal: AbortSignal): Promise<Readiness> {
-  let legacy = false;
-  for (const delay of delays) {
-    if (signal.aborted) return 'PENDING';
-    if (delay) {
-      await new Promise<void>((resolve) => {
-        const done = () => {
-          clearTimeout(timer);
-          signal.removeEventListener('abort', done);
-          resolve();
-        };
-        const timer = setTimeout(done, delay);
-        signal.addEventListener('abort', done, { once: true });
-      });
-    }
-    if (signal.aborted) return 'PENDING';
-    if (!legacy) {
-      try {
-        const result = await PreferencesApi.activation(signal);
-        if (signal.aborted || result.generation !== generation) return 'STALE';
-        if (result.status === 'PREPARING') continue;
-        if (result.status === 'READY' && result.discoveryAvailable === true) return 'READY';
-        if (result.status === 'PAUSED' && result.discoveryAvailable === false) return 'PAUSED';
-        return 'STALE';
-      } catch (error) {
-        // During a staggered rollout only the old gateway's missing-method response can
-        // enter compatibility mode. A real session or account refusal must propagate.
-        if (errorStatus(error) !== 403 || errorCode(error) !== 'MISSING_AUTHENTICATION_TOKEN'
-            || errorMessage(error, '') !== 'Missing Authentication Token') throw error;
-        legacy = true;
-      }
-    }
-    try {
-      await PreferencesApi.get(userId, signal);
-      const latest = await StateApi.getUserState(userId, signal);
-      if (signal.aborted || latest.userId !== userId || latest.matching.status !== 'ON'
-          || latest.matching.generation !== generation) return 'STALE';
-      return latest.discoveryPaused || latest.selectionRequired ? 'PAUSED' : 'READY';
-    } catch (error) {
-      if (errorStatus(error) !== 403 || errorCode(error) !== 'MATCHING_OFF') throw error;
-    }
-  }
-  return 'PENDING';
-}
-
-async function confirmActivation(userId: string, generation: number, signal: AbortSignal): Promise<Readiness> {
-  const status = await observe(userId, generation, signal);
-  if (signal.aborted || (status !== 'READY' && status !== 'PAUSED')) return status;
-  const latest = await StateApi.getUserState(userId, signal);
-  return !signal.aborted && latest.userId === userId && latest.matching.status === 'ON'
-    && latest.matching.generation === generation ? status : 'STALE';
-}
-
-export async function waitForMatching(userId: string, generation: number, signal: AbortSignal) {
-  const status = await confirmActivation(userId, generation, signal);
-  return !signal.aborted && (status === 'READY' || status === 'PAUSED');
-}
-
-// Refresh or another device can deliver ON before this tab has seen the projection.
-// Reject prior results synchronously on a subject, generation or capacity change.
-export function useMatchingReadiness(userId: string | undefined, generation: number | undefined, paused: boolean) {
-  const [attempt, retry] = useState(0);
-  const key = userId && generation ? JSON.stringify([userId, generation, paused, attempt]) : '';
-  const [observed, setObserved] = useState({ key: '', status: 'PENDING' as Readiness | 'ERROR' });
+// Scope each check to a visible screen and to this activation. Only PREPARING schedules
+// further work. An explicit retry is a single probe, even after the first budget is spent.
+export function useMatchingReadiness(
+  userId: string | undefined,
+  generation: number | undefined,
+  screen: 'DISCOVERY' | 'LIKES' | undefined,
+  paused: boolean
+) {
+  const [visible, setVisible] = useState(() => document.visibilityState !== 'hidden');
   useEffect(() => {
-    if (!key || !userId || !generation) {
-      setObserved({ key: '', status: 'PENDING' });
-      return;
-    }
+    const changed = () => setVisible(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', changed);
+    return () => document.removeEventListener('visibilitychange', changed);
+  }, []);
+  const key = visible && userId && screen && generation != null
+    ? JSON.stringify([userId, generation, screen, paused]) : '';
+  const [observed, setObserved] = useState({ key: '', status: 'CHECKING' as Readiness });
+  const cancel = useRef<() => void>(() => {});
+  const check = useCallback((manual: boolean) => {
+    cancel.current();
+    setObserved({ key, status: 'CHECKING' });
+    if (!key) return;
     const controller = new AbortController();
-    let active = true;
-    const timer = setTimeout(() => controller.abort(), 25_000);
-    const finish = (status: Readiness | 'ERROR') => {
-      clearTimeout(timer);
-      if (active) setObserved({ key, status: status === 'PENDING' || controller.signal.aborted ? 'ERROR' : status });
-    };
-    observe(userId, generation, controller.signal).then(finish, () => finish('ERROR'));
-    return () => {
-      active = false;
+    const { signal } = controller;
+    const started = Date.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [key, userId, generation]);
-  const status = observed.key === key && key ? observed.status : 'PENDING';
+    cancel.current = stop;
+    async function probe(attempt: number) {
+      if (signal.aborted) return;
+      timer = setTimeout(() => {
+        stop();
+        setObserved({ key, status: 'ERROR' });
+      }, 10_000);
+      try {
+        const result = await PreferencesApi.activation(signal);
+        if (signal.aborted) return;
+        clearTimeout(timer);
+        if (result.generation !== generation) return setObserved({ key, status: 'STALE' });
+        if (result.status === 'PREPARING') {
+          const next = [2000, 5000][attempt];
+          if (!manual && next !== undefined) {
+            timer = setTimeout(() => void probe(attempt + 1), Math.max(0, started + next - Date.now()));
+            return;
+          }
+          return setObserved({ key, status: 'PREPARING' });
+        }
+        const status = result.status === 'READY' && result.discoveryAvailable === true ? 'READY'
+          : result.status === 'PAUSED' && result.discoveryAvailable === false ? 'PAUSED' : 'STALE';
+        setObserved({ key, status });
+      } catch {
+        clearTimeout(timer);
+        if (!signal.aborted) setObserved({ key, status: 'ERROR' });
+      }
+    }
+    void probe(0);
+  }, [key, generation]);
+  useEffect(() => {
+    check(false);
+    return () => cancel.current();
+  }, [check]);
+  const status = key && observed.key === key ? observed.status : 'CHECKING';
   return {
     status,
     synced: status === 'READY' || status === 'PAUSED',
-    retry: () => retry(n => n + 1),
-    invalidate: () => setObserved({ key, status: 'STALE' }),
+    retry: () => check(true),
+    invalidate: () => {
+      cancel.current();
+      setObserved({ key, status: 'STALE' });
+    },
   };
 }
 
@@ -187,7 +161,6 @@ export function useMatchingMode(userId: string, onChanged: () => Promise<void> |
     activation.current = controller;
     setBusy(true);
     let accepted = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const result = acceptedGeneration.current === null
         ? await StateApi.enableMatching()
@@ -196,15 +169,8 @@ export function useMatchingMode(userId: string, onChanged: () => Promise<void> |
       accepted = true;
       if (result.status === 'ON') acceptedGeneration.current = result.generation;
       setGaps([]);
-      timer = setTimeout(() => controller.abort(), 25_000);
+      // State owns the mutation. Rendering Discovery is a separate, on-demand decision.
       if (result.status !== 'ON') return pending;
-      const status = await confirmActivation(userId, result.generation, controller.signal);
-      if (controller.signal.aborted || status === 'PENDING') return pending;
-      clearTimeout(timer);
-      if (status === 'STALE') {
-        acceptedGeneration.current = null;
-        return { ...pending, message: 'Your matching settings have changed. Refresh your profile to check them.' };
-      }
       await onChanged();
       if (controller.signal.aborted) return pending;
       acceptedGeneration.current = null;
@@ -216,7 +182,6 @@ export function useMatchingMode(userId: string, onChanged: () => Promise<void> |
       setGaps(failure.gaps);
       return { ok: false, ...failure };
     } finally {
-      clearTimeout(timer);
       activation.current = null;
       setBusy(false);
     }

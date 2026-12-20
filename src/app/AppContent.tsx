@@ -95,10 +95,14 @@ export function AppContent() {
   const [appState, setAppState] = useState<AppTab>(() => defaultTabFor(userState));
   const matchingOn = isMatchingOn(userState);
   const canUseDiscovery = matchingOn && hasDiscoveryAccess(userState);
-  const readiness = useMatchingReadiness(matchingOn && currentUser?.id === userState?.userId ? userState?.userId : undefined,
-    userState?.matching.generation, Boolean(userState?.discoveryPaused || userState?.selectionRequired));
+  const requestedScreen = appState === 'DISCOVERY' && canUseDiscovery ? 'DISCOVERY'
+    : appState === 'LIKES' && matchingOn ? 'LIKES' : undefined;
+  const readiness = useMatchingReadiness(
+    currentUser?.id === userState?.userId ? userState?.userId : undefined,
+    userState?.matching.generation, requestedScreen, Boolean(userState?.discoveryPaused || userState?.selectionRequired)
+  );
   const matchingSynced = matchingOn && readiness.synced;
-  const discoveryReady = canDiscover(userState) && readiness.status === 'READY';
+  const discoveryReady = appState === 'DISCOVERY' && canDiscover(userState) && readiness.status === 'READY';
   const tabs = appTabsFor(userState);
   // Set by every "Turn on matching" / "Edit matching profile" entry: Profile opens with the matching
   // profile builder showing, and clears it once it has done so.
@@ -326,7 +330,7 @@ export function AppContent() {
 
   // Discovery is paused only at capacity (R6): while hooked, or while an outgoing unarchive request
   // reserves the member's one slot (the backend folds both into discoveryPaused).
-  const discoveryPaused = canUseDiscovery && Boolean(userState?.discoveryPaused);
+  const discoveryPaused = canUseDiscovery && readiness.synced && Boolean(userState?.discoveryPaused);
 
   // The "one connection at a time" exclusivity overlay was shown — differentiator research signal.
   useEffect(() => {
@@ -551,16 +555,22 @@ export function AppContent() {
               <AnimatePresence mode="wait">
                 {((appState === 'DISCOVERY' && canUseDiscovery && !discoveryPaused && !discoveryReady)
                     || (appState === 'LIKES' && matchingOn && !matchingSynced)) && (
-                  <motion.div key="preparing" {...tabAnimation} className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
-                    <p role="status" className="text-sm text-text-secondary">
-                      {readiness.status === 'PENDING' ? 'Getting your matches ready…'
-                        : readiness.status === 'PAUSED' ? 'Discovery is paused.'
-                        : 'We couldn’t confirm matching is ready yet.'}
-                    </p>
-                    {readiness.status !== 'PENDING' && (
+                  <motion.div key={appState === 'LIKES' ? 'likes' : 'discovery'} {...tabAnimation} className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
+                    <div role="status" className="max-w-sm">
+                      {readiness.status === 'CHECKING' || readiness.status === 'PREPARING' ? (
+                        <>
+                          <h2 className="text-lg font-semibold">We’re getting your matches ready</h2>
+                          <p className="mt-2 text-sm text-text-secondary">Matching is on. You can keep using OneHook while we get things ready.</p>
+                        </>
+                      ) : <p>{readiness.status === 'PAUSED' ? 'Discovery is paused.' : 'We couldn’t confirm matching is ready yet.'}</p>}
+                    </div>
+                    {readiness.status !== 'CHECKING' && (
                       <button type="button" {...trackProps(UiElement.DISCOVER_RETRY)} className="font-semibold text-ig-blue"
                         onClick={() => { void refetchUserState(); readiness.retry(); }}>Check again</button>
                     )}
+                    <button type="button" className="text-sm font-medium"
+                      {...trackProps(UiElement.NAV_TAB_SELECT, { value: APP_TAB_SCREEN.MATCHES })}
+                      onClick={() => setAppState('MATCHES')}>Go to chats</button>
                   </motion.div>
                 )}
                 {appState === 'DISCOVERY' && discoveryReady && (
