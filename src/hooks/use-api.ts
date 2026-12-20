@@ -275,6 +275,7 @@ export function useCandidates(
   useEffect(() => {
     let active = true;
     if (!enabled) {
+      setLoadedKey('');
       setCandidatesList([]);
       setError(null);
       setLoading(false);

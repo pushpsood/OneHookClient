@@ -234,6 +234,7 @@ describe('Matching toggles in Profile vs Settings', () => {
       }),
     });
     const enableSpy = vi.spyOn(StateApi, 'enableMatching').mockResolvedValue({ status: 'ON', generation: 2 } as never);
+    vi.spyOn(PreferencesApi, 'activation').mockResolvedValue({ status: 'READY', generation: 2, discoveryAvailable: true } as never);
     vi.spyOn(PreferencesApi, 'get').mockResolvedValue({} as never);
     vi.spyOn(StateApi, 'getUserState').mockResolvedValue(makeState({ matching: { status: MatchingMode.ON, generation: 2 } }));
     const onMatchingChanged = vi.fn();

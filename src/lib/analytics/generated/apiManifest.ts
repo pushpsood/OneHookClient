@@ -90,6 +90,7 @@ export const API_OPERATIONS: readonly ApiOperation[] = [
   { operationId: "GetScoringPolicy", method: "GET", path: "/intelligence/admin/scoring/policy", service: "intelligence", auth: "iam" },
   { operationId: "UpdateScoringPolicy", method: "PUT", path: "/intelligence/admin/scoring/policy", service: "intelligence", auth: "iam" },
   { operationId: "SimulateScoringPolicy", method: "POST", path: "/intelligence/admin/scoring/simulate", service: "intelligence", auth: "iam" },
+  { operationId: "GetMatchingActivation", method: "GET", path: "/matching/activation", service: "matching", auth: "cognito" },
   { operationId: "Discover", method: "GET", path: "/matching/discover", service: "matching", auth: "cognito" },
   { operationId: "SearchDiscover", method: "POST", path: "/matching/discover", service: "matching", auth: "cognito" },
   { operationId: "GetPartnerDistance", method: "GET", path: "/matching/distance/{userId}", service: "matching", auth: "cognito" },

@@ -188,6 +188,7 @@ describe('Full AppContent E2E flows', () => {
     vi.spyOn(MatchingApi, 'rosesRemaining').mockResolvedValue({ remaining: 3 } as never);
     vi.spyOn(MatchingApi, 'discover').mockResolvedValue({ candidates: [] } as never);
     vi.spyOn(LivenessApi, 'getStatus').mockResolvedValue({ status: 'NONE' } as never);
+    vi.spyOn(PreferencesApi, 'activation').mockResolvedValue({ status: 'READY', generation: 2, discoveryAvailable: true } as never);
     vi.spyOn(PreferencesApi, 'get').mockResolvedValue({ minAge: 22, maxAge: 35, maxDistanceKm: 50, interestedInGenders: ['MALE'] } as never);
     vi.spyOn(PartnerRestrictionsApi, 'get').mockResolvedValue({ screenshotBlock: false, askMrOneHookAllowed: true } as never);
     vi.spyOn(ChatApi, 'getHistoryState').mockResolvedValue({ epoch: 1, hasRecovery: false } as never);

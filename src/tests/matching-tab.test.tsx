@@ -158,7 +158,7 @@ describe('the preview makes no /matching/* call', () => {
 
   it('AppContent mounts the preview, not DiscoveryView, while matching is off, in Discover’s slot', () => {
     const app = read('app/AppContent.tsx');
-    expect(app).toMatch(/appState === 'DISCOVERY' && matchingOn/);
+    expect(app).toMatch(/appState === 'DISCOVERY' && discoveryReady/);
     const intro = app.slice(app.indexOf("appState === 'MATCHING_INTRO' && !matchingOn"));
     const block = intro.slice(0, intro.indexOf('</motion.div>'));
     expect(block).toContain('className="h-full"');

@@ -242,6 +242,7 @@ describe('E2E Verification of all 4 user goals', () => {
     vi.spyOn(MatchingApi, 'discover').mockResolvedValue({
       candidates: [{ id: 'cand-1', userId: 'cand-1', name: 'Kabir', age: 30, pictures: ['k.jpg'], bio: 'Maker', interests: [] }],
     } as never);
+    vi.spyOn(PreferencesApi, 'activation').mockResolvedValue({ status: 'READY', generation: 1, discoveryAvailable: true } as never);
     vi.spyOn(PreferencesApi, 'get').mockResolvedValue({
       userId: 'u1',
       maxDistanceKm: 40,
@@ -401,6 +402,40 @@ describe('E2E Verification of all 4 user goals', () => {
     await waitFor(() => expect(discoverSpy).toHaveBeenCalled());
     expect(screen.getAllByRole('button', { name: 'Discover' }).length).toBeGreaterThan(0);
     expect(await screen.findByText(/Kabir/i)).toBeTruthy();
+  });
+
+  it('keeps the deck closed across delayed hydration and a failed refresh until a same-generation retry', async () => {
+    const state = makeState({ subscriptionTier: SubscriptionTier.INFINITY });
+    vi.spyOn(StateApi, 'getUserState').mockResolvedValue(state);
+    const enable = vi.spyOn(StateApi, 'enableMatching');
+    const activation = vi.mocked(PreferencesApi.activation);
+    activation.mockResolvedValueOnce({ status: 'PREPARING', generation: 1, discoveryAvailable: false } as never)
+      .mockRejectedValueOnce({ status: 503 });
+    useAppStore.setState({ currentUser: makeUser(), userState: state });
+    render(wrap(<AppContent />));
+    expect(await screen.findByText(/Getting your matches ready/)).toBeTruthy();
+    const retry = await screen.findByRole('button', { name: 'Check again' });
+    expect(MatchingApi.discover).not.toHaveBeenCalled();
+    expect(MatchingApi.pendingLikeCount).not.toHaveBeenCalled();
+    expect(PreferencesApi.get).not.toHaveBeenCalled();
+    fireEvent.click(retry);
+    expect(await screen.findByText(/Kabir/i)).toBeTruthy();
+    expect(enable).not.toHaveBeenCalled();
+    expect(MatchingApi.discover).toHaveBeenCalledTimes(1);
+  });
+
+  it('invalidates READY after a deck refusal even when the refreshed State still says ON', async () => {
+    const state = makeState({ subscriptionTier: SubscriptionTier.INFINITY });
+    vi.spyOn(StateApi, 'getUserState').mockResolvedValue(state);
+    vi.mocked(MatchingApi.discover).mockRejectedValueOnce({ status: 403, code: 'DISCOVERY_PAUSED' });
+    useAppStore.setState({ currentUser: makeUser(), userState: state });
+    render(wrap(<AppContent />));
+    const retry = await screen.findByRole('button', { name: 'Check again' });
+    expect(MatchingApi.discover).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/Kabir/i)).toBeNull();
+    fireEvent.click(retry);
+    expect(await screen.findByText(/Kabir/i)).toBeTruthy();
+    expect(PreferencesApi.activation).toHaveBeenCalledTimes(2);
   });
 
   it('only advances after a successful pass and keeps the deck when switching tabs', async () => {
