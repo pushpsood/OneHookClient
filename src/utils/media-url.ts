@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useAppStore } from '../store/app-store';
+import { viewPasses } from '../lib/view-pass';
 import { ProfileApi } from '../api/profile';
 import {
   FALLBACK_PROFILE_IMAGE,
@@ -94,4 +96,99 @@ export function useMediaSrc(src?: string | null): string {
   // Effects run after paint. A changed key must never render the previous member’s photo.
   if (resolved?.key === key && resolved.viewer === viewer) return resolved.url;
   return getCachedMediaPreview(key) ?? FALLBACK_PROFILE_IMAGE;
+}
+
+export type PhotoSize = 'AVATAR' | 'THUMBNAIL' | 'DISCOVERY' | 'FULL' | 'SOURCE';
+type Photo = { url: string; actual?: string; blob?: Blob; expires: number };
+const photos = new Map<string, Photo>();
+const loadingPhotos = new Map<string, Promise<Photo>>();
+const scope = () => mediaScope() + '|' + (useAppStore.getState().userState?.subscriptionTier ?? '');
+let generation = 0;
+useAppStore.subscribe((state, prev) => {
+  if (state.currentUser?.id !== prev.currentUser?.id || state.userState?.subscriptionTier !== prev.userState?.subscriptionTier) {
+    generation++;
+    photos.clear();
+    loadingPhotos.clear();
+  }
+});
+
+// Keep a small, short-lived memory cache. Never store a peer's bytes in persistent storage.
+// Full-screen opens always renew the entitlement. Owner edits keep the original preview path.
+function loadPublished(key: string, size: PhotoSize, signal?: AbortSignal): Promise<Photo> {
+  const token = [scope(), viewPasses.revision, size, key].join('|');
+  const now = Date.now();
+  const saved = photos.get(token);
+  if (saved && saved.expires > now) return Promise.resolve(saved);
+  const pending = loadingPhotos.get(token);
+  if (pending && !signal) return pending;
+  const epoch = generation;
+  const load = (async () => {
+    const result = await ProfileApi.getDownloadUrl(key, size);
+    const expires = now + Math.max(0, Math.min(60, result.expiresInSeconds - 30)) * 1000;
+    const photo: Photo = { url: result.downloadUrl, actual: result.photoSize, expires };
+    if (epoch !== generation || signal?.aborted) throw Error('Photo no longer requested');
+    if (size !== 'SOURCE' && size !== 'FULL' && result.photoSize === size) {
+      const response = await fetch(photo.url, { credentials: 'omit', cache: 'no-store', signal });
+      if (!response.ok) throw Error('Photo unavailable');
+      photo.blob = await response.blob();
+      if (epoch !== generation || signal?.aborted) throw Error('Photo no longer requested');
+      for (const [id, entry] of photos) if (entry.expires <= now) photos.delete(id);
+      if (photos.size >= 32) photos.delete(photos.keys().next().value!);
+      photos.set(token, photo);
+    }
+    return photo;
+  })();
+  if (!signal) {
+    loadingPhotos.set(token, load);
+    const clear = () => { if (loadingPhotos.get(token) === load) loadingPhotos.delete(token); };
+    void load.then(clear, clear);
+  }
+  return load;
+}
+
+/** Only look one card ahead on unmetered, fast connections. */
+export function preloadPhoto(key?: string) {
+  const connection = (navigator as Navigator & { connection?: {saveData?: boolean; effectiveType?: string; type?: string} }).connection;
+  if (!key || !isMediaKey(key) || !connection || connection.saveData || connection.effectiveType !== '4g'
+      || connection.type === 'cellular' || document.hidden) return;
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => {
+    void loadPublished(key, 'DISCOVERY', controller.signal).catch(() => {});
+  }, 750);
+  return () => { clearTimeout(timer); controller.abort(); };
+}
+
+export function usePhoto(src: string | undefined | null, size: PhotoSize, lazy = false) {
+  const viewer = useAppStore(s => s.currentUser?.id);
+  const tier = useAppStore(s => s.userState?.subscriptionTier);
+  const peer = isMediaKey(src) && src.startsWith('media/') && src.split('/')[1] !== viewer;
+  const local = useMediaSrc(peer ? undefined : src);
+  const token = [viewer, tier, size, src].join('|');
+  const [element, observe] = useState<HTMLImageElement | null>(null);
+  const [visible, setVisible] = useState('');
+  const [loaded, setLoaded] = useState<{ token: string; url: string; actual?: string }>();
+  const watch = lazy && typeof IntersectionObserver !== 'undefined';
+  useEffect(() => {
+    if (!watch || !element || !peer) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) { setVisible(token); observer.disconnect(); }
+    }, { rootMargin: '240px' });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [watch, element, peer, token]);
+  const active = !watch || visible === token;
+  useEffect(() => {
+    if (!peer || !src || !active) return;
+    let cancelled = false;
+    let url: string | undefined;
+    void loadPublished(src, size).then(result => {
+      if (cancelled) return;
+      if (result.blob) url = URL.createObjectURL(result.blob);
+      setLoaded({ token, url: url ?? result.url, actual: result.actual });
+    }).catch(() => { if (!cancelled) setLoaded(undefined); });
+    return () => { cancelled = true; if (url) URL.revokeObjectURL(url); };
+  }, [token, peer, src, size, active]);
+  const ref = useCallback((el: HTMLImageElement | null) => { if (watch) observe(el); }, [watch]);
+  const latest = loaded?.token === token ? loaded : undefined;
+  return { observe: ref, url: peer ? latest?.url ?? FALLBACK_PROFILE_IMAGE : local, actual: latest?.actual };
 }

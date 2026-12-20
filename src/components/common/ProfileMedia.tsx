@@ -1,16 +1,16 @@
 import { useState } from 'react';
-import { useMediaSrc } from '../../utils/media-url';
+import { useMediaSrc, usePhoto, type PhotoSize } from '../../utils/media-url';
 import { profilePhotoFrame } from '../../utils/photo-transform';
 
 /** Constrain the pixels before applying any lightbox or avatar scaling. */
-export function ProfilePhoto({ src, transform, alt, eager }: {
-  key?: string; src: string; transform?: string; alt: string; eager?: boolean;
+export function ProfilePhoto({ src, transform, alt, eager, variant = 'DISCOVERY' }: {
+  key?: string; src: string; transform?: string; alt: string; eager?: boolean; variant?: PhotoSize;
 }) {
-  const url = useMediaSrc(src);
+  const { url, observe } = usePhoto(src, variant, !eager);
   const [loaded, setLoaded] = useState<{ url: string; aspect: number }>();
   return (
     <span className="relative block w-full aspect-[3/4] overflow-hidden">
-      <img key={url} src={url} alt={alt} loading={eager ? 'eager' : 'lazy'} decoding="async"
+      <img ref={observe} key={url} src={url} alt={alt} loading={eager ? 'eager' : 'lazy'} decoding="async"
         className="absolute max-w-none select-none" draggable={false}
         onLoad={({ currentTarget: image }) => {
           setLoaded({ url, aspect: image.naturalWidth / image.naturalHeight });

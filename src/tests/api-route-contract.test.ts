@@ -89,6 +89,14 @@ const EXCEPTIONS: readonly Exception[] = [
   },
   {
     kind: 'site',
+    file: 'src/utils/media-url.ts',
+    owner: 'loadPublished',
+    target: 'photo.url',
+    count: 1,
+    reason: 'Private, size-specific photo bytes from the S3 URL signed by GenerateDownloadUrl.',
+  },
+  {
+    kind: 'site',
     file: 'src/api/profile.ts',
     owner: 'downloadPhoto',
     target: 'downloadUrl',
