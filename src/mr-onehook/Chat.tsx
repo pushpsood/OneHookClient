@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, Heart, LockKeyhole, MessageCircle, Sparkles, X } from 'lucide-react';
+import {
+  ArrowUp,
+  ArrowUpRight,
+  Heart,
+  LockKeyhole,
+  MessageCircle,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import type { PublicChatMessage } from 'onehook-mr-onehook-client';
 import { ModalDialog } from '../components/common/ModalDialog';
 import { UiElement } from '../lib/analytics/generated/telemetryCatalog';
@@ -142,7 +150,8 @@ export function Chat() {
         <div className="dialog-bar">
           <img src="/hello.webp" alt="" width="44" height="44" />
           <div>
-            Mr.OneHook<small>OneHook questions</small>
+            Mr.OneHook
+            <small>This chat is for OneHook questions only.</small>
           </div>
           <button
             type="button"
@@ -154,6 +163,17 @@ export function Chat() {
             <X size={20} />
           </button>
         </div>
+        <a
+          className="companion-link"
+          href="https://onehook.club/redeem"
+          {...trackProps(UiElement.LANDING_GET_STARTED)}
+        >
+          <span>
+            <strong>Sign in to OneHook</strong> for a dating companion and guidance on complex
+            relationships.
+          </span>
+          <ArrowUpRight size={18} aria-hidden />
+        </a>
         <div role="log" aria-label="Conversation" className="messages" ref={history}>
           {messages.map(({ role, content }, index) => (
             <p className={role} key={index}>
@@ -181,7 +201,7 @@ export function Chat() {
           )}
         </div>
         <Composer onSend={send} busy={busy} followUp />
-        <small>Ask about OneHook only. Leave out personal details. Closing clears this chat.</small>
+        <small>Leave out personal details. Closing clears this chat.</small>
       </ModalDialog>
     </div>
   );

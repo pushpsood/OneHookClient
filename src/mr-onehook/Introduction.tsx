@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUpRight, Instagram, Pause, Play, Plus, X, Youtube } from 'lucide-react';
+import { ArrowDown, ArrowUpRight, Instagram, Play, Plus, X, Youtube } from 'lucide-react';
 import { ModalDialog } from '../components/common/ModalDialog';
 import { UiElement } from '../lib/analytics/generated/telemetryCatalog';
 import { trackProps } from '../lib/analytics/uiTracking';
@@ -44,45 +44,34 @@ const examples = [
 
 function ConversationIdeas() {
   const [current, setCurrent] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
 
   useEffect(() => {
     const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     if (!motion) return;
-    const sync = () => setPaused(motion.matches);
+    const sync = () => setReducedMotion(motion.matches);
     sync();
     motion.addEventListener('change', sync);
     return () => motion.removeEventListener('change', sync);
   }, []);
 
   useEffect(() => {
-    if (paused) return;
+    if (reducedMotion) return;
     const timer = window.setInterval(() => setCurrent((i) => (i + 1) % examples.length), 3600);
     return () => window.clearInterval(timer);
-  }, [paused]);
+  }, [reducedMotion]);
 
-  const Control = paused ? Play : Pause;
   return (
-    <div className="ideas">
-      <p>
-        Ask me to{' '}
-        <span className="ideas-list" aria-live="off">
-          {examples.map((example, index) => (
-            <span key={example} aria-hidden={index !== current}>
-              {example}
-            </span>
-          ))}
-        </span>
-      </p>
-      <button
-        type="button"
-        aria-label={paused ? 'Play conversation ideas' : 'Pause conversation ideas'}
-        onClick={() => setPaused(!paused)}
-        {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'mascot' })}
-      >
-        <Control size={13} fill="currentColor" aria-hidden />
-      </button>
-    </div>
+    <p className="ideas">
+      Ask me to{' '}
+      <span className="ideas-list" aria-live="off">
+        {examples.map((example, index) => (
+          <span key={example} aria-hidden={index !== current}>
+            {example}
+          </span>
+        ))}
+      </span>
+    </p>
   );
 }
 
@@ -130,15 +119,21 @@ export function Introduction({ pricing = false }: { pricing?: boolean }) {
   return (
     <>
       <header>
-        <a
-          href={site + '/'}
-          className="wordmark"
-          aria-label="OneHook"
-          {...trackProps(UiElement.LANDING_HOME_LINK)}
-        >
-          <img src="/onehook.webp" width="36" height="36" alt="" />
-          <span>OneHook</span>
-        </a>
+        <div className="brands">
+          <a href="/" aria-label="Mr.OneHook" {...trackProps(UiElement.LANDING_HOME_LINK)}>
+            <img src="/hello.webp" width="36" height="36" alt="" />
+          </a>
+          <X aria-hidden strokeWidth={1.5} />
+          <a
+            href={site + '/'}
+            className="wordmark"
+            aria-label="OneHook"
+            {...trackProps(UiElement.LANDING_HOME_LINK)}
+          >
+            <img src="/onehook.webp" width="36" height="36" alt="" />
+            ONEHOOK.
+          </a>
+        </div>
         <nav aria-label="OneHook">
           {pricing ? (
             <a className="page-link" href="/" {...trackProps(UiElement.LANDING_HOME_LINK)}>
@@ -153,6 +148,7 @@ export function Introduction({ pricing = false }: { pricing?: boolean }) {
               >
                 Pricing
               </a>
+              <span className="divider" aria-hidden />
               <button
                 className="watch"
                 ref={opener}
@@ -163,10 +159,13 @@ export function Introduction({ pricing = false }: { pricing?: boolean }) {
                 {...trackProps(UiElement.LANDING_DEMO_INTERACT, { value: 'mascot' })}
               >
                 <Play fill="currentColor" aria-hidden size={14} />
-                <span>Watch intro</span>
+                <span>
+                  <span className="watch-prefix">Watch </span>intro
+                </span>
               </button>
             </>
           )}
+          <span className="divider availability-divider" aria-hidden />
           <a
             className="availability"
             href={site + '/'}
@@ -247,7 +246,9 @@ export function Introduction({ pricing = false }: { pricing?: boolean }) {
         </main>
       )}
       <footer>
-        <span>© OneHook</span>
+        <a className="copyright" href={site + '/'} {...trackProps(UiElement.LANDING_HOME_LINK)}>
+          © OneHook
+        </a>
         <a href={site + '/privacy'} {...trackProps(UiElement.LANDING_POLICY_LINK)}>
           Privacy
         </a>
@@ -260,6 +261,7 @@ export function Introduction({ pricing = false }: { pricing?: boolean }) {
         >
           Contact
         </a>
+        <span className="divider" aria-hidden />
         <a
           href="https://www.instagram.com/mr.onehook"
           aria-label="Mr.OneHook on Instagram"

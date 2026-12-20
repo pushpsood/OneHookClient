@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Introduction } from '../mr-onehook/Introduction';
 import { ask } from '../mr-onehook/publicChat';
@@ -22,9 +22,10 @@ describe('Mr.OneHook introduction', () => {
     expect(screen.getByText(/A standalone version is in development/).hidden).toBe(false);
   });
 
-  it('cycles through everyday ideas and dating, and can pause and resume', () => {
+  it('cycles through all conversation ideas without a playback control', () => {
     vi.useFakeTimers();
     render(<Introduction />);
+    expect(screen.queryByRole('button', { name: /conversation ideas/i })).toBeNull();
     const idea = () => document.querySelector('.ideas-list [aria-hidden="false"]')?.textContent;
     const advance = () =>
       act(() => {
@@ -34,10 +35,6 @@ describe('Mr.OneHook introduction', () => {
     expect(first).toMatch(/plan a weekend/);
     advance();
     expect(idea()).toMatch(/suggest/);
-    fireEvent.click(button('Pause conversation ideas'));
-    advance();
-    expect(idea()).toMatch(/suggest/);
-    fireEvent.click(button('Play conversation ideas'));
     advance();
     expect(idea()).toMatch(/talk through/);
     advance();
@@ -48,14 +45,33 @@ describe('Mr.OneHook introduction', () => {
     expect(idea()).toBe(first);
   });
 
-  it('starts paused for visitors who prefer reduced motion', () => {
+  it('keeps the first idea still for visitors who prefer reduced motion', () => {
+    vi.useFakeTimers();
     vi.stubGlobal('matchMedia', () => ({
       matches: true,
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
     }));
     render(<Introduction />);
-    expect(button('Play conversation ideas')).toBeTruthy();
+    act(() => {
+      vi.advanceTimersByTime(7200);
+    });
+    expect(screen.getByText(/plan a weekend/).getAttribute('aria-hidden')).toBe('false');
+  });
+
+  it.each([false, true])('links both header brands and the copyright (pricing=%s)', (pricing) => {
+    render(<Introduction pricing={pricing} />);
+    const header = within(screen.getByRole('banner'));
+    const mascot = header.getByRole('link', { name: 'Mr.OneHook' });
+    const wordmark = header.getByRole('link', { name: 'OneHook' });
+    expect(header.getAllByRole('link').slice(0, 2)).toEqual([mascot, wordmark]);
+    expect(mascot.getAttribute('href')).toBe('/');
+    expect(wordmark.textContent).toBe('ONEHOOK.');
+    expect(wordmark.getAttribute('href')).toBe('https://onehook.club/');
+    const footer = within(screen.getByRole('contentinfo'));
+    expect(footer.getByRole('link', { name: '© OneHook' }).getAttribute('href')).toBe(
+      'https://onehook.club/'
+    );
   });
 
   it('pairs the two brands and links to the dedicated pricing page', () => {
@@ -88,6 +104,27 @@ describe('Mr.OneHook introduction', () => {
     expect(document.querySelector('iframe')?.src).toContain('youtube-nocookie.com/embed/');
     fireEvent.click(button('Close video'));
     expect(document.querySelector('iframe')).toBeNull();
+  });
+
+  it('explains the public chat limit and links to registration above the conversation', async () => {
+    vi.mocked(ask).mockResolvedValue('Here’s how to join.');
+    render(<Introduction />);
+    const question = screen.getByLabelText('Ask me about OneHook');
+    fireEvent.change(question, { target: { value: 'How do I join?' } });
+    fireEvent.submit(question.closest('form')!);
+    const chat = within(screen.getByRole('dialog'));
+    expect(chat.getByText(/OneHook questions only/)).toBeTruthy();
+    const link = chat.getByRole('link', { name: /Sign in to OneHook/ });
+    expect(link.textContent).toMatch(/dating companion.*complex relationships/);
+    expect(link.getAttribute('href')).toBe('https://onehook.club/redeem');
+    expect(chat.getByRole('log').previousElementSibling).toBe(link);
+    await chat.findByText(/Here’s how to join/);
+    expect(ask).toHaveBeenCalledWith(
+      [{ role: 'user', content: 'How do I join?' }],
+      expect.anything()
+    );
+    fireEvent.click(button('Close and clear chat'));
+    expect(screen.queryByText(/OneHook questions only/)).toBeNull();
   });
 
   it('accepts a suggested question, retries only the failed turn and clears the chat', async () => {

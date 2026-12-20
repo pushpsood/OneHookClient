@@ -12,6 +12,7 @@ assert.ok(html.includes('<link rel="canonical" href="' + origin + '"'));
 assert.ok(html.includes('Mr.OneHook') && html.includes('Ask me about OneHook'));
 assert.ok(html.includes('Ask me to') && html.includes('independent AI companion'));
 assert.ok(html.includes('href="/pricing"') && html.includes('OneHook × Mr.OneHook'));
+assert.ok(html.includes('href="/favicon.png"'));
 for (const path of ['pricing', 'pricing/']) {
   const response = await get(new URL(path, origin));
   assert.equal(response.status, 200, path);
@@ -21,8 +22,10 @@ for (const path of ['pricing', 'pricing/']) {
     page.includes('Mr.OneHook pricing') && page.includes('₹799') && page.includes('₹5,999')
   );
   assert.ok(page.includes('href="https://onehook.club/pricing"'));
+  assert.ok(page.includes('href="/favicon.png"'));
 }
 for (const path of [
+  '/favicon.png',
   '/hello.webp',
   '/onehook-mark.webp',
   '/invitation.webp',

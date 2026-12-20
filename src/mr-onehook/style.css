@@ -72,7 +72,8 @@ button:focus-visible {
 }
 header,
 nav,
-.wordmark,
+.brands,
+.brands a,
 .pill,
 .watch,
 .starters,
@@ -94,37 +95,45 @@ header {
   backdrop-filter: blur(18px);
   z-index: 1;
 }
-.wordmark {
-  gap: 6px;
-  font-size: 24px;
-  font-weight: 715;
-  letter-spacing: -0.06em;
+.brands {
+  gap: 0.4em;
+  font-size: clamp(18px, 2.8vw, 24px);
+  color: #1a1a1a;
 }
-.wordmark img {
-  width: 37px;
-  height: auto;
+.brands a {
+  min-height: 44px;
+}
+.wordmark {
+  gap: 0.25em;
+  font-weight: 700;
+  letter-spacing: -0.05em;
+  line-height: 1;
+}
+.brands img {
+  width: 1.5em;
+  height: 1.5em;
+}
+.brands svg {
+  width: 0.85em;
+  height: 0.85em;
+  color: var(--muted);
 }
 nav {
   gap: clamp(18px, 1.7vw, 28px);
+}
+.divider {
+  flex: 0 0 1px;
+  height: 20px;
+  background: #dedbde;
 }
 .availability {
   color: var(--muted);
   font-size: 14px;
   line-height: 1.4;
   letter-spacing: -0.022em;
-  padding: 11px 0 11px clamp(18px, 1.7vw, 28px);
-  position: relative;
+  padding-block: 11px;
   text-align: right;
   white-space: nowrap;
-}
-.availability::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 25%;
-  height: 50%;
-  width: 1px;
-  background: #dedbde;
 }
 .availability strong {
   display: inline-flex;
@@ -136,6 +145,10 @@ nav {
 }
 .availability:hover strong {
   color: #bc185b;
+}
+.watch {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .pill,
 .watch {
@@ -169,9 +182,16 @@ nav {
   padding-block: 8px clamp(38px, 6svh, 72px);
 }
 .portrait {
+  --portrait-size: clamp(164px, 26svh, 282px);
   display: block;
   margin: 0 auto clamp(20px, 3.4svh, 36px);
-  width: clamp(164px, 26svh, 282px);
+}
+.pricing > img {
+  --portrait-size: 106px;
+}
+.portrait,
+.pricing > img {
+  width: calc(1.1 * var(--portrait-size));
   height: auto;
 }
 h1,
@@ -191,7 +211,6 @@ h1 > span {
   color: var(--pink);
 }
 .ideas {
-  position: relative;
   width: fit-content;
   max-width: 100%;
   margin: 15px auto 0;
@@ -211,8 +230,8 @@ h1 > span {
 .ideas-list > span {
   grid-area: 1 / 1;
   transition:
-    opacity 320ms ease 150ms,
-    transform 380ms ease 150ms;
+    opacity 320ms ease,
+    transform 380ms ease;
 }
 .ideas-list > [aria-hidden='true'] {
   opacity: 0;
@@ -220,21 +239,6 @@ h1 > span {
   transition:
     opacity 150ms ease,
     transform 150ms ease;
-}
-.ideas button {
-  display: grid;
-  place-items: center;
-  position: absolute;
-  left: calc(100% + 4px);
-  bottom: calc(0.725em - 16px);
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  color: var(--muted);
-}
-.ideas button:hover {
-  background: #f5edf1;
-  color: var(--ink);
 }
 .ask {
   width: min(100%, 590px);
@@ -431,7 +435,7 @@ footer {
   color: var(--muted);
   border-top: 1px solid #e7e4e6;
 }
-footer span {
+.copyright {
   margin-right: auto;
 }
 footer a {
@@ -498,8 +502,33 @@ body:has(dialog[open]) {
   display: flex;
   flex-direction: column;
 }
-.chat .dialog-bar {
-  border-bottom: 1px solid #eeebed;
+.companion-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  background: #fff0f5;
+  color: #57414c;
+  font-size: 14px;
+  line-height: 1.45;
+  letter-spacing: -0.015em;
+  text-wrap: pretty;
+}
+.companion-link:focus-visible {
+  outline-offset: -3px;
+}
+.companion-link svg {
+  color: #ad1156;
+  flex-shrink: 0;
+}
+.companion-link strong {
+  color: #ad1156;
+  font-weight: 620;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.companion-link:hover {
+  background: #ffe3ef;
 }
 .chat small {
   display: block;
@@ -588,13 +617,6 @@ body:has(dialog[open]) {
   :root {
     --nav: 66px;
   }
-  .wordmark {
-    font-size: 20px;
-    gap: 3px;
-  }
-  .wordmark img {
-    width: 31px;
-  }
   .pill,
   .watch {
     font-size: 13px;
@@ -609,7 +631,6 @@ body:has(dialog[open]) {
   }
   .availability {
     font-size: 13px;
-    padding-left: 14px;
   }
   .hero {
     padding-bottom: max(22px, env(safe-area-inset-bottom));
@@ -618,7 +639,7 @@ body:has(dialog[open]) {
     padding-bottom: 34px;
   }
   .portrait {
-    width: clamp(154px, 24svh, 218px);
+    --portrait-size: clamp(154px, 24svh, 218px);
   }
   .ideas {
     margin-top: 14px;
@@ -671,6 +692,12 @@ body:has(dialog[open]) {
     font-size: 13px;
   }
 }
+@media (max-width: 659px) {
+  .availability,
+  .availability-divider {
+    display: none;
+  }
+}
 @media (max-width: 520px) {
   :root {
     --gutter: 16px;
@@ -678,33 +705,8 @@ body:has(dialog[open]) {
   h1 {
     font-size: 10.05vw;
   }
-  nav {
-    gap: 9px;
-  }
-  .availability {
-    padding: 5px 0;
-    font-size: 12px;
-    line-height: 1.35;
-  }
-  .availability::before {
-    display: none;
-  }
-  .availability strong {
-    display: flex;
-    justify-content: flex-end;
-    font-size: 14px;
-  }
-  .watch {
-    width: 40px;
-    padding-left: 2px;
-    background: #f1eff0;
-  }
-  .watch span {
-    display: none;
-  }
   .ideas {
     font-size: 17px;
-    max-width: calc(100% - 72px);
   }
   .ideas-list {
     display: grid;
@@ -725,7 +727,7 @@ body:has(dialog[open]) {
   .chat > small {
     padding-bottom: max(16px, env(safe-area-inset-bottom));
   }
-  footer span {
+  .copyright {
     width: 100%;
     text-align: center;
   }
@@ -735,16 +737,6 @@ body:has(dialog[open]) {
   }
 }
 @media (max-width: 380px) {
-  .wordmark {
-    font-size: 18px;
-  }
-  .wordmark img {
-    width: 26px;
-  }
-  .availability {
-    font-size: 11px;
-  }
-
   .starters button {
     font-size: 12px;
     padding-inline: 8px;
@@ -756,12 +748,16 @@ body:has(dialog[open]) {
     letter-spacing: -0.04em;
   }
 }
-@media (max-height: 680px) {
-  :root {
-    --nav: 60px;
+@media (max-width: 379px) {
+  .watch {
+    text-transform: capitalize;
   }
+  .watch-prefix {
+    display: none;
+  }
+}
+@media (max-height: 680px), (max-height: 730px) and (max-width: 520px) {
   .portrait {
-    width: 135px;
     margin-bottom: 14px;
   }
   .greeting {
@@ -772,6 +768,42 @@ body:has(dialog[open]) {
   }
   .hero {
     padding-bottom: 16px;
+  }
+}
+@media (max-height: 680px) {
+  :root {
+    --nav: 60px;
+  }
+  .portrait {
+    --portrait-size: 135px;
+  }
+}
+@media (max-height: 620px) and (max-width: 520px) {
+  .hero {
+    padding-block: 0 8px;
+  }
+  .greeting {
+    padding-bottom: 12px;
+  }
+  .ideas,
+  .starters {
+    margin-top: 8px;
+  }
+  .ask {
+    margin-top: 12px;
+  }
+}
+@media (max-height: 460px) {
+  .chat .dialog-bar,
+  .chat > small {
+    padding-block: 4px;
+  }
+  .companion-link,
+  .messages {
+    padding-block: 6px;
+  }
+  .chat .composer {
+    margin-top: 6px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -912,28 +944,16 @@ body:has(dialog[open]) {
     margin-top: 10px;
   }
   .pricing > img {
-    width: 84px;
-    height: auto;
+    --portrait-size: 84px;
   }
   .page-link {
     font-size: 13px;
   }
 }
-@media (max-width: 610px) {
-  .availability strong {
-    display: flex;
-    justify-content: flex-end;
-  }
-}
-@media (max-width: 450px) {
-  .wordmark span {
-    display: none;
-  }
-  nav {
-    gap: clamp(10px, 4vw, 17px);
-  }
-}
 @media (max-width: 359px) {
+  .brands {
+    font-size: 16px;
+  }
   nav {
     gap: 8px;
   }
