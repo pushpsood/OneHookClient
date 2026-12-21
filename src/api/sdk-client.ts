@@ -1,5 +1,6 @@
 import { OneHook } from 'onehook-api-client';
 import { apiBaseUrl, cognitoRegion } from '../utils/env.config';
+import { rememberPhotoLink } from './photo-link';
 import { FetchHttpHandler } from '@smithy/fetch-http-handler';
 import { ApiError } from '../lib/api-client';
 import { errorCode, errorMessage, errorStatus } from '../lib/api-errors';
@@ -115,6 +116,20 @@ sdkClient.middlewareStack.add(
     return next(args);
   },
   { step: 'finalizeRequest', name: 'stripAmzSdkHeaders', priority: 'low' }
+);
+
+// Read only the optional HTTP Link metadata. The generated SDK still owns the request,
+// authentication, error handling and JSON deserialization.
+sdkClient.middlewareStack.add(
+  (next, context) => async (args) => {
+    const result = await next(args);
+    if (context.commandName === 'GenerateDownloadUrlCommand') {
+      const response = result.response as { headers?: Record<string, string> };
+      rememberPhotoLink(result.output, response.headers?.link);
+    }
+    return result;
+  },
+  { step: 'initialize', name: 'profilePhotoLink', override: true }
 );
 
 /** The SDK command names of every Chat REST route (`<operationId>Command`). */
