@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { SubscriptionTier, type UserProfile } from '../../types';
 import { ProfileApi } from '../../api/profile';
+import { matchingSetupFields } from './matching-setup';
 import { CitySearch } from '../../components/profile/CitySearch';
 import { ChatProfileCard } from './ChatProfileCard';
 import { type GalleryEdit, avatarVerdict, canDeletePhoto, canUsePhoto, finishPhotoChange, gallery, needsAnotherPhoto, pictureError, promotePhoto, rejectedPicture, rejectedSlot, uploadGalleryPhoto } from './profile-photos';
@@ -735,7 +736,9 @@ export function ProfileView({
       // Display name and birth date belong to the chat profile (ChatProfileCard), not here.
       bio: trimmedBio,
       gender: gender || undefined,
-      interestedIn: interestedInGenders.length > 0 ? interestedInGenders : undefined,
+      ...(!hasMatchingProfile && userState?.matching.status !== 'ON'
+        ? matchingSetupFields(interestedInGenders)
+        : { interestedIn: interestedInGenders.length > 0 ? interestedInGenders : undefined }),
       // Photos are saved separately. A details edit must not replay a stale gallery.
       // Send the actual key, or an explicit blank string to CLEAR it. `|| undefined` would omit the
       // field and the null-coalescing merge would keep a previously-removed voice note (see

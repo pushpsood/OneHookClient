@@ -18,7 +18,7 @@ Versions are the ranges declared in `package.json`.
 - **AWS Amplify 6** (`aws-amplify`, `@aws-amplify/ui-react`, `@aws-amplify/ui-react-liveness`):
   Cognito auth, AppSync GraphQL client and Face Liveness UI
 - **`onehook-api-client`**: Smithy-generated REST SDK for the OneHook backend, installed from the
-  npm registry (`^2.42.0`, pinned in `package-lock.json`; see "Updating `onehook-api-client`")
+  npm registry (`^2.44.0`, pinned in `package-lock.json`; see "Updating `onehook-api-client`")
 - **`onehook-mr-onehook-client`**: Smithy-generated SDK for Mr OneHook product & connection chat and AI session persistence (`^3.0.0`)
 - **`saha-equation-admin-portal-client`**: Smithy-generated SDK for admin portal feature gateways (moderation evidence and admissions) (`^2.0.2`)
 - **`heic2any`** (`0.0.4`, exact): HEIC/HEIF to JPEG in the browser for Mr OneHook files, loaded on
@@ -162,6 +162,8 @@ Discover, Likes, Chat, Profile and Settings. A chat-only member gets the Matchin
 in Settings), Chat, Profile and Settings, and nothing that calls `/matching/*` is mounted.
 
 ### Turning on matching
+
+Matching setup saves gender choices with the draft. New drafts use ages 18–99 and 50 km by default. Matching persists the initial filters before READY. Closing the tab after enabling is safe. The first visit to Discover reads the saved filters and never writes defaults over an existing choice.
 
 State ON completes setup. No readiness loop runs in the profile builder or Settings. When Discover or Likes becomes visible, the app checks `GET /matching/activation` for that signed-in member and generation. PREPARING shows a setup message before any capacity prompt and permits two sequential retries at about 2 and 5 seconds after opening. After that, **Check again** makes one check without repeating enable. Leaving the screen, hiding the document or switching accounts cancels the wait.
 

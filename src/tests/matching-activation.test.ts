@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { PreferencesApi } from '../api/preferences';
 import { StateApi } from '../api/state';
+import { matchingSetupFields } from '../features/profile/matching-setup';
 import { useMatchingMode, useMatchingReadiness } from '../features/settings/matching-mode';
 
 const ready = { status: 'READY', generation: 3, discoveryAvailable: true } as const;
@@ -11,6 +12,15 @@ const off = { code: 'MATCHING_OFF', $metadata: { httpStatusCode: 403 } };
 const active = { userId: 'viewer', matching: { status: 'ON', generation: 3 } };
 
 describe('matching activation', () => {
+  it('bundles the initial filters with the draft before enable', () => {
+    expect(matchingSetupFields(['FEMALE'])).toEqual({
+      interestedIn: ['FEMALE'],
+      initialPreferences: { minAge: 18, maxAge: 99, maxDistanceKm: 50 },
+    });
+    expect(matchingSetupFields(['MALE'], { minAge: 22, maxAge: 33, maxDistanceKm: 9 }))
+      .toEqual({ interestedIn: ['MALE'], initialPreferences: { minAge: 22, maxAge: 33, maxDistanceKm: 9 } });
+  });
+
   beforeEach(() => {
     vi.useFakeTimers();
     vi.spyOn(StateApi, 'enableMatching').mockResolvedValue(active.matching as never);
