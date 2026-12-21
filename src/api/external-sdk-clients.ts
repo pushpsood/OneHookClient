@@ -73,6 +73,18 @@ export const mrOneHookClient = new MrOneHookService({
 });
 stripSdkHeaders(mrOneHookClient as unknown as StrippableClient);
 
+// The pinned serializer drops new optional fields. Preserve events on the authenticated turn.
+mrOneHookClient.middlewareStack.add(
+  (next, context) => async args => {
+    const events = (args.input as { recommendationEvents?: string[] }).recommendationEvents;
+    const request = args.request as { body?: string };
+    if (context.commandName === 'ProductConnectionChatCommand' && events?.length && typeof request.body === 'string') {
+      request.body = JSON.stringify({ ...JSON.parse(request.body), recommendationEvents: events.slice(0, 15) });
+    }
+    return next(args);
+  }, { step: 'build', priority: 'high', name: 'preserveRecommendationEvents' },
+);
+
 // The 3.0 SDK whitelists top-level fields. Preserve the additive nextStep from
 // this response until the npm client includes it. Never share state across turns.
 interface FeedbackFields { rating?: unknown; feedbackToken?: string; nextStep?: unknown }

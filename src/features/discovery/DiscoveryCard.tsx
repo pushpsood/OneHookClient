@@ -77,6 +77,9 @@ export interface DiscoveryProfileData {
 
 export const discoveryCardColumn = 'w-full max-w-[500px] mx-auto px-0 sm:px-4 pb-4';
 
+// Read-only previews omit all deck controls, including disabled demonstrations.
+type PreviewMode = boolean | 'read-only';
+
 export interface DiscoveryCardProps {
   key?: React.Key;
   candidate: DiscoveryProfileData;
@@ -90,7 +93,7 @@ export interface DiscoveryCardProps {
   /** Remaining daily roses for the badge / desaturated "spent" state; null = not yet known. */
   rosesRemaining?: number | null;
   /** Full deck appearance, without matching writes or candidate impressions. */
-  isPreview?: boolean;
+  isPreview?: PreviewMode;
   /** Full-screen photos are available in the editor, but not a transient hover or upgrade preview. */
   allowPhotoZoom?: boolean;
   className?: string;
@@ -133,14 +136,14 @@ function CommentButton({
   label = 'Comment',
   className = '',
 }: {
-  isPreview: boolean;
+  isPreview: PreviewMode;
   onComment?: (t: LikeTarget) => void;
   target: LikeTarget;
   displayName: string;
   label?: string;
   className?: string;
 }) {
-  if (!isPreview && !onComment) return null;
+  if (isPreview === 'read-only' || (!isPreview && !onComment)) return null;
   return (
     <button
       type="button"
@@ -178,7 +181,7 @@ function PhotoBlock({
   index: number;
   candidateId?: string;
   transform?: string;
-  isPreview: boolean;
+  isPreview: PreviewMode;
   onComment?: (t: LikeTarget) => void;
   displayName: string;
   /** Open this photo full screen. */
@@ -267,7 +270,7 @@ function PromptBlock({
 }: {
   prompt: { promptId: string; answer: string };
   candidateId?: string;
-  isPreview: boolean;
+  isPreview: PreviewMode;
   onComment?: (t: LikeTarget) => void;
   displayName: string;
 }) {
@@ -326,7 +329,8 @@ export function DiscoveryCard({
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const onComment = isPreview ? onPreviewComment : onLiveComment;
-  const canComment = isPreview || typeof onComment === 'function';
+  const readOnly = isPreview === 'read-only';
+  const canComment = !readOnly && (isPreview || typeof onComment === 'function');
   const pictures =
     candidate.photos && candidate.photos.length > 0
       ? candidate.photos
@@ -629,14 +633,14 @@ export function DiscoveryCard({
             {location && <span className="truncate border-l border-border pl-2">{location}</span>}
           </div>
         </div>
-        {(isPreview || onRose) && (
+        {!readOnly && (isPreview || onRose) && (
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
               if (!isPreview && rosesRemaining !== 0) onRose?.();
             }}
-            disabled={isPreview || rosesRemaining === 0}
+            disabled={!!isPreview || rosesRemaining === 0}
             data-spent={rosesRemaining === 0}
             aria-label={rosesRemaining == null ? 'Send a rose' : `Send a rose, ${rosesRemaining} left today`}
             title={rosesRemaining == null ? 'Send a rose' : `Send a rose · ${rosesRemaining} left today`}
@@ -666,11 +670,11 @@ export function DiscoveryCard({
           ))
         )}
 
-        {(isPreview || onPass) && (
+        {!readOnly && (isPreview || onPass) && (
           <div className="pt-2">
             <button
               type="button"
-              disabled={isPreview}
+              disabled={!!isPreview}
               onClick={isPreview ? undefined : onPass}
               {...trackProps(UiElement.DISCOVER_PASS_BUTTON)}
               className="w-full py-3.5 border border-border rounded-full text-sm font-semibold text-text hover:bg-surface-hover transition-colors cursor-pointer disabled:cursor-default"

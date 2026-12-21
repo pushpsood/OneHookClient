@@ -1,9 +1,10 @@
 import { MrOneHookFeedback } from './MrOneHookFeedback';
-import { BrowseInterests, PlanLinks, MrOneHookActions, MrOneHookReply, DiscoverDecision, SuggestedReplies, WebDiscoveryNotice, discoveryReplyText, previewCode } from './MrOneHookActions';
-import { isDiscoveryPrompt, isDiscoveryStep, useWebDiscoveryAccess } from './mr-onehook-discovery';
+import { PlanLinks, MrOneHookActions, MrOneHookReply, SuggestedReplies } from './MrOneHookActions';
+import { SuggestedProfiles } from './SuggestedProfiles';
+
 import { trackConversationOpened, trackProfileRevisit, trackSafetyUiOpen, Screen, UiElement, trackProps, trackUi } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { MessageStatus } from 'onehook-api-client/graphql';
@@ -3461,18 +3462,9 @@ export function MrOneHookChatBody({
   const action = composerAction(pro.plan, attachments.items, input);
   // Out of today's free messages: the composer offers Pro instead of sending.
   const limitUpsell = availability === 'LIMIT_REACHED' && pro.proVisible;
-  const canDiscover = useWebDiscoveryAccess();
-  const canBrowse = !!useContext(BrowseInterests) && canDiscover;
-  const locked = scopeType === 'product' && !canDiscover;
-  const last = messages.at(-1);
-  const blockedDraft = locked && isDiscoveryPrompt(input, last);
-  const lockedStep = locked && last?.role === 'assistant' && !last.isError &&
-    (isDiscoveryStep(last.nextStep?.kind) || !!previewCode(last));
   const idle = !input && !loading && !pendingReview && !unavailable && !limitUpsell && !askContext && !attachments.items.length;
-  const code = scopeType === 'product' && canDiscover ? previewCode(last) : undefined;
 
   const handleSend = async () => {
-    if (blockedDraft) return; // Enter also calls this handler.
     if (limitUpsell || action === 'GET_PRO') {
       openMrOneHookPro();
       return;
@@ -3643,13 +3635,15 @@ export function MrOneHookChatBody({
                   }`}
                 >
                   {m.role === 'assistant' && !m.isError ? <MrOneHookReply
-                    text={discoveryReplyText(m, locked, canBrowse)} /> :
+                    text={['browse', 'discover'].includes(m.nextStep?.kind ?? '') ? 'Ask for fresh matches here in chat.' : m.content} /> :
                     <span className="whitespace-pre-wrap">{m.role === 'user' && /^(Confirm|Cancel) [0-9A-F]{10}$/.test(m.content)
                       ? m.content.startsWith('Confirm') ? 'Save for Discover' : 'Cancel'
                       : m.content}</span>}
+                  {scopeType === 'product' && m.role === 'assistant' && !m.isError && m.nextStep?.kind === 'matches' &&
+                    <SuggestedProfiles step={m.nextStep} note={chat.noteCard} />}
                   {m.role === 'assistant' && !m.isError && m.nextStep && (
                     m.nextStep.kind === 'plans' || m.nextStep.kind === 'discoverMembership'
-                  ) && <PlanLinks showPro={pro.proVisible && (!locked || m.nextStep.kind === 'plans')} />}
+                  ) && <PlanLinks showPro={pro.proVisible} />}
                   {m.attachments && m.attachments.length > 0 && (
                     <SentAttachmentChips
                       refs={m.attachments}
@@ -3697,9 +3691,7 @@ export function MrOneHookChatBody({
         disabled={loading || pendingReview !== null || unavailable}
         above={
           <>
-            {(blockedDraft || (idle && lockedStep)) && <WebDiscoveryNotice />}
-            {idle && code && <DiscoverDecision code={code} topics={messages.at(-1)?.nextStep?.topics} send={text => void send(text)} />}
-            {idle && !code && <SuggestedReplies personal={scopeType === 'product'} last={messages.at(-1)} send={text => void send(text)} />}
+            {idle && <SuggestedReplies personal={scopeType === 'product'} last={messages.at(-1)} send={text => void send(text)} />}
             <AskingAboutBar excerpts={askExcerpts} matchName={matchName} onRemove={clearAsk} />
             <PendingAttachmentChips items={attachments.items} onRemove={attachments.remove} />
             {composerNotice && (
@@ -3710,7 +3702,7 @@ export function MrOneHookChatBody({
           </>
         }
         leading={<div key={scopeType + (chat.currentSessionId ?? '')} className="flex items-center">
-          {idle && !code && <MrOneHookActions personal={scopeType === 'product'} send={text => void send(text)} />}
+          {idle && <MrOneHookActions personal={scopeType === 'product'} send={text => void send(text)} />}
           {pro.proVisible && !unavailable ? (
             <MrOneHookAttachButton
               disabled={loading || pendingReview !== null}
@@ -3724,7 +3716,7 @@ export function MrOneHookChatBody({
         sendUpsell={limitUpsell ? 'daily_limit' : action === 'GET_PRO' ? 'composer' : undefined}
         sendLabel={limitUpsell ? 'Get Mr OneHook Pro' : composerSendLabel(action)}
         sendEnabled={
-          !blockedDraft && (limitUpsell || action === 'GET_PRO' ||
+          (limitUpsell || action === 'GET_PRO' ||
             (action === 'SEND' && !loading && pendingReview === null && !unavailable))
         }
         placeholder={

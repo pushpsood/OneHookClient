@@ -36,7 +36,7 @@ const guides = {
   ],
   interests: [
     'Enter interests you’d like to share with someone.',
-    'With matching on, you can browse profiles once without a save. Confirming a save changes your future Discover suggestions.',
+    'Mr OneHook can show up to five suggestions here. Tap one to open its profile.',
   ],
   common: [
     'Ask Mr OneHook what you and this person have in common.',
@@ -63,12 +63,12 @@ const guides = {
     'Describe what happened and what you’d like to take responsibility for. You choose whether to share the draft.',
   ],
   discover: [
-    'Ask how your matching settings affect whom you see in Discover.',
-    'Discover is where you browse people you might want to meet. Reviewing your settings won’t change them.',
+    'Ask for suggestions based on your preferences.',
+    'Your suggestions will appear here in chat.',
   ],
   reuse: [
     'Ask to preview interests you’ve already shared with Mr OneHook.',
-    'Review the suggestion before deciding whether to use it for future profiles in Discover.',
+    'View up to five matching profiles here.',
   ],
   memory: [
     'Ask what Mr OneHook remembers about your preferences.',
@@ -100,7 +100,7 @@ const guides = {
   ],
   preview: [
     'Send your interests to Mr OneHook for a preview.',
-    'Review the suggestion first. Showing profiles leaves your saved interests unchanged. Saving replaces them.',
+    'Opening a profile won’t send a like or a message.',
   ],
   close: [
     'Close the shortcut menu without sending a request.',
