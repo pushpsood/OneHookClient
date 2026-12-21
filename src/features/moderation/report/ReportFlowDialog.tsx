@@ -1,15 +1,8 @@
 /**
  * Member report flow dialog (OneHook moderation Phase 2, web).
  *
- * Steps: category picker (11 categories + "This isn't a safety issue") -> optional self-harm support
- * -> details + also-block + optional decrypted-chat evidence -> submit -> confirmation. Evidence is
- * offered ONLY from a chat and only when the category is not MINOR_SAFETY, is never pre-ticked, and
- * declining is treated identically to sharing (no dark patterns). Evidence failure never fails the
- * report.
- *
- * Telemetry is the backend `report_flow` SIGNAL (see telemetry.ts / the catalog ReportEvent doc), not
- * ui_interaction — so the flow's controls carry `data-track-exempt` (the no-untracked-control guard's
- * sanctioned escape) with the meaningful presses emitting a report_flow signal in-handler.
+ * Chat reports require explicit consent and a verified copy. Profile and minor-safety reports
+ * bypass chat sharing. The standalone block action closes the form and asks for confirmation.
  *
  * Accessibility: focus trap + Escape to close, aria-live status region, and prefers-reduced-motion
  * renders the nudge shield as a static icon.
@@ -17,6 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Shield, X, AlertTriangle, Phone, ChevronLeft, Check, ChevronRight } from 'lucide-react';
+import { UiElement, trackProps } from '../../../lib/analytics/analytics';
 import { errorStatus } from '../../../lib/api-errors';
 import {
   REPORT_CATEGORIES,
@@ -30,6 +24,7 @@ import { REPORT_STRINGS as S, SELF_HARM_RESOURCES } from './strings';
 import { trackReport, ReportEvent, type ReportSource } from './telemetry';
 import { ICON_SECTION } from '../../../lib/icon-tokens';
 import {
+  ChatCopyError,
   submitReport,
   uploadEvidence,
   type SubmitDeps,
@@ -123,6 +118,7 @@ export function ReportFlowDialog({
   const meta: CategoryMeta | null = category ? getCategoryMeta(category) : null;
 
   // Evidence is only offered from a chat, with a non-MINOR_SAFETY category, when there is chat to share.
+  const requiresCopy = source === 'chat' && meta?.evidenceEligible;
   const evidenceEligible = isEvidenceEligible({ source, conversationId, meta });
 
   // Only verifiable messages can be certified, so only they are previewed (and shared).
@@ -149,7 +145,7 @@ export function ReportFlowDialog({
     setResult(null);
     nudgeShownRef.current = false;
     trackReport(ReportEvent.REPORT_OPEN, { source });
-  }, [open, source, initialAlsoBlock]);
+  }, [open, source, initialAlsoBlock, conversationId, reportedUserId]);
 
   // The nudge is shown once, when the evidence section first appears.
   useEffect(() => {
@@ -169,7 +165,7 @@ export function ReportFlowDialog({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        onClose();
+        if (!submitting) onClose();
         return;
       }
       if (e.key !== 'Tab') return;
@@ -190,11 +186,13 @@ export function ReportFlowDialog({
     };
     document.addEventListener('keydown', onKey, true);
     return () => document.removeEventListener('keydown', onKey, true);
-  }, [open, step, onClose]);
+  }, [open, step, onClose, submitting]);
 
   const chooseCategory = useCallback(
     (code: ReportCategory) => {
       setCategory(code);
+      setShare(false);
+      setError(null);
       const m = getCategoryMeta(code);
       setAlsoBlock(initialAlsoBlock ?? m.alsoBlockDefault);
       trackReport(ReportEvent.REPORT_CATEGORY_SELECTED, { category: code, source });
@@ -215,6 +213,7 @@ export function ReportFlowDialog({
   const toggleShare = useCallback(
     (next: boolean) => {
       setShare(next);
+      setError(null);
       trackReport(ReportEvent.REPORT_EVIDENCE_TOGGLE, {
         category: category ?? undefined,
         source,
@@ -254,7 +253,11 @@ export function ReportFlowDialog({
       setResult(r);
       setStep('confirmation');
     } catch (err) {
-      setError(errorStatus(err) === 429 ? S.rateLimited : S.submitError);
+      if (err instanceof ChatCopyError) {
+        setError(err.reason === 'consent_required' ? S.consentRequired : S.copyUnavailable);
+      } else {
+        setError(errorStatus(err) === 429 ? S.rateLimited : S.submitError);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -289,7 +292,7 @@ export function ReportFlowDialog({
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         className="fixed inset-0 z-[80] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 md:p-6"
-        onClick={onClose}
+        onClick={submitting ? undefined : onClose}
         data-track-exempt="backdrop: click-away that closes the report dialog; the report flow is instrumented via the report_flow signal."
       >
         <div
@@ -307,6 +310,7 @@ export function ReportFlowDialog({
               {step !== 'category' && step !== 'confirmation' && (
                 <button
                   type="button"
+                  disabled={submitting}
                   onClick={() => setStep(step === 'form' && category && getCategoryMeta(category).selfHarm ? 'self_harm' : step === 'preview' ? 'form' : 'category')}
                   className="w-9 h-9 -ml-1 flex items-center justify-center text-text-secondary hover:text-text hover:bg-surface-hover cursor-pointer rounded-lg"
                   aria-label={S.back}
@@ -319,6 +323,7 @@ export function ReportFlowDialog({
             </div>
             <button
               type="button"
+              disabled={submitting}
               onClick={onClose}
               className="w-9 h-9 flex items-center justify-center text-text-secondary hover:text-text hover:bg-surface-hover cursor-pointer rounded-lg"
               aria-label={S.close}
@@ -333,7 +338,7 @@ export function ReportFlowDialog({
             {error ?? (result ? S.confirmationHeading : '')}
           </div>
 
-          <div className="flex-1 overflow-y-auto px-5 py-4 min-h-0">
+          <div inert={submitting} className="flex-1 overflow-y-auto px-5 py-4 min-h-0">
             {step === 'category' && (
               <CategoryStep onChoose={chooseCategory} onNotReportable={openNotReportable} />
             )}
@@ -394,7 +399,7 @@ export function ReportFlowDialog({
 
           {/* Footer actions */}
           {step === 'form' && meta && (
-            <div className="px-5 py-4 border-t border-border shrink-0 space-y-2">
+            <div className="px-5 py-4 border-t border-border shrink-0 space-y-2 max-h-[46dvh] overflow-y-auto">
               {error && (
                 <p className="text-xs text-red-500" role="alert">
                   {error}
@@ -409,6 +414,23 @@ export function ReportFlowDialog({
               >
                 {submitting ? S.submitting : S.submit}
               </button>
+              {requiresCopy && onRequestBlock && (
+                <>
+                  <p className="pt-1 text-xs text-text-secondary leading-relaxed">{S.blockInsteadHint}</p>
+                  <button
+                    type="button"
+                    {...trackProps(UiElement.CHAT_BLOCK_OPEN)}
+                    onClick={() => {
+                      onClose();
+                      onRequestBlock();
+                    }}
+                    disabled={submitting}
+                    className="w-full py-3 border border-border rounded-xl text-sm font-semibold text-text hover:bg-surface-hover disabled:opacity-40 cursor-pointer"
+                  >
+                    {S.blockInstead}
+                  </button>
+                </>
+              )}
             </div>
           )}
 
@@ -676,6 +698,7 @@ function FormStep({
           <label className="flex items-start gap-3 cursor-pointer">
             <input
               type="checkbox"
+              aria-required="true"
               checked={share}
               onChange={(e) => onShare(e.target.checked)}
               className="mt-0.5 h-4 w-4 accent-[var(--color-accent,#e11d48)]"

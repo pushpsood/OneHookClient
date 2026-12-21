@@ -60,11 +60,7 @@ export function detailsTooLong(details: string): boolean {
   return details.length > DETAILS_MAX_CHARS;
 }
 
-/**
- * Whether Submit is enabled. Deliberately INDEPENDENT of `share`: the report is accepted identically
- * whether or not evidence is attached (no dark patterns). Blocked only by a missing category, an
- * in-flight submit, an over-long details field, or missing required details.
- */
+/** Whether a member can attempt submission. An unchecked chat copy triggers an explanation. */
 export function canSubmit(args: {
   meta: CategoryMeta | null;
   submitting: boolean;
@@ -146,6 +142,6 @@ export function confirmationView(args: {
     attached: evidenceOutcome === 'attached',
     blocked,
     retry: evidenceOutcome === 'failed',
-    terminalNote: evidenceOutcome === 'terminal',
+    terminalNote: evidenceOutcome === 'terminal' || evidenceOutcome === 'not_allowed',
   };
 }

@@ -5,7 +5,7 @@
  * Order (the reason for it is that `alsoBlock` releases the match, and Chat deletes the conversation's
  * messages when it processes the release, after which nothing can be certified):
  *
- *  1. Only if the reporter opted in: CERTIFY the evidence window with the Chat service
+ *  1. For eligible chat reports, require consent and certify the evidence window with the Chat service
  *     (`CertifyMessages`, `purpose: "report"`, chunks of 50) — BEFORE the report is filed.
  *  2. File the report (`ReportMember`, `POST /state/reports`), which may also block.
  *  3. Only if the server allows evidence: build the canonical bundle version 2 from the certificates,
@@ -13,17 +13,14 @@
  *     certified `messageIds` and their earliest / latest `sentAt`. A `400 EVIDENCE_CERTIFICATE_INVALID`
  *     certifies again once and re-uploads.
  *
- * The two hard rules:
- *
- *  1. The report fields are IDENTICAL whether or not evidence is shared, except `evidenceOffered`
- *     (no dark patterns: declining is treated exactly like sharing).
- *  2. Evidence failure must NEVER fail the report: a certification or upload error is swallowed into a
- *     non-blocking outcome the UI surfaces with a Retry action.
+ * An unavailable or unverified copy stops a chat report before filing. Upload failures after
+ * filing are handled separately so the user can retry without filing a second report.
  *
  * Fully dependency-injected (report API, certification, evidence transport, telemetry, clock) so it is
  * unit-testable without a browser or the network.
  */
 import type { CreateReportRequest, CreateReportResponse, ReportCategoryCode } from '../../../api/rest';
+import { getCategoryMeta } from './categories';
 import { StateApi } from '../../../api/state';
 import {
   buildBundle,
@@ -55,8 +52,8 @@ import {
 } from '../../../lib/message-certify';
 
 /**
- * Outcome of the optional decrypted-chat evidence attach:
- *   - `skipped`     : the reporter did not opt in.
+ * Outcome of attaching the chat copy:
+ *   - `skipped`     : this report does not use chat evidence.
  *   - `not_allowed` : the server said evidence is not accepted for this report (evidenceAllowed:false).
  *   - `empty`       : opted in, but there was nothing in the window to share.
  *   - `attached`    : evidence recorded (including a 409 EVIDENCE_ALREADY_COMPLETED / idempotent complete).
@@ -266,37 +263,38 @@ async function fileReportWithState(body: CreateReportRequest): Promise<CreateRep
   };
 }
 
-/**
- * File the report and, when applicable, attach the decrypted chat. Report failures throw (the UI
- * shows a friendly message, handling 429 specially). Evidence failures never throw — they are
- * reported through `evidenceOutcome: 'failed'`.
- */
+/** Validation errors that leave the report draft intact and never file or block. */
+export class ChatCopyError extends Error {
+  constructor(readonly reason: 'consent_required' | 'copy_unavailable') {
+    super(reason);
+  }
+}
+
 export async function submitReport(sub: ReportSubmission, deps: SubmitDeps = {}): Promise<SubmitResult> {
   const createReport = deps.createReport ?? fileReportWithState;
   const emit = deps.telemetry ?? trackReport;
 
-  const evidenceOffered = sub.shareEvidence;
-
-  // Certify the evidence BEFORE filing: with `alsoBlock` the report releases the match and Chat then
-  // deletes its messages, after which they cannot be certified. A failure here never stops the report;
-  // the upload below certifies once more.
+  const evidenceOffered = sub.source === 'chat' && getCategoryMeta(sub.category).evidenceEligible;
+  // Also-block releases the match. Obtain a verified copy while the messages still exist.
   let certified: CertifiedEvidence | undefined;
-  if (evidenceOffered && sub.conversationId) {
+  if (evidenceOffered) {
+    if (!sub.conversationId?.trim()) throw new ChatCopyError('copy_unavailable');
+    if (!sub.shareEvidence) throw new ChatCopyError('consent_required');
     const window = selectEvidenceWindow(sub.messages ?? [], { nowMs: deps.nowMs ? deps.nowMs() : Date.now() });
-    if (window.length > 0) {
-      try {
-        certified = await certifyEvidence(sub.conversationId, window, deps);
-      } catch {
-        certified = undefined;
-      }
+    if (!window.length) throw new ChatCopyError('copy_unavailable');
+    try {
+      certified = await certifyEvidence(sub.conversationId, window, deps);
+    } catch {
+      throw new ChatCopyError('copy_unavailable');
     }
+    if (!certified.certificates.length || !certified.items.length) throw new ChatCopyError('copy_unavailable');
   }
 
   // Then file the report. Telemetry for the submit outcome is emitted only once the result is
   // known: submit_with/without_evidence after the report is created (201), submit_failed otherwise.
   let response: CreateReportResponse;
   try {
-    response = await createReport(buildReportBody(sub));
+    response = await createReport(buildReportBody({ ...sub, shareEvidence: evidenceOffered }));
   } catch (err) {
     emit(ReportEvent.REPORT_SUBMIT_FAILED, { category: sub.category, source: sub.source });
     throw err;

@@ -63,8 +63,12 @@ export const REPORT_STRINGS = {
   alsoBlockHint: 'They won’t be able to contact you or see you.',
 
   // ── Evidence ──
-  evidenceCheckboxLabel: 'Share a verified copy of this chat with OneHook Safety',
-  evidenceNudgeLine: 'Reports with the chat attached are resolved faster and more accurately.',
+  evidenceCheckboxLabel: 'Share a decrypted copy of this chat with OneHook Safety',
+  evidenceNudgeLine: 'OneHook Safety needs a chat copy to verify your report.',
+  consentRequired: 'Select “Share a decrypted copy” so OneHook Safety can verify what happened.',
+  copyUnavailable: 'We couldn’t verify the chat. Your report hasn’t been sent. Try again or block instead.',
+  blockInstead: 'Block instead',
+  blockInsteadHint: 'Prefer not to share? OneHook can record just the block, without your messages or report details.',
   evidencePanelHeading: 'What gets shared',
   evidencePanelWhat:
     'The last 200 messages or the last 30 days of this chat — whichever is smaller. OneHook verifies each message first, so our safety team sees exactly what was said, when, and who really sent it (you or them).',

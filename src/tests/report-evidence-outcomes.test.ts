@@ -194,7 +194,7 @@ describe('submit telemetry ordering (fix 3)', () => {
       nowMs: () => NOW,
       certify: fakeCertify(),
     };
-    await submitReport(withEvidence({ shareEvidence: false, messages: undefined }), deps);
+    await submitReport(withEvidence({ source: 'profile', conversationId: undefined, shareEvidence: false, messages: undefined }), deps);
     expect(seq).toEqual(['created', 'report.submit_without_evidence']);
   });
 

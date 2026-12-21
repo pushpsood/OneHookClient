@@ -194,7 +194,7 @@ describe('Settings > Privacy: ResearchConsentCard', () => {
     expect(puts()).toEqual([]);
   });
 
-  it('shows a three-line preview that Read more expands in place and Show less collapses', async () => {
+  it('shows a three-line preview that Read more expands in place and Read less collapses', async () => {
     answer(200, V1);
     renderCard();
     await screen.findByRole('switch', { name: COPY.toggle });
@@ -208,9 +208,12 @@ describe('Settings > Privacy: ResearchConsentCard', () => {
     expect(more.getAttribute('aria-controls')).toBe(text.id);
     expect(uiInteractionFromTarget(more)).toEqual({ elementId: 'settings.research_consent_text_expand', action: 'tap', value: 'expand' });
 
+    const policy = screen.getByRole('link', { name: COPY.privacyLink });
+    expect(more.nextElementSibling).toBe(policy);
     fireEvent.click(more);
     expect(text.className).not.toContain('line-clamp-3');
-    const less = screen.getByRole('button', { name: COPY.showLess });
+    const less = screen.getByRole('button', { name: COPY.readLess });
+    expect(less.nextElementSibling).toBe(policy);
     expect(less.getAttribute('aria-expanded')).toBe('true');
     expect(uiInteractionFromTarget(less)).toEqual({ elementId: 'settings.research_consent_text_expand', action: 'tap', value: 'collapse' });
 

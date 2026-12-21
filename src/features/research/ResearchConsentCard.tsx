@@ -116,29 +116,31 @@ export function ResearchConsentCard() {
             >
               {consent.text}
             </p>
-            <button
-              type="button"
-              aria-expanded={textExpanded}
-              aria-controls="research-consent-text"
-              onClick={() => setTextExpanded((v) => !v)}
-              {...trackProps(UiElement.SETTINGS_RESEARCH_CONSENT_TEXT_EXPAND, {
-                action: 'tap',
-                value: textExpanded ? 'collapse' : 'expand',
-              })}
-              className="text-xs font-semibold text-accent hover:underline"
-            >
-              {textExpanded ? COPY.showLess : COPY.readMore}
-            </button>
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                aria-expanded={textExpanded}
+                aria-controls="research-consent-text"
+                onClick={() => setTextExpanded((v) => !v)}
+                {...trackProps(UiElement.SETTINGS_RESEARCH_CONSENT_TEXT_EXPAND, {
+                  action: 'tap',
+                  value: textExpanded ? 'collapse' : 'expand',
+                })}
+                className="text-xs font-semibold text-accent hover:underline"
+              >
+                {textExpanded ? COPY.readLess : COPY.readMore}
+              </button>
+              <a
+                href={consent.privacyPolicyUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                {...trackProps(UiElement.SETTINGS_RESEARCH_PRIVACY_LINK)}
+                className="text-xs font-semibold text-accent underline"
+              >
+                {COPY.privacyLink}
+              </a>
+            </div>
           </div>
-          <a
-            href={consent.privacyPolicyUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            {...trackProps(UiElement.SETTINGS_RESEARCH_PRIVACY_LINK)}
-            className="inline-block text-xs font-medium text-accent underline"
-          >
-            {COPY.privacyLink}
-          </a>
         </>
       )}
 

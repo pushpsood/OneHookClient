@@ -15,7 +15,7 @@ export const RESEARCH_CONSENT_COPY = {
   onSince: (date: string) => `On since ${date}`,
   olderVersion: 'You agreed to an earlier version of this text.',
   readMore: 'Read more',
-  showLess: 'Show less',
+  readLess: 'Read less',
   privacyLink: 'Privacy policy: research and model training',
   confirmTitle: 'Turn off research sharing?',
   confirmMessage: 'Your research data will be deleted.',

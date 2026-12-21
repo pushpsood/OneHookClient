@@ -5,7 +5,7 @@
  * so the dialog's behaviour is verified through the PURE decision module the component uses
  * (dialog-logic.ts) rather than by rendering React. Each case below maps to a required behaviour:
  *   - the evidence checkbox is NEVER pre-ticked;
- *   - Submit is enabled whether or not evidence is shared;
+ *   - Submit can explain missing consent when the other fields are valid;
  *   - MINOR_SAFETY hides the evidence option;
  *   - "this isn't a safety issue" redirects to block / unmatch (never files a report);
  *   - the self-harm step links tel:14416 (Tele-MANAS);
@@ -37,19 +37,17 @@ describe('evidence checkbox is never pre-ticked', () => {
   });
 });
 
-describe('Submit is enabled both ways (share has no bearing)', () => {
+describe('Attempting submission so the form can explain missing consent', () => {
   it('enabled for a normal category with no details', () => {
     expect(canSubmit({ meta: harassment, submitting: false, details: '' })).toBe(true);
   });
 
-  it('canSubmit does not take `share` as an input at all', () => {
-    // The signature only accepts meta/submitting/details — there is no way for the share state to
-    // gate Submit, which is the no-dark-pattern guarantee.
-    expect(Object.keys({ meta: harassment, submitting: false, details: '' }).sort()).toEqual([
-      'details',
-      'meta',
-      'submitting',
-    ]);
+  it('explains when the server cannot take the copy after filing', () => {
+    expect(confirmationView({ blocked: false, evidenceOutcome: 'not_allowed' })).toMatchObject({
+      attached: false,
+      retry: false,
+      terminalNote: true,
+    });
   });
 
   it('is disabled while submitting, over-long, or missing required OTHER details', () => {

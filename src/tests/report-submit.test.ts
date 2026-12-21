@@ -169,7 +169,7 @@ describe('submitReport — no evidence', () => {
       nowMs: () => NOW,
       certify: fakeCertify(),
     };
-    const res = await submitReport(baseSubmission({ shareEvidence: false }), deps);
+    const res = await submitReport(baseSubmission({ source: 'profile', conversationId: undefined, shareEvidence: false }), deps);
     expect(res.evidenceOutcome).toBe('skipped');
     expect(res.blocked).toBe(true);
     expect(res.reportId).toBe('b3f1c2de-4a5b-4c6d-8e9f-0a1b2c3d4e5f');
@@ -198,20 +198,38 @@ describe('submitReport — with evidence', () => {
     expect(log.putHeaders[0]['Authorization']).toBeUndefined();
   });
 
-  it('does not upload when the server disallows evidence (e.g. MINOR_SAFETY)', async () => {
+  it('ignores stale consent for minor-safety reports and never certifies or uploads them', async () => {
+    const certify = vi.fn(fakeCertify());
     const log = newLog();
     const deps: SubmitDeps = {
       createReport: async () => okReport({ evidenceAllowed: false }),
       evidence: makeTransport(() => jsonResponse(200, { evidenceId: 'ev_test', status: 'recorded', idempotent: false }), log),
       nowMs: () => NOW,
-      certify: fakeCertify(),
+      certify,
     };
     const res = await submitReport(
       baseSubmission({ category: ReportCategory.MINOR_SAFETY, shareEvidence: true, messages: sampleMessages() }),
       deps
     );
-    expect(res.evidenceOutcome).toBe('not_allowed');
+    expect(res.evidenceOutcome).toBe('skipped');
+    expect(certify).not.toHaveBeenCalled();
     expect(log.presign).toBe(0);
+  });
+
+  it('never files a chat report without a conversation ID', async () => {
+    const createReport = vi.fn(async () => okReport());
+    await expect(submitReport(baseSubmission({ conversationId: undefined, shareEvidence: true }), { createReport }))
+      .rejects.toMatchObject({ reason: 'copy_unavailable' });
+    expect(createReport).not.toHaveBeenCalled();
+  });
+
+  it('surfaces an upload refusal without resubmitting the report', async () => {
+    const createReport = vi.fn(async () => okReport({ evidenceAllowed: false }));
+    const result = await submitReport(baseSubmission({ shareEvidence: true, messages: sampleMessages() }), {
+      createReport, nowMs: () => NOW, certify: fakeCertify(),
+    });
+    expect(result.evidenceOutcome).toBe('not_allowed');
+    expect(createReport).toHaveBeenCalledTimes(1);
   });
 
   it('leaves the report FILED when the evidence upload fails', async () => {
@@ -318,7 +336,7 @@ describe('submitReport — report failure propagates', () => {
       },
       telemetry: ((event: string, attrs: Record<string, unknown>) => events.push({ event, attrs })) as SubmitDeps['telemetry'],
     };
-    await expect(submitReport(baseSubmission({ shareEvidence: false }), deps)).rejects.toBe(err);
+    await expect(submitReport(baseSubmission({ source: 'profile', conversationId: undefined, shareEvidence: false }), deps)).rejects.toBe(err);
     expect(events.some((e) => e.event === 'report.submit_failed')).toBe(true);
   });
 });
@@ -426,17 +444,17 @@ describe('submitReport — certified evidence reproduces the portal golden fixtu
     expect(order).toEqual(['certify:report:2', 'report', 'presign', 'put', 'complete']);
   });
 
-  it('nothing is certified when the reporter does not share evidence', async () => {
+  it('requires consent before certifying, filing or blocking anyone', async () => {
     const certify = vi.fn(fakeCertify());
-    await submitReport(baseSubmission({ shareEvidence: false, messages: sampleMessages() }), {
-      certify,
-      createReport: async () => okReport(),
-      nowMs: () => NOW,
-    });
+    const createReport = vi.fn(async () => okReport());
+    await expect(submitReport(baseSubmission({ shareEvidence: false, messages: sampleMessages() }), {
+      certify, createReport, nowMs: () => NOW,
+    })).rejects.toMatchObject({ reason: 'consent_required' });
     expect(certify).not.toHaveBeenCalled();
+    expect(createReport).not.toHaveBeenCalled();
   });
 
-  it('only verifiable messages are certified; none at all is "empty" and uploads nothing', async () => {
+  it('only verifiable messages are certified and an empty copy prevents filing', async () => {
     const calls: CertifyCall[] = [];
     const log = newLog();
     const res = await submitReport(
@@ -453,11 +471,12 @@ describe('submitReport — certified evidence reproduces the portal golden fixtu
     expect(calls[0].proofs.map((p) => p.messageId)).toEqual(['m1', 'm2']);
     expect((log.bodies[2].body as { messageIds: string[] }).messageIds).toEqual(['m1', 'm2']);
 
-    const none = await submitReport(
+    const createReport = vi.fn(async () => okReport());
+    await expect(submitReport(
       baseSubmission({ shareEvidence: true, messages: [{ messageId: 'old', sentAtMs: NOW, senderSide: 'reported', text: 'x' }] }),
-      { certify: fakeCertify(), createReport: async () => okReport(), evidence: makeTransport(recorded, newLog()), nowMs: () => NOW }
-    );
-    expect(none.evidenceOutcome).toBe('empty');
+      { certify: fakeCertify(), createReport, evidence: makeTransport(recorded, newLog()), nowMs: () => NOW }
+    )).rejects.toMatchObject({ reason: 'copy_unavailable' });
+    expect(createReport).not.toHaveBeenCalled();
   });
 
   it('certifies 120 messages in chunks of 50 and bundles the certificates in certification order', async () => {
@@ -601,38 +620,18 @@ describe('submitReport — certified evidence reproduces the portal golden fixtu
     expect([log.presign, log.put, log.complete]).toEqual([1, 1, 2]);
   });
 
-  it('a certification failure before the report never stops it; the upload certifies once more', async () => {
-    const order: string[] = [];
-    let n = 0;
-    const inner = fakeCertify();
-    const res = await submitReport(baseSubmission({ shareEvidence: true, messages: sampleMessages() }), {
-      certify: async (req) => {
-        n += 1;
-        order.push(`certify#${n}`);
-        if (n === 1) throw Object.assign(new Error('unavailable'), { $metadata: { httpStatusCode: 503 } });
-        return inner(req as CertifyCall);
-      },
-      createReport: async () => {
-        order.push('report');
-        return okReport();
-      },
-      evidence: makeTransport(recorded, newLog(order)),
-      nowMs: () => NOW,
-    });
-    expect(res.evidenceOutcome).toBe('attached');
-    expect(order).toEqual(['certify#1', 'report', 'certify#2', 'presign', 'put', 'complete']);
-  });
-
-  it('NOT_A_PARTICIPANT is terminal (no Retry); the report is still filed', async () => {
-    const res = await submitReport(baseSubmission({ shareEvidence: true, messages: sampleMessages() }), {
-      certify: async () => {
-        throw new ForbiddenError({ $metadata: { httpStatusCode: 403 }, message: 'no', error: 'no', code: 'NOT_A_PARTICIPANT' });
-      },
-      createReport: async () => okReport(),
-      evidence: makeTransport(recorded, newLog()),
-      nowMs: () => NOW,
-    });
-    expect(res.reportId).toBeTruthy();
-    expect(res.evidenceOutcome).toBe('terminal');
+  it('leaves the chat and report untouched if verification fails', async () => {
+    for (const failure of [
+      Object.assign(new Error('unavailable'), { $metadata: { httpStatusCode: 503 } }),
+      new ForbiddenError({ $metadata: { httpStatusCode: 403 }, message: 'no', error: 'no', code: 'NOT_A_PARTICIPANT' }),
+    ]) {
+      const createReport = vi.fn(async () => okReport());
+      await expect(submitReport(baseSubmission({ shareEvidence: true, messages: sampleMessages() }), {
+        certify: async () => { throw failure; },
+        createReport,
+        nowMs: () => NOW,
+      })).rejects.toMatchObject({ reason: 'copy_unavailable' });
+      expect(createReport).not.toHaveBeenCalled();
+    }
   });
 });
