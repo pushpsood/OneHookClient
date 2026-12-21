@@ -99,7 +99,13 @@ export function useMediaSrc(src?: string | null): string {
 }
 
 export type PhotoSize = 'AVATAR' | 'THUMBNAIL' | 'DISCOVERY' | 'FULL' | 'SOURCE';
-type Photo = { url: string; actual?: string; blob?: Blob; expires: number };
+type Photo = {
+  url: string;
+  actual?: string;
+  blob?: Blob;
+  expires: number;
+  discovery?: { url: string; until: number };
+};
 const photos = new Map<string, Photo>();
 const loadingPhotos = new Map<string, Promise<Photo>>();
 const scope = () => mediaScope() + '|' + (useAppStore.getState().userState?.subscriptionTier ?? '');
@@ -115,28 +121,57 @@ useAppStore.subscribe((state, prev) => {
 // Keep a small, short-lived memory cache. Never store a peer's bytes in persistent storage.
 // Full-screen opens always renew the entitlement. Owner edits keep the original preview path.
 function loadPublished(key: string, size: PhotoSize, signal?: AbortSignal): Promise<Photo> {
-  const token = [scope(), viewPasses.revision, size, key].join('|');
+  const viewer = scope();
+  const pass = viewPasses.revision;
+  const cacheKey = (variant: PhotoSize) => [viewer, pass, variant, key].join('|');
+  const token = cacheKey(size);
   const now = Date.now();
   const saved = photos.get(token);
   if (saved && saved.expires > now) return Promise.resolve(saved);
   const pending = loadingPhotos.get(token);
   if (pending && !signal) return pending;
   const epoch = generation;
-  const load = (async () => {
-    const result = await ProfileApi.getDownloadUrl(key, size);
-    const expires = now + Math.max(0, Math.min(60, result.expiresInSeconds - 30)) * 1000;
-    const photo: Photo = { url: result.downloadUrl, actual: result.photoSize, expires };
+  const ensureActive = () => {
     if (epoch !== generation || signal?.aborted) throw Error('Photo no longer requested');
-    if (size !== 'SOURCE' && size !== 'FULL' && result.photoSize === size) {
-      const response = await fetch(photo.url, { credentials: 'omit', cache: 'no-store', signal });
+  };
+  const load = (async () => {
+    // Only an authorized avatar for this exact viewer, pass revision and media key can
+    // supply the short-lived companion. Full screen always renews the entitlement.
+    const avatar = size === 'DISCOVERY' ? photos.get(cacheKey('AVATAR')) : undefined;
+    const paired = avatar?.discovery;
+    if (avatar) delete avatar.discovery;
+
+    async function download(photo: Photo) {
+      const response = await fetch(photo.url, { credentials: 'omit', cache: 'no-store', redirect: 'error', signal });
       if (!response.ok) throw Error('Photo unavailable');
       photo.blob = await response.blob();
-      if (epoch !== generation || signal?.aborted) throw Error('Photo no longer requested');
+      ensureActive();
+      if (paired && pass !== viewPasses.revision) throw Error('Photo access changed');
       for (const [id, entry] of photos) if (entry.expires <= now) photos.delete(id);
       if (photos.size >= 32) photos.delete(photos.keys().next().value!);
       photos.set(token, photo);
+      return photo;
     }
-    return photo;
+
+    if (avatar && paired && paired.until > now && avatar.expires > now) {
+      try {
+        return await download({ url: paired.url, actual: size, expires: avatar.expires });
+      } catch {
+        // The worker may still be preparing DISCOVERY, or the crop may have changed.
+        ensureActive();
+        if (pass !== viewPasses.revision) throw Error('Photo access changed');
+      }
+    }
+    const result = await ProfileApi.getDownloadUrl(key, size);
+    ensureActive();
+    const expires = now + Math.max(0, Math.min(60, result.expiresInSeconds - 30)) * 1000;
+    const photo: Photo = { url: result.downloadUrl, actual: result.photoSize, expires };
+    if (size === 'SOURCE' || size === 'FULL' || result.photoSize !== size) return photo;
+    if (size === 'AVATAR' && result.discoveryUrl && pass === viewPasses.revision) {
+      // The server grants 30 seconds. Leave room for transit and clock differences.
+      photo.discovery = { url: result.discoveryUrl, until: Math.min(expires, now + 20_000) };
+    }
+    return download(photo);
   })();
   if (!signal) {
     loadingPhotos.set(token, load);
