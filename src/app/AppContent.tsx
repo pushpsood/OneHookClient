@@ -1,3 +1,5 @@
+import { MatchingContext, blocksMatching, useMatchingSession } from '../features/matching/controls';
+import { PreferencesApi } from '../api/preferences';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
@@ -94,15 +96,18 @@ export function AppContent() {
   // (lib/app-mode.ts).
   const [appState, setAppState] = useState<AppTab>(() => defaultTabFor(userState));
   const matchingOn = isMatchingOn(userState);
-  const canUseDiscovery = matchingOn && hasDiscoveryAccess(userState);
+  const matchingSession = useMatchingSession(userState);
+  const { controls, checking, failed } = matchingSession;
+  const blocked = checking || failed || blocksMatching(userState, controls);
+  const canUseDiscovery = !blocked && matchingOn && hasDiscoveryAccess(userState);
   const requestedScreen = appState === 'DISCOVERY' && canUseDiscovery ? 'DISCOVERY'
-    : appState === 'LIKES' && matchingOn ? 'LIKES' : undefined;
+    : appState === 'LIKES' && matchingOn && !blocked ? 'LIKES' : undefined;
   const readiness = useMatchingReadiness(
     currentUser?.id === userState?.userId ? userState?.userId : undefined,
-    userState?.matching.generation, requestedScreen, Boolean(userState?.discoveryPaused || userState?.selectionRequired)
+    userState?.matching.generation, requestedScreen, Boolean(blocked || userState?.discoveryPaused || userState?.selectionRequired)
   );
-  const matchingSynced = matchingOn && readiness.synced;
-  const discoveryReady = appState === 'DISCOVERY' && canDiscover(userState) && readiness.status === 'READY';
+  const matchingSynced = matchingOn && readiness.synced && !blocked;
+  const discoveryReady = appState === 'DISCOVERY' && canDiscover(userState) && readiness.status === 'READY' && !blocked;
   const tabs = appTabsFor(userState);
   // Set by every "Turn on matching" / "Edit matching profile" entry: Profile opens with the matching
   // profile builder showing, and clears it once it has done so.
@@ -158,7 +163,7 @@ export function AppContent() {
   const hookMatchIds = useMemo(() => userState?.hooks?.map((h) => h.matchId), [userState?.hooks]);
   useDeliveryReceipts(currentUser?.id, hookMatchIds);
   const reviews = useProfileReviews(currentUser, appState === 'PROFILE');
-  useAppNotifications(currentUser?.id, refetchProfile, setNotifBanner, reviews.review);
+  useAppNotifications(currentUser?.id, refetchProfile, setNotifBanner, reviews.review, matchingSession.refresh);
   // The account was deleted or Cognito revoked this session elsewhere: sign out and say why.
   useSessionEnded(currentUser?.id);
   // Chat refusals from any call: a removed device (DEVICE_REVOKED), and on reconnect, conversations
@@ -477,18 +482,27 @@ export function AppContent() {
   const refreshAccount = async () => {
     await Promise.all([refetchUserState(), refetchProfile()]);
   };
+  // Only an intentional foreground visit counts. Mounts, redirects and prefetches do not.
+  const visitTab = (tab: AppTab) => {
+    setAppState(tab);
+    if (!userState || !matchingOn || !controls || blocked || userState.discoveryPaused ||
+        document.visibilityState !== 'visible') return;
+    if ((tab === 'DISCOVERY' && canUseDiscovery) || tab === 'LIKES') {
+      void PreferencesApi.recordActivity(userState.userId, tab === 'LIKES' ? 'LIKES' : 'DISCOVER').catch(() => {});
+    }
+  };
   const navigation = {
     activeTab: appState,
     tabs,
-    onTabChange: setAppState,
+    onTabChange: visitTab,
     userPhoto: ownAvatar(currentUser),
-    likesCount: pendingLikesCount,
+    likesCount: blocked ? 0 : pendingLikesCount,
     unreadCount: appState === 'MATCHES' ? 0 : unreadChatCount,
   };
-  const capacity = userState?.effectiveCapacity ?? 1;
   const waitingToUnarchive = userState?.unarchiveReserved && !userState?.hooks?.length;
 
   return (
+    <MatchingContext.Provider value={matchingSession}>
     <CallProvider currentUserId={currentUser.id}>
       <div
         className={`app-container ${resolvedTheme === 'dark' ? 'app-theme-dark' : 'app-theme-light'} h-[100dvh] bg-bg text-text flex flex-col overflow-hidden`}
@@ -503,7 +517,7 @@ export function AppContent() {
         />
         <TopBar
           activeTab={appState}
-          onNavigateToDiscovery={() => setAppState(defaultTabFor(userState))}
+          onNavigateToDiscovery={() => visitTab(defaultTabFor(userState))}
           paidTierName={paid ? paidTierName : undefined}
         />
 
@@ -568,7 +582,25 @@ export function AppContent() {
             {/* Active Screen View */}
             <main className="flex-1 overflow-hidden min-h-0 bg-bg">
               <AnimatePresence mode="wait">
-                {((appState === 'DISCOVERY' && canUseDiscovery && !discoveryPaused && !discoveryReady)
+                {blocked && (appState === 'DISCOVERY' || appState === 'LIKES') && (
+                  <motion.div key="matching-blocked" {...tabAnimation} className="flex h-full flex-col items-center justify-center gap-4 px-6 text-center">
+                    <h2 className="text-lg font-semibold" role="status">
+                      {checking ? 'Checking matching…' : failed ? 'Couldn’t refresh matching' : controls?.paused ? 'Matching is paused' :
+                        controls?.reservedArchiveId || userState?.unarchiveReserved ? 'Waiting to unarchive' : 'One connection at a time'}
+                    </h2>
+                    {!checking && (failed ? (
+                      <button type="button" {...trackProps(UiElement.DISCOVER_RETRY)} className="text-ig-blue" onClick={() => void matchingSession.refresh()}>Try again</button>
+                    ) : <>
+                      <p className="text-sm text-text-secondary max-w-sm">{controls?.paused
+                        ? 'Resume in Settings when you’re ready for new connections. Your chats and requests are still here.'
+                        : 'Discover and Likes are hidden while your connection is occupied. You can still review hook requests.'}</p>
+                      {controls?.paused && <button type="button" data-track-exempt="disabled: private matching settings" className="text-ig-blue" onClick={() => setAppState('SETTINGS')}>Open Settings</button>}
+                      <button type="button" data-track-exempt="disabled: private requests" className="text-ig-blue" onClick={openRequests}>Hook requests</button>
+                      <button type="button" {...trackProps(UiElement.NAV_TAB_SELECT, { value: APP_TAB_SCREEN.MATCHES })} onClick={() => setAppState('MATCHES')}>Go to chats</button>
+                    </>)}
+                  </motion.div>
+                )}
+                {!blocked && ((appState === 'DISCOVERY' && canUseDiscovery && !discoveryPaused && !discoveryReady)
                     || (appState === 'LIKES' && matchingOn && !matchingSynced)) && (
                   <motion.div key={appState === 'LIKES' ? 'likes' : 'discovery'} {...tabAnimation} className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
                     <div role="status" className="max-w-sm">
@@ -611,7 +643,7 @@ export function AppContent() {
                     />
                   </motion.div>
                 )}
-                {appState === 'DISCOVERY' && !hasDiscoveryAccess(userState) && (
+                {!blocked && appState === 'DISCOVERY' && !hasDiscoveryAccess(userState) && (
                   <motion.div key="discovery-sneak-peek" {...tabAnimation} className="h-full">
                     <DiscoverySneakPeek />
                   </motion.div>
@@ -653,7 +685,7 @@ export function AppContent() {
                         await refetchUserState();
                       }}
                       onNavigateToDiscovery={
-                        canUseDiscovery ? () => setAppState('DISCOVERY') : undefined
+                        canUseDiscovery ? () => visitTab('DISCOVERY') : undefined
                       }
                       openRequestsTrigger={openRequestsTrigger}
                       openArchivesTrigger={openArchivesTrigger}
@@ -700,7 +732,7 @@ export function AppContent() {
                           setOpenMrOneHookTrigger((n) => n + 1);
                           setAppState('MATCHES');
                         }}
-                        onNavigateToDiscovery={() => setAppState(defaultTabFor(userState))}
+                        onNavigateToDiscovery={() => visitTab(defaultTabFor(userState))}
                       />
                     </div>
                   </motion.div>
@@ -718,7 +750,7 @@ export function AppContent() {
 
         <PasskeyUpdatePrompt userId={currentUser?.id} passkey={passkeyToUpdate} />
 
-        {/* Discovery paused: the member holds as many hooks as their plan allows (R6). */}
+        {/* Legacy discovery pause at capacity. */}
         <AnimatePresence>
           {discoveryPaused && appState === 'DISCOVERY' && (
             <motion.div
@@ -741,9 +773,7 @@ export function AppContent() {
                   <p className="text-sm text-text-secondary leading-relaxed">
                     {waitingToUnarchive
                       ? 'Your unarchive request reserves your connection slot while we wait for their answer. Discovery is paused so your focus stays clear.'
-                      : capacity > 1
-                        ? `You have ${capacity} hooks, the most your plan allows. Discovery is paused until one of them ends, and nobody sees you in theirs.`
-                        : 'OneHook is about one connection at a time. Discovery is paused so you can focus on the person you’re already getting to know.'}
+                      : 'OneHook is about one connection at a time. Discovery is paused so you can focus on the person you’re already getting to know.'}
                   </p>
                 </div>
                 <div className="space-y-2.5">
@@ -780,5 +810,6 @@ export function AppContent() {
         />
       </div>
     </CallProvider>
+    </MatchingContext.Provider>
   );
 }

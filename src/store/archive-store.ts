@@ -61,9 +61,10 @@ export async function archiveHookAndSync(matchId: string): Promise<void> {
 
 export async function sendUnarchiveAndSync(
   matchId: string,
-  currentHook?: CurrentHookAction
+  currentHook?: CurrentHookAction,
+  allowPrepaidRenewal?: boolean
 ): Promise<void> {
-  await StateApi.sendUnarchiveRequest(matchId, currentHook);
+  await StateApi.sendUnarchiveRequest(matchId, currentHook, allowPrepaidRenewal);
   await Promise.all([refreshUserStateInStore(), refreshArchives()]);
 }
 

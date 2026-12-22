@@ -98,15 +98,15 @@ const MIND_COPY: Record<EngineId, { question: string; answer: string }> = {
 const PATTERNS = [
   {
     id: 'early',
-    label: 'Opt in',
-    title: 'Choose a window',
-    body: 'In Likes, choose Best fit. You need a free chat slot to opt in for up to 72 hours.',
+    label: 'Visit Likes',
+    title: 'Choose Best fit',
+    body: 'Best fit orders unanswered likes using your saved preferences when you have a free chat slot.',
   },
   {
     id: 'steady',
     label: 'Receive a like',
     title: 'Check both sets of limits',
-    body: 'Someone who opted in likes you during their current window. You both meet each other’s requirements.',
+    body: 'Someone likes your profile. You both meet each other’s requirements.',
   },
   {
     id: 'ready',
@@ -146,8 +146,8 @@ const PROMISES = [
     'Only what is needed',
     'Your goal and priorities stay off your card. A person who requires a shared goal may still infer yours.',
   ],
-  ['You can stop', 'Leaving Best fit removes your active window, goal and priority settings.'],
-  ['How we check our suggestions', 'We count how often people who opt in start a conversation within seven days and both send a message within 72 hours of connecting. That tells us whether a conversation started. Only you can say whether you wanted it to continue. Private feedback is optional.'],
+  ['You can stop', 'Pausing matching keeps your likes, preferences and conversations.'],
+  ['How we check our suggestions', 'We count how often people start a conversation within seven days and both send a message within 72 hours of connecting. That tells us whether a conversation started. Only you can say whether you wanted it to continue. Private feedback is optional.'],
   ['A reason to look', 'You see a reason for each introduction. Your score stays private.'],
 ] as const;
 
@@ -1238,7 +1238,7 @@ export function ScienceProcess({
                 You decide when you’re <em className="font-serif text-[#1F3A6B]">ready</em>
               </>
             }
-            body="Only you can opt in. For up to 72 hours, Discover looks for people who are ready too and puts them first among the eligible profiles it finds. Best fit starts with people who already liked you."
+            body="Discover can prioritize eligible people who recently visited Discover or Likes. Best fit starts with people who already liked you. You can pause matching at any time."
             active={state.active === 'time'}
           >
             <FlatChoices

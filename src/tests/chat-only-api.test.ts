@@ -98,7 +98,7 @@ describe('StateApi', () => {
     sdk.listHookRequests.mockResolvedValue({
       direction: 'INCOMING',
       requests: [
-        { requestId: 'r1', createdAt: 1, expiresAt: 2, locked: false, fromUserId: 'carol' },
+        { requestId: 'r1', createdAt: 1, expiresAt: 0, locked: false, fromUserId: 'carol' },
         { requestId: 'r2', createdAt: 1, expiresAt: 2, locked: true },
       ],
       chatViewPass,
@@ -107,6 +107,16 @@ describe('StateApi', () => {
     expect(sdk.listHookRequests).toHaveBeenCalledWith({ direction: 'INCOMING' });
     expect(res.requests).toHaveLength(2);
     expect(viewPasses.passFor('profile.chat', 'carol')).toBe(chatViewPass);
+  });
+
+  it('returns all sent username requests unchanged including the zero expiry sentinel', async () => {
+    const requests = [
+      { requestId: 'r1', createdAt: 1, expiresAt: 0, toUsername: 'carol' },
+      { requestId: 'r2', createdAt: 1, expiresAt: 2, toUsername: 'bob' },
+    ];
+    sdk.listHookRequests.mockResolvedValue({ direction: 'OUTGOING', requests });
+    await expect(StateApi.listOutgoingRequests()).resolves.toEqual({ requests });
+    expect(sdk.listHookRequests).toHaveBeenCalledWith({ direction: 'OUTGOING' });
   });
 
   it('accept, decline and cancel address the request by id', async () => {

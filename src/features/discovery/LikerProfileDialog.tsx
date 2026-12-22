@@ -1,3 +1,4 @@
+import { useMatching } from '../matching/controls';
 /**
  * Full profile sheet for someone who liked you, with Hinge-style like-back via CommentComposer
  * and HookFormingGuard confirmation (mirrors iOS `LikeBackFlow.swift` + `ProfileDetailViewController`).
@@ -84,6 +85,7 @@ export function LikerProfileDialog({
   onActed?: (userId: string) => void;
 }) {
   const { showToast } = useToast();
+  const { controls } = useMatching();
   const userState = useAppStore((s) => s.userState);
   const allowance = useArchiveStore((s) => s.list?.allowance);
   const [profile, setProfile] = useState<MatchingProfile | null | undefined>(initialProfile);
@@ -178,7 +180,7 @@ export function LikerProfileDialog({
       likeTargetRef: composer.target.ref,
       likeKind: composer.kind === 'rose' ? ('ROSE' as const) : ('LIKE' as const),
     };
-    const prompt = buildHookFormingPrompt('likeBack', userState, allowance, displayName);
+    const prompt = buildHookFormingPrompt('likeBack', userState, allowance, displayName, Boolean(controls));
     if (prompt) {
       setPendingSubmit(payload);
       setGuardPrompt(prompt);

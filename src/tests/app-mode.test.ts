@@ -142,8 +142,9 @@ describe('dropHookPartners (R20, E33)', () => {
 });
 
 describe('freeSlots', () => {
-  it('is capacity minus active hooks, never negative', () => {
-    expect(freeSlots({ activeConnections: 1, effectiveCapacity: 3 })).toBe(2);
+  it('ignores legacy bonus capacity and never goes negative', () => {
+    expect(freeSlots({ activeConnections: 1, effectiveCapacity: 3 })).toBe(0);
+    expect(freeSlots({ activeConnections: 0, effectiveCapacity: 3 })).toBe(1);
     expect(freeSlots({ activeConnections: 3, effectiveCapacity: 1 })).toBe(0);
     expect(freeSlots(null)).toBe(0);
   });

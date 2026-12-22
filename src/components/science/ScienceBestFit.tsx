@@ -256,7 +256,7 @@ export function ScienceBestFit({ example }: { example: Model }) {
               </h3>
               <p className="mx-auto mt-1 max-w-[22rem] text-pretty text-sm leading-relaxed text-slate-600">
                 {connected ? (
-                  'Both had opted in and were available when Aarav liked her back.'
+                  'Both were available when Aarav liked her back.'
                 ) : (
                   <Explanation example={example} />
                 )}
@@ -399,8 +399,8 @@ export function ScienceBestFit({ example }: { example: Model }) {
               How does Best fit decide the order? <ChevronDown aria-hidden="true" />
             </summary>
             <p>
-              With a free conversation slot, opt in for up to 72 hours. Only likes sent during the
-              sender’s current window qualify. Either person can stop at any time.
+              With a free conversation slot, open Best fit in Likes. Your saved preferences
+              help order the likes you haven’t answered. Either person can pause matching.
             </p>
             <p>
               Both people’s requirements come first. We then compare preferences in both directions.

@@ -1,3 +1,5 @@
+import { SwitchHookDialog, useHookSwitch } from '../matching/SwitchHookDialog';
+import { useMatching } from '../matching/controls';
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Archive, Lock, X } from 'lucide-react';
@@ -12,21 +14,21 @@ import {
 import { useAppStore } from '../../store/app-store';
 import { buildHookFormingPrompt, type HookFormingPromptSpec } from '../../lib/hook-forming-guard';
 import { HookFormingGuardDialog } from './LetHookGoDialog';
+import { ModalDialog } from '../../components/common/ModalDialog';
 import { MediaImage } from '../../components/common/MediaImage';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { useToast } from '../../components/common/Toast';
 import { FALLBACK_PROFILE_IMAGE } from '../../utils/profile-image';
 import { Screen, UiElement, trackProps, trackScreenView } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
-import { HOOK_COPY, acceptRequestErrorCopy, formatDay } from './hook-copy';
+import { HOOK_COPY, MAX_SENT_HOOK_REQUESTS, acceptRequestErrorCopy, formatDay } from './hook-copy';
 import { errorMessage } from '../../lib/api-errors';
 
-type RequestSort = 'recent' | 'oldest' | 'expiring' | 'name_asc' | 'name_desc' | 'age_asc' | 'age_desc';
+type RequestSort = 'recent' | 'oldest' | 'name_asc' | 'name_desc' | 'age_asc' | 'age_desc';
 
 const SORT_LABELS: ReadonlyArray<{ value: RequestSort; label: string }> = [
   { value: 'recent', label: 'Recent' },
   { value: 'oldest', label: 'Oldest' },
-  { value: 'expiring', label: 'Expiring soon' },
   { value: 'name_asc', label: 'Name (A–Z)' },
   { value: 'name_desc', label: 'Name (Z–A)' },
   { value: 'age_asc', label: 'Age (youngest)' },
@@ -38,8 +40,7 @@ const SORT_LABELS: ReadonlyArray<{ value: RequestSort; label: string }> = [
  *
  * Received: an unlocked row shows the sender's chat profile (opened with the request list's chat
  * pass) with Accept, Decline and Block. A locked row — the member is at capacity — names nobody and
- * offers nothing: "Unhook to see this request". Sent: every request shows as pending until it expires,
- * whatever the recipient did, so the sender can never tell decline, clear or ignore apart.
+ * can offer an explicit switch. Sent requests show the send date only. No recipient status is inferred.
  */
 export function HookRequestsSheet({
   open,
@@ -47,6 +48,7 @@ export function HookRequestsSheet({
   incoming,
   outgoing,
   loading,
+  loadFailed = false,
   onChanged,
   onAccepted,
   onBlock,
@@ -56,6 +58,7 @@ export function HookRequestsSheet({
   incoming: HookRequestItem[];
   outgoing: HookRequestItem[];
   loading: boolean;
+  loadFailed?: boolean;
   /** Re-read the requests (and the state, when a hook formed). */
   onChanged: () => void;
   onAccepted: (matchId: string) => Promise<void> | void;
@@ -64,7 +67,11 @@ export function HookRequestsSheet({
 }) {
   const { showToast } = useToast();
   const [busy, setBusy] = useState<string | null>(null);
+  const [withdrawIds, setWithdrawIds] = useState<string[]>([]);
+  const [withdrawing, setWithdrawing] = useState(false);
   const [sort, setSort] = useState<RequestSort>('recent');
+  const switching = useHookSwitch();
+  const {controls,failed,checking} = useMatching();
   const [guardPrompt, setGuardPrompt] = useState<HookFormingPromptSpec | null>(null);
   const [pendingAction, setPendingAction] = useState<
     | { kind: 'hook'; req: HookRequestItem }
@@ -92,6 +99,11 @@ export function HookRequestsSheet({
     if (open) {
       trackScreenView(Screen.HOOK_REQUESTS);
       void refreshArchives();
+    } else {
+      switching.dismiss();
+      setWithdrawIds([]);
+      setGuardPrompt(null);
+      setPendingAction(null);
     }
   }, [open]);
 
@@ -100,15 +112,11 @@ export function HookRequestsSheet({
     arr.sort((a, b) => {
       const ca = Number(a.createdAt) || 0;
       const cb = Number(b.createdAt) || 0;
-      const ea = Number(a.expiresAt) || Number.MAX_SAFE_INTEGER;
-      const eb = Number(b.expiresAt) || Number.MAX_SAFE_INTEGER;
       const sa = a.fromUserId ? senders[String(a.fromUserId)] : null;
       const sb = b.fromUserId ? senders[String(b.fromUserId)] : null;
       switch (sort) {
         case 'oldest':
           return ca - cb;
-        case 'expiring':
-          return ea - eb;
         case 'name_asc':
           return (sa?.name ?? '').localeCompare(sb?.name ?? '');
         case 'name_desc':
@@ -129,13 +137,9 @@ export function HookRequestsSheet({
     arr.sort((a, b) => {
       const ca = Number(a.createdAt) || 0;
       const cb = Number(b.createdAt) || 0;
-      const ea = Number(a.expiresAt) || Number.MAX_SAFE_INTEGER;
-      const eb = Number(b.expiresAt) || Number.MAX_SAFE_INTEGER;
       switch (sort) {
         case 'oldest':
           return ca - cb;
-        case 'expiring':
-          return ea - eb;
         case 'name_asc':
           return (a.toUsername ?? '').localeCompare(b.toUsername ?? '');
         case 'name_desc':
@@ -171,8 +175,9 @@ export function HookRequestsSheet({
     });
 
   const accept = (r: HookRequestItem) => {
+    if (switching.intercept('USERNAME', String(r.requestId))) return;
     const senderName = r.fromUserId ? senders[String(r.fromUserId)]?.name : undefined;
-    const prompt = buildHookFormingPrompt('acceptHookRequest', userState, archiveList?.allowance, senderName);
+    const prompt = buildHookFormingPrompt('acceptHookRequest', userState, archiveList?.allowance, senderName, Boolean(controls));
     if (prompt) {
       setPendingAction({ kind: 'hook', req: r });
       setGuardPrompt(prompt);
@@ -182,8 +187,9 @@ export function HookRequestsSheet({
   };
 
   const acceptHeldUnarchive = (item: ArchiveItem) => {
+    if (switching.intercept('UNARCHIVE', item.matchId)) return;
     const partnerName = senders[item.peerId]?.name ?? 'this match';
-    const prompt = buildHookFormingPrompt('respondUnarchive', userState, archiveList?.allowance, partnerName);
+    const prompt = buildHookFormingPrompt('respondUnarchive', userState, archiveList?.allowance, partnerName, Boolean(controls));
     if (prompt) {
       setPendingAction({ kind: 'unarchive', item });
       setGuardPrompt(prompt);
@@ -235,11 +241,35 @@ export function HookRequestsSheet({
       onChanged();
     });
 
+  const withdrawAll = async () => {
+    if (!withdrawIds.length || withdrawing || busy || loading || loadFailed) return;
+    setWithdrawing(true);
+    try {
+      // Never include requests sent after confirmation opened, or any archive requests.
+      const current = new Set(outgoing.map((item) => item.requestId));
+      const ids = withdrawIds.filter((id) => current.has(id));
+      const results = await Promise.allSettled(ids.map((id) => StateApi.cancelHookRequest(id)));
+      const failedCount = results.filter((result) => result.status === 'rejected').length;
+      if (failedCount) {
+        showToast(`Withdrew ${ids.length - failedCount} of ${ids.length} requests. Check the refreshed list and try again.`, 'error');
+      } else if (ids.length) {
+        showToast('Sent requests withdrawn.', 'success');
+      }
+    } finally {
+      setWithdrawing(false);
+      setWithdrawIds([]);
+      onChanged();
+    }
+  };
+
   const handleGuardConfirm = async (choice?: CurrentHookAction) => {
     const act = pendingAction;
     setGuardPrompt(null);
     setPendingAction(null);
-    if (!act) return;
+    if (!act || failed || checking || controls?.paused) return;
+    if (controls && switching.intercept(act.kind === 'hook' ? 'USERNAME' : 'UNARCHIVE',
+      act.kind === 'hook' ? String(act.req.requestId) : act.item.matchId)) return;
+    if (controls && choice) return;
     if (act.kind === 'hook') {
       if (choice && userState?.hooks?.[0]) {
         try {
@@ -321,6 +351,16 @@ export function HookRequestsSheet({
               </div>
 
               <div className="flex-1 overflow-y-auto min-h-0 p-4 space-y-6">
+                {loadFailed && !loading && (
+                  <p role="alert" className="text-sm text-text-secondary">
+                    Couldn’t refresh requests.{' '}
+                    <button type="button" onClick={onChanged} className="font-semibold text-ig-blue"
+                      data-track-exempt="disabled: retry loading private hook requests">
+                      Try again
+                    </button>
+                  </p>
+                )}
+                {controls?.paused && <p className="text-sm p-3 text-text-secondary">Resume matching in Settings to accept a request.</p>}
                 {loading && incoming.length === 0 && outgoing.length === 0 && heldUnarchiveRequests.length === 0 ? (
                   <div className="py-10 flex justify-center">
                     <LoadingSpinner size="md" />
@@ -402,8 +442,10 @@ export function HookRequestsSheet({
                                   <Lock className="w-4 h-4 text-text-muted" aria-hidden="true" />
                                 </span>
                                 <span className="flex-1 min-w-0">
-                                  <span className="block text-sm font-semibold">{HOOK_COPY.lockedRequest}</span>
+                                  <span className="block text-sm font-semibold">{controls ? 'Private hook request' : HOOK_COPY.lockedRequest}</span>
                                   <span className="block text-xs text-text-muted">{HOOK_COPY.lockedRequestDetail}</span>
+                                  {!controls?.paused && (controls?.activeMatchId || controls?.reservedArchiveId) &&
+                                    <button type="button" className="text-xs text-ig-blue py-2" onClick={() => accept(r)} data-track-exempt="disabled: review locked request">Review switch</button>}
                                 </span>
                               </li>
                             ) : (
@@ -423,9 +465,27 @@ export function HookRequestsSheet({
                     </section>
 
                     <section aria-labelledby="requests-sent">
-                      <h3 id="requests-sent" className="text-[10px] uppercase tracking-widest font-bold text-text-muted mb-2">
-                        Sent
-                      </h3>
+                      <div className="flex items-center justify-between gap-3 mb-2">
+                        <h3 id="requests-sent" className="text-[10px] uppercase tracking-widest font-bold text-text-muted">
+                          Sent
+                        </h3>
+                        {sortedOutgoing.length > 1 && (
+                          <button
+                            type="button"
+                            className="text-xs font-semibold text-ig-blue py-2 disabled:opacity-40"
+                            disabled={Boolean(busy) || withdrawing || loading || loadFailed}
+                            onClick={() => setWithdrawIds([...new Set(outgoing.map((item) => item.requestId))])}
+                            data-track-exempt="disabled: pending telemetry for bulk hook request withdrawal"
+                          >
+                            Withdraw all
+                          </button>
+                        )}
+                      </div>
+                      {sortedOutgoing.length >= MAX_SENT_HOOK_REQUESTS && (
+                        <p className="text-xs text-text-secondary mb-3">
+                          You’ve reached the limit of {MAX_SENT_HOOK_REQUESTS} sent requests. Withdraw one to send another.
+                        </p>
+                      )}
                       {sortedOutgoing.length === 0 ? (
                         <p className="text-xs text-text-secondary">{HOOK_COPY.noSentRequests}</p>
                       ) : (
@@ -435,14 +495,13 @@ export function HookRequestsSheet({
                               <span className="flex-1 min-w-0">
                                 <span className="block text-sm font-semibold truncate">@{r.toUsername}</span>
                                 <span className="block text-xs text-text-muted">
-                                  {HOOK_COPY.pendingOutgoing}
-                                  {r.expiresAt ? ` · expires ${formatDay(r.expiresAt)}` : ''}
+                                  Sent · {formatDay(r.createdAt)}
                                 </span>
                               </span>
                               <button
                                 type="button"
                                 onClick={() => void cancel(r)}
-                                disabled={busy === r.requestId}
+                                disabled={Boolean(busy) || withdrawing || loading || loadFailed}
                                 {...trackProps(UiElement.HOOK_REQUESTS_CANCEL, { targetId: String(r.requestId) })}
                                 aria-label={`Withdraw request to @${r.toUsername}`}
                                 className="px-3 py-1.5 border border-border text-xs font-semibold rounded-lg hover:bg-surface-hover transition-colors disabled:opacity-40 cursor-pointer"
@@ -462,6 +521,35 @@ export function HookRequestsSheet({
         )}
       </AnimatePresence>
 
+      <ModalDialog
+        open={open && withdrawIds.length > 0}
+        onClose={() => { if (!withdrawing) setWithdrawIds([]); }}
+        labelledBy="withdraw-all-title"
+        className="max-w-sm"
+      >
+        <div className="p-5 space-y-4 text-text">
+          <h2 id="withdraw-all-title" className="text-base font-bold">
+            Withdraw all {withdrawIds.length} sent requests?
+          </h2>
+          <p className="text-sm text-text-secondary">
+            Only these username requests will be withdrawn. Received requests, likes, chats and requests to reopen archives stay as they are.
+          </p>
+          {loadFailed && !loading && <p role="alert" className="text-sm">Cancel and refresh the list before trying again.</p>}
+          <div className="flex items-center justify-end gap-4">
+            <button type="button" disabled={withdrawing} onClick={() => setWithdrawIds([])}
+              className="py-2 text-sm font-medium" data-track-exempt="disabled: cancel bulk hook request withdrawal">
+              Cancel
+            </button>
+            <button type="button" disabled={withdrawing || loading || loadFailed}
+              onClick={() => void withdrawAll()} className="px-4 py-2 text-sm font-semibold rounded-xl bg-accent text-bg disabled:opacity-40"
+              data-track-exempt="disabled: confirm bulk hook request withdrawal">
+              {withdrawing ? 'Withdrawing…' : 'Confirm withdrawal'}
+            </button>
+          </div>
+        </div>
+      </ModalDialog>
+      {open && switching.target && <SwitchHookDialog target={switching.target} allowance={archiveList?.allowance} onClose={switching.dismiss}
+        onAccepted={async id => {onChanged(); await onAccepted(id); onClose();}} />}
       <HookFormingGuardDialog
         prompt={guardPrompt}
         busy={Boolean(busy)}

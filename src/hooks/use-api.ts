@@ -1439,13 +1439,18 @@ export function usePreferences(userId: string | undefined, enabled: boolean) {
         setSaving(true);
         // The PUT replaces the stored set, so send the current preferences with the change merged in.
         const merged = { ...(prefsRef.current ?? { userId: uid }), ...updates } as UserPreferences;
-        await PreferencesApi.upsert(uid, merged);
-        setPrefs(merged);
+        const saved = await PreferencesApi.upsert(uid, merged);
+        const updated = saved?.preferenceVersion === undefined ? merged : { ...merged, preferenceVersion: saved.preferenceVersion };
+        prefsRef.current = updated;
+        setPrefs(updated);
+      } catch (err) {
+        if (errorStatus(err) === 409) await load();
+        throw err;
       } finally {
         setSaving(false);
       }
     },
-    [uid]
+    [uid, load]
   );
 
   return { prefs, loading, saving, error, save, refetch: load };

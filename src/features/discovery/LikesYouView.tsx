@@ -1,3 +1,4 @@
+import { useMatching } from '../matching/controls';
 /**
  * Likes You & Likes Hub (mirrors iOS `LikesHubViewController` + `LikesYouViewController`):
  *  - Summary strip for held Hook Requests & Unarchive Requests + Received Likes count
@@ -315,13 +316,14 @@ export function LikesYouView({
 } = {}) {
   const [sort, setSort] = useState<ReceivedLikesSort>(ReceivedLikesSort.NEWEST);
   const { likes, sample, count, readyUntil, windowGoal, loading, error, refresh, hasMore, loadMore, loadingMore } = useReceivedLikes(true, sort);
+  const automatic = Boolean(useMatching().controls);
   const focused = sort === ReceivedLikesSort.BEST_FIT;
   const [expanded, setExpanded] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   const viewed = useRef(new Set<string>());
   useEffect(() => { viewed.current.clear(); }, [readyUntil, sort]);
   useEffect(() => {
-    if (!focused || !readyUntil || !list.current || typeof IntersectionObserver === 'undefined') return;
+    if (!focused || (!automatic && !readyUntil) || !list.current || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver((entries) => {
       for (const entry of entries) {
         if (!entry.isIntersecting || entry.intersectionRatio < 0.5 || document.hidden) continue;
@@ -334,7 +336,7 @@ export function LikesYouView({
     }, { threshold: 0.5 });
     list.current.querySelectorAll('[data-rank]').forEach((row) => observer.observe(row));
     return () => observer.disconnect();
-  }, [focused, readyUntil, likes, expanded, loading]);
+  }, [automatic, focused, readyUntil, likes, expanded, loading]);
   const userState = useAppStore((s) => s.userState);
   const tier = userState?.subscriptionTier;
   const pending = userState?.pending;
@@ -659,8 +661,9 @@ export function LikesYouView({
           </div>
         )}
 
-        {focused && <BestFitControls windowGoal={windowGoal} readyUntil={readyUntil} refresh={refresh} />}
-        {focused && !readyUntil ? null : sortedLikes.length === 0 ? (
+        {focused && automatic && <p className="text-sm text-text-secondary my-4">Best fit ranks eligible likes using your saved preferences and recent matching activity.</p>}
+        {focused && !automatic && <BestFitControls windowGoal={windowGoal} readyUntil={readyUntil} refresh={refresh} />}
+        {focused && !automatic && !readyUntil ? null : sortedLikes.length === 0 ? (
           <div className="py-16 text-center px-4">
             <div className="w-14 h-14 rounded-full border-2 border-border flex items-center justify-center mx-auto mb-3 text-text-muted">
               <Heart className="w-7 h-7" />
@@ -704,7 +707,7 @@ export function LikesYouView({
             {renderSection('Earlier', earlier)}
           </div>
         )}
-        {hasMore && (!focused || readyUntil) && (
+        {hasMore && (!focused || automatic || readyUntil) && (
           <button type="button" disabled={loadingMore}
             className="w-full text-center py-3 font-semibold text-sm disabled:opacity-50"
             data-track-exempt="disabled: no web telemetry event for this control, viewing a private introduction list"

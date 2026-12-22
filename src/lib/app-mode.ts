@@ -98,5 +98,5 @@ export function dropHookPartners<T extends { userId?: string; id?: string }>(
 /** Free hook slots right now (never negative). */
 export function freeSlots(state: Pick<UserStateSnapshot, 'activeConnections' | 'effectiveCapacity'> | null | undefined): number {
   if (!state) return 0;
-  return Math.max(0, state.effectiveCapacity - state.activeConnections);
+  return state.activeConnections > 0 ? 0 : 1;
 }

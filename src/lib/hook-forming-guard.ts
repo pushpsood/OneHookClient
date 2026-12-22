@@ -57,7 +57,8 @@ export function buildHookFormingPrompt(
   kind: HookFormingActionKind,
   state: UserStateSnapshot | null | undefined,
   allowance: ArchiveAllowance | null | undefined,
-  partnerName?: string
+  partnerName?: string,
+  automatic = false
 ): HookFormingPromptSpec | null {
   const slotsLeft = freeSlots(state);
   const pendingCount = totalPendingCount(state?.pending);
@@ -65,6 +66,19 @@ export function buildHookFormingPrompt(
     Boolean(state?.matching?.status === 'ON') &&
     allowance != null &&
     Math.max(0, allowance.planIncluded - allowance.planUsed) + allowance.purchased > 0;
+
+  if (automatic && kind !== 'sendUnarchive') {
+    const like = kind === 'firstLike' || kind === 'likeBack';
+    if (kind === 'firstLike' && hasConfirmedFirstLikeToday(state?.userId)) return null;
+    return {
+      title: like ? (kind === 'firstLike' ? 'Send this like?' : 'Like back?') : partnerName ? `Connect with ${partnerName}?` : 'Form a new hook?',
+      message: like
+        ? 'If you match, you have 48 hours to commit. Discover and Likes will be hidden. Pending likes and ordinary hook requests stay until you commit together or continue automatically.'
+        : 'Connecting clears both people’s other sent and received likes and ordinary hook requests. Unrelated archives and unarchive requests stay.',
+      requiresArchiveOrDeleteChoice: false,
+      canArchiveCurrent: false,
+    };
+  }
 
   if (kind === 'firstLike') {
     if (pendingCount === 0) return null;

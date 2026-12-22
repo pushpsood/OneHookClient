@@ -1,3 +1,5 @@
+import { SwitchHookDialog, useHookSwitch } from '../matching/SwitchHookDialog';
+import { useMatching } from '../matching/controls';
 /**
  * Archived Chats modal & read-only conversation viewer (mirrors iOS `ArchivedChatsViewController` &
  * `ArchiveViews.swift`).
@@ -80,6 +82,10 @@ export function ArchivedChatsDialog({
   const { showToast } = useToast();
   const { currentUser, userState } = useAppStore();
   const matchingOn = isMatchingOn(userState);
+  const switching = useHookSwitch();
+  const {controls,failed,checking} = useMatching();
+  const [renewal,setRenewal] = useState<ArchiveItem>();
+  const [prepaid,setPrepaid] = useState(false);
   const list = useArchiveStore((s) => s.list);
   const loading = useArchiveStore((s) => s.loading);
   const error = useArchiveStore((s) => s.error);
@@ -99,6 +105,9 @@ export function ArchivedChatsDialog({
     if (!open) {
       setSelectedArchive(null);
       setSortOpen(false);
+      setPendingGuard(null);
+      setRenewal(undefined);
+      switching.dismiss();
       return;
     }
     void refreshArchives();
@@ -158,11 +167,20 @@ export function ArchivedChatsDialog({
     [matchingOn]
   );
 
-  const performSendRequest = async (item: ArchiveItem) => {
+  const performSendRequest = async (item: ArchiveItem, allowPrepaidRenewal?: boolean) => {
+    if (controls?.paused || failed || checking || controls?.reservedArchiveId) {
+      showToast(controls?.paused ? 'Resume matching to send a request.' : 'Check your current connection first.', 'info');
+      return;
+    }
+    if (controls && allowPrepaidRenewal === undefined) {
+      setPrepaid(false);
+      setRenewal(item);
+      return;
+    }
     const run = async (action?: CurrentHookAction) => {
       setBusyId(item.matchId);
       try {
-        await sendUnarchiveAndSync(item.matchId, action);
+        await sendUnarchiveAndSync(item.matchId, action, allowPrepaidRenewal);
         showToast('Request to continue sent.', 'success');
       } catch (err) {
         showToast(errorMessage(err, 'Could not send unarchive request.'), 'error');
@@ -170,7 +188,7 @@ export function ArchivedChatsDialog({
         setBusyId(null);
       }
     };
-    const prompt = buildHookFormingPrompt(
+    const prompt = controls && !controls.activeMatchId ? null : buildHookFormingPrompt(
       'sendUnarchive',
       userState,
       allowance,
@@ -188,7 +206,7 @@ export function ArchivedChatsDialog({
       setBusyId(item.matchId);
       try {
         await respondUnarchiveAndSync(item.matchId, false);
-        showToast('Request declined and archive removed.', 'info');
+        showToast(controls ? 'Request declined. The chat stays archived.' : 'Request declined and archive removed.', 'info');
         if (selectedArchive?.matchId === item.matchId) setSelectedArchive(null);
       } catch (err) {
         showToast(errorMessage(err, 'Could not decline request.'), 'error');
@@ -198,6 +216,7 @@ export function ArchivedChatsDialog({
       return;
     }
 
+    if (switching.intercept('UNARCHIVE', item.matchId)) return;
     const run = async (action?: CurrentHookAction) => {
       setBusyId(item.matchId);
       try {
@@ -215,7 +234,7 @@ export function ArchivedChatsDialog({
       'respondUnarchive',
       userState,
       allowance,
-      profiles[item.peerId]?.name
+      profiles[item.peerId]?.name, Boolean(controls)
     );
     if (prompt) {
       setPendingGuard({ prompt, run });
@@ -430,13 +449,14 @@ export function ArchivedChatsDialog({
                           </div>
                           <p className="text-xs text-text-secondary truncate">
                             {isIncoming
-                              ? item.held
+                              ? !controls && item.held
                                 ? 'Asked to continue — waiting on your decision window'
                                 : 'Asked to continue this conversation'
                               : isSent
                                 ? 'Request to continue pending'
                                 : `Archived ${formatDay(item.archivedAt) || 'recently'}`}
                           </p>
+                          {controls && (isSent || isIncoming) && <p className="text-xs text-text-muted">Next expiry {formatDay(item.expiresAt)}</p>}
                         </div>
                         <MessageCircle className="w-4 h-4 text-text-muted shrink-0" aria-hidden="true" />
                       </button>
@@ -511,13 +531,27 @@ export function ArchivedChatsDialog({
         )}
       </ModalDialog>
 
+      {open && switching.target && <SwitchHookDialog target={switching.target} allowance={allowance} onClose={switching.dismiss}
+        onAccepted={id => {onOpenedHook(id); onClose();}} />}
+      <ModalDialog open={open && Boolean(renewal)} onClose={() => setRenewal(undefined)} labelledBy="renew-title" className="max-w-sm">
+        <div className="p-5 space-y-4 text-sm text-text">
+          <h2 id="renew-title" className="text-base font-bold">Request to continue?</h2>
+          <p>Your only connection will be reserved until the request is resolved. Discover and Likes will be hidden. You can withdraw and keep this chat archived.</p>
+          <p>At each expiry while pending, we use one of your included archives first. Without an available credit this chat and request expire. Must and Super renew for 30 days, Infinity for 90 days.</p>
+          <label className="flex gap-2 items-start"><input type="checkbox" checked={prepaid} onChange={e => setPrepaid(e.target.checked)} data-track-exempt="disabled: private renewal consent" />Allow one prepaid archive credit per renewal if needed. We’ll never buy credits for you.</label>
+          <div className="flex gap-4 justify-end">
+            <button type="button" onClick={() => setRenewal(undefined)} data-track-exempt="disabled: cancel unarchive">Cancel</button>
+            <button type="button" onClick={() => {setRenewal(undefined); if (renewal) void performSendRequest(renewal, prepaid);}} data-track-exempt="disabled: confirm unarchive" className="font-semibold text-ig-blue">Continue</button>
+          </div>
+        </div>
+      </ModalDialog>
       <HookFormingGuardDialog
         prompt={pendingGuard?.prompt ?? null}
         busy={busyId !== null}
         onConfirm={(action) => {
           const run = pendingGuard?.run;
           setPendingGuard(null);
-          if (run) void run(action);
+          if (run && !controls?.paused && !failed && !checking) void run(action);
         }}
         onCancel={() => setPendingGuard(null)}
       />

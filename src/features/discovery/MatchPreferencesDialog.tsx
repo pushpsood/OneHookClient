@@ -1,3 +1,7 @@
+import { useMatching } from '../matching/controls';
+import { MatchingFilters } from '../matching/MatchingFilters';
+import { errorStatus } from '../../lib/api-errors';
+import type { UserPreferences } from '../../types';
 import React, { useEffect, useState } from 'react';
 import { SlidersHorizontal, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -30,7 +34,10 @@ export function MatchPreferencesDialog({
 }: MatchPreferencesDialogProps) {
   const userState = useAppStore((s) => s.userState);
   const { showToast } = useToast();
-  const { prefs, loading, save: savePreferences } = usePreferences(userId, open);
+  const { controls } = useMatching();
+  const [draft, setDraft] = useState<UserPreferences>();
+  const paid = isPaidSubscriptionTier(userState?.subscriptionTier);
+  const { prefs, loading, error, refetch, save: savePreferences } = usePreferences(userId, open);
 
   const [maxDistanceKm, setMaxDistanceKm] = useState('50');
   const [minAge, setMinAge] = useState('18');
@@ -38,6 +45,7 @@ export function MatchPreferencesDialog({
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    setDraft(prefs ?? undefined);
     if (!prefs) return;
     setMaxDistanceKm(String(prefs.maxDistanceKm ?? '50'));
     setMinAge(String(prefs.minAge ?? '18'));
@@ -56,9 +64,15 @@ export function MatchPreferencesDialog({
       showToast('Minimum age cannot exceed maximum age.', 'error');
       return;
     }
+    if (!prefs || (controls && draft?.preferenceVersion === undefined)) return;
+    if (controls && draft?.minHeight && draft?.maxHeight && draft.minHeight > draft.maxHeight) {
+      showToast('Minimum height cannot exceed maximum height.', 'error');
+      return;
+    }
     setSaving(true);
     try {
       await savePreferences({
+        ...(controls ? draft : {}),
         maxDistanceKm: parseNum(maxDistanceKm),
         minAge: nextMinAge,
         maxAge: nextMaxAge,
@@ -66,8 +80,8 @@ export function MatchPreferencesDialog({
       showToast('Match preferences saved.', 'success');
       onSaved?.();
       onClose();
-    } catch {
-      showToast("Couldn't save match preferences. Please try again.", 'error');
+    } catch (err) {
+      showToast(errorStatus(err) === 409 ? 'Preferences changed on another device. Review the refreshed choices before saving.' : "Couldn’t save match preferences. Please try again.", 'error');
     } finally {
       setSaving(false);
     }
@@ -116,6 +130,8 @@ export function MatchPreferencesDialog({
             <form onSubmit={handleSave} className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-5">
               {loading ? (
                 <p className="text-xs text-text-secondary py-6 text-center">Loading preferences…</p>
+              ) : error || !prefs || (controls && prefs.preferenceVersion === undefined) ? (
+                <p role="alert">Couldn’t load current preferences. <button type="button" onClick={() => void refetch()} data-track-exempt="disabled: reload private preferences" className="underline">Try again</button></p>
               ) : (
                 <>
                   <div className="grid grid-cols-1 xs:grid-cols-3 gap-3">
@@ -124,7 +140,7 @@ export function MatchPreferencesDialog({
                       <input
                         type="number"
                         min={1}
-                        max={500}
+                        max={paid ? 500 : 100} required
                         value={maxDistanceKm}
                         onChange={(e) => setMaxDistanceKm(e.target.value)}
                         className="field-input"
@@ -135,7 +151,7 @@ export function MatchPreferencesDialog({
                       <input
                         type="number"
                         min={18}
-                        max={99}
+                        max={120} required
                         value={minAge}
                         onChange={(e) => setMinAge(e.target.value)}
                         className="field-input"
@@ -146,7 +162,7 @@ export function MatchPreferencesDialog({
                       <input
                         type="number"
                         min={18}
-                        max={99}
+                        max={120} required
                         value={maxAge}
                         onChange={(e) => setMaxAge(e.target.value)}
                         className="field-input"
@@ -154,12 +170,14 @@ export function MatchPreferencesDialog({
                     </label>
                   </div>
 
+                  {controls && draft && <MatchingFilters prefs={draft} paid={paid} onChange={setDraft} />}
                   <HidePastHooksPreference
                     tier={userState?.subscriptionTier}
-                    value={Boolean(prefs?.hidePastHooks)}
+                    value={Boolean((controls ? draft : prefs)?.hidePastHooks)}
                     onChange={async (next) => {
                       try {
-                        await savePreferences({ hidePastHooks: next });
+                        if (controls && draft) setDraft({...draft, hidePastHooks: next});
+                        else await savePreferences({ hidePastHooks: next });
                       } catch {
                         showToast('Could not save that preference. Please try again.', 'error');
                       }
@@ -183,7 +201,7 @@ export function MatchPreferencesDialog({
                 </button>
                 <button
                   type="submit"
-                  disabled={saving || loading}
+                  disabled={saving || loading || !prefs || Boolean(error || (controls && draft?.preferenceVersion === undefined))}
                   data-track-exempt="disabled: pending telemetry web parity enablement for preferences.save"
                   className="px-5 py-2.5 text-xs font-semibold bg-accent text-bg rounded-xl hover:opacity-90 transition-opacity disabled:opacity-40 cursor-pointer"
                 >

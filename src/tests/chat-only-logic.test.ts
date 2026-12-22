@@ -98,16 +98,17 @@ describe('hook request and chooser copy', () => {
   });
 
   it('send errors describe only the sender’s own state, never the recipient (R4)', () => {
-    expect(sendRequestErrorCopy(sdkError(409, 'CONNECTION_LIMIT'))).toMatch(/as many hooks as your plan allows/);
+    expect(sendRequestErrorCopy(sdkError(409, 'CONNECTION_LIMIT'))).toMatch(/one active hook/);
     expect(sendRequestErrorCopy(sdkError(409, 'SELECTION_REQUIRED'))).toMatch(/Choose which hooks to keep/);
     expect(sendRequestErrorCopy(sdkError(409, 'NOT_READY'))).toMatch(/Finish setting up/);
-    for (const code of ['CONNECTION_LIMIT', 'SELECTION_REQUIRED', 'NOT_READY', 'X']) {
+    expect(sendRequestErrorCopy(sdkError(409, 'HOOK_REQUEST_LIMIT'))).toMatch(/10 sent requests.*Withdraw one/);
+    for (const code of ['CONNECTION_LIMIT', 'SELECTION_REQUIRED', 'NOT_READY', 'HOOK_REQUEST_LIMIT', 'X']) {
       expect(sendRequestErrorCopy(sdkError(409, code))).not.toMatch(/exist|not found|blocked|declined/i);
     }
   });
 
   it('accept errors: no free slot vs the request is gone', () => {
-    expect(acceptRequestErrorCopy(sdkError(409, 'CONNECTION_LIMIT'))).toMatch(/Unhook someone/);
+    expect(acceptRequestErrorCopy(sdkError(409, 'CONNECTION_LIMIT'))).toMatch(/Review your current connection/);
     expect(acceptRequestErrorCopy(sdkError(404, 'REQUEST_UNAVAILABLE'))).toBe('This request is no longer available.');
   });
 
@@ -137,9 +138,9 @@ describe('matching mode', () => {
     expect(gapCopy('SOMETHING_NEW')).toBe('Finish your matching profile.');
   });
 
-  it('the turn-off dialog says only chats are kept and everything comes back', () => {
-    expect(MATCHING_COPY.disableDialogBody).toMatch(/Only your chats are kept/);
-    expect(MATCHING_COPY.disableDialogBody).toMatch(/everything comes back into matching if you turn it on again/);
+  it('turning off matching keeps the current hook and explains irreversible erasure', () => {
+    expect(MATCHING_COPY.disableDialogBody).toMatch(/current hook, chat, commitment deadline/);
+    expect(MATCHING_COPY.disableDialogBody).toMatch(/won’t restore erased likes/);
   });
 
   it('the draft notice states the 30-day rule and the reminder', () => {

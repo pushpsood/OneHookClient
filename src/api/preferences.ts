@@ -10,6 +10,8 @@ import { UserPreferences } from '../types';
  * PREMIUM_REQUIRED to turn it on on another tier and ignores it after a downgrade.
  */
 export const PreferencesApi = {
+  recordActivity: (userId: string, matchingActivity: 'DISCOVER' | 'LIKES') =>
+    sdkClient.updatePreferences({ userId, matchingActivity }),
   activation: (abortSignal: AbortSignal) => sdkClient.getMatchingActivation({}, { abortSignal }),
   setIntroductions: (userId: string, ready: boolean, goal?: string, priorities?: string[], required = false) =>
     sdkClient.updatePreferences({
@@ -27,7 +29,7 @@ export const PreferencesApi = {
   },
 
   upsert: async (userId: string, prefs: Partial<UserPreferences>) => {
-    // Ordinary edits must never change the separate opt-in or send back read-only fields.
+    // Legacy opt-in and read-only fields never belong on an ordinary preferences write.
     const {
       currentSuggestion: _readOnly,
       readyUntil: _until,
@@ -39,6 +41,9 @@ export const PreferencesApi = {
     } = prefs;
     void _readOnly;
     void _ignored;
-    return sdkClient.updatePreferences({ ...fields, userId });
+    const goals = fields.preferenceVersion === undefined ? {} : {
+      datingGoal: _goal, datingGoalMode: _mode, importantPreferences: _priorities,
+    };
+    return sdkClient.updatePreferences({ ...fields, ...goals, userId });
   },
 };

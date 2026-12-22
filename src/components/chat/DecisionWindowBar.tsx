@@ -1,3 +1,4 @@
+import { useMatching } from '../../features/matching/controls';
 /**
  * Decision Window banner & send confirmation gate (mirrors iOS `DecisionWindowView` + `gateSend`
  * in `ChatDetailViewController.swift`).
@@ -20,7 +21,8 @@ export function DecisionWindowBar({
   peerName: string;
   onLetGo: () => void;
 }) {
-  const dw = useAppStore((s) => s.userState?.decisionWindow);
+  const { controls, checking } = useMatching();
+  const dw = useAppStore((s) => controls || checking ? undefined : s.userState?.decisionWindow);
   if (!dw || dw.matchId !== matchId) return null;
 
   return (
@@ -60,7 +62,8 @@ export function DecisionWindowBar({
  * the explicit `"Send this message?"` native modal confirmation first.
  */
 export function useDecisionWindowGate(matchId: string | undefined, peerName: string) {
-  const dw = useAppStore((s) => s.userState?.decisionWindow);
+  const { controls, checking } = useMatching();
+  const dw = useAppStore((s) => controls || checking ? undefined : s.userState?.decisionWindow);
   const [pendingAction, setPendingAction] = useState<(() => Promise<void> | void) | null>(null);
   const [busy, setBusy] = useState(false);
   const confirmedForMatchRef = useRef<string | null>(null);
