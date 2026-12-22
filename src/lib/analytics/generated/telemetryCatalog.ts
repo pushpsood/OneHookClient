@@ -1,16 +1,16 @@
 // GENERATED FILE - DO NOT EDIT.
-// telemetry-integrity: sha256 7f7ec5d79ecb04c3899469aab71e1aed0d258edb444635c774ca198af48d6f68
+// telemetry-integrity: sha256 7e3bc3ad82a6c116c96604ce23e0c6a9af8ca3a968169ac37a40590c798508a9
 // Source of truth: OneHookBackend/packages/telemetry/src/catalog.ts
 // Regenerate: (OneHookBackend) npm run telemetry:generate && npm run telemetry:sync.
 // iOS / Android copies: pulled from onehook-api-client (telemetry/) by OneHookPlatform scripts/sync-api-specs.mjs.
-// Catalog version 1.49.0, hash a851e8e1f84f3b75.
+// Catalog version 1.50.0, hash 619528798055c69d.
 //
 // HARD RULE: every user interaction MUST emit ui_interaction with an id from THIS file, and
 // ids are controlled by the backend. Read TELEMETRY_CONTRACT.txt (printed by every build).
 /* eslint-disable */
 
-export const TELEMETRY_CATALOG_VERSION = "1.49.0";
-export const TELEMETRY_CATALOG_HASH = "a851e8e1f84f3b75";
+export const TELEMETRY_CATALOG_VERSION = "1.50.0";
+export const TELEMETRY_CATALOG_HASH = "619528798055c69d";
 
 /** Every signal type the ingest accepts. */
 export const SignalType = {
@@ -835,7 +835,7 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "discover.element_like": { screen: "DISCOVER", kind: "button", actions: ["tap"], values: ["PHOTO", "VIDEO", "VOICE", "PROMPT", "INTEREST", "BIO", "FIELD"], platforms: ["web", "ios"] },
   "discover.photo_open": { screen: "DISCOVER", kind: "gesture", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
   "discover.voice_play": { screen: "DISCOVER", kind: "toggle", actions: ["toggle"], values: ["play", "pause"], platforms: ["web", "ios"] },
-  "discover.preferences_open": { screen: "DISCOVER", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["ios"] },
+  "discover.preferences_open": { screen: "DISCOVER", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["ios", "android"] },
   "discover.likes_you_open": { screen: "DISCOVER", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["android"] },
   "discover.mode_select": { screen: "DISCOVER", kind: "segmented", actions: ["select", "tap"], values: ["matches", "likes"], platforms: ["ios"] },
   "discover.scan_code_open": { screen: "DISCOVER", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["ios"] },
@@ -843,8 +843,8 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "discover.add_hook_open": { screen: "DISCOVER", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["ios"] },
   "discover.retry": { screen: "DISCOVER", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios", "android"] },
   "discover.pending_notice_open": { screen: "DISCOVER", kind: "button", actions: ["tap"], values: null, platforms: ["ios"] },
-  "discover.boost_open": { screen: "DISCOVER", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["ios"] },
-  "discover.boost_start": { screen: "DISCOVER", kind: "button", actions: ["tap"], values: ["1", "2", "3", "4", "5", "6", "7", "8"], platforms: ["ios"] },
+  "discover.boost_open": { screen: "DISCOVER", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["ios", "android"] },
+  "discover.boost_start": { screen: "DISCOVER", kind: "button", actions: ["tap"], values: ["1", "2", "3", "4", "5", "6", "7", "8"], platforms: ["ios", "android"] },
   "discover.category_select": { screen: "DISCOVER", kind: "button", actions: ["tap"], values: ["all", "profile_match", "onehook_suggested", "similar"], platforms: ["web", "ios", "android"] },
   "discover.highlight_swipe": { screen: "DISCOVER", kind: "gesture", actions: ["tap"], values: ["onehook_intelligence", "mr_onehook", "kundali", "western", "bazi", "zi_wei_dou_shu", "tzolkin", "tibetan", "hebrew", "arabic_parts", "buddhist", "celtic", "egyptian", "hellenistic", "babylonian"], platforms: ["web", "ios", "android"] },
   "discover.add_hook_submit": { screen: "DISCOVER", kind: "button", actions: ["submit"], values: null, platforms: ["web", "ios", "android"] },
@@ -1070,7 +1070,7 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "profile.invite_show_name": { screen: "PROFILE", kind: "toggle", actions: ["toggle"], values: ["on", "off"], platforms: ["web", "ios"] },
   "profile.invite_stack_browse": { screen: "PROFILE", kind: "gesture", actions: ["tap"], values: ["next", "previous"], platforms: ["web", "ios"] },
   "profile.invite_code_copy": { screen: "PROFILE", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios"] },
-  "profile.wallet_tile": { screen: "PROFILE", kind: "button", actions: ["tap"], values: ["archives", "boosts", "roses"], platforms: ["ios"] },
+  "profile.wallet_tile": { screen: "PROFILE", kind: "button", actions: ["tap"], values: ["archives", "boosts", "roses"], platforms: ["ios", "android"] },
   "profile.invite_code_share": { screen: "PROFILE", kind: "button", actions: ["tap"], values: null, platforms: ["web", "ios"] },
   "profile.upgrade_open": { screen: "PROFILE", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["web", "ios", "android"] },
   "profile.mr_onehook_pro_open": { screen: "PROFILE", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["web", "ios", "android"] },
