@@ -731,7 +731,7 @@ describe('E2E Verification of all 4 user goals', () => {
     render(wrap(<ProfileView user={makeUser({ matchingStatus: 'ACTIVE' })} />));
 
     // Match preferences completely removed from Profile.
-    expect(screen.queryByText(/Distance \(km\)/i)).toBeNull();
+    expect(screen.queryByRole('slider', { name: 'Max distance' })).toBeNull();
     expect(screen.queryByText(/Min Age/i)).toBeNull();
     expect(screen.queryByText(/Max Age/i)).toBeNull();
     expect(screen.queryByTestId('hide-past-hooks')).toBeNull();
@@ -758,7 +758,7 @@ describe('E2E Verification of all 4 user goals', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Discovery preferences' }));
     expect(await screen.findByRole('dialog', { name: 'Match Preferences' })).toBeTruthy();
-    expect(await screen.findByText(/Distance \(km\)/i)).toBeTruthy();
+    expect(await screen.findByRole('slider', { name: 'Max distance' })).toBeTruthy();
     await screen.findByDisplayValue('40');
     expect(screen.getByTestId('hide-past-hooks')).toBeTruthy();
     await act(async () => {

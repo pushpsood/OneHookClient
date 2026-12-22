@@ -618,9 +618,7 @@ export function ProfileView({
       // Display name and birth date belong to the chat profile (ChatProfileCard), not here.
       bio: trimmedBio,
       gender: gender || undefined,
-      ...(!hasMatchingProfile && userState?.matching.status !== 'ON'
-        ? matchingSetupFields(interestedInGenders)
-        : { interestedIn: interestedInGenders.length > 0 ? interestedInGenders : undefined }),
+      ...matchingSetupFields(interestedInGenders),
       // Photos are saved separately. A details edit must not replay a stale gallery.
       // Send the actual key, or an explicit blank string to CLEAR it. `|| undefined` would omit the
       // field and the null-coalescing merge would keep a previously-removed voice note (see

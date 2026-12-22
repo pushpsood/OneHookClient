@@ -16,6 +16,12 @@ import { TraditionsSection } from '../profile/TraditionsSection';
 import { ICON_SECTION } from '../../lib/icon-tokens';
 import { trackProps, trackUi, UiElement } from '../../lib/analytics/analytics';
 
+const showMeOptions = [
+  ['MALE', 'Men'],
+  ['FEMALE', 'Women'],
+  ['NON_BINARY', 'Non-binary'],
+] as const;
+
 interface MatchPreferencesDialogProps {
   open: boolean;
   onClose: () => void;
@@ -36,32 +42,37 @@ export function MatchPreferencesDialog({
   const { showToast } = useToast();
   const { controls } = useMatching();
   const [draft, setDraft] = useState<UserPreferences>();
+  const { prefs, loading, saving, error, save: savePreferences, refetch } = usePreferences(userId, open);
   const paid = isPaidSubscriptionTier(userState?.subscriptionTier);
-  const { prefs, loading, error, refetch, save: savePreferences } = usePreferences(userId, open);
-
-  const [maxDistanceKm, setMaxDistanceKm] = useState('50');
-  const [minAge, setMinAge] = useState('18');
-  const [maxAge, setMaxAge] = useState('40');
-  const [saving, setSaving] = useState(false);
+  const cap = paid ? 500 : 100;
+  const [showUpgrade, setShowUpgrade] = useState(false);
+  const [maxDistanceKm, setMaxDistanceKm] = useState<number | null>(null);
+  const [minAge, setMinAge] = useState('');
+  const [maxAge, setMaxAge] = useState('');
+  const [genders, setGenders] = useState<string[]>([]);
+  useEffect(() => setDraft(prefs ?? undefined), [prefs]);
+  const complete = (!controls || prefs?.preferenceVersion !== undefined) && prefs?.minAge != null && prefs.maxAge != null && prefs.maxDistanceKm != null;
+  const ready = (!controls || draft?.preferenceVersion !== undefined) && complete && !error && !loading && maxDistanceKm != null;
 
   useEffect(() => {
-    setDraft(prefs ?? undefined);
-    if (!prefs) return;
-    setMaxDistanceKm(String(prefs.maxDistanceKm ?? '50'));
-    setMinAge(String(prefs.minAge ?? '18'));
-    setMaxAge(String(prefs.maxAge ?? '40'));
-  }, [prefs]);
+    setShowUpgrade(false);
+    setMaxDistanceKm(prefs?.maxDistanceKm == null ? null : Math.min(cap, Math.max(1, prefs.maxDistanceKm)));
+    setMinAge(prefs?.minAge?.toString() ?? '');
+    setMaxAge(prefs?.maxAge?.toString() ?? '');
+  }, [cap, prefs?.minAge, prefs?.maxAge, prefs?.maxDistanceKm]);
+
+  useEffect(() => {
+    setGenders(prefs?.interestedInGenders ?? []);
+  }, [prefs?.interestedInGenders]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    const parseNum = (v: string) => {
-      const n = Number(v);
-      return Number.isFinite(n) && v.trim() !== '' ? n : undefined;
-    };
-    const nextMinAge = parseNum(minAge);
-    const nextMaxAge = parseNum(maxAge);
-    if (nextMinAge !== undefined && nextMaxAge !== undefined && nextMinAge > nextMaxAge) {
-      showToast('Minimum age cannot exceed maximum age.', 'error');
+    if (!ready || saving) return;
+    const nextMinAge = Number(minAge);
+    const nextMaxAge = Number(maxAge);
+    if (!Number.isInteger(nextMinAge) || !Number.isInteger(nextMaxAge) ||
+        nextMinAge < 18 || nextMaxAge > 120 || nextMinAge > nextMaxAge) {
+      showToast('Enter ages from 18 to 120 in ascending order.', 'error');
       return;
     }
     if (!prefs || (controls && draft?.preferenceVersion === undefined)) return;
@@ -69,21 +80,19 @@ export function MatchPreferencesDialog({
       showToast('Minimum height cannot exceed maximum height.', 'error');
       return;
     }
-    setSaving(true);
     try {
       await savePreferences({
         ...(controls ? draft : {}),
-        maxDistanceKm: parseNum(maxDistanceKm),
+        maxDistanceKm,
         minAge: nextMinAge,
         maxAge: nextMaxAge,
+        interestedInGenders: genders.length ? genders : undefined,
       });
       showToast('Match preferences saved.', 'success');
       onSaved?.();
       onClose();
     } catch (err) {
       showToast(errorStatus(err) === 409 ? 'Preferences changed on another device. Review the refreshed choices before saving.' : "Couldn’t save match preferences. Please try again.", 'error');
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -130,45 +139,62 @@ export function MatchPreferencesDialog({
             <form onSubmit={handleSave} className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-5">
               {loading ? (
                 <p className="text-xs text-text-secondary py-6 text-center">Loading preferences…</p>
-              ) : error || !prefs || (controls && prefs.preferenceVersion === undefined) ? (
-                <p role="alert">Couldn’t load current preferences. <button type="button" onClick={() => void refetch()} data-track-exempt="disabled: reload private preferences" className="underline">Try again</button></p>
-              ) : (
+              ) : error || !complete ? (
+                <div role="alert" className="text-sm space-y-3">
+                  <p>Couldn’t load your preferences. Your saved settings are unchanged.</p>
+                  <button type="button" className="font-semibold text-accent" {...trackProps(UiElement.PROFILE_RETRY)}
+                    onClick={() => void refetch()}>Retry</button>
+                </div>
+              ) : ready && (
                 <>
-                  <div className="grid grid-cols-1 xs:grid-cols-3 gap-3">
-                    <label className="block space-y-1.5">
-                      <span className="text-[11px] font-semibold text-text-secondary block">Distance (km)</span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={paid ? 500 : 100} required
-                        value={maxDistanceKm}
-                        onChange={(e) => setMaxDistanceKm(e.target.value)}
-                        className="field-input"
-                      />
+                  <fieldset className="space-y-3">
+                    <legend className="text-sm font-semibold">Distance</legend>
+                    <label className="block text-xs text-text-secondary">
+                      Max distance: {maxDistanceKm} km
+                      <input type="range" min={1} max={cap} step={1} value={maxDistanceKm}
+                        aria-label="Max distance" aria-valuetext={`${maxDistanceKm} km`}
+                        onChange={(e) => setMaxDistanceKm(e.target.valueAsNumber)}
+                        className="block w-full h-8 accent-accent cursor-pointer" />
                     </label>
+                    {!paid && (
+                      <button type="button" {...trackProps(UiElement.PREFERENCES_LOCKED_FILTER_TAP)}
+                        className="w-full text-left border border-dashed border-border rounded-xl p-3 space-y-1"
+                        onClick={() => setShowUpgrade(true)}>
+                        <span className="flex items-center gap-2 text-xs font-semibold"><LockIcon /> Go farther with Super</span>
+                        <span className="block text-xs text-text-secondary">Search up to 500 km.</span>
+                      </button>
+                    )}
+                  </fieldset>
+                  <fieldset className="grid grid-cols-2 gap-3">
+                    <legend className="text-sm font-semibold mb-2">Age range</legend>
                     <label className="block space-y-1.5">
                       <span className="text-[11px] font-semibold text-text-secondary block">Min age</span>
-                      <input
-                        type="number"
-                        min={18}
-                        max={120} required
-                        value={minAge}
-                        onChange={(e) => setMinAge(e.target.value)}
-                        className="field-input"
-                      />
+                      <input type="number" required min={18} max={120} value={minAge}
+                        onChange={(e) => setMinAge(e.target.value)} className="field-input" />
                     </label>
                     <label className="block space-y-1.5">
                       <span className="text-[11px] font-semibold text-text-secondary block">Max age</span>
-                      <input
-                        type="number"
-                        min={18}
-                        max={120} required
-                        value={maxAge}
-                        onChange={(e) => setMaxAge(e.target.value)}
-                        className="field-input"
-                      />
+                      <input type="number" required min={18} max={120} value={maxAge}
+                        onChange={(e) => setMaxAge(e.target.value)} className="field-input" />
                     </label>
-                  </div>
+                  </fieldset>
+
+                  <fieldset className="space-y-2">
+                    <legend className="text-sm font-semibold">Show me</legend>
+                    <div className="flex flex-wrap gap-2">
+                      {showMeOptions.map(([value, label]) => {
+                        const selected = genders.includes(value);
+                        return (
+                          <label key={value} className={`flex-1 cursor-pointer rounded-xl border px-2 py-3 text-center text-xs font-semibold whitespace-nowrap focus-within:ring-2 focus-within:ring-accent ${selected ? 'border-accent text-accent bg-accent/10' : 'border-border text-text-secondary'}`}>
+                            <input type="checkbox" className="sr-only" checked={selected}
+                              onChange={() => setGenders(selected ? genders.filter(g => g !== value) : [...genders, value])} />
+                            {label}
+                          </label>
+                        );
+                      })}
+                    </div>
+                    {genders.length === 0 && <p className="text-xs text-text-secondary">No gender filter applied.</p>}
+                  </fieldset>
 
                   {controls && draft && <MatchingFilters prefs={draft} paid={paid} onChange={setDraft} />}
                   <HidePastHooksPreference
@@ -184,7 +210,7 @@ export function MatchPreferencesDialog({
                     }}
                   />
 
-                  <SuggestionsSection paid={isPaidSubscriptionTier(userState?.subscriptionTier)} />
+                  <SuggestionsSection paid={paid} />
 
                   <TraditionsSection />
                 </>
@@ -201,7 +227,7 @@ export function MatchPreferencesDialog({
                 </button>
                 <button
                   type="submit"
-                  disabled={saving || loading || !prefs || Boolean(error || (controls && draft?.preferenceVersion === undefined))}
+                  disabled={saving || !ready}
                   data-track-exempt="disabled: pending telemetry web parity enablement for preferences.save"
                   className="px-5 py-2.5 text-xs font-semibold bg-accent text-bg rounded-xl hover:opacity-90 transition-opacity disabled:opacity-40 cursor-pointer"
                 >
@@ -209,6 +235,11 @@ export function MatchPreferencesDialog({
                 </button>
               </div>
             </form>
+            {showUpgrade && !paid && (
+              <UpgradeDialog feature="Go farther with Super" detail="Search up to 500 km."
+                tierName={tierName(SubscriptionTier.SUPER)} element={UiElement.PREFERENCES_UPGRADE_OPEN}
+                onClose={() => setShowUpgrade(false)} />
+            )}
           </div>
         </motion.div>
       )}

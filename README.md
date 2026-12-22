@@ -163,7 +163,7 @@ in Settings), Chat, Profile and Settings, and nothing that calls `/matching/*` i
 
 ### Turning on matching
 
-Matching setup saves gender choices with the draft. New drafts use ages 18–99 and 50 km by default. Matching persists the initial filters before READY. Closing the tab after enabling is safe. The first visit to Discover reads the saved filters and never writes defaults over an existing choice.
+Setup sends the member’s gender choices and omits age and distance. Profile supplies ages 18–99 within 50 km for a new draft and preserves any earlier custom limits. Matching stores these preferences before READY, even if the app closes immediately after activation. Discover and Likes never write setup defaults. The preferences editor loads the saved values and supports ages 18–120 and a distance slider from 1 to 100 km on MUST or 1 to 500 km on paid plans. An incomplete or failed read cannot overwrite saved choices.
 
 State ON completes setup. No readiness loop runs in the profile builder or Settings. When Discover or Likes becomes visible, the app checks `GET /matching/activation` for that signed-in member and generation. PREPARING shows a setup message before any capacity prompt and permits two sequential retries at about 2 and 5 seconds after opening. After that, **Check again** makes one check without repeating enable. Leaving the screen, hiding the document or switching accounts cancels the wait.
 
