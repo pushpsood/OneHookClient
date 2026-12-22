@@ -421,21 +421,26 @@ describe('Mr OneHook shortcuts', () => {
   );
 
   it('opens the existing matching preview only after a tap and reports the receipt on the next turn', async () => {
+    const thumbnail = vi.spyOn(ProfileApi, 'getDownloadUrl').mockResolvedValue({
+      downloadUrl: 'https://images.example.test/thumbnail', expiresInSeconds: 60,
+    });
     const open = vi.spyOn(ProfileApi, 'getMatching').mockResolvedValue({ displayName: 'Jo', bio: 'I paint landscapes.' } as never);
     const receipt = crypto.randomUUID();
     const claims = btoa(JSON.stringify({ aud: 'profile.matching', tgt: ['target'], exp: Date.now() / 1000 + 120 }));
     chatSpy.mockResolvedValueOnce({
       reply: 'A suggestion', mood: 'Happy', plan: MrOneHookPlan.PRO,
       nextStep: { kind: 'matches', expiresAt: new Date(Date.now() + 60000).toISOString(),
-        viewPass: 'header.' + claims + '.test', profiles: [{ userId: 'target', displayName: 'Jo', reason: 'Enjoys art.', receipt }] },
+        viewPass: 'header.' + claims + '.test', profiles: [{ userId: 'target', displayName: 'Jo', reason: 'Enjoys art.', photoKey: 'media/target/chat/main', receipt }] },
     } as never);
     renderComposer(PRO);
     const input = screen.getByRole('textbox', { name: 'Message' });
     fireEvent.change(input, { target: { value: 'Suggest matches' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     const card = await screen.findByRole('button', { name: 'View profile for Jo' });
+    await waitFor(() => expect(card.querySelector('img')?.src).toBe('https://images.example.test/thumbnail'));
+    expect(thumbnail).toHaveBeenCalledWith('media/target/chat/main', 'THUMBNAIL', 'header.' + claims + '.test');
     expect(open).not.toHaveBeenCalled();
-    fireEvent.click(card);
+    fireEvent.click(card.querySelector('img')!);
     await screen.findByText('I paint landscapes.');
     expect(screen.queryByRole('button', { name: /to like|rose|^pass$/i })).toBeNull();
     expect(screen.queryByText(/to like, comment|discover/i)).toBeNull();
@@ -446,6 +451,29 @@ describe('Mr OneHook shortcuts', () => {
     await screen.findByText('It is a boarding pass for Delhi.');
     expect(chatSpy.mock.calls[1][0]).toMatchObject({ recommendationEvents: [receipt + '.open'] });
     open.mockRestore();
+    thumbnail.mockRestore();
+  });
+
+  it('keeps the initial when a picture is missing, inaccessible or belongs to a different member', async () => {
+    const thumbnail = vi.spyOn(ProfileApi, 'getDownloadUrl').mockRejectedValue(new Error('Removed'));
+    const claims = btoa(JSON.stringify({ aud: 'profile.matching', tgt: ['0','1','2'], exp: Date.now() / 1000 + 120 }));
+    chatSpy.mockResolvedValueOnce({
+      reply: 'Suggestions', mood: 'Happy', plan: MrOneHookPlan.PRO,
+      nextStep: { kind: 'matches', expiresAt: new Date(Date.now() + 60000).toISOString(),
+        viewPass: 'header.' + claims + '.test',
+        profiles: ['media/0/matching/main', undefined, 'media/0/chat/other'].map((photoKey, i) => ({
+          userId: String(i), displayName: 'River ' + i, receipt: String(i), reason: 'Enjoys art.', photoKey,
+        })) },
+    } as never);
+    renderComposer(PRO);
+    const input = screen.getByRole('textbox', { name: 'Message' });
+    fireEvent.change(input, { target: { value: 'Find a match' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    const cards = await screen.findAllByRole('button', { name: /View profile for River/ });
+    await waitFor(() => expect(thumbnail).toHaveBeenCalledTimes(1));
+    expect(cards).toHaveLength(3);
+    for (const card of cards) expect(card.querySelector('[aria-hidden]')?.textContent).toBe('R');
+    thumbnail.mockRestore();
   });
 
   it('renders only five cards, discloses a different preference and batches skips with the next turn', async () => {

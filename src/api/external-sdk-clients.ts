@@ -108,7 +108,10 @@ mrOneHookClient.middlewareStack.addRelativeTo(
     const source = await steps.get(result.response as object);
     function preserve(row: object, raw?: FeedbackFields) {
       if (raw?.rating && !('rating' in row)) Object.assign(row, { rating: raw.rating });
-      if (raw?.nextStep && !('nextStep' in row)) Object.assign(row, { nextStep: raw.nextStep });
+      // A pinned SDK may decode the step but omit newer fields on individual cards.
+      if (raw?.nextStep && (!('nextStep' in row) || (raw.nextStep as { kind?: string }).kind === 'matches')) {
+        Object.assign(row, { nextStep: raw.nextStep });
+      }
       if (typeof raw?.feedbackToken === 'string' && !('feedbackToken' in row)) Object.assign(row, { feedbackToken: raw.feedbackToken });
     }
     if (result.output && source) {

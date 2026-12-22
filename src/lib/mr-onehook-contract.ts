@@ -32,6 +32,7 @@ export const MR_ONEHOOK_MOODS: readonly MrOneHookMood[] = [
 
 /** A single rendered turn in the local Mr.OneHook transcript. */
 export interface ChatRecommendation {
+  photoKey?: string;
   userId: string;
   displayName: string;
   reason: string;

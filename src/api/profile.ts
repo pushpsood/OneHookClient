@@ -91,12 +91,14 @@ export const ProfileApi = {
    * of the profile it belongs to (`media/{u}/chat/...` a chat pass, `media/{u}/matching/...` a
    * matching pass); one's own media needs none. A 404 refreshes the pass once and retries.
    */
-  getDownloadUrl: async (key: string, photoSize?: string): Promise<{ downloadUrl: string; expiresInSeconds: number; photoSize?: string; discoveryUrl?: string }> => {
+  getDownloadUrl: async (key: string, photoSize?: string, cardPass?: string): Promise<{ downloadUrl: string; expiresInSeconds: number; photoSize?: string; discoveryUrl?: string }> => {
     const owner = mediaKeyOwner(key);
     const read = async (viewPass: string | undefined) => {
       const res = await sdkClient.generateDownloadUrl({ key, viewPass, photoSize });
       return { discoveryUrl: takePhotoLink(res), photoSize: res.photoSize, downloadUrl: String(res.downloadUrl), expiresInSeconds: Number(res.expiresInSeconds ?? 0) };
     };
+    // A suggestion is short-lived. Never refresh its pass through Matching or contacts.
+    if (cardPass) return read(cardPass);
     const passFor = () => owner?.aud
       ? viewPasses.passFor(owner.aud, owner.ownerId)
         ?? (owner.aud === 'profile.chat' ? viewPasses.passFor('profile.matching', owner.ownerId) : undefined)
