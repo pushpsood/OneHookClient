@@ -1406,46 +1406,51 @@ export function usePreferences(userId: string | undefined, enabled: boolean) {
   const uid = userId || currentUser?.id || 'me';
 
   const [prefs, setPrefs] = useState<UserPreferences | null>(null);
-  const prefsRef = useRef<UserPreferences | null>(null);
-  prefsRef.current = prefs;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [saving, setSaving] = useState(false);
+  const request = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
-    if (!enabled) {
-      setPrefs(null);
-      return;
-    }
+    request.current?.abort();
+    setPrefs(null);
+    setError(null);
+    if (!enabled) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setLoading(true);
     try {
-      setLoading(true);
-      setError(null);
-      const data = await PreferencesApi.get(uid);
-      setPrefs(data);
+      const data = await PreferencesApi.get(uid, controller.signal);
+      if (!controller.signal.aborted) setPrefs(data);
     } catch (err) {
-      setError(err as ApiError);
+      if (!controller.signal.aborted) setError(err as ApiError);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }, [uid, enabled]);
 
   useEffect(() => {
     void load();
+    return () => request.current?.abort();
   }, [load]);
 
   const save = useCallback(
     async (updates: Partial<UserPreferences>) => {
+      // PUT replaces the entire set. Never save a partial form over an unread or stale account.
+      const current = request.current;
+      if (!enabled || !current || current.signal.aborted || !prefs || (prefs.userId && prefs.userId !== uid)) {
+        throw new Error('Reload your preferences before saving.');
+      }
+      setSaving(true);
       try {
-        setSaving(true);
-        // The PUT replaces the stored set, so send the current preferences with the change merged in.
-        const merged = { ...(prefsRef.current ?? { userId: uid }), ...updates } as UserPreferences;
+        const merged = { ...prefs, ...updates };
         await PreferencesApi.upsert(uid, merged);
-        setPrefs(merged);
+        if (!current.signal.aborted) setPrefs(merged);
       } finally {
         setSaving(false);
       }
     },
-    [uid]
+    [uid, enabled, prefs]
   );
 
   return { prefs, loading, saving, error, save, refetch: load };
