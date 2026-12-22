@@ -1,16 +1,16 @@
 // GENERATED FILE - DO NOT EDIT.
-// telemetry-integrity: sha256 7f7ec5d79ecb04c3899469aab71e1aed0d258edb444635c774ca198af48d6f68
+// telemetry-integrity: sha256 41e29a963866ab79d538db4917ae97f87a744b5e210cfc25bfd0ed8b2e2698f8
 // Source of truth: OneHookBackend/packages/telemetry/src/catalog.ts
 // Regenerate: (OneHookBackend) npm run telemetry:generate && npm run telemetry:sync.
 // iOS / Android copies: pulled from onehook-api-client (telemetry/) by OneHookPlatform scripts/sync-api-specs.mjs.
-// Catalog version 1.49.0, hash a851e8e1f84f3b75.
+// Catalog version 1.49.0, hash f561e78a5f4c5b2b.
 //
 // HARD RULE: every user interaction MUST emit ui_interaction with an id from THIS file, and
 // ids are controlled by the backend. Read TELEMETRY_CONTRACT.txt (printed by every build).
 /* eslint-disable */
 
 export const TELEMETRY_CATALOG_VERSION = "1.49.0";
-export const TELEMETRY_CATALOG_HASH = "a851e8e1f84f3b75";
+export const TELEMETRY_CATALOG_HASH = "f561e78a5f4c5b2b";
 
 /** Every signal type the ingest accepts. */
 export const SignalType = {
@@ -912,7 +912,7 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "chat.override_theme": { screen: "CHAT", kind: "segmented", actions: ["select", "tap", "dismiss"], values: ["default", "none", "paper", "dusk", "blush", "ink"], platforms: [] },
   "chat.override_disappearing": { screen: "CHAT", kind: "segmented", actions: ["select", "tap", "dismiss"], values: ["default", "off", "hours_24", "days_7", "days_90"], platforms: [] },
   "chat.override_mute": { screen: "CHAT", kind: "toggle", actions: ["toggle"], values: ["on", "off"], platforms: [] },
-  "chat.archive_open": { screen: "CHAT", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["ios"] },
+  "chat.archive_open": { screen: "CHAT", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["ios", "android"] },
   "chat.export_open": { screen: "CHAT", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["ios"] },
   "chat.encryption_info": { screen: "CHAT", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["ios"] },
   "chat.location_share": { screen: "CHAT", kind: "button", actions: ["tap"], values: ["current", "live"], platforms: ["web", "ios", "android"] },
@@ -1018,13 +1018,13 @@ export const UI_ELEMENTS: { readonly [K in UiElementId]: UiElementSpec } = {
   "chat.history_recover_method": { screen: "CHAT", kind: "menu_item", actions: ["tap", "dismiss"], values: ["device", "qr_scan", "qr_import", "passkey"], platforms: ["web", "ios", "android"] },
   "chat.history_recover_step": { screen: "CHAT", kind: "menu_item", actions: ["tap"], values: ["retry", "qr_retry", "done", "reset_open", "cancel"], platforms: ["web", "ios", "android"] },
   "chat.history_reset_confirm": { screen: "CHAT", kind: "dialog_button", actions: ["submit", "dismiss"], values: null, platforms: ["ios", "android"] },
-  "chat.archive_confirm": { screen: "CHAT", kind: "button", actions: ["tap", "dismiss"], values: ["plan", "purchased"], platforms: ["ios"] },
-  "chat.archive_delete": { screen: "CHAT", kind: "button", actions: ["tap"], values: null, platforms: ["ios"] },
-  "chat.archive_extend": { screen: "CHAT", kind: "button", actions: ["tap", "dismiss"], values: ["plan", "purchased", "buy"], platforms: ["ios"] },
-  "chat.archived_open": { screen: "CHAT", kind: "list_item", actions: ["tap"], values: null, platforms: ["ios"] },
-  "chat.unarchive_request_send": { screen: "CHAT", kind: "button", actions: ["tap"], values: null, platforms: ["ios"] },
-  "chat.unarchive_request_respond": { screen: "CHAT", kind: "button", actions: ["tap"], values: ["accept", "decline"], platforms: ["ios"] },
-  "chat.unarchive_request_withdraw": { screen: "CHAT", kind: "button", actions: ["tap"], values: null, platforms: ["ios"] },
+  "chat.archive_confirm": { screen: "CHAT", kind: "button", actions: ["tap", "dismiss"], values: ["plan", "purchased"], platforms: ["ios", "android"] },
+  "chat.archive_delete": { screen: "CHAT", kind: "button", actions: ["tap"], values: null, platforms: ["ios", "android"] },
+  "chat.archive_extend": { screen: "CHAT", kind: "button", actions: ["tap", "dismiss"], values: ["plan", "purchased", "buy"], platforms: ["ios", "android"] },
+  "chat.archived_open": { screen: "CHAT", kind: "list_item", actions: ["tap"], values: null, platforms: ["ios", "android"] },
+  "chat.unarchive_request_send": { screen: "CHAT", kind: "button", actions: ["tap"], values: null, platforms: ["ios", "android"] },
+  "chat.unarchive_request_respond": { screen: "CHAT", kind: "button", actions: ["tap"], values: ["accept", "decline"], platforms: ["ios", "android"] },
+  "chat.unarchive_request_withdraw": { screen: "CHAT", kind: "button", actions: ["tap"], values: null, platforms: ["ios", "android"] },
   "chat.pending_clear_confirm": { screen: "CHAT", kind: "button", actions: ["tap", "dismiss"], values: null, platforms: ["ios"] },
   "chat.decision_prompt_review": { screen: "CHAT", kind: "button", actions: ["tap"], values: null, platforms: ["ios"] },
   "chat_settings.last_seen_select": { screen: "CHAT_SETTINGS", kind: "segmented", actions: ["select", "tap"], values: null, platforms: ["web", "ios"] },
