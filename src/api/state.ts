@@ -15,7 +15,7 @@ import {
 import type { BlockReason, ReportCategory, ReportMemberResponse, SubscriptionTier } from 'onehook-api-client';
 import { DEFAULT_SUBSCRIPTION_TIER } from 'onehook-api-client/membership';
 import { viewPasses } from '../lib/view-pass';
-import { errorCode, errorStatus } from '../lib/api-errors';
+import { errorStatus } from '../lib/api-errors';
 import { MatchingTabApi } from './rest';
 
 /**
@@ -44,21 +44,7 @@ export const DISABLE_MATCHING_CONFIRMATION = 'ERASE_MATCHING';
  */
 export const HOOK_REQUEST_SENT_CONFIRMATION = "Request sent. If they accept, you'll be connected.";
 
-/** State signs view passes with KMS; a failed signature answers 503 VIEW_PASS_UNAVAILABLE (retry). */
-const VIEW_PASS_RETRY_DELAYS_MS = [400, 1200];
-
-async function withViewPassRetry<T>(call: () => Promise<T>): Promise<T> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await call();
-    } catch (err) {
-      const retryable = errorStatus(err) === 503 && errorCode(err) === 'VIEW_PASS_UNAVAILABLE';
-      if (!retryable || attempt >= VIEW_PASS_RETRY_DELAYS_MS.length) throw err;
-      await new Promise((resolve) => setTimeout(resolve, VIEW_PASS_RETRY_DELAYS_MS[attempt]));
-    }
-  }
-}
-
+// Pass-signing 503s use the same retry budget as the rest of the generated GETs.
 const KNOWN_STATES = new Set<string>(Object.values(UserState));
 
 /**
@@ -161,7 +147,7 @@ export const StateApi = {
    * which is what opens every hook partner's chat profile.
    */
   getUserState: async (userId: string, abortSignal?: AbortSignal): Promise<UserStateSnapshot> => {
-    const snapshot = toUserStateSnapshot(await withViewPassRetry(() =>
+    const snapshot = toUserStateSnapshot(await (
       abortSignal ? sdkClient.getState({ userId }, { abortSignal }) : sdkClient.getState({ userId })
     ));
     viewPasses.add(snapshot.chatViewPass);
@@ -180,7 +166,7 @@ export const StateApi = {
 
   /** Pending received requests (locked ones name nobody), with a pass for the unlocked senders. */
   listIncomingRequests: async (): Promise<HookRequestList> => {
-    const res = await withViewPassRetry(() => sdkClient.listHookRequests({ direction: 'INCOMING' }));
+    const res = await sdkClient.listHookRequests({ direction: 'INCOMING' });
     viewPasses.add(res.chatViewPass);
     return { requests: res.requests ?? [], chatViewPass: res.chatViewPass };
   },
@@ -264,7 +250,7 @@ export const StateApi = {
 
   /** Lists the caller's archived chats + allowance, recording their chat view pass. */
   listArchives: async (): Promise<ListArchivesResponse> => {
-    const res = await withViewPassRetry(() => sdkClient.listArchives({}));
+    const res = await sdkClient.listArchives({});
     viewPasses.add(res.chatViewPass);
     return {
       archives: (res.archives ?? []) as ArchiveItem[],

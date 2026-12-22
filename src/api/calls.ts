@@ -1,3 +1,4 @@
+import { graphRequest } from '../lib/request-recovery';
 import { appSyncClient } from './chat';
 import { hasGraphQLErrors, toGraphQLError } from './graphql-error';
 import { reportIfAccountRestricted, reportingRestriction } from '../lib/account-restricted';
@@ -267,7 +268,7 @@ function client() {
 async function graphql<T>(query: string, variables: Record<string, unknown>): Promise<T> {
   let res: unknown;
   try {
-    res = await client().graphql({ query, variables });
+    res = await graphRequest(query, async () => client().graphql({ query, variables }));
   } catch (raw) {
     // Amplify rejects with a plain `{ data, errors }` object, not an Error; converting here keeps the
     // server's `errorType` (CallNotAllowed, Throttled, Conflict, …) so callers can map it to copy.

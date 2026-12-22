@@ -1,3 +1,4 @@
+import { graphRequest } from '../lib/request-recovery';
 import type {
   KeyRecoverySession as GeneratedKeyRecoverySession,
   KeyRecoveryStatus as GeneratedKeyRecoveryStatus,
@@ -99,7 +100,7 @@ const ON_KEY_RECOVERY_UPDATED = /* GraphQL */ `
 async function graphql<T>(query: string, variables: Record<string, unknown>): Promise<T> {
   let res: unknown;
   try {
-    res = await appSyncClient().graphql({ query, variables });
+    res = await graphRequest(query, async () => appSyncClient().graphql({ query, variables }));
   } catch (raw) {
     // Without this the resolver's precise reason (for instance "That device is not registered on your
     // account.") is lost, because Amplify rejects with a plain object rather than an Error and the UI

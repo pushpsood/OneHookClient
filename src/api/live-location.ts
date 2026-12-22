@@ -1,3 +1,4 @@
+import { graphRequest } from '../lib/request-recovery';
 /**
  * Live-location AppSync operations (OneHookBackend/packages/api-models/model/schema.graphql, "Live
  * location sharing"; contract in OneHookBackend/docs/chat-location-contact.md).
@@ -85,7 +86,7 @@ function isRow(value: unknown): value is LiveLocationUpdate {
 async function run(query: string, variables: Record<string, unknown>): Promise<unknown> {
   let res: unknown;
   try {
-    res = await appSyncClient().graphql({ query, variables });
+    res = await graphRequest(query, async () => appSyncClient().graphql({ query, variables }));
   } catch (raw) {
     throw reportingRestriction(toGraphQLError(raw, 'The chat service could not be reached.'));
   }

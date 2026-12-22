@@ -236,6 +236,8 @@ describe('Signal API calls', () => {
 });
 
 describe('after sign-in', () => {
+  // The signal is fire-and-forget. Keep a real Identity GET and its backoff out of the next test.
+  const lookup = async () => ({ username: 'jamir', phoneNumber: '+919876548886' });
   const fakeAuth = (overrides: Partial<RememberAuth> = {}): RememberAuth => ({
     getSignedInAccount: vi.fn().mockResolvedValue({
       username: HEX_USERNAME,
@@ -252,7 +254,7 @@ describe('after sign-in', () => {
   it('renames the account’s passkeys with signalCurrentUserDetails when the browser has it', async () => {
     const signalCurrentUserDetails = vi.fn().mockResolvedValue(undefined);
     stubSignalApi({ signalCurrentUserDetails });
-    await rememberSignedInAccount(fakeAuth(), 1_000);
+    await rememberSignedInAccount(fakeAuth(), 1_000, lookup);
     await waitFor(() =>
       expect(signalCurrentUserDetails).toHaveBeenCalledWith({
         rpId: 'onehook.club',
@@ -268,7 +270,7 @@ describe('after sign-in', () => {
     const signalCurrentUserDetails = vi.fn().mockResolvedValue(undefined);
     stubSignalApi({ signalCurrentUserDetails });
     const auth = fakeAuth();
-    await rememberSignedInAccount(auth, 1_000);
+    await rememberSignedInAccount(auth, 1_000, lookup);
     expect(auth.getPasskeyUserHandle).not.toHaveBeenCalled();
     await waitFor(() =>
       expect(signalCurrentUserDetails).toHaveBeenCalledWith(expect.objectContaining({ userId: 'cmVtZW1iZXJlZA' }))
@@ -278,14 +280,14 @@ describe('after sign-in', () => {
   it('is skipped when the browser has no signalCurrentUserDetails, and sign-in is still remembered', async () => {
     const signalAllAcceptedCredentials = vi.fn();
     stubSignalApi({ signalAllAcceptedCredentials });
-    const entry = await rememberSignedInAccount(fakeAuth(), 1_000);
+    const entry = await rememberSignedInAccount(fakeAuth(), 1_000, lookup);
     expect(entry?.sub).toBe('s1');
     expect(signalAllAcceptedCredentials).not.toHaveBeenCalled();
   });
 
   it('a failing signal does not fail sign-in', async () => {
     stubSignalApi({ signalCurrentUserDetails: vi.fn().mockRejectedValue(new Error('provider error')) });
-    await expect(rememberSignedInAccount(fakeAuth(), 1_000)).resolves.toMatchObject({ sub: 's1' });
+    await expect(rememberSignedInAccount(fakeAuth(), 1_000, lookup)).resolves.toMatchObject({ sub: 's1' });
   });
 });
 

@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { ProfileApi } from '../api/profile';
 import { MediaImage } from '../components/common/MediaImage';
 import { FALLBACK_PROFILE_IMAGE } from '../utils/profile-image';
-import { useMediaSrc } from '../utils/media-url';
+import { useMediaSrc, useVoiceSource } from '../utils/media-url';
 
 afterEach(() => {
   cleanup();
@@ -40,5 +40,37 @@ describe('Member photos', () => {
     expect(frames[0]).toBe(FALLBACK_PROFILE_IMAGE);
     await waitFor(() => expect(frames.length).toBeGreaterThan(1));
     expect(frames).not.toContain(first);
+  });
+});
+
+describe('Voice prompt playback', () => {
+  it('uses a local recording without resolving its pending upload key', () => {
+    const sign = vi.spyOn(ProfileApi, 'getDownloadUrl');
+    function Preview() {
+      const voice = useVoiceSource('pending/me/matching/voice', 'blob:my-recording');
+      return <audio data-testid="voice" src={voice.src} />;
+    }
+    render(<Preview />);
+    expect(screen.getByTestId('voice').getAttribute('src')).toBe('blob:my-recording');
+    expect(sign).not.toHaveBeenCalled();
+  });
+
+  it('renews a refused link once and never uses a photo as an audio source', async () => {
+    const key = 'media/me/matching/old-voice';
+    const sign = vi.spyOn(ProfileApi, 'getDownloadUrl')
+      .mockResolvedValueOnce({ downloadUrl: 'https://media.invalid/old', expiresInSeconds: 300 })
+      .mockResolvedValueOnce({ downloadUrl: 'https://media.invalid/fresh', expiresInSeconds: 300 });
+    const read = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 403 }));
+    function Preview() {
+      const voice = useVoiceSource(key);
+      return <audio data-testid="voice" src={voice.src} data-failed={voice.failed} />;
+    }
+    render(<Preview />);
+    const player = screen.getByTestId('voice');
+    expect(player.hasAttribute('src')).toBe(false);
+    await waitFor(() => expect(player.getAttribute('data-failed')).toBe('true'));
+    expect(sign).toHaveBeenCalledTimes(2);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(player.hasAttribute('src')).toBe(false);
   });
 });

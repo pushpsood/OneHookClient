@@ -131,7 +131,8 @@ export function AudioRecorder({ onSave, onCancel, context }: AudioRecorderProps)
       source.connect(analyser);
       analyser.fftSize = 256; // Smaller fftSize for fewer, wider frequency bars
 
-      const mediaRecorder = new MediaRecorder(stream);
+      const mp4 = MediaRecorder.isTypeSupported?.('audio/mp4');
+      const mediaRecorder = mp4 ? new MediaRecorder(stream, { mimeType: 'audio/mp4' }) : new MediaRecorder(stream);
       mediaRecorderRef.current = mediaRecorder;
       audioChunksRef.current = [];
 
@@ -142,7 +143,7 @@ export function AudioRecorder({ onSave, onCancel, context }: AudioRecorderProps)
       };
 
       mediaRecorder.onstop = () => {
-        const type = mediaRecorder.mimeType || 'audio/mp4'; 
+        const type = (mediaRecorder.mimeType || audioChunksRef.current[0]?.type || 'audio/mp4').split(';')[0];
         const audioBlob = new Blob(audioChunksRef.current, { type });
         setAudioBlob(audioBlob);
         setAudioUrl(URL.createObjectURL(audioBlob));
@@ -180,8 +181,15 @@ export function AudioRecorder({ onSave, onCancel, context }: AudioRecorderProps)
       audioRef.current.pause();
       setIsPlaying(false);
     } else {
-      audioRef.current.play();
-      setIsPlaying(true);
+      const audio = audioRef.current;
+      void audio.play().then(() => {
+        if (audioRef.current === audio && !audio.paused) setIsPlaying(true);
+      }).catch(error => {
+        if (audioRef.current === audio && error?.name !== 'AbortError') {
+          setIsPlaying(false);
+          setError('This recording could not be played. Record a new voice note.');
+        }
+      });
     }
   };
 

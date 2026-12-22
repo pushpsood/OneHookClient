@@ -227,3 +227,41 @@ export function usePhoto(src: string | undefined | null, size: PhotoSize, lazy =
   const latest = loaded?.token === token ? loaded : undefined;
   return { observe: ref, url: peer ? latest?.url ?? FALLBACK_PROFILE_IMAGE : local, actual: latest?.actual };
 }
+
+// A voice prompt must never receive the image placeholder while its URL is resolving.
+export function useVoiceSource(key: string, local?: string) {
+  const viewer = mediaScope();
+  const [loaded, setLoaded] = useState<{ key: string; viewer: string; url?: string }>();
+  const [bad, setBad] = useState<string>();
+  useEffect(() => {
+    setBad(undefined);
+    setLoaded(undefined);
+    if (local || !isMediaKey(key)) return;
+    const controller = new AbortController();
+    let object: string | undefined;
+    void (async () => {
+      const url = await resolveMediaUrl(key);
+      if (controller.signal.aborted || mediaScope() !== viewer) return;
+      if (url.startsWith('data:') || url.startsWith('blob:')) {
+        setLoaded({ key, viewer, url: url.replace(/^data:audio\/(?:x-)?m4a/i, 'data:audio/mp4') });
+        return;
+      }
+      let bytes = await ProfileApi.downloadMedia(key, url, controller.signal);
+      if (!bytes.size || bytes.size > 8 * 1024 * 1024) throw new Error('Invalid voice note');
+      if ((await bytes.slice(4, 8).text()) === 'ftyp') bytes = bytes.slice(0, bytes.size, 'audio/mp4');
+      if (controller.signal.aborted || mediaScope() !== viewer) return;
+      object = URL.createObjectURL(bytes);
+      setLoaded({ key, viewer, url: object });
+    })().catch(() => {
+      if (!controller.signal.aborted) setLoaded({ key, viewer });
+    });
+    return () => {
+      controller.abort();
+      if (object) URL.revokeObjectURL(object);
+    };
+  }, [key, local, viewer]);
+  const current = loaded?.key === key && loaded.viewer === viewer;
+  const src = local || (isMediaKey(key) ? (current ? loaded.url : undefined) : key || undefined);
+  const failed = Boolean((current && !src) || (src && bad === src));
+  return { src, failed, onError: () => setBad(src) };
+}

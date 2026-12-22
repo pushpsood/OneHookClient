@@ -13,6 +13,7 @@
  * would trigger a preflight the bucket is not configured to answer, failing the whole transfer.
  */
 
+import { recover, TransferFailure } from './request-recovery';
 import { ChatApi } from '../api/chat';
 import {
   decryptAttachmentFromEnvelope,
@@ -23,7 +24,7 @@ import {
 export type ProgressCallback = (fraction: number) => void;
 
 function xhrError(action: string, xhr: XMLHttpRequest): Error {
-  return new Error(`Attachment ${action} failed (${xhr.status || 'network error'}).`);
+  return new TransferFailure(`Attachment ${action} failed (${xhr.status || 'network error'}).`, xhr.status || 408, xhr.getResponseHeader?.('Retry-After'));
 }
 
 /**
@@ -36,7 +37,7 @@ export function putCiphertext(
   ciphertext: Uint8Array,
   onProgress?: ProgressCallback
 ): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
+  return recover(() => new Promise<void>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('PUT', uploadUrl, true);
     xhr.upload.onprogress = (event) => {
@@ -55,15 +56,16 @@ export function putCiphertext(
     // Send a fresh, offset-0 copy so exactly `ciphertext.byteLength` bytes go out — the value the
     // upload URL was signed for. A subarray view could carry a non-zero byteOffset on some paths.
     xhr.send(ciphertext.slice() as unknown as ArrayBuffer);
-  });
+  }));
 }
 
 /** GETs a presigned URL as raw bytes, reporting download progress. */
 export function getCiphertext(
   downloadUrl: string,
-  onProgress?: ProgressCallback
+  onProgress?: ProgressCallback,
+  refresh?: () => Promise<string>
 ): Promise<Uint8Array> {
-  return new Promise<Uint8Array>((resolve, reject) => {
+  return recover(() => new Promise<Uint8Array>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('GET', downloadUrl, true);
     xhr.responseType = 'arraybuffer';
@@ -81,7 +83,10 @@ export function getCiphertext(
     xhr.onerror = () => reject(xhrError('download', xhr));
     xhr.onabort = () => reject(new Error('Attachment download was cancelled.'));
     xhr.send();
-  });
+  }), undefined, undefined, refresh && (async () => {
+    downloadUrl = await refresh();
+    return true;
+  }));
 }
 
 /**
@@ -146,7 +151,8 @@ export class AttachmentObjectUrlCache {
 
     const promise = (async () => {
       const { downloadUrl } = await ChatApi.getMediaDownloadUrl(matchId, envelope.objectKey);
-      const ciphertext = await getCiphertext(downloadUrl, onProgress);
+      const ciphertext = await getCiphertext(downloadUrl, onProgress, async () =>
+        (await ChatApi.getMediaDownloadUrl(matchId, envelope.objectKey)).downloadUrl);
       const plaintext = await decryptAttachmentFromEnvelope(ciphertext, envelope);
       // Copy into a standalone ArrayBuffer: the decrypted view may sit at a non-zero offset inside a
       // larger buffer, and a Blob built from that would capture the whole backing store.

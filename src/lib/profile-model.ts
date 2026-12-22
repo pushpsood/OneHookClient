@@ -20,6 +20,12 @@ export function toUserProfile(res: MyProfileResponse): UserProfile {
   const userId = String(chat.userId || matching?.userId || '');
   const displayName = chat.displayName || matching?.displayName || '';
   const pictures = matching?.pictures ?? [];
+  const verdicts = { ...matching?.fieldModerationStatus, ...chat.fieldModerationStatus };
+  // Strip historical failed verdicts from removed content before rendering form badges.
+  const media = new Set([...pictures, ...(matching?.videos ?? []), chat.avatarKey]);
+  for (const [key, verdict] of Object.entries(verdicts)) {
+    if (!media.has(key) && (verdict === 'REJECTED' || verdict === 'AI_GENERATED_IMAGE')) delete verdicts[key];
+  }
   return {
     ...matchingFields,
     userId,
@@ -36,8 +42,9 @@ export function toUserProfile(res: MyProfileResponse): UserProfile {
     pictures,
     photos: pictures,
     moderationStatus: matching?.moderationStatus ?? chat.moderationStatus,
+    chatModerationStatus: chat.moderationStatus,
     // Chat-owned fields (displayName, avatarKey) carry the chat profile's moderation state.
-    fieldModerationStatus: { ...(matching?.fieldModerationStatus ?? {}), ...(chat.fieldModerationStatus ?? {}) },
+    fieldModerationStatus: verdicts,
     matchingStatus: matching ? (matchingStatus ?? 'DRAFT') : undefined,
     draftExpiresAt: matching?.draftExpiresAt,
     lastEditedAt: matching?.lastEditedAt,
@@ -68,4 +75,27 @@ export function toPartnerProfile(p: ChatProfile, fallbackId: string): PartnerPro
     avatarKey: p.avatarKey || undefined,
     age: p.age ?? undefined,
   };
+}
+
+/** The moderation map includes old media keys and positional prompt aliases. */
+export function ownerModeration(user: UserProfile, uploading = false) {
+  const fields = user.fieldModerationStatus ?? {};
+  // Removed fields can keep old verdicts. Only a rejected main picture is retained.
+  const keys = new Set([...(user.pictures?.length ? user.pictures : user.photos ?? []), ...(user.videos ?? [])]);
+  for (const key of ['displayName', 'bio', 'work', 'education', 'hometown', 'currentLocation'] as const) {
+    if (user[key]) keys.add(key);
+  }
+  const avatar = user.avatarKey ? fields[user.avatarKey] ?? fields.avatarKey : undefined;
+  if (user.audioPrompt) keys.add(fields[user.audioPrompt] ? user.audioPrompt : 'audioPrompt');
+  user.prompts?.forEach((prompt, index) => {
+    const id = 'prompt:' + prompt.promptId;
+    keys.add(fields[id] ? id : 'prompt:' + index);
+    if (prompt.imageKey) keys.add(prompt.imageKey);
+  });
+  user.openers?.forEach(opener => { if (opener.imageKey) keys.add(opener.imageKey); });
+  const current = [user.chatModerationStatus, user.moderationStatus, avatar]
+    .map(s => s?.toUpperCase());
+  if (current.some(s => s === 'REJECTED' || s === 'AI_GENERATED_IMAGE')) return 'REJECTED';
+  if (uploading || [...current, ...Array.from(keys, key => fields[key]?.toUpperCase())].some(s => s?.includes('PENDING') || s === 'UNDER_REVIEW' || s === 'IN_REVIEW')) return 'PENDING_REVIEW';
+  return user.moderationStatus ?? user.chatModerationStatus;
 }

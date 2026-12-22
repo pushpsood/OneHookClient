@@ -119,6 +119,7 @@ export function ChatProfileCard({ user, onSaved, onChoosePhoto, busy, onBusy }: 
         displayName: name,
         age: displayAge,
         ...(birthDetailsToSend ? { birthDetails: birthDetailsToSend, birthDateOnFile: true } : {}),
+        chatModerationStatus: nameChanged ? 'PENDING_TEXT' : user.chatModerationStatus,
         fieldModerationStatus: nameChanged ? { ...fieldStatus, displayName: 'PENDING' } : fieldStatus,
       });
       showToast('Profile updated.', 'success');

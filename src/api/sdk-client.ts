@@ -1,7 +1,7 @@
 import { OneHook } from 'onehook-api-client';
 import { apiBaseUrl, cognitoRegion } from '../utils/env.config';
 import { rememberPhotoLink } from './photo-link';
-import { FetchHttpHandler } from '@smithy/fetch-http-handler';
+import { RecoveryHandler } from './recovery-handler';
 import { ApiError } from '../lib/api-client';
 import { errorCode, errorMessage, errorStatus } from '../lib/api-errors';
 import { isDeviceRevoked, isSignedOutRefusal, reportChatDeviceRevoked, reportChatSignedOut } from '../lib/chat-refusals';
@@ -47,7 +47,8 @@ function resolveEndpoint(): string {
 
 export const sdkClient = new OneHook({
   endpoint: resolveEndpoint(),
-  requestHandler: new FetchHttpHandler(),
+  requestHandler: new RecoveryHandler(),
+  maxAttempts: 1,
   // The generated client's config/endpoint resolution requires a region (the model declares
   // `@sigv4`). We don't sign requests (see below), but the SDK still throws "Region is missing"
   // without one, so we pass the API's region. It is not used for auth — the Cognito JWT is.

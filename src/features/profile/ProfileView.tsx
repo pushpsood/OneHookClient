@@ -49,7 +49,8 @@ import { useAppStore } from '../../store/app-store';
 import { useToast } from '../../components/common/Toast';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { ProfilePhoto } from '../../components/common/ProfileMedia';
-import { useMediaSrc } from '../../utils/media-url';
+import { ownerModeration } from '../../lib/profile-model';
+import { useVoiceSource } from '../../utils/media-url';
 import { ModerationBadge } from '../../components/ui/ModerationBadge';
 import { AudioRecorder } from '../../components/profile/AudioRecorder';
 import { ProfilePreviewModal } from '../../components/profile/ProfilePreviewModal';
@@ -310,43 +311,9 @@ export function ProfileView({
   };
 
   const [audioPromptKey, setAudioPromptKey] = useState<string>(user.audioPrompt || '');
-  // Resolve the private audio-prompt object key to a presigned URL for playback.
-  const resolvedAudioSrc = useMediaSrc(audioPromptKey);
-
-  // Check if voice note or any media/text field is currently under review
-  const isAudioPending =
-    uploadingAudio ||
-    fieldStatus.audioPrompt === 'PENDING' ||
-    fieldStatus.audioPrompt?.includes('PENDING') ||
-    Boolean(audioPromptKey && (fieldStatus[audioPromptKey] === 'PENDING' || fieldStatus[audioPromptKey]?.includes('PENDING'))) ||
-    Boolean(user.audioPrompt && (fieldStatus[user.audioPrompt] === 'PENDING' || fieldStatus[user.audioPrompt]?.includes('PENDING')));
-
-  const isAudioRejected =
-    fieldStatus.audioPrompt === 'REJECTED' ||
-    Boolean(audioPromptKey && fieldStatus[audioPromptKey] === 'REJECTED') ||
-    Boolean(user.audioPrompt && fieldStatus[user.audioPrompt] === 'REJECTED');
-
-  // Compute effective overall profile moderation status so the main badge depicts when
-  // voice note (or other items) are under review or pending moderation.
-  const effectiveModerationStatus = (() => {
-    if (rejectedPicture(avatarVerdict(user)) || photos.some(key => rejectedPicture(fieldStatus[key]))) return 'REJECTED';
-    if (isAudioPending) {
-      return user.moderationStatus && user.moderationStatus.includes('PENDING')
-        ? user.moderationStatus
-        : 'PENDING_MEDIA';
-    }
-    if (isAudioRejected && (!user.moderationStatus || user.moderationStatus === 'APPROVED')) {
-      return 'REJECTED';
-    }
-    const hasAnyPendingField = Object.values(fieldStatus).some(
-      (s) => typeof s === 'string' && (s === 'PENDING' || s.includes('PENDING'))
-    );
-    if (hasAnyPendingField && (!user.moderationStatus || user.moderationStatus === 'APPROVED')) {
-      return 'PENDING_REVIEW';
-    }
-    return user.moderationStatus;
-  })();
+  const effectiveModerationStatus = ownerModeration(user, uploadingAudio);
   const [audioPreviewUrl, setAudioPreviewUrl] = useState<string>('');
+  const voice = useVoiceSource(audioPromptKey, audioPreviewUrl);
   useEffect(() => () => {
     if (audioPreviewUrl) URL.revokeObjectURL(audioPreviewUrl);
   }, [audioPreviewUrl]);
@@ -355,8 +322,7 @@ export function ProfileView({
   const [audioDuration, setAudioDuration] = useState(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const initialUserLoadedRef = useRef(false);
-  const lastUserIdRef = useRef(user.id);
+  const previousUser = useRef<UserProfile | undefined>(undefined);
 
   const [promptsList, setPromptsList] = useState(user.prompts ?? []);
   const [selectedPrompt, setSelectedPrompt] = useState<string>();
@@ -396,33 +362,53 @@ export function ProfileView({
 
   useEffect(() => {
     if (!user) return;
-    if (!initialUserLoadedRef.current || user.id !== lastUserIdRef.current) {
-      initialUserLoadedRef.current = true;
-      lastUserIdRef.current = user.id;
-
-      setAudioPromptKey(user.audioPrompt || '');
-      setPromptsList(user.prompts ?? []);
-      setNewPromptAnswer('');
-      setSelectedPrompt(undefined);
-      setGender(user.gender ?? '');
-      setInterestedInGenders(
-        user.interestedIn ?? []
-      );
-
-      setBasic({
-        bio: user.bio || '',
-        work: user.work || '',
-        education: user.education || '',
-        hometown: user.hometown || '',
-        currentLocation: user.currentLocation || '',
-        height: user.height ? String(user.height) : '',
+    const previous = previousUser.current;
+    previousUser.current = user;
+    if (previous && previous.id === user.id) {
+      // Reconcile moderation removals without discarding unsaved edits to other fields.
+      if (previous.audioPrompt && !user.audioPrompt && audioPromptKey === previous.audioPrompt) {
+        setAudioPromptKey('');
+        setAudioPreviewUrl('');
+        setIsPlayingAudio(false);
+      }
+      if (previous.prompts?.length) {
+        setPromptsList(draft => draft.filter(p =>
+          !previous.prompts?.some(old => old.promptId === p.promptId && old.answer === p.answer) ||
+          user.prompts?.some(current => current.promptId === p.promptId)));
+      }
+      setBasic(draft => {
+        const next = { ...draft };
+        for (const key of ['bio', 'work', 'education', 'hometown', 'currentLocation'] as const) {
+          if (previous[key] && !user[key] && draft[key] === previous[key]) next[key] = '';
+        }
+        return next;
       });
-
-      setOptional(optionalFields(user));
-      setSelectedInterests(interestLabels(user));
-      setSelectedLanguages(user.languages ?? []);
-      setBirthTimePlace(fromApiBirthTimePlace(user.birthTimePlace));
+      return;
     }
+    // Initial render or a different signed-in account.
+    setAudioPreviewUrl('');
+    setAudioPromptKey(user.audioPrompt || '');
+    setPromptsList(user.prompts ?? []);
+    setNewPromptAnswer('');
+    setSelectedPrompt(undefined);
+    setGender(user.gender ?? '');
+    setInterestedInGenders(
+      user.interestedIn ?? []
+    );
+
+    setBasic({
+      bio: user.bio || '',
+      work: user.work || '',
+      education: user.education || '',
+      hometown: user.hometown || '',
+      currentLocation: user.currentLocation || '',
+      height: user.height ? String(user.height) : '',
+    });
+
+    setOptional(optionalFields(user));
+    setSelectedInterests(interestLabels(user));
+    setSelectedLanguages(user.languages ?? []);
+    setBirthTimePlace(fromApiBirthTimePlace(user.birthTimePlace));
   }, [user]);
 
   const toggleInterestedIn = (val: string) => {
@@ -630,8 +616,14 @@ export function ProfileView({
       audioRef.current.pause();
       setIsPlayingAudio(false);
     } else {
-      audioRef.current.play();
-      setIsPlayingAudio(true);
+      const audio = audioRef.current;
+      void audio.play().then(() => {
+        if (audioRef.current === audio && !audio.paused) setIsPlayingAudio(true);
+      }).catch(error => {
+        if (audioRef.current !== audio || error?.name === 'AbortError') return;
+        setIsPlayingAudio(false);
+        if (error?.name === 'NotSupportedError') voice.onError();
+      });
     }
   };
 
@@ -1009,6 +1001,7 @@ export function ProfileView({
                 </span>
                 <ModerationBadge
                   status={effectiveModerationStatus}
+                  rejectionLabel="Needs changes"
                   showLabel
                   className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full"
                 />
@@ -1169,12 +1162,28 @@ export function ProfileView({
                   ) : (
                     <>
                       {photo === user.avatarKey && <span className="font-semibold text-accent">Main photo</span>}
-                      <ModerationBadge status={photo === user.avatarKey ? avatarVerdict(user) : fieldStatus[photo]} showLabel />
+                      {(photo === user.avatarKey || !rejectedPicture(fieldStatus[photo])) && (
+                        <ModerationBadge status={photo === user.avatarKey ? avatarVerdict(user) : fieldStatus[photo]}
+                          rejectionLabel="Not approved" showLabel />
+                      )}
                     </>
                   )}
                 </div>
               </div>
             ))}
+            {Array.from({ length: Math.max(0, 6 - photos.length) }, (_, i) => {
+              return (
+                <button key={'empty-' + i} type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={photoBusy || Boolean(retry)}
+                  aria-label={'Add photo, slot ' + (photos.length + i + 1)}
+                  {...trackProps(UiElement.PROFILE_EDIT_PHOTO_ADD)}
+                  className="flex flex-col items-center justify-center min-w-0 rounded-xl border border-dashed border-border text-text-muted hover:bg-surface-hover disabled:opacity-40 cursor-pointer">
+                  <span className="aspect-square w-full flex items-center justify-center"><Plus className="size-6" /></span>
+                  <span className="min-h-11" aria-hidden />
+                </button>
+              );
+            })}
           </div>
         </section>
 
@@ -1218,6 +1227,7 @@ export function ProfileView({
                   <button
                     type="button"
                     aria-label={isPlayingAudio ? "Pause voice prompt" : "Play voice prompt"}
+                    disabled={!voice.src || voice.failed}
                     onClick={togglePlayAudio}
                     {...trackProps(UiElement.PROFILE_VOICE_PLAY, { value: isPlayingAudio ? 'pause' : 'play' })}
                     className="w-10 h-10 rounded-full bg-accent text-bg flex items-center justify-center shadow hover:bg-accent/90 shrink-0 cursor-pointer"
@@ -1227,13 +1237,13 @@ export function ProfileView({
                   <div className="flex-1 min-w-0 space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-accent flex items-center gap-1.5">
-                        <Volume2 className="w-3.5 h-3.5" /> Voice Note
+                        <Volume2 className="w-3.5 h-3.5" /> {voice.failed ? "Voice note unavailable" : "Voice Note"}
                         <ModerationBadge
                           status={
                             uploadingAudio
                               ? 'PENDING'
-                              : fieldStatus.audioPrompt ||
-                                (audioPromptKey ? fieldStatus[audioPromptKey] : undefined) ||
+                              : (audioPromptKey ? fieldStatus[audioPromptKey] : undefined) ||
+                                fieldStatus.audioPrompt ||
                                 (user.audioPrompt ? fieldStatus[user.audioPrompt] : undefined) ||
                                 (effectiveModerationStatus === 'APPROVED' ? 'APPROVED' : undefined)
                           }
@@ -1264,7 +1274,8 @@ export function ProfileView({
                 </button>
                 <audio
                   ref={audioRef}
-                  src={audioPreviewUrl || resolvedAudioSrc}
+                  src={voice.src}
+                  onError={voice.onError}
                   onTimeUpdate={handleAudioTimeUpdate}
                   onLoadedMetadata={handleAudioLoadedMetadata}
                   onEnded={() => { setIsPlayingAudio(false); setPlaybackProgress(0); }}

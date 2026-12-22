@@ -88,15 +88,13 @@ let answers: Response[] = [];
 /** Queued answers for POST …/asked, in order; when empty it answers 200 with the version recorded. */
 let askedAnswers: Response[] = [];
 
-/** The SDK retries a 5xx itself (standard retry strategy, 3 attempts), so a failure answers each attempt. */
-const SDK_ATTEMPTS = 3;
-const attemptsFor = (status: number) => (status >= 500 ? SDK_ATTEMPTS : 1);
-
+// Only safe reads retry in the shared transport. Consent changes and asked receipts
+// are writes, with no implicit SDK replays.
 function answer(status: number, body: unknown) {
-  for (let i = 0; i < attemptsFor(status); i++) answers.push(respond(status, body));
+  answers.push(respond(status, body));
 }
 function answerAsked(status: number, body: unknown) {
-  for (let i = 0; i < attemptsFor(status); i++) askedAnswers.push(respond(status, body));
+  askedAnswers.push(respond(status, body));
 }
 
 function routeFetch(url: unknown, init?: RequestInit): Promise<Response> {
@@ -327,9 +325,9 @@ describe('Settings > Privacy: ResearchConsentCard', () => {
   });
 
   it('a failed load shows the error and no toggle', async () => {
-    answer(500, { error: 'Identity is unavailable.', code: 'INTERNAL' });
+    for (let i = 0; i < 3; i++) answer(500, { error: 'Identity is unavailable.', code: 'INTERNAL' });
     renderCard();
-    expect(await screen.findByText('Identity is unavailable.')).toBeTruthy();
+    expect(await screen.findByText('Identity is unavailable.', {}, { timeout: 3500 })).toBeTruthy();
     expect(screen.queryByRole('switch')).toBeNull();
   });
 });
@@ -547,14 +545,13 @@ describe('recordResearchAsked (fire and forget)', () => {
     answerAsked(503, {});
     answerAsked(200, { ...V1, askedVersion: 'v1' });
     await expect(recordResearchAsked('v1', { retryDelayMs: 0 })).resolves.toBe('recorded');
-    // The first call's SDK attempts all fail, then the app's one retry succeeds on its first attempt.
-    expect(askedPosts().map((p) => p.body)).toEqual(Array(SDK_ATTEMPTS + 1).fill({ version: 'v1' }));
+    expect(askedPosts().map((p) => p.body)).toEqual(Array(2).fill({ version: 'v1' }));
 
     fetchMock.mockClear();
     answerAsked(500, {});
     answerAsked(500, {});
     await expect(recordResearchAsked('v1', { retryDelayMs: 0 })).resolves.toBe('failed');
-    expect(askedPosts()).toHaveLength(2 * SDK_ATTEMPTS);
+    expect(askedPosts()).toHaveLength(2);
   });
 
   it('does not retry a 409 CONSENT_VERSION_MISMATCH', async () => {

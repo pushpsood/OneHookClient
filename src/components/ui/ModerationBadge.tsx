@@ -6,6 +6,7 @@ export interface ModerationBadgeProps {
   className?: string;
   size?: 'sm' | 'md' | 'lg';
   showLabel?: boolean;
+  rejectionLabel?: string;
 }
 
 export const ModerationBadge: React.FC<ModerationBadgeProps> = ({
@@ -13,6 +14,7 @@ export const ModerationBadge: React.FC<ModerationBadgeProps> = ({
   className = '',
   size = 'sm',
   showLabel = false,
+  rejectionLabel,
 }) => {
   if (!status) return null;
 
@@ -43,7 +45,7 @@ export const ModerationBadge: React.FC<ModerationBadgeProps> = ({
         title="Pending: Screening for toxicity and safety"
       >
         <Clock className={`${iconSizes[size]} text-amber-300 shrink-0`} />
-        {showLabel && <span>Under Review</span>}
+        {showLabel && <span>Under review</span>}
       </span>
     );
   }
@@ -58,7 +60,7 @@ export const ModerationBadge: React.FC<ModerationBadgeProps> = ({
         title="Rejected: AI-generated images are not allowed — please upload a real photo"
       >
         <Bot className={`${iconSizes[size]} text-violet-300 shrink-0`} />
-        {showLabel && <span>AI Image</span>}
+        {showLabel && <span>{rejectionLabel ?? 'AI Image'}</span>}
       </span>
     );
   }
@@ -70,7 +72,7 @@ export const ModerationBadge: React.FC<ModerationBadgeProps> = ({
         title="Rejected: Content violates community guidelines"
       >
         <AlertTriangle className={`${iconSizes[size]} text-rose-400 shrink-0`} />
-        {showLabel && <span>Flagged</span>}
+        {showLabel && <span>{rejectionLabel ?? 'Flagged'}</span>}
       </span>
     );
   }

@@ -98,10 +98,10 @@ const EXCEPTIONS: readonly Exception[] = [
   {
     kind: 'site',
     file: 'src/api/profile.ts',
-    owner: 'downloadPhoto',
+    owner: 'downloadMedia',
     target: 'downloadUrl',
     count: 1,
-    reason: 'GET of original photo bytes from the presigned S3 URL returned by GenerateDownloadUrl for a profile picture change.',
+    reason: 'GET of profile photo and voice bytes from a presigned S3 URL returned by GenerateDownloadUrl.',
   },
   {
     kind: 'site',

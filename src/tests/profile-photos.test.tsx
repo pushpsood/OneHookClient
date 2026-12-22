@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ProfileApi } from '../api/profile';
-import { toUserProfile } from '../lib/profile-model';
+import { ownerModeration, toUserProfile } from '../lib/profile-model';
 import { avatarVerdict, canDeletePhoto, canUsePhoto, uploadGalleryPhoto, finishPhotoChange, gallery, promotePhoto, saveWithFaceCheck, withSavedGallery } from '../features/profile/profile-photos';
 import { ProfileView } from '../features/profile/ProfileView';
 import { useAppStore } from '../store/app-store';
@@ -51,6 +51,27 @@ afterEach(() => {
 });
 
 describe('Gallery replacement', () => {
+  it('shows every spare slot and identifies a rejected photo without losing its review state', () => {
+    const user = me();
+    useAppStore.setState({ currentUser: user });
+    const view = render(<MemoryRouter><ToastProvider><ProfileView user={user} /></ToastProvider></MemoryRouter>);
+    expect(view.getAllByRole('button', { name: /Add photo, slot/ })).toHaveLength(2);
+    expect(view.getByText('Needs changes')).toBeTruthy();
+    expect(view.getByText('Not approved')).toBeTruthy();
+  });
+
+  it('ignores obsolete verdicts while combining current pending changes and failures', () => {
+    const user = toUserProfile(profile('APPROVED'));
+    user.fieldModerationStatus = { ...user.fieldModerationStatus, removed: 'REJECTED', 'prompt:0': 'REJECTED' };
+    expect(ownerModeration(user)).toBe('PENDING_REVIEW');
+    user.fieldModerationStatus[other] = 'APPROVED';
+    expect(ownerModeration(user)).toBe('APPROVED');
+    user.fieldModerationStatus.bio = 'REJECTED';
+    expect(ownerModeration(user)).toBe('APPROVED');
+    user.fieldModerationStatus[user.avatarKey!] = 'AI_GENERATED_IMAGE';
+    expect(ownerModeration(user, true)).toBe('REJECTED');
+  });
+
   it('uses the candidate’s own verdict for every current verdict, face state and slot', () => {
     const states = ['', 'PENDING', 'PENDING_REVIEW', 'REJECTED', 'AI_GENERATED_IMAGE', 'APPROVED', 'approved', 'UNKNOWN'];
     for (const current of states) for (const candidate of states) for (const verified of [true, false]) {

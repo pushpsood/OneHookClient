@@ -79,20 +79,10 @@ describe('StateApi', () => {
     expect(viewPasses.passFor('profile.chat', 'partner')).toBe(chatViewPass);
   });
 
-  it('retries a 503 VIEW_PASS_UNAVAILABLE (KMS signing failed) and nothing else', async () => {
-    vi.useFakeTimers();
-    sdk.getState
-      .mockRejectedValueOnce(sdkError(503, 'VIEW_PASS_UNAVAILABLE'))
-      .mockResolvedValueOnce({ userId: 'me', state: 'AVAILABLE', activeConnections: 0, matchIds: [], subscriptionTier: 'MUST' });
-    const pending = StateApi.getUserState('me');
-    await vi.advanceTimersByTimeAsync(500);
-    await expect(pending).resolves.toMatchObject({ state: 'AVAILABLE' });
-    expect(sdk.getState).toHaveBeenCalledTimes(2);
-
-    sdk.getState.mockReset().mockRejectedValue(sdkError(500, 'INTERNAL_ERROR'));
+  it('does not restart an exhausted transport budget for failed pass signing', async () => {
+    sdk.getState.mockRejectedValueOnce(sdkError(503, 'VIEW_PASS_UNAVAILABLE'));
     await expect(StateApi.getUserState('me')).rejects.toThrow();
     expect(sdk.getState).toHaveBeenCalledTimes(1);
-    vi.useRealTimers();
   });
 
   it('sends a hook request by username through POST /state/hook-requests', async () => {

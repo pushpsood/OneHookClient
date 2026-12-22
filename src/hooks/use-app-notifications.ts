@@ -37,7 +37,8 @@ export function useAppNotifications(
   onActionableDestination?: (event: {
     message: string;
     destination: AppNotificationDestination;
-  }) => void
+  }) => void,
+  onReview?: (removed: boolean) => void
 ) {
   const { showToast } = useOptionalToast();
   const bumpRequests = useAppStore((s) => s.bumpRequests);
@@ -45,6 +46,8 @@ export function useAppNotifications(
   refetchProfileRef.current = refetchProfile;
   const onActionableRef = useRef(onActionableDestination);
   onActionableRef.current = onActionableDestination;
+  const review = useRef(onReview);
+  review.current = onReview;
   const dedupRef = useRef(new NotificationDedupStore());
 
   useEffect(() => {
@@ -72,6 +75,10 @@ export function useAppNotifications(
         if (n.id) {
           if (dedupRef.current.hasSeen(n.id)) return;
           dedupRef.current.markSeen(n.id);
+        }
+        if (n.kind === 'PROFILE_CONTENT_REMOVED' || n.kind === 'PROFILE_REVIEW_CHANGED') {
+          if (n.userId === userId) review.current?.(n.kind === 'PROFILE_CONTENT_REMOVED');
+          return;
         }
         const effect = notificationEffect(n);
         if (effect.endSession) {

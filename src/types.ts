@@ -159,6 +159,7 @@ export type UserProfile = Omit<MatchingProfile, 'userId' | 'status'> & {
   moderationStatus?: 'APPROVED' | 'PENDING_REVIEW' | 'PENDING_MEDIA' | 'PENDING_TEXT' | 'REJECTED' | string;
   fieldModerationStatus?: Record<string, 'APPROVED' | 'PENDING' | 'REJECTED' | string>;
   /** DRAFT until matching is turned on, ACTIVE while it is on; absent without a matching profile. */
+  chatModerationStatus?: string;
   matchingStatus?: MatchingProfileStatus;
   /** DRAFT only: epoch seconds when the draft is erased unless edited again. */
   draftExpiresAt?: number;

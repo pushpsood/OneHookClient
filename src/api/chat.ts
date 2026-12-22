@@ -1,3 +1,4 @@
+import { graphRequest } from '../lib/request-recovery';
 import { generateClient, type GraphQLSubscription } from 'aws-amplify/api';
 import type {
   CertifyMessagesRequest,
@@ -392,7 +393,7 @@ export function subscribeToField<F extends SubscriptionField>(
   return () => sub.unsubscribe();
 }
 
-async function graphql<T>(query: string, variables: Record<string, unknown>): Promise<T> {
+export async function graphql<T>(query: string, variables: Record<string, unknown>): Promise<T> {
   const matchId = typeof variables.matchId === 'string' ? variables.matchId : undefined;
   // A conversation that is over (errorInfo.reason CONVERSATION_ERASED) is reported app-wide.
   const failed = (error: Error): Error => {
@@ -401,7 +402,7 @@ async function graphql<T>(query: string, variables: Record<string, unknown>): Pr
   };
   let res: unknown;
   try {
-    res = await client().graphql({ query, variables });
+    res = await graphRequest(query, async () => client().graphql({ query, variables }));
   } catch (raw) {
     // Amplify rejects with a plain `{ data, errors }` object, not an Error. Converting here means every
     // caller can rely on `instanceof Error` and on the server's own message.

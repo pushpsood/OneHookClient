@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { MatchHighlightCards } from './MatchHighlightCards';
 import { ProfilePhoto } from '../../components/common/ProfileMedia';
-import { useMediaSrc } from '../../utils/media-url';
+import { useVoiceSource } from '../../utils/media-url';
 import { mediaLikeType, type LikeTarget } from './like-target';
 import { trackMediaView, trackSectionView, trackPromptView, Screen, CardVariant, UiElement, trackProps } from '../../lib/analytics/analytics';
 import { usePhotoLightbox } from '../../components/common/PhotoLightbox';
@@ -353,7 +353,7 @@ export function DiscoveryCard({
   const location = distance || (typeof candidate.location === 'string' ? candidate.location
     : candidate.currentLocation || candidate.hometown || '');
   const audioKey = candidate.audioPrompt || '';
-  const audioSrc = useMediaSrc(audioKey);
+  const voice = useVoiceSource(audioKey);
   const interests = (candidate.interests || []).filter((i) => !!i);
 
   // ── section_view: report the top-most visible section anchor as the user scrolls, with dwell
@@ -418,8 +418,14 @@ export function DiscoveryCard({
       audioRef.current.pause();
       setIsPlayingAudio(false);
     } else {
-      audioRef.current.play();
-      setIsPlayingAudio(true);
+      const audio = audioRef.current;
+      void audio.play().then(() => {
+        if (audioRef.current === audio && !audio.paused) setIsPlayingAudio(true);
+      }).catch(error => {
+        if (audioRef.current !== audio || error?.name === 'AbortError') return;
+        setIsPlayingAudio(false);
+        if (error?.name === 'NotSupportedError') voice.onError();
+      });
       if (!isPreview && audioKey) {
         trackMediaView(audioKey, 'voice', { viewedUserId: candidate.id, context: Screen.DISCOVER, cardVariant: CARD_VARIANT });
       }
@@ -480,6 +486,7 @@ export function DiscoveryCard({
       <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
         <button
           type="button"
+          disabled={!voice.src || voice.failed}
           onClick={togglePlayAudio}
           {...trackProps(UiElement.DISCOVER_VOICE_PLAY, { value: isPlayingAudio ? 'pause' : 'play' })}
           className="w-10 h-10 rounded-full bg-ig-blue text-white flex items-center justify-center shrink-0 cursor-pointer hover:opacity-90"
@@ -490,7 +497,7 @@ export function DiscoveryCard({
         <div className="flex-1 min-w-0 space-y-1">
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="font-semibold text-text flex items-center gap-1.5 min-w-0 truncate">
-              <Volume2 className="w-3.5 h-3.5 shrink-0" /> <span className="truncate">Voice Note</span>
+              <Volume2 className="w-3.5 h-3.5 shrink-0" /> <span className="truncate">{voice.failed ? "Voice note unavailable" : "Voice Note"}</span>
             </span>
             <span className="text-text-secondary font-mono text-[11px] shrink-0">
               {formatAudioTime(playbackProgress)} / {formatAudioTime(audioDuration)}
@@ -504,7 +511,8 @@ export function DiscoveryCard({
       </div>
       <audio
         ref={audioRef}
-        src={audioSrc}
+        src={voice.src}
+        onError={voice.onError}
         onTimeUpdate={handleAudioTimeUpdate}
         onLoadedMetadata={handleAudioLoadedMetadata}
         onEnded={() => {

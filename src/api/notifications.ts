@@ -1,4 +1,4 @@
-import { appSyncClient } from './chat';
+import { appSyncClient, graphql } from './chat';
 import { reportIfAccountRestricted } from '../lib/account-restricted';
 
 /**
@@ -17,6 +17,8 @@ export type NotificationKind =
   | 'CONVERSATION_RESUMED'
   | 'HOOK_REQUESTED'
   | 'MATCHING_DRAFT_EXPIRING'
+  | 'PROFILE_CONTENT_REMOVED'
+  | 'PROFILE_REVIEW_CHANGED'
   | 'UNARCHIVE_REQUESTED'
   | 'UNARCHIVE_ACCEPTED'
   | 'UNARCHIVE_DECLINED'
@@ -121,7 +123,18 @@ function subscribeWith(
   });
 }
 
+export type ProfileNotice = Pick<AppNotification, 'id' | 'userId' | 'body'>;
+
 export const NotificationsApi = {
+  async profileNotices(): Promise<ProfileNotice[]> {
+    const data = await graphql<{ getProfileNotices: ProfileNotice[] }>(
+      'query GetProfileNotices { getProfileNotices { id userId body } }', {}
+    );
+    return data.getProfileNotices;
+  },
+  async acknowledgeProfileNotice(id: string) {
+    await graphql('mutation AcknowledgeProfileNotice($id: ID!) { acknowledgeProfileNotice(id: $id) }', { id });
+  },
   /** Subscribes to the member's notifications. Returns an unsubscribe function. */
   subscribe: (userId: string, onNotification: (n: AppNotification) => void): (() => void) => {
     let closed = false;

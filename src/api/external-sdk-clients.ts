@@ -16,7 +16,7 @@
 import { parseReplyRating, RatingLocked } from '../lib/mr-onehook-contract';
 import { MrOneHookService } from 'onehook-mr-onehook-client';
 import { createPortalClient, portalTenantFromUrl, type PortalClient } from 'saha-equation-admin-portal-client';
-import { FetchHttpHandler } from '@smithy/fetch-http-handler';
+import { RecoveryHandler } from './recovery-handler';
 import { chatbotUrl, portalModerationBaseUrl } from '../utils/env.config';
 
 /** The member's Cognito ID token, or null when signed out. */
@@ -67,7 +67,7 @@ function absolute(url: string): string {
 
 export const mrOneHookClient = new MrOneHookService({
   endpoint: absolute(chatbotUrl),
-  requestHandler: new FetchHttpHandler(),
+  requestHandler: new RecoveryHandler(),
   token: bearerToken,
   maxAttempts: 1,
 });
@@ -128,7 +128,7 @@ export function createModerationEvidenceClient(
   baseUrl: string = portalModerationBaseUrl,
   getToken: () => Promise<string | null> = fetchIdToken,
   /** Tests pass a handler over a fake `fetch`; the app uses the browser `fetch`. */
-  requestHandler: NonNullable<Parameters<typeof createPortalClient>[0]['clientConfig']>['requestHandler'] = new FetchHttpHandler()
+  requestHandler: NonNullable<Parameters<typeof createPortalClient>[0]['clientConfig']>['requestHandler'] = new RecoveryHandler()
 ): EvidenceClient {
   const { endpoint, tenant, feature } = portalTenantFromUrl(absolute(baseUrl));
   if (feature !== 'moderation') throw new Error(`portalModerationBaseUrl must end in /moderation, got ${baseUrl}`);

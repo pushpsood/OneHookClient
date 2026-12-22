@@ -15,6 +15,7 @@ import {
   useUserState,
 } from '../hooks/use-api';
 import { useUserLocation } from '../hooks/use-user-location';
+import { useProfileReviews } from '../hooks/use-profile-reviews';
 import { useAppNotifications } from '../hooks/use-app-notifications';
 import { useSessionEnded } from '../hooks/use-session-ended';
 import { claimSessionEnd, releaseSessionEnd } from '../lib/session-ended';
@@ -156,9 +157,8 @@ export function AppContent() {
   // Delivered receipts the moment a partner message reaches this device, on any screen.
   const hookMatchIds = useMemo(() => userState?.hooks?.map((h) => h.matchId), [userState?.hooks]);
   useDeliveryReceipts(currentUser?.id, hookMatchIds);
-  useAppNotifications(currentUser?.id, refetchProfile, (evt) => {
-    setNotifBanner(evt);
-  });
+  const reviews = useProfileReviews(currentUser, appState === 'PROFILE');
+  useAppNotifications(currentUser?.id, refetchProfile, setNotifBanner, reviews.review);
   // The account was deleted or Cognito revoked this session elsewhere: sign out and say why.
   useSessionEnded(currentUser?.id);
   // Chat refusals from any call: a removed device (DEVICE_REVOKED), and on reconnect, conversations
@@ -513,6 +513,22 @@ export function AppContent() {
 
           {/* Main Content Column */}
           <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden relative">
+            {reviews.notices.length > 0 && (
+              <section role="status" className="mx-4 mt-2 p-4 bg-surface-card border border-border rounded-xl text-sm text-text">
+                <h2 className="font-bold">Profile content removed</h2>
+                <p className="mt-1 text-text-secondary">We removed these items because they didn’t meet our community guidelines.</p>
+                <ul className="mt-1 max-h-28 overflow-auto">
+                  {reviews.notices.map(item => <li key={item.id}>{item.body}</li>)}
+                </ul>
+                <div className="mt-2 flex gap-2">
+                  <button type="button" className="min-h-11 px-4 rounded-lg bg-accent text-bg font-semibold"
+                    data-track-exempt="disabled: notification banner quick route"
+                    onClick={() => { reviews.acknowledge(); setAppState('PROFILE'); }}>Edit profile</button>
+                  <button type="button" className="min-h-11 px-4 text-text-secondary"
+                    data-track-exempt="disabled: notification banner dismiss" onClick={reviews.acknowledge}>Dismiss</button>
+                </div>
+              </section>
+            )}
             {notifBanner && (
               <div
                 role="status"

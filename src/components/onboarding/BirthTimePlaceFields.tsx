@@ -86,6 +86,33 @@ export function BirthTimePlaceFields({ value, onChange, onResolving, surface = '
         Kundali). They&apos;re never shown to anyone, and they&apos;re erased if you turn matching off.
       </p>
 
+      <div className="space-y-2">
+        <label
+          className="text-xs font-semibold text-text-secondary block"
+          htmlFor="birth-zone"
+        >
+          Time zone at birth
+        </label>
+        <select
+          id="birth-zone"
+          value={zone ?? ''}
+          onChange={(e) => {
+            selectedZone.current = e.target.value;
+            onChange({ ...value, timeZone: selectedZone.current });
+          }}
+          className="field-input rounded-xl w-full min-w-0"
+        >
+          {zones.map((z) => (
+            <option key={z} value={z}>
+              {z}
+            </option>
+          ))}
+        </select>
+        <p className="text-xs opacity-60">
+          Choose the time zone where you were born.
+        </p>
+      </div>
+
       <div className="grid gap-4 grid-cols-1 sm:grid-cols-[minmax(9rem,2fr)_minmax(0,3fr)] items-start">
         <div className="min-w-0 space-y-2">
           <label
@@ -137,33 +164,6 @@ export function BirthTimePlaceFields({ value, onChange, onResolving, surface = '
           )}
         </div>
 
-      </div>
-
-      <div className="space-y-2">
-        <label
-          className="text-xs font-semibold text-text-secondary block"
-          htmlFor="birth-zone"
-        >
-          Time zone at birth
-        </label>
-        <select
-          id="birth-zone"
-          value={zone ?? ''}
-          onChange={(e) => {
-            selectedZone.current = e.target.value;
-            onChange({ ...value, timeZone: selectedZone.current });
-          }}
-          className="field-input rounded-xl w-full min-w-0"
-        >
-          {zones.map((z) => (
-            <option key={z} value={z}>
-              {z}
-            </option>
-          ))}
-        </select>
-        <p className="text-xs opacity-60">
-          Choose the time zone where you were born.
-        </p>
       </div>
     </div>
   );

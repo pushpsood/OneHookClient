@@ -172,7 +172,6 @@ export function AttachmentBubble({
           error={error}
           blurred={blurByDefault && !revealed}
           onReveal={reveal}
-          onRetryLoad={load}
           canSaveMedia={mine || canSaveMedia}
         />
       )}
@@ -185,7 +184,6 @@ export function AttachmentBubble({
           error={error}
           blurred={blurByDefault && !revealed}
           onReveal={reveal}
-          onRetryLoad={load}
           canSaveMedia={mine || canSaveMedia}
         />
       )}
@@ -284,14 +282,11 @@ function OutgoingOverlay({
   );
 }
 
-function LoadError({ message, onRetry }: { message?: string; onRetry: () => void }) {
+function LoadError({ message }: { message?: string }) {
   return (
     <div className="flex items-center gap-2 text-xs text-red-500">
       <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
       <span className="flex-1 min-w-0 break-words">{message || 'This attachment could not be opened.'}</span>
-      <button type="button" onClick={onRetry} {...trackProps(UiElement.CHAT_ATTACHMENT_RETRY, { value: 'download' })} className="underline font-black hover:opacity-70">
-        Retry
-      </button>
     </div>
   );
 }
@@ -322,7 +317,6 @@ function ImageAttachment({
   error,
   blurred,
   onReveal,
-  onRetryLoad,
   canSaveMedia,
 }: {
   envelope: AttachmentEnvelope;
@@ -332,7 +326,6 @@ function ImageAttachment({
   error?: string;
   blurred: boolean;
   onReveal: () => void;
-  onRetryLoad: () => void;
   canSaveMedia: boolean;
 }) {
   const thumb = thumbnailSrc(envelope);
@@ -341,7 +334,7 @@ function ImageAttachment({
   if (blurred) {
     return <RevealCover envelope={envelope} onReveal={onReveal} />;
   }
-  if (status === 'error') return <LoadError message={error} onRetry={onRetryLoad} />;
+  if (status === 'error') return <LoadError message={error} />;
   if (!url) {
     return thumb ? (
       <img src={thumb} alt={label} className="w-full max-w-[16rem] rounded blur-sm" />
@@ -397,7 +390,6 @@ function VideoAttachment({
   error,
   blurred,
   onReveal,
-  onRetryLoad,
   canSaveMedia,
 }: {
   envelope: AttachmentEnvelope;
@@ -407,14 +399,13 @@ function VideoAttachment({
   error?: string;
   blurred: boolean;
   onReveal: () => void;
-  onRetryLoad: () => void;
   canSaveMedia: boolean;
 }) {
   const label = mediaLabel(envelope);
   if (blurred) {
     return <RevealCover envelope={envelope} onReveal={onReveal} />;
   }
-  if (status === 'error') return <LoadError message={error} onRetry={onRetryLoad} />;
+  if (status === 'error') return <LoadError message={error} />;
   if (!url) return <DownloadProgress progress={progress} label={`Loading video ${label}`} />;
   return (
     <div className="space-y-1">

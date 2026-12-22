@@ -1,4 +1,5 @@
 import { takePhotoLink } from './photo-link';
+import { transfer } from '../lib/request-recovery';
 import { sdkClient } from './sdk-client';
 import type {
   ChatProfile,
@@ -11,7 +12,7 @@ import type {
   MyProfileResponse,
 } from 'onehook-api-client';
 import { prepareProfileUpload } from '../utils/profile-upload';
-import { setCachedMediaPreview, blobToDataUrl } from '../utils/profile-image';
+import { setCachedMediaPreview, blobToDataUrl, mediaScope } from '../utils/profile-image';
 import { mediaKeyOwner, refreshViewPass, viewPasses, withViewPass } from '../lib/view-pass';
 import { isNotFound } from '../lib/api-errors';
 
@@ -111,13 +112,28 @@ export const ProfileApi = {
     }
   },
 
+  /** Signed object GETs only. An expired cached URL can consume one retry to renew its signature. */
+  downloadMedia: async (key: string, initial?: string, signal?: AbortSignal): Promise<Blob> => {
+    const viewer = mediaScope();
+    let downloadUrl = initial || (await ProfileApi.getDownloadUrl(key)).downloadUrl;
+    const response = await transfer(() => {
+      if (new URL(downloadUrl).protocol !== 'https:' || viewer !== mediaScope()) throw new Error('Invalid media URL');
+      return fetch(downloadUrl, { credentials: 'omit', signal });
+    }, signal, async () => {
+      if (!initial || viewer !== mediaScope()) return false;
+      const fresh = await ProfileApi.getDownloadUrl(key);
+      if (fresh.downloadUrl === downloadUrl || viewer !== mediaScope()) return false;
+      downloadUrl = fresh.downloadUrl;
+      setCachedMediaPreview(key, downloadUrl, fresh.expiresInSeconds, viewer);
+      return true;
+    });
+    if (!response.ok || viewer !== mediaScope()) throw new Error('Media download failed');
+    return response.blob();
+  },
+
   /** The original bytes of an existing picture, before display-only crops and zoom. */
   downloadPhoto: async (key: string): Promise<Blob> => {
-    const { downloadUrl } = await ProfileApi.getDownloadUrl(key);
-    if (new URL(downloadUrl).protocol !== 'https:') throw new Error('Invalid media URL');
-    const response = await fetch(downloadUrl, { credentials: 'omit' });
-    if (!response.ok) throw new Error('Photo download failed');
-    const file = await response.blob();
+    const file = await ProfileApi.downloadMedia(key);
     if (!file.size || file.size > 10 * 1024 * 1024 || !file.type.startsWith('image/')) {
       throw new Error('Not an available image');
     }
@@ -129,6 +145,7 @@ export const ProfileApi = {
    * S3, caches the local preview, and returns the object key to store on the profile of that purpose.
    */
   uploadMedia: async (file: Blob, purpose: MediaPurpose): Promise<string> => {
+    if (/^audio\/(x-)?m4a\b/i.test(file.type)) file = file.slice(0, file.size, 'audio/mp4');
     file = await prepareProfileUpload(file);
     let contentType = file.type;
     if (!contentType || contentType === 'application/octet-stream') {
@@ -155,10 +172,10 @@ export const ProfileApi = {
       }
       data.append('file', file);
 
-      const res = await fetch(uploadUrl, {
+      const res = await transfer(() => fetch(uploadUrl, {
         method: 'POST',
         body: data,
-      });
+      }));
 
       if (!res.ok) {
         const errorText = await res.text().catch(() => '');
@@ -166,11 +183,11 @@ export const ProfileApi = {
         throw new Error(`Media upload failed with status ${res.status}: ${errorText}`);
       }
     } else {
-      const res = await fetch(uploadUrl, {
+      const res = await transfer(() => fetch(uploadUrl, {
         method: 'PUT',
         headers: { 'Content-Type': contentType },
         body: file,
-      });
+      }));
 
       if (!res.ok) {
         const errorText = await res.text().catch(() => '');
