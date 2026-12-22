@@ -64,7 +64,7 @@ import {
 } from '../../lib/call-errors';
 import type { PartnerProfile } from '../../lib/profile-model';
 import { HookRequestsSheet } from './HookRequestsSheet';
-import { HOOK_COPY, originLabel, readOnlyCopy, sendRequestErrorCopy } from './hook-copy';
+import { HOOK_COPY, MAX_SENT_HOOK_REQUESTS, originLabel, readOnlyCopy, sendRequestErrorCopy } from './hook-copy';
 import { useCallEligibility } from '../../hooks/use-calls';
 import { bothHaveMessaged } from '../../lib/call-eligibility';
 import { useCall } from '../../app/CallProvider';
@@ -962,6 +962,11 @@ export function ChatView({
         open={addOpen && !blocked}
         onClose={() => setAddOpen(false)}
         onSent={() => bumpRequests()}
+        onManageSent={() => {
+          setAddOpen(false);
+          setRequestsOpen(true);
+          requests.refresh();
+        }}
       />
 
       {/* ── HOOK REQUESTS (received and sent) ─────────────────────────────── */}
@@ -971,6 +976,7 @@ export function ChatView({
         incoming={requests.incoming}
         outgoing={requests.outgoing}
         loading={requests.loading}
+        loadFailed={Boolean(requests.error)}
         onChanged={() => bumpRequests()}
         onAccepted={async (matchId) => {
           if (onRefetchState) await onRefetchState();
@@ -4208,10 +4214,12 @@ function AddByUsernameModal({
   open,
   onClose,
   onSent,
+  onManageSent,
 }: {
   open: boolean;
   onClose: () => void;
   onSent: () => void;
+  onManageSent: () => void;
 }) {
   const { showToast } = useToast();
   const [username, setUsername] = useState('');
@@ -4260,8 +4268,17 @@ function AddByUsernameModal({
               </button>
             </div>
             <p id="add-by-username-help" className="text-xs text-text-secondary leading-relaxed">
-              Enter the username of someone you know. If they accept your request, you&rsquo;re
-              hooked and can chat. It counts toward your plan&rsquo;s hooks, like a match does.
+              Enter a username. If they accept, you can chat. You can have up to {MAX_SENT_HOOK_REQUESTS} sent
+              requests at a time. You can withdraw them anytime.{' '}
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={onManageSent}
+                {...trackProps(UiElement.CHAT_REQUESTS_OPEN)}
+                className="text-ig-blue font-semibold hover:underline disabled:opacity-40"
+              >
+                Manage sent requests
+              </button>
             </p>
             <input
               type="text"

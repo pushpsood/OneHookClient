@@ -101,7 +101,8 @@ describe('hook request and chooser copy', () => {
     expect(sendRequestErrorCopy(sdkError(409, 'CONNECTION_LIMIT'))).toMatch(/one active hook/);
     expect(sendRequestErrorCopy(sdkError(409, 'SELECTION_REQUIRED'))).toMatch(/Choose which hooks to keep/);
     expect(sendRequestErrorCopy(sdkError(409, 'NOT_READY'))).toMatch(/Finish setting up/);
-    for (const code of ['CONNECTION_LIMIT', 'SELECTION_REQUIRED', 'NOT_READY', 'X']) {
+    expect(sendRequestErrorCopy(sdkError(409, 'HOOK_REQUEST_LIMIT'))).toMatch(/10 sent requests.*Withdraw one/);
+    for (const code of ['CONNECTION_LIMIT', 'SELECTION_REQUIRED', 'NOT_READY', 'HOOK_REQUEST_LIMIT', 'X']) {
       expect(sendRequestErrorCopy(sdkError(409, code))).not.toMatch(/exist|not found|blocked|declined/i);
     }
   });

@@ -158,7 +158,7 @@ export const StateApi = {
 
   /**
    * Sends a hook request. Resolves the same way for every recipient outcome; rejects only for the
-   * caller's own state (409 CONNECTION_LIMIT, SELECTION_REQUIRED, NOT_READY; 400 malformed or self).
+   * caller's own state (409 CONNECTION_LIMIT, HOOK_REQUEST_LIMIT, SELECTION_REQUIRED, NOT_READY; 400 malformed or self).
    */
   sendHookRequest: async (username: string): Promise<void> => {
     await sdkClient.sendHookRequest({ username });
@@ -171,7 +171,7 @@ export const StateApi = {
     return { requests: res.requests ?? [], chatViewPass: res.chatViewPass };
   },
 
-  /** Every request the caller sent that has not expired (always shown as pending). */
+  /** Sent requests have no deadline. Keep expiresAt for compatibility and never infer recipient status. */
   listOutgoingRequests: async (): Promise<HookRequestList> => {
     const res = await sdkClient.listHookRequests({ direction: 'OUTGOING' });
     return { requests: res.requests ?? [] };

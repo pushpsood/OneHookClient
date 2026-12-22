@@ -8,6 +8,7 @@ import type { ReactElement } from 'react';
 vi.mock('../api/sdk-client', () => ({ sdkClient: {} }));
 
 import { ToastProvider } from '../components/common/Toast';
+import { formatDay } from '../features/chat/hook-copy';
 import { HookRequestsSheet } from '../features/chat/HookRequestsSheet';
 import { KeepHooksChooser } from '../features/chat/KeepHooksChooser';
 import { MatchingSettingsCard } from '../features/settings/MatchingSettingsCard';
@@ -83,13 +84,13 @@ describe('HookRequestsSheet', () => {
     expect(html).toContain('Wants to connect');
   });
 
-  it('every sent request reads "Pending", whatever the recipient did (E17)', () => {
+  it.each([0, 1769600000])('shows only the sent date regardless of legacy expiry %i', (expiresAt) => {
     const html = render(
       <HookRequestsSheet
         open
         onClose={noop}
         incoming={[]}
-        outgoing={[{ requestId: 'r3', createdAt: 1767000000, expiresAt: 1769600000, toUsername: 'bob' }]}
+        outgoing={[{ requestId: 'r3', createdAt: 1767000000, expiresAt, toUsername: 'bob' }]}
         loading={false}
         onChanged={noop}
         onAccepted={noop}
@@ -97,7 +98,8 @@ describe('HookRequestsSheet', () => {
       />
     );
     expect(html).toContain('@bob');
-    expect(html).toContain('Pending');
+    expect(html).toContain('Sent · ' + formatDay(1767000000));
+    expect(html).not.toMatch(/>Pending|expires |Expiring soon|Delivered|Declined|Cleared|30 days/i);
     expect(html).toContain('data-track-id="hook_requests.cancel"');
   });
 });

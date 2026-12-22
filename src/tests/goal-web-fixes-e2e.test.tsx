@@ -518,6 +518,74 @@ describe('E2E Verification of all 4 user goals', () => {
     expect(await screen.findByRole('heading', { name: /Upgrade to Infinity to use discovery on the web/i })).toBeTruthy();
   });
 
+  it('links the sender limit to a confirmed withdrawal, reloads after partial failure and allows single retry', async () => {
+    const state = makeState({ activeConnections: 0, hooks: [] });
+    useAppStore.setState({ userState: state, currentUser: makeUser() });
+    const outgoing = Array.from({ length: 10 }, (_, i) => ({
+      requestId: 'out-' + i, createdAt: 1_700_000_000 + i, toUsername: 'user' + i, expiresAt: 0,
+    }));
+    const list = vi.spyOn(StateApi, 'listOutgoingRequests').mockResolvedValue({ requests: outgoing });
+    vi.spyOn(StateApi, 'sendHookRequest').mockRejectedValue({
+      $metadata: { httpStatusCode: 409 }, code: 'HOOK_REQUEST_LIMIT', error: 'Private backend detail',
+    });
+    const cancel = vi.spyOn(StateApi, 'cancelHookRequest').mockImplementation(async (id) => {
+      if (id === 'out-3') throw new Error('Private backend detail');
+    });
+    const archive = vi.spyOn(StateApi, 'withdrawUnarchiveRequest');
+    render(wrap(<ChatView currentUser={makeUser()} userState={state} />));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add someone by username' }));
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'person' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+    await screen.findByText(/10 sent requests. Withdraw one in Requests/);
+    expect(screen.queryByText('Private backend detail')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Manage sent requests' }));
+    await screen.findByText(/reached the limit of 10 sent requests/);
+    expect(screen.queryByRole('option', { name: 'Expiring soon' })).toBeNull();
+    const all = () => screen.getByRole('button', { name: 'Withdraw all' });
+    fireEvent.click(all());
+    const confirmation = await screen.findByRole('dialog', { name: 'Withdraw all 10 sent requests?' });
+    fireEvent.click(within(confirmation).getByRole('button', { name: 'Cancel' }));
+    expect(cancel).not.toHaveBeenCalled();
+
+    fireEvent.click(all());
+    list.mockResolvedValue({ requests: [outgoing[3]] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm withdrawal' }));
+    await screen.findByText(/Withdrew 9 of 10 requests/);
+    expect(cancel.mock.calls.map(([id]) => id)).toEqual(outgoing.map((item) => item.requestId));
+    expect(archive).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByText('@user0')).toBeNull());
+    expect(screen.getByText('@user3')).toBeTruthy();
+    expect(screen.queryByText('Private backend detail')).toBeNull();
+    cancel.mockResolvedValue(undefined);
+    list.mockResolvedValue({ requests: [] });
+    fireEvent.click(screen.getByRole('button', { name: 'Withdraw request to @user3' }));
+    await screen.findByText('You have not sent any requests.');
+    expect(cancel).toHaveBeenLastCalledWith('out-3');
+  });
+
+  it('withdraws only the ordinary requests reviewed before confirmation, and offers reload on error', async () => {
+    const changed = vi.fn();
+    const cancel = vi.spyOn(StateApi, 'cancelHookRequest').mockResolvedValue(undefined);
+    const sheet = (ids: string[], loadFailed = false) => wrap(
+      <HookRequestsSheet open onClose={vi.fn()} loading={false} loadFailed={loadFailed}
+        incoming={[{ requestId: 'received', createdAt: 1, expiresAt: 0, locked: true }]}
+        outgoing={ids.map((id) => ({ requestId: id, toUsername: id, createdAt: 1, expiresAt: 0 }))}
+        onChanged={changed} onAccepted={vi.fn()} onBlock={vi.fn()} />
+    );
+    const { rerender } = render(sheet(['a', 'b']));
+    fireEvent.click(screen.getByRole('button', { name: 'Withdraw all' }));
+    rerender(sheet(['a', 'b', 'later']));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm withdrawal' }));
+    await screen.findByText('Sent requests withdrawn.');
+    expect(cancel.mock.calls).toEqual([['a'], ['b']]);
+    expect(changed).toHaveBeenCalledOnce();
+    rerender(sheet(['a', 'b', 'later'], true));
+    expect((screen.getByRole('button', { name: 'Withdraw all' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(changed).toHaveBeenCalledTimes(2);
+  });
+
   it('Goal 2a: All opened dashboard modals/sheets (HookRequestsSheet, ConversationPickerModal, AddByUsernameModal, MatchPreferencesDialog, CommentComposer, Share sheets) use centered flex positioning', () => {
     const { container } = render(
       wrap(

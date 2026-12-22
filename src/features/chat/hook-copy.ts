@@ -6,11 +6,13 @@
 import type { HookOrigin } from '../../types';
 import { errorCode, errorStatus } from '../../lib/api-errors';
 
+export const MAX_SENT_HOOK_REQUESTS = 10;
+
 export const HOOK_COPY = {
   lockedRequest: 'Unhook to see this request',
   lockedRequestDetail:
     'The sender is hidden while your connection is occupied.',
-  pendingOutgoing: 'Pending',
+  sentLimit: `You have ${MAX_SENT_HOOK_REQUESTS} sent requests. Withdraw one in Requests to send another.`,
   suspendedTitle: 'This chat is paused',
   suspendedBody:
     'You can still read this chat. Messages and calls are paused while one of you chooses a connection to keep.',
@@ -60,6 +62,8 @@ export function selectionExplainer(keepLimit: number, total: number, deadline?: 
  */
 export function sendRequestErrorCopy(err: unknown): string {
   switch (errorCode(err)) {
+    case 'HOOK_REQUEST_LIMIT':
+      return HOOK_COPY.sentLimit;
     case 'CONNECTION_LIMIT':
       return 'You can have one active hook. Free your connection to send a request.';
     case 'SELECTION_REQUIRED':
