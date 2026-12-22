@@ -15,6 +15,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AttachmentKind, AttachmentStatus, MrOneHookPlan } from 'onehook-mr-onehook-client';
+import { ProfileApi } from '../api/profile';
 import { mrOneHookClient } from '../api/external-sdk-clients';
 import { MrOneHookReply } from '../features/chat/MrOneHookActions';
 import { sdkClient } from '../api/sdk-client';
@@ -407,81 +408,68 @@ describe('Mr OneHook shortcuts', () => {
     HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
   });
   it.each([SubscriptionTier.MUST, SubscriptionTier.SUPER, undefined])(
-    'keeps Discover disabled on the web with chat Pro and membership %s', tier => {
+    'sends recommendations to chat without a web Discover gate for %s', async tier => {
       membership(tier);
       renderComposer(PRO);
       fireEvent.click(screen.getByLabelText('Mr OneHook tools'));
-      for (const name of ['Discover by interest', 'Review Discover']) {
-        const control = screen.getByRole('button', { name }) as HTMLButtonElement;
-        expect(control.disabled).toBe(true);
-        fireEvent.click(control);
-      }
-      expect(screen.queryByText('Preview saved interests')).toBeNull();
-      expect(screen.getByText(/Discover on the web requires Infinity/)).toBeTruthy();
-      expect((screen.getByRole('button', { name: 'Weekly check-in' }) as HTMLButtonElement).disabled).toBe(false);
-      fireEvent.click(screen.getByRole('button', { name: 'Compare memberships' }));
-      expect(screen.getByText('OneHook Plans')).toBeTruthy();
+      expect(screen.queryByText('Review Discover')).toBeNull();
+      fireEvent.click(screen.getByText('Suggest matches'));
+      await screen.findByText('It is a boarding pass for Delhi.');
+      expect(chatSpy.mock.calls[0][0]).toMatchObject({ message: 'Find a match' });
       expect(openMrOneHookPro).not.toHaveBeenCalled();
-      expect(chatSpy).not.toHaveBeenCalled();
-    });
-
-  it('stops a typed search and confirmation on Enter without losing a draft or blocking plan questions', async () => {
-    membership(SubscriptionTier.SUPER);
-    renderComposer(PRO);
-    const input = screen.getByRole('textbox', { name: 'Message' }) as HTMLInputElement;
-    for (const value of ['Find me someone who enjoys ice cream', 'Review my matches', 'Confirm ABCD123456']) {
-      fireEvent.change(input, { target: { value } });
-      expect(sendButton().disabled).toBe(true);
-      fireEvent.keyDown(input, { key: 'Enter' });
-      expect(input.value).toBe(value);
-      expect(chatSpy).not.toHaveBeenCalled();
     }
-    fireEvent.change(input, { target: { value: 'Which membership includes Discover?' } });
-    fireEvent.click(sendButton());
-    await screen.findByText('It is a boarding pass for Delhi.');
-    expect(chatSpy).toHaveBeenCalledTimes(1);
-  });
+  );
 
-  it('keeps a legacy confirmation inert without an Infinity membership and restores access when the tier changes', async () => {
-    membership(SubscriptionTier.MUST);
+  it('opens the existing matching preview only after a tap and reports the receipt on the next turn', async () => {
+    const open = vi.spyOn(ProfileApi, 'getMatching').mockResolvedValue({ displayName: 'Jo', bio: 'I paint landscapes.' } as never);
+    const receipt = crypto.randomUUID();
+    const claims = btoa(JSON.stringify({ aud: 'profile.matching', tgt: ['target'], exp: Date.now() / 1000 + 120 }));
     chatSpy.mockResolvedValueOnce({
-      reply: 'You mentioned hiking. Replace your current Discover preference with this one? Nothing has changed yet.\n\nReply “Confirm ABCD123456” or “Cancel ABCD123456” in this chat within five minutes.',
-      mood: 'Happy', plan: MrOneHookPlan.PRO,
+      reply: 'A suggestion', mood: 'Happy', plan: MrOneHookPlan.PRO,
+      nextStep: { kind: 'matches', expiresAt: new Date(Date.now() + 60000).toISOString(),
+        viewPass: 'header.' + claims + '.test', profiles: [{ userId: 'target', displayName: 'Jo', reason: 'Enjoys art.', receipt }] },
     } as never);
     renderComposer(PRO);
     const input = screen.getByRole('textbox', { name: 'Message' });
-    fireEvent.change(input, { target: { value: 'Hiking' } });
+    fireEvent.change(input, { target: { value: 'Suggest matches' } });
     fireEvent.keyDown(input, { key: 'Enter' });
-    await screen.findByRole('button', { name: 'Compare memberships' });
-    expect(screen.queryByText(/ABCD123456/)).toBeNull();
-    expect(screen.queryByText('Confirm Discover')).toBeNull();
-    membership(SubscriptionTier.INFINITY);
-    expect(screen.getByRole('button', { name: 'Confirm Discover' })).toBeTruthy();
-    expect(chatSpy).toHaveBeenCalledTimes(1);
+    const card = await screen.findByRole('button', { name: 'View profile for Jo' });
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.click(card);
+    await screen.findByText('I paint landscapes.');
+    expect(screen.queryByRole('button', { name: /to like|rose|^pass$/i })).toBeNull();
+    expect(screen.queryByText(/to like, comment|discover/i)).toBeNull();
+    expect(open).toHaveBeenCalledWith('target');
+    fireEvent.click(screen.getByLabelText('Close profile'));
+    fireEvent.change(input, { target: { value: 'More' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await screen.findByText('It is a boarding pass for Delhi.');
+    expect(chatSpy.mock.calls[1][0]).toMatchObject({ recommendationEvents: [receipt + '.open'] });
+    open.mockRestore();
   });
 
-  it('removes a live preview on downgrade and leaves the other tools usable', async () => {
-    membership(SubscriptionTier.INFINITY);
+  it('renders only five cards, discloses a different preference and batches skips with the next turn', async () => {
+    membership(SubscriptionTier.MUST);
+    const receipt = '823937aa-c263-4c9c-8092-22f937fce57f';
     chatSpy.mockResolvedValueOnce({
-      reply: 'Choose an action', mood: 'Neutral', plan: MrOneHookPlan.PRO,
-      nextStep: { kind: 'discover', topics: ['hiking'], code: 'ABCD123456', expiresAt: '2099-01-01T00:00:00Z' },
+      reply: 'Your matches', mood: 'Happy', plan: MrOneHookPlan.PRO,
+      nextStep: { kind: 'matches', expiresAt: new Date(Date.now() + 60000).toISOString(), viewPass: 'preview',
+        profiles: Array.from({ length: 6 }, (_, i) => ({ userId: String(i), displayName: 'Candidate ' + i,
+          receipt: i ? 'card' + i : receipt, reason: 'Enjoys hiking.', ...(i === 0 && { difference: 'Outside your height range.' }) })) },
     } as never);
-    renderComposer();
+    renderComposer(PRO);
     const input = screen.getByRole('textbox', { name: 'Message' });
-    fireEvent.change(input, { target: { value: 'Find me someone who likes hiking' } });
+    fireEvent.change(input, { target: { value: 'Find me someone who enjoys hiking' } });
     fireEvent.keyDown(input, { key: 'Enter' });
-    await screen.findByRole('button', { name: 'Save for Discover' });
-    membership(SubscriptionTier.SUPER);
-    expect(screen.queryByRole('group', { name: 'Review Discover preference' })).toBeNull();
-    expect(screen.queryByText(/Save hiking|ABCD123456/)).toBeNull();
-    expect(screen.getByRole('button', { name: 'Compare memberships' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Mr OneHook Pro' })).toBeNull();
-    fireEvent.click(screen.getByLabelText('Mr OneHook tools'));
-    fireEvent.click(screen.getByRole('button', { name: 'Weekly check-in' }));
+    await screen.findByText('Outside your height range.');
+    expect(screen.getAllByText('View profile')).toHaveLength(5);
+    expect(screen.queryByText('Candidate 5')).toBeNull();
+    fireEvent.click(screen.getAllByText('Skip')[0]);
+    expect(chatSpy).toHaveBeenCalledTimes(1);
+    fireEvent.change(input, { target: { value: 'More' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
     await screen.findByText('It is a boarding pass for Delhi.');
-    expect(chatSpy).toHaveBeenCalledTimes(2);
-    expect(screen.queryByRole('button', { name: 'Compare memberships' })).toBeNull();
-    expect(screen.getByText('Discover preview for hiking.')).toBeTruthy();
+    expect(chatSpy.mock.calls[1][0]).toMatchObject({ recommendationEvents: [receipt + '.skip'] });
   });
 
   it('sends a date request only after a city is chosen and stays out of a draft', async () => {
@@ -523,12 +511,12 @@ describe('Mr OneHook shortcuts', () => {
     render(<ToastProvider><Harness pro={PRO} userId="member" /></ToastProvider>);
     await waitFor(() => expect(sessions).toHaveBeenCalled());
     fireEvent.click(screen.getByLabelText('Mr OneHook tools'));
-    fireEvent.click(screen.getByText('Discover by interest'));
-    fireEvent.click(screen.getByText('Preview saved interests'));
+    fireEvent.click(screen.getByText('Find by interest'));
+    fireEvent.click(screen.getByText('Use my preferences'));
     await screen.findByText('It is a boarding pass for Delhi.');
     expect(chatSpy).toHaveBeenCalledTimes(2);
     expect(chatSpy.mock.calls[0][0]).toMatchObject({
-      idempotencyKey: expect.stringMatching(/^[a-f0-9-]{36}$/), message: 'Preview my saved interests for Discover',
+      idempotencyKey: expect.stringMatching(/^[a-f0-9-]{36}$/), message: 'Show my picks',
     });
     expect(chatSpy.mock.calls[1][0]).toEqual(chatSpy.mock.calls[0][0]);
   });
@@ -571,7 +559,7 @@ describe('Mr OneHook shortcuts', () => {
     membership(SubscriptionTier.INFINITY);
     renderComposer(PRO);
     fireEvent.click(screen.getByLabelText('Mr OneHook tools'));
-    fireEvent.click(screen.getByText('Review Discover'));
+    fireEvent.click(screen.getByText('Suggest matches'));
     const compare = await screen.findByRole('button', { name: 'Compare memberships' });
     expect(screen.getByText(/Saving interests requires Super or Infinity/)).toBeTruthy();
     expect(screen.queryByText(/Upgrade to Super to have/)).toBeNull();
@@ -583,7 +571,20 @@ describe('Mr OneHook shortcuts', () => {
     expect(chatSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('offers web membership guidance when one-time browsing is unavailable and hides disabled Pro', async () => {
+  it('keeps a legacy text-only interest preview in the chat', async () => {
+    chatSpy.mockResolvedValueOnce({
+      reply: 'You mentioned hiking. Replace your current Discover preference with this one? Nothing has changed yet.\n\nReply “Confirm 123ABC456D” or “Cancel 123ABC456D” in this chat within five minutes.',
+      mood: 'Neutral', plan: MrOneHookPlan.FREE,
+    } as never);
+    renderComposer();
+    fireEvent.click(screen.getByLabelText('Mr OneHook tools'));
+    fireEvent.click(screen.getByText('Suggest matches'));
+    await screen.findByText('Ask for fresh matches here in chat.');
+    expect(screen.queryByText(/Discover|123ABC456D/)).toBeNull();
+    expect(chatSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('retires old browse actions without opening a screen or showing an upgrade', async () => {
     chatSpy.mockResolvedValueOnce({
       reply: 'Browse once without saving.', mood: 'Neutral', plan: MrOneHookPlan.FREE,
       nextStep: { kind: 'browse', topics: ['hiking'], expiresAt: new Date(Date.now() + 60_000).toISOString() },
@@ -592,28 +593,20 @@ describe('Mr OneHook shortcuts', () => {
     const input = screen.getByRole('textbox', { name: 'Message' });
     fireEvent.change(input, { target: { value: 'Hiking' } });
     fireEvent.keyDown(input, { key: 'Enter' });
-    await screen.findByRole('button', { name: 'Compare memberships' });
+    await screen.findByText('Ask for fresh matches here in chat.');
     expect(screen.queryByRole('button', { name: 'Mr OneHook Pro' })).toBeNull();
     expect(screen.queryByText('Show profiles')).toBeNull();
   });
 
-  it.each(['Confirm', 'Cancel'])('requires an explicit %s on the latest Discover preview', async (verb) => {
-    membership(SubscriptionTier.INFINITY);
-    chatSpy.mockResolvedValueOnce({
-      reply: 'You mentioned hiking. Replace your current Discover preference with this one? Nothing has changed yet.\n\nReply “Confirm ABCD123456” or “Cancel ABCD123456” in this chat within five minutes.',
-      mood: 'Happy', needsMoreContext: false, plan: MrOneHookPlan.PRO,
-    } as never);
+  it('sends an interest as a chat request without a preference write', async () => {
     renderComposer();
     fireEvent.click(screen.getByLabelText('Mr OneHook tools'));
-    fireEvent.click(screen.getByText('Discover by interest'));
+    fireEvent.click(screen.getByText('Find by interest'));
     fireEvent.change(screen.getByLabelText('What would you like to share?'), { target: { value: 'hiking' } });
-    fireEvent.click(screen.getByText('Preview preference'));
-    const action = await screen.findByText(verb === 'Confirm' ? 'Confirm Discover' : 'Cancel');
+    fireEvent.click(screen.getByText('Find matches'));
+    await screen.findByText('It is a boarding pass for Delhi.');
     expect(chatSpy).toHaveBeenCalledTimes(1);
     expect(chatSpy.mock.calls[0][0]).toMatchObject({ message: 'Find me someone who enjoys hiking' });
-    fireEvent.click(action);
-    await screen.findByText('It is a boarding pass for Delhi.');
-    expect(chatSpy.mock.calls[1][0]).toMatchObject({ message: verb + ' ABCD123456' });
     expect(screen.queryByText('Confirm Discover')).toBeNull();
   });
 });

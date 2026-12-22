@@ -225,7 +225,7 @@ describe('matchSuggestion — "find me ..." outcome', () => {
 
   it('renders a note for each outcome', () => {
     expect(matchSuggestionNote({ status: 'RECORDED', reasoning: 'You asked for a reader' }))
-      .toBe('Added to your Discover feed: You asked for a reader');
+      .toBe('Saved your interests: You asked for a reader');
     const refusal = matchSuggestionNote({ status: 'PREMIUM_REQUIRED', reasoning: '' });
     expect(refusal).toMatch(/Super or Infinity/);
     expect(refusal).toMatch(/separate Mr OneHook Pro subscription upgrades chat only/);

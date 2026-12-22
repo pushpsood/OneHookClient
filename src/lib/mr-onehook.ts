@@ -240,6 +240,7 @@ export interface UseMrOneHookChatOptions {
 }
 
 export interface UseMrOneHookChat {
+  noteCard: (receipt: string, action: 'open' | 'dwell' | 'skip') => void;
   messages: MrOneHookMessage[];
   loading: boolean;
   hasError: boolean;
@@ -365,7 +366,8 @@ function saveTranscript(userId: string, scope: MrOneHookScope, messages: MrOneHo
   try {
     // Persist only durable turns; error bubbles are transient UI, not conversation history. Excerpts
     // are never part of a transcript turn, so nothing sensitive is written here.
-    const durable = messages.filter((m) => !m.isError);
+    const durable = messages.filter((m) => !m.isError).map(m =>
+      m.nextStep?.kind === 'matches' ? { ...m, nextStep: undefined } : m);
     window.localStorage.setItem(transcriptStorageKey(userId, scope), JSON.stringify(durable));
   } catch {
     /* ignore quota / disabled storage */
@@ -422,6 +424,11 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
   const [evictionNoticeText, setEvictionNoticeText] = useState<string | null>(null);
   const [replacing, setReplacing] = useState(false);
   /** Bumped when a reply saves a chat, so the tabs reload the list. */
+  const cardEvents = useRef(new Set<string>());
+  useEffect(() => { cardEvents.current.clear(); }, [userId, key]);
+  const noteCard = useCallback((receipt: string, action: 'open' | 'dwell' | 'skip') => {
+    cardEvents.current = new Set([...cardEvents.current, receipt + '.' + action].slice(-15));
+  }, []);
   const sessionRevision = useRef(0);
   const hydratedKeyRef = useRef<string | undefined>(undefined);
   const replacingRef = useRef(false);
@@ -561,12 +568,14 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
         });
         try {
           // Only replay the same saved request. Recertification and a change of session create new bodies.
-          const turn = { ...body, idempotencyKey: crypto.randomUUID() };
+          const events = !matchId && !init.attachmentIds?.length && !init.contextRequestId ? [...cardEvents.current] : [];
+          const turn = { ...body, idempotencyKey: crypto.randomUUID(), ...(events.length && { recommendationEvents: events }) };
           const post = () => mrOneHookClient.productConnectionChat(turn);
           const out = await post().catch(error => {
             if (!useSession || !(error instanceof TypeError) || sdkFailure(error) || navigator.onLine === false) throw error;
             return post();
           });
+          for (const event of events) cardEvents.current.delete(event);
           return { ok: true, data: withoutMetadata(out) };
         } catch (err) {
           const failure = sdkFailure(err);
@@ -977,7 +986,7 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
   }, [userId, key, persistAllowed, listSessions, getSession]);
 
   return {
-    messages,
+    noteCard, messages,
     loading,
     hasError,
     mood,

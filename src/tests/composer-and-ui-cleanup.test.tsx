@@ -67,6 +67,7 @@ function makeState(over: Partial<UserStateSnapshot> = {}): UserStateSnapshot {
 
 function makeMrOneHookChat(over: Partial<UseMrOneHookChat> = {}): UseMrOneHookChat {
   return {
+    noteCard: vi.fn(),
     messages: [],
     loading: false,
     hasError: false,

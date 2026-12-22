@@ -25,7 +25,7 @@ import type { LikeTarget } from './like-target';
 import { ICON_SECTION } from '../../lib/icon-tokens';
 import { errorMessage } from '../../lib/api-errors';
 
-function toCandidateData(like: ReceivedLike, p: MatchingProfile | null | undefined): DiscoveryProfileData {
+export function toCandidateData(like: Pick<ReceivedLike, 'fromUserId' | 'distanceKm'>, p: MatchingProfile | null | undefined): DiscoveryProfileData {
   const photos = p?.pictures ?? [];
   return {
     id: like.fromUserId,

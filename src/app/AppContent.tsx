@@ -30,7 +30,6 @@ import { LoadingSpinner } from '../components/common/LoadingSpinner';
 import { ACCOUNT_LOAD_ERROR_COPY, AccountLoadError } from '../components/common/AccountLoadError';
 import { Seo } from '../components/common/Seo';
 import { useToast } from '../components/common/Toast';
-import { BrowseInterests } from '../features/chat/MrOneHookActions';
 import { useMatchingReadiness } from '../features/settings/matching-mode';
 import { preloadPhoto } from '../utils/media-url';
 import { useDiscoveryDeck } from '../features/discovery/use-discovery-deck';
@@ -626,10 +625,6 @@ export function AppContent() {
                 )}
                 {appState === 'MATCHES' && (
                   <motion.div key="chat" {...tabAnimation} className="h-full">
-                    <BrowseInterests.Provider value={canUseDiscovery ? selected => {
-                      setTopics(selected);
-                      setAppState('DISCOVERY');
-                    } : undefined}>
                     <ChatView
                       currentUser={currentUser}
                       userState={userState}
@@ -648,7 +643,6 @@ export function AppContent() {
                       openArchivesTrigger={openArchivesTrigger}
                       openMrOneHookTrigger={openMrOneHookTrigger}
                     />
-                    </BrowseInterests.Provider>
                   </motion.div>
                 )}
                 {appState === 'PROFILE' && (

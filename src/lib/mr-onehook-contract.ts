@@ -31,7 +31,17 @@ export const MR_ONEHOOK_MOODS: readonly MrOneHookMood[] = [
 ];
 
 /** A single rendered turn in the local Mr.OneHook transcript. */
+export interface ChatRecommendation {
+  userId: string;
+  displayName: string;
+  reason: string;
+  receipt: string;
+  difference?: string;
+}
+
 export interface ChatNextStep {
+  profiles?: ChatRecommendation[];
+  viewPass?: string;
   kind: string;
   expiresAt: string;
   topics?: string[];
@@ -49,6 +59,12 @@ function parseNextStep(value: unknown): ChatNextStep | undefined {
     if (Array.isArray(items) && items.length <= 4 && items.every(s => typeof s === 'string' && s.length <= 100)) {
       result[key] = items;
     }
+  }
+  if (value.kind === 'matches' && Array.isArray(value.profiles) && typeof value.viewPass === 'string' && value.viewPass) {
+    result.profiles = value.profiles.slice(0, 5).filter((card): card is ChatRecommendation => isRecord(card)
+      && ['userId', 'displayName', 'reason', 'receipt'].every(key => typeof card[key] === 'string' && card[key])
+      && (card.difference === undefined || typeof card.difference === 'string'));
+    result.viewPass = value.viewPass;
   }
   if (value.kind === 'discover' && typeof value.code === 'string' && /^[0-9A-F]{10}$/.test(value.code)) result.code = value.code;
   return result;
@@ -299,13 +315,13 @@ export interface MemberMatchSuggestion {
 export function matchSuggestionNote(suggestion: MemberMatchSuggestion): string {
   switch (suggestion.status) {
     case 'RECORDED':
-      return `Added to your Discover feed: ${suggestion.reasoning}`;
+      return `Saved your interests: ${suggestion.reasoning}`;
     case 'PREMIUM_REQUIRED':
       return 'I couldn’t save these interests. Saving interests requires Super or Infinity. Browsing profiles on the web requires Infinity. A separate Mr OneHook Pro subscription upgrades chat only. Infinity includes Mr OneHook Pro.';
     case 'MATCHING_OFF':
-      return 'Turn on matching in Settings to get suggestions in Discover.';
+      return 'Turn on matching in Settings to get suggestions here in chat.';
     default:
-      return "I couldn't save that to your Discover feed right now. Please try again later.";
+      return "I couldn't save those interests right now. Please try again later.";
   }
 }
 

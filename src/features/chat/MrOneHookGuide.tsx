@@ -1,34 +1,17 @@
 import { useCallback, useEffect, useId, useRef, useState, type ButtonHTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
 import { CircleHelp } from 'lucide-react';
-import { DISCOVERY_PLAN_COPY, WEB_DISCOVERY_REQUIREMENT } from '../../config/membership.config';
 
 type Guide = readonly [summary: string, detail: string];
 
 const guides = {
-  webDiscovery: [
-    WEB_DISCOVERY_REQUIREMENT,
-    'Standalone Mr OneHook Pro covers chat. Compare memberships to see what Infinity includes. Opening the comparison won’t change your plan.',
-  ],
   membership: [
-    'See which OneHook membership covers saving interests in Discover.',
-    DISCOVERY_PLAN_COPY + ' Opening this page won’t change your membership.',
+    'See which OneHook membership covers saving advanced matching preferences.',
+    'Super and Infinity include advanced filters. Opening this page won’t change your membership.',
   ],
   pro: [
     'See your chat plan and available subscription options.',
-    'Pro is available separately and included with Infinity. Chat Pro alone doesn’t unlock saving interests in Discover. Opening the page won’t buy anything.',
-  ],
-  browse: [
-    'See potential matches for these interests just this once. Your saved interests stay the same.',
-    'Discover is where you browse people you might want to meet. Opening profiles won’t send a like or message.',
-  ],
-  confirm: [
-    'Use these interests for future suggestions in Discover, where you browse potential matches.',
-    'This replaces your previous Discover interests. Mr OneHook will confirm whether the update worked. Nobody gets a like or message.',
-  ],
-  cancel: [
-    'Discard this suggestion and keep your current Discover interests.',
-    'You can ask Mr OneHook to try different interests whenever you like.',
+    'Pro is available separately and included with Infinity. Chat Pro alone doesn’t unlock saving advanced matching preferences. Opening the page won’t buy anything.',
   ],
   done: [
     'Tell Mr OneHook you’re finished with this search.',
@@ -36,7 +19,7 @@ const guides = {
   ],
   interests: [
     'Enter interests you’d like to share with someone.',
-    'With matching on, you can browse profiles once without a save. Confirming a save changes your future Discover suggestions.',
+    'Mr OneHook can show up to five suggestions here. Tap one to open its profile.',
   ],
   common: [
     'Ask Mr OneHook what you and this person have in common.',
@@ -63,12 +46,12 @@ const guides = {
     'Describe what happened and what you’d like to take responsibility for. You choose whether to share the draft.',
   ],
   discover: [
-    'Ask how your matching settings affect whom you see in Discover.',
-    'Discover is where you browse people you might want to meet. Reviewing your settings won’t change them.',
+    'Ask for suggestions based on your preferences.',
+    'Your suggestions will appear here in chat.',
   ],
   reuse: [
     'Ask to preview interests you’ve already shared with Mr OneHook.',
-    'Review the suggestion before deciding whether to use it for future profiles in Discover.',
+    'View up to five matching profiles here.',
   ],
   memory: [
     'Ask what Mr OneHook remembers about your preferences.',
@@ -100,7 +83,7 @@ const guides = {
   ],
   preview: [
     'Send your interests to Mr OneHook for a preview.',
-    'Review the suggestion first. Showing profiles leaves your saved interests unchanged. Saving replaces them.',
+    'Opening a profile won’t send a like or a message.',
   ],
   close: [
     'Close the shortcut menu without sending a request.',
@@ -135,7 +118,7 @@ const replies = new Map([
   ['Find a match', 'Start a search by telling Mr OneHook what you’d like to have in common.'],
   ['Show my memory', 'Review what Mr OneHook remembers about your preferences.'],
   ['Preview my saved interests for Discover', 'Review saved interests before deciding whether to use them for future suggestions.'],
-  ['Review my matches', 'Review the settings that affect the profiles you see in Discover.'],
+  ['Review my matches', 'Review your matching preferences.'],
 ]);
 
 export function replyGuide(kind: string, text: string): Guide {

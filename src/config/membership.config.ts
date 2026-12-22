@@ -211,7 +211,7 @@ export const PAID_TIER_NAMES: string = PAID_SUBSCRIPTION_TIERS.map((t) => t.disp
 export const WEB_DISCOVERY_REQUIREMENT = `Discover on the web requires ${INFINITY_INFO.displayName}.`;
 export const DISCOVERY_PLAN_COPY =
   `Saving interests on mobile requires ${PAID_TIER_NAMES}. ` +
-  `On the web, browsing profiles and using Mr OneHook’s Discover prompts both require ${INFINITY_INFO.displayName}.`;
+  `Browsing the web profile feed requires ${INFINITY_INFO.displayName}.`;
 
 export function tierByWire(wire: SubscriptionTier): MembershipTier {
   const found = MEMBERSHIP_TIERS.find((t) => t.wire === wire);
