@@ -62,7 +62,7 @@ export function toUserStateSnapshot(res: UserStateResponse): UserStateSnapshot {
       suspended: Boolean(h.suspended),
     }));
   const activeConnections = Number(res.activeConnections ?? hooks.length);
-  const effectiveCapacity = Number(res.effectiveCapacity ?? 1);
+  const effectiveCapacity = 1;
   const state = KNOWN_STATES.has(String(res.state)) ? (res.state as UserState) : UserState.ONBOARDING;
   return {
     userId: String(res.userId ?? ''),
@@ -71,7 +71,7 @@ export function toUserStateSnapshot(res: UserStateResponse): UserStateSnapshot {
     subscriptionTier: (res.subscriptionTier ?? DEFAULT_SUBSCRIPTION_TIER) as SubscriptionTier,
     hooks,
     effectiveCapacity,
-    discoveryPaused: res.discoveryPaused ?? activeConnections >= effectiveCapacity,
+    discoveryPaused: Boolean(res.discoveryPaused || res.unarchiveReserved || activeConnections >= effectiveCapacity),
     matching: {
       status: res.matching?.status ?? 'OFF',
       generation: Number(res.matching?.generation ?? 0),
@@ -158,7 +158,7 @@ export const StateApi = {
 
   /**
    * Sends a hook request. Resolves the same way for every recipient outcome; rejects only for the
-   * caller's own state (409 CONNECTION_LIMIT, SELECTION_REQUIRED, NOT_READY; 400 malformed or self).
+   * caller's own state (409 CONNECTION_LIMIT, HOOK_REQUEST_LIMIT, SELECTION_REQUIRED, NOT_READY; 400 malformed or self).
    */
   sendHookRequest: async (username: string): Promise<void> => {
     await sdkClient.sendHookRequest({ username });
@@ -171,7 +171,7 @@ export const StateApi = {
     return { requests: res.requests ?? [], chatViewPass: res.chatViewPass };
   },
 
-  /** Every request the caller sent that has not expired (always shown as pending). */
+  /** Sent requests have no deadline. Keep expiresAt for compatibility and never infer recipient status. */
   listOutgoingRequests: async (): Promise<HookRequestList> => {
     const res = await sdkClient.listHookRequests({ direction: 'OUTGOING' });
     return { requests: res.requests ?? [] };
@@ -269,11 +269,13 @@ export const StateApi = {
   /** Asks the other member to continue an archived chat (`currentHook` needed while hooked). */
   sendUnarchiveRequest: async (
     matchId: string,
-    currentHook?: CurrentHookAction
+    currentHook?: CurrentHookAction,
+    allowPrepaidRenewal?: boolean
   ): Promise<UserStateSnapshot> => {
     const snapshot = toUserStateSnapshot(
       await sdkClient.sendUnarchiveRequest({
         matchId,
+        ...(allowPrepaidRenewal !== undefined ? { allowPrepaidRenewal } : {}),
         ...(currentHook ? { currentHook } : {}),
       })
     );

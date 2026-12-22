@@ -1,3 +1,7 @@
+import { useMatching } from '../matching/controls';
+import { MatchingFilters } from '../matching/MatchingFilters';
+import { errorStatus } from '../../lib/api-errors';
+import type { UserPreferences } from '../../types';
 import React, { useEffect, useState } from 'react';
 import { SlidersHorizontal, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -36,6 +40,8 @@ export function MatchPreferencesDialog({
 }: MatchPreferencesDialogProps) {
   const userState = useAppStore((s) => s.userState);
   const { showToast } = useToast();
+  const { controls } = useMatching();
+  const [draft, setDraft] = useState<UserPreferences>();
   const { prefs, loading, saving, error, save: savePreferences, refetch } = usePreferences(userId, open);
   const paid = isPaidSubscriptionTier(userState?.subscriptionTier);
   const cap = paid ? 500 : 100;
@@ -44,8 +50,9 @@ export function MatchPreferencesDialog({
   const [minAge, setMinAge] = useState('');
   const [maxAge, setMaxAge] = useState('');
   const [genders, setGenders] = useState<string[]>([]);
-  const complete = prefs?.minAge != null && prefs.maxAge != null && prefs.maxDistanceKm != null;
-  const ready = complete && !error && !loading && maxDistanceKm != null;
+  useEffect(() => setDraft(prefs ?? undefined), [prefs]);
+  const complete = (!controls || prefs?.preferenceVersion !== undefined) && prefs?.minAge != null && prefs.maxAge != null && prefs.maxDistanceKm != null;
+  const ready = (!controls || draft?.preferenceVersion !== undefined) && complete && !error && !loading && maxDistanceKm != null;
 
   useEffect(() => {
     setShowUpgrade(false);
@@ -68,8 +75,14 @@ export function MatchPreferencesDialog({
       showToast('Enter ages from 18 to 120 in ascending order.', 'error');
       return;
     }
+    if (!prefs || (controls && draft?.preferenceVersion === undefined)) return;
+    if (controls && draft?.minHeight && draft?.maxHeight && draft.minHeight > draft.maxHeight) {
+      showToast('Minimum height cannot exceed maximum height.', 'error');
+      return;
+    }
     try {
       await savePreferences({
+        ...(controls ? draft : {}),
         maxDistanceKm,
         minAge: nextMinAge,
         maxAge: nextMaxAge,
@@ -78,8 +91,8 @@ export function MatchPreferencesDialog({
       showToast('Match preferences saved.', 'success');
       onSaved?.();
       onClose();
-    } catch {
-      showToast("Couldn't save match preferences. Please try again.", 'error');
+    } catch (err) {
+      showToast(errorStatus(err) === 409 ? 'Preferences changed on another device. Review the refreshed choices before saving.' : "Couldn’t save match preferences. Please try again.", 'error');
     }
   };
 
@@ -183,12 +196,14 @@ export function MatchPreferencesDialog({
                     {genders.length === 0 && <p className="text-xs text-text-secondary">No gender filter applied.</p>}
                   </fieldset>
 
+                  {controls && draft && <MatchingFilters prefs={draft} paid={paid} onChange={setDraft} />}
                   <HidePastHooksPreference
                     tier={userState?.subscriptionTier}
-                    value={Boolean(prefs?.hidePastHooks)}
+                    value={Boolean((controls ? draft : prefs)?.hidePastHooks)}
                     onChange={async (next) => {
                       try {
-                        await savePreferences({ hidePastHooks: next });
+                        if (controls && draft) setDraft({...draft, hidePastHooks: next});
+                        else await savePreferences({ hidePastHooks: next });
                       } catch {
                         showToast('Could not save that preference. Please try again.', 'error');
                       }

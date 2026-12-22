@@ -11,7 +11,7 @@ const studies = [
     finding:
       'People who felt ready to commit were more likely to take steps toward starting a relationship.',
     decision:
-      'You each opt in to Best fit for up to 72 hours. Either of you can stop introductions at any time.',
+      'Best fit uses your saved preferences. Recent visits to Discover or Likes can affect the order of eligible profiles.',
     citation: 'Hadden, Agnew & Tan · 2018',
     url: 'https://pubmed.ncbi.nlm.nih.gov/29637847/',
   },
@@ -49,7 +49,7 @@ export function ResearchNote({ topic }: { topic: 'Readiness' | 'Preferences' }) 
       <div>
         <p>
           {topic === 'Readiness'
-            ? 'People who felt ready to commit were more likely to pursue a relationship. With Best fit, you can say you’re open to an introduction for up to 72 hours.'
+            ? 'People who felt ready to commit were more likely to pursue a relationship. A recent visit to Discover or Likes doesn’t promise a reply.'
             : 'Across 43 countries, the link between people’s stated ideals and how they rated partners was modest. That’s why we use preferences to order likes and leave the final choice to you.'}
         </p>
         <a

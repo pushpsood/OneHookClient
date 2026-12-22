@@ -1,3 +1,6 @@
+import { GENDER_OPTIONS, RELATIONSHIP_OPTIONS, WANTS_KIDS_OPTIONS, FAMILY_PLANS_OPTIONS, SMOKING_OPTIONS, DRINKING_OPTIONS, RELIGION_OPTIONS, STAR_SIGNS, INTEREST_ENUM_MAP, LANGUAGE_PRESETS } from './choice-options';
+import { MatchPreferencesDialog } from '../discovery/MatchPreferencesDialog';
+import { useMatching } from '../matching/controls';
 import React, {
   useCallback,
   useEffect,
@@ -60,85 +63,6 @@ import { PhotoStatsBadge, useMyPhotoStats } from '../../components/profile/Photo
 import { usePhotoLightbox } from '../../components/common/PhotoLightbox';
 import { UiElement, trackProps, trackUi, Screen } from '../../lib/analytics/analytics';
 
-
-const GENDER_OPTIONS = [
-  { value: 'MALE', label: 'Man' },
-  { value: 'FEMALE', label: 'Woman' },
-  { value: 'NON_BINARY', label: 'Non-binary' },
-];
-
-const RELATIONSHIP_OPTIONS = [
-  { value: 'MONOGAMOUS', label: 'Serious relationship (Monogamous)' },
-  { value: 'CASUAL', label: 'Casual dating' },
-  { value: 'OPEN', label: 'Open relationship' },
-  { value: 'POLYAMOROUS', label: 'Polyamorous' },
-  { value: 'ETHICALLY_NON_MONOGAMOUS', label: 'Ethically non-monogamous' },
-  { value: 'NOT_SURE_YET', label: 'Not sure yet' },
-];
-
-const WANTS_KIDS_OPTIONS = [
-  { value: 'OPEN', label: 'Open to children' },
-  { value: 'YES', label: 'Want children' },
-  { value: 'NO', label: 'Don’t want children' },
-  { value: 'NOT_SURE', label: 'Not sure' },
-];
-
-const FAMILY_PLANS_OPTIONS = [
-  { value: 'STARTING_SOON', label: 'Starting a family soon' },
-  { value: 'IN_FUTURE', label: 'Want kids in the future' },
-  { value: 'NOT_INTERESTED', label: 'Not interested in kids' },
-  { value: 'ALREADY_HAVE', label: 'Already have kids' },
-  { value: 'OPEN', label: 'Open to family plans' },
-];
-
-const SMOKING_OPTIONS = [
-  { value: '', label: 'Select' },
-  { value: 'NEVER', label: 'Never' },
-  { value: 'SOCIALLY', label: 'Socially' },
-  { value: 'REGULARLY', label: 'Regularly' },
-  { value: 'TRYING_TO_QUIT', label: 'Trying to quit' },
-];
-
-const DRINKING_OPTIONS = [
-  { value: '', label: 'Select' },
-  { value: 'SOCIALLY', label: 'Socially' },
-  { value: 'NEVER', label: 'Never' },
-  { value: 'REGULARLY', label: 'Regularly' },
-  { value: 'PREFER_NOT_TO_SAY', label: 'Prefer not to say' },
-];
-
-const RELIGION_OPTIONS = [
-  { value: '', label: 'Select Religion / Philosophy' },
-  { value: 'SPIRITUAL', label: 'Spiritual' },
-  { value: 'AGNOSTIC', label: 'Agnostic' },
-  { value: 'ATHEIST', label: 'Atheist' },
-  { value: 'HINDU', label: 'Hindu' },
-  { value: 'CHRISTIAN', label: 'Christian' },
-  { value: 'CATHOLIC', label: 'Catholic' },
-  { value: 'BUDDHIST', label: 'Buddhist' },
-  { value: 'JEWISH', label: 'Jewish' },
-  { value: 'MUSLIM', label: 'Muslim' },
-  { value: 'SIKH', label: 'Sikh' },
-  { value: 'OTHER', label: 'Other' },
-  { value: 'PREFER_NOT_TO_SAY', label: 'Prefer not to say' },
-];
-
-const STAR_SIGNS = [
-  { value: '', label: 'Select Star Sign' },
-  { value: 'ARIES', label: 'Aries' },
-  { value: 'TAURUS', label: 'Taurus' },
-  { value: 'GEMINI', label: 'Gemini' },
-  { value: 'CANCER', label: 'Cancer' },
-  { value: 'LEO', label: 'Leo' },
-  { value: 'VIRGO', label: 'Virgo' },
-  { value: 'LIBRA', label: 'Libra' },
-  { value: 'SCORPIO', label: 'Scorpio' },
-  { value: 'SAGITTARIUS', label: 'Sagittarius' },
-  { value: 'CAPRICORN', label: 'Capricorn' },
-  { value: 'AQUARIUS', label: 'Aquarius' },
-  { value: 'PISCES', label: 'Pisces' },
-];
-
 const PROMPT_PRESETS = [
   'A boundary of mine is...',
   'Dating me looks like...',
@@ -149,27 +73,6 @@ const PROMPT_PRESETS = [
   'Together, we could...',
   'The key to my heart is...',
 ];
-
-const INTEREST_ENUM_MAP: Record<string, string> = {
-  'Travel': 'TRAVEL',
-  'Fitness': 'FITNESS',
-  'Art & Design': 'ART',
-  'Coffee': 'COFFEE',
-  'Music': 'MUSIC',
-  'Tech': 'TECHNOLOGY',
-  'Cinema': 'MOVIES',
-  'Reading': 'READING',
-  'Cooking': 'COOKING',
-  'Outdoors': 'NATURE',
-  'Photography': 'PHOTOGRAPHY',
-  'Gaming': 'GAMING',
-  'Yoga': 'YOGA',
-  'Wine & Dining': 'WINE',
-  'Running': 'RUNNING',
-  'Podcasts': 'WELLNESS',
-  'Dogs': 'ANIMALS',
-  'Cats': 'ANIMALS',
-};
 
 // A blank field is a choice the member has not made. Keep it out of both the
 // Discovery preview and unrelated profile writes, including after an account switch.
@@ -195,21 +98,6 @@ const INTEREST_PRESETS = [
   'Travel', 'Fitness', 'Art & Design', 'Coffee', 'Music', 'Tech',
   'Cinema', 'Reading', 'Cooking', 'Outdoors', 'Photography', 'Gaming',
   'Yoga', 'Wine & Dining', 'Running', 'Podcasts', 'Dogs', 'Cats',
-];
-
-const LANGUAGE_PRESETS = [
-  { value: 'ENGLISH', label: 'English' },
-  { value: 'HINDI', label: 'Hindi' },
-  { value: 'SPANISH', label: 'Spanish' },
-  { value: 'FRENCH', label: 'French' },
-  { value: 'GERMAN', label: 'German' },
-  { value: 'CHINESE', label: 'Chinese' },
-  { value: 'JAPANESE', label: 'Japanese' },
-  { value: 'KOREAN', label: 'Korean' },
-  { value: 'ARABIC', label: 'Arabic' },
-  { value: 'PORTUGUESE', label: 'Portuguese' },
-  { value: 'RUSSIAN', label: 'Russian' },
-  { value: 'ITALIAN', label: 'Italian' },
 ];
 
 /**
@@ -239,6 +127,8 @@ export function ProfileView({
   onMatchingChanged?: () => Promise<void> | void;
 }) {
   const { userState, setCurrentUser } = useAppStore();
+  const {controls} = useMatching();
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
   const discoveryEligible = hasDiscoveryAccess(userState);
   const erasing = userState?.matching.status === 'ERASING';
   const hasMatchingProfile = Boolean(user.matchingStatus);
@@ -1525,7 +1415,11 @@ export function ProfileView({
               </div>
 
               <div>
-                <Field label="Relationship Goal">
+                {controls && userState?.matching.status === 'ON' && <>
+                  <button type="button" className="text-sm font-semibold text-ig-blue mb-4" onClick={() => setPreferencesOpen(true)} data-track-exempt="disabled: edit matching preferences">Dating intention and match preferences</button>
+                  <MatchPreferencesDialog open={preferencesOpen} onClose={() => setPreferencesOpen(false)} userId={user.id} />
+                </>}
+                <Field label="Relationship structure">
                   <select
                     value={optional.relationshipType}
                     onChange={(e) =>

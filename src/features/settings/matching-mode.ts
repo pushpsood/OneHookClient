@@ -36,7 +36,7 @@ export const MATCHING_COPY = {
   erasingBody: 'Your matching data is being removed. This usually takes a few minutes; your chats are not affected.',
   disableDialogTitle: 'Turn matching off?',
   disableDialogBody:
-    'Your matching profile, photos, likes, roses and discovery data are erased. Only your chats are kept: your hooks and conversations carry on as they are. Your blocks and connection history are kept too, and everything comes back into matching if you turn it on again. You would only need to build a new matching profile.',
+    'Your matching profile, photos, likes, roses and discovery data will be erased. Your current hook, chat, commitment deadline, blocks and connection history stay in place. Turning matching back on requires a new profile and won’t restore erased likes.',
   disableConfirm: 'Turn off and erase',
   erasingConflict: 'Your matching data is still being removed. Try again in a few minutes.',
 } as const;

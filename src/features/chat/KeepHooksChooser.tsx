@@ -25,13 +25,13 @@ export function KeepHooksChooser({
 }: {
   userState: UserStateSnapshot;
   onKept: () => Promise<void> | void;
-  /** Re-checks the membership (an upgrade before choosing resumes everything, E24). */
+  /** Refresh the selection state if the choice was resolved elsewhere. */
   onUpgrade: () => Promise<void> | void;
   upgrading?: boolean;
 }) {
   const { showToast } = useToast();
   const hooks = userState.hooks;
-  const keepLimit = Math.max(1, userState.keepLimit ?? userState.effectiveCapacity ?? 1);
+  const keepLimit = 1;
   const profiles = usePartnerProfiles(useMemo(() => hooks.map((h) => h.peerId), [hooks]));
   const [selected, setSelected] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -52,7 +52,7 @@ export function KeepHooksChooser({
     setSubmitting(true);
     try {
       await StateApi.keepHooks(selected);
-      showToast(keepLimit === 1 ? 'Done. Your chat is active again.' : 'Done. Your chats are active again.', 'success');
+      showToast('Done. Your chat is active again.', 'success');
       await onKept();
     } catch (err) {
       if (errorStatus(err) === 409 && errorCode(err) === 'NOT_SELECTING') {
@@ -153,7 +153,7 @@ export function KeepHooksChooser({
             {...trackProps(UiElement.PROFILE_UPGRADE_OPEN, { context: Screen.CHAT })}
             className="w-full py-3 border border-border text-sm font-semibold rounded-lg hover:bg-surface-hover transition-colors disabled:opacity-40 cursor-pointer"
           >
-            {upgrading ? 'Checking your plan…' : 'Upgraded again? Refresh my plan'}
+            {upgrading ? 'Checking…' : 'Refresh status'}
           </button>
         </div>
       </div>

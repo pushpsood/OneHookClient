@@ -1444,13 +1444,18 @@ export function usePreferences(userId: string | undefined, enabled: boolean) {
       setSaving(true);
       try {
         const merged = { ...prefs, ...updates };
-        await PreferencesApi.upsert(uid, merged);
-        if (!current.signal.aborted) setPrefs(merged);
+        const saved = await PreferencesApi.upsert(uid, merged);
+        if (!current.signal.aborted) {
+          setPrefs(saved?.preferenceVersion === undefined ? merged : { ...merged, preferenceVersion: saved.preferenceVersion });
+        }
+      } catch (err) {
+        if (!current.signal.aborted && errorStatus(err) === 409) await load();
+        throw err;
       } finally {
         setSaving(false);
       }
     },
-    [uid, enabled, prefs]
+    [uid, enabled, prefs, load]
   );
 
   return { prefs, loading, saving, error, save, refetch: load };

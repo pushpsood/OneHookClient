@@ -78,7 +78,7 @@ it('explains two-way ranking and links each research finding to its source', () 
   );
   expect(screen.getByText(/compares preferences in both directions/).closest('details')).toBeNull();
   expect(screen.getByText(/never put a percentage on your chemistry/)).toBeTruthy();
-  expect(screen.getByText(/opt in to Best fit for up to 72 hours/)).toBeTruthy();
+  expect(screen.getByText(/Best fit uses your saved preferences/)).toBeTruthy();
   expect(screen.getByText(/You can still reply later/).closest('details')).toBeTruthy();
   const study = screen.getByText(/both people opt in to research/);
   expect(study.textContent).toMatch(/later group/);

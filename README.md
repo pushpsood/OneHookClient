@@ -169,17 +169,28 @@ State ON completes setup. No readiness loop runs in the profile builder or Setti
 
 READY permits discovery subject to entitlement and capacity. PAUSED confirms setup while keeping the deck closed. Errors, obsolete generations and inconsistent responses leave the deck closed. The member can return to chats at any time.
 
-### Best fit in Likes
+### Matching rollout and local SDK
 
-[OneHook Science](https://github.com/pushpsood/OneHookBackend/blob/main/packages/matching/README.md) uses two kinds of lists. In a window, **Discover** puts ready members first within its eligible pool, even if they have never liked the viewer. Discover on the web requires Infinity. **Best fit** in Likes requires a pending like sent during the sender's current window, two active windows and eligibility in both directions.
+The matching changes require the new State operations and versioned preferences from the matching branch of OneHookBackend. The published dependency range and lockfile are unchanged until the SDK release, expected in 2.46.0. Use a standalone checkout for local verification. After installing dependencies in both projects, build `packages/api-models` in the adjacent backend checkout and run these commands from OneHookClient.
 
-1. With matching enabled and a free conversation slot, open **Likes → Sort → Best fit**. Join for up to 72 hours. Leave the goal open, explore, or choose partnership, marriage or casual dating. **Prefer** uses the goal for ordering. **Require** excludes people without the same specific goal in an active window. Either member’s requirement applies to Discover, Likes and new positive swipes, even if that leaves the list empty. Paid members can give extra weight to up to three saved soft preferences.
-2. [BestFitControls](src/features/discovery/BestFitControls.tsx) sends a dedicated readiness action via `updatePreferences` with `datingGoalMode` in SDK `2.33.0`. Ordinary filter edits omit those fields. Stop and rejoin to change window choices. Switching sorts alone leaves the window open.
-3. [LikesYouView](src/features/discovery/LikesYouView.tsx) uses `getReceivedLikes` with `BEST_FIT`. Keep the server's order, reason and `readyUntil`. Request three cards first. **See more introductions** fetches up to 20 by continuation. Ordinary Likes uses 20 from the first page. Each pass covers its page. Reset on a sort change, expired window or stale cursor. An empty list can coexist with ordinary likes.
-4. [LikerProfileDialog](src/features/discovery/LikerProfileDialog.tsx) sends the selected `introductionKey` with the like-back. Refresh State for an unsuspended `DISCOVERY` hook with that peer before opening chat. A mutual response alone can still be pending. Refresh an expired invitation without silently retrying as an ordinary like.
-5. Stop introductions to withdraw the unused permission. Ordinary filters and likes remain. Ending a confirmed conversation is a separate action.
+```sh
+npm ci
+node scripts/use-local-matching-sdk.mjs
+npm run lint
+npm test
+npm run build
+```
 
-While you are ready, the service can retrieve up to 40 candidates for a 20-card Discover deck. The wider search preserves the eligibility checks. [Introduction observations](src/api/introduction-outcomes.ts) report Best Fit ranks when at least half the card enters view and report list expansion separately. Browsing continues if these requests fail.
+The script replaces the SDK under local `node_modules` only. Run `npm ci` to restore the locked version. Before deployment, update the dependency and lockfile to the published SDK with matching controls. Check that the generated route manifest matches the release.
+
+### Best fit in Likes and commitment
+
+[Matching controls](src/features/matching/controls.ts) checks the authenticated member’s server state. With the rollout enabled, a deliberate visit to Discover or Likes records activity. A background refresh or initial app load never records a visit. The earlier [BestFitControls](src/features/discovery/BestFitControls.tsx) opt-in stays available for legacy servers.
+
+- Discover on the web requires Infinity. [Best fit](src/features/discovery/LikesYouView.tsx) orders eligible unanswered likes using saved preferences. The editor sends the current preference version and refreshes after a conflict.
+- An active connection, outgoing unarchive reservation or manual pause blocks Discover and Likes. Hook requests remain accessible. An explicit switch sends the expected current connection and the chosen action in one request.
+- A new match from likes has 48 hours to commit. The chat reports OPEN only when visible. A commitment change immediately refreshes controls. Ordinary request acceptance and restored chats have no timer.
+- Pause preserves matching data and active timers. Turning matching off erases matching data. Neither action ends an existing chat.
 
 In an active Discovery chat under 30 days old, [contact info](src/features/chat/ChatContactInfoModal.tsx) lets either member privately answer “Would you choose to keep talking?” They can update their own answer. Keep the answer out of telemetry. It has no effect on the conversation or rank. See [storage and reporting](https://github.com/pushpsood/OneHookBackend/blob/main/packages/matching/README.md#outcome-measurement).
 

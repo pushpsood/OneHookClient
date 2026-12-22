@@ -33,7 +33,7 @@ import { UiElement, trackProps, trackUi } from '../../lib/analytics/analytics';
 const ENGINES: EngineId[] = ENGINE_ORDER;
 const PREVIEWS: Record<EngineId, string> = {
   engagement: 'We can tell a profile view from a like.',
-  rhythm: 'Your visits show patterns. You decide when to opt in.',
+  rhythm: 'Your visits show patterns. You decide when to pause.',
   meaning: 'Discover can compare the ideas in two written profiles.',
   taste: 'Profiles you like can shape future suggestions.',
   wish: 'Mr.OneHook can look for people who fit your request.',

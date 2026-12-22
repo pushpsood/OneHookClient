@@ -16,6 +16,7 @@ export type AppNotificationDestination =
 export interface NotificationEffect {
   /** Re-read `GET /state/{me}` (hooks, suspension, capacity, decision window changed). */
   refreshState: boolean;
+  refreshControls?: boolean;
   /** Re-read the hook requests. */
   refreshRequests: boolean;
   /** Re-read `GET /profile` (the matching draft's expiry). */
@@ -76,6 +77,7 @@ function copy(n: AppNotification, kind: keyof typeof NOTIFICATION_FALLBACK_COPY)
 
 export function destinationForNotification(n: AppNotification): AppNotificationDestination {
   switch (n.kind) {
+    case 'COMMITMENT_CHANGED':
     case 'MUTUAL_MATCH':
     case 'CONVERSATION_COOLING':
     case 'MISSED_CALL':
@@ -99,6 +101,11 @@ export function notificationEffect(n: AppNotification): NotificationEffect {
   const destination = destinationForNotification(n);
   const destField = destination.kind !== 'none' ? { destination } : {};
   switch (n.kind) {
+    case 'COMMITMENT_CHANGED':
+      return {
+        ...NONE, refreshControls: true, refreshRequests: true, noteChatActivity: true,
+        ...destField, toast: { message: n.body?.trim() || 'Your commitment status changed.', type: 'info' },
+      };
     case 'MUTUAL_MATCH':
       return {
         ...NONE,

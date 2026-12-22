@@ -10,6 +10,7 @@ import { reportIfAccountRestricted } from '../lib/account-restricted';
  */
 export type NotificationKind =
   | 'MUTUAL_MATCH'
+  | 'COMMITMENT_CHANGED'
   | 'PROFILE_LIKED'
   | 'CONVERSATION_COOLING'
   | 'MISSED_CALL'

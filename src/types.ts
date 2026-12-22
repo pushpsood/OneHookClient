@@ -96,9 +96,9 @@ export type UserStateSnapshot = {
   activeConnections: number;
   subscriptionTier: SubscriptionTier;
   hooks: Hook[];
-  /** How many hooks the member may hold right now (tier ceiling plus bonus slots). */
+  /** One active romantic connection, regardless of membership. */
   effectiveCapacity: number;
-  /** At capacity: no discovery, hidden from everyone else's, no accepting requests. */
+  /** Discovery is unavailable. Hook requests remain accessible. */
   discoveryPaused: boolean;
   matching: { status: MatchingMode; generation: number };
   /** A downgrade left more hooks than the tier allows; every conversation is suspended until chosen. */

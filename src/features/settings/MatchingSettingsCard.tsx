@@ -1,3 +1,5 @@
+import { MatchingOptions } from '../matching/MatchingOptions';
+import { useMatching } from '../matching/controls';
 import { useEffect, useState } from 'react';
 import { AlertTriangle, Heart } from 'lucide-react';
 import { subscriptionTierDisplayName } from 'onehook-api-client/membership';
@@ -12,8 +14,7 @@ import { ICON_SECTION } from '../../lib/icon-tokens';
 /**
  * Settings → Matching (docs/chat-only-profiles.md §12). Turning matching on builds the matching profile
  * (in Profile) and then enables it, listing whatever the profile still lacks; turning it off asks for
- * confirmation and explains that only the chats are kept and that everything comes back if matching is
- * turned on again.
+ * confirmation and explains which matching data is erased.
  */
 export function MatchingSettingsCard({
   user,
@@ -32,6 +33,7 @@ export function MatchingSettingsCard({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [compareOpen, setCompareOpen] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const { controls } = useMatching();
   const status = userState?.matching.status ?? 'OFF';
   const hasDraft = Boolean(user.matchingStatus);
   const discoveryEligible = hasDiscoveryAccess(userState);
@@ -75,7 +77,9 @@ export function MatchingSettingsCard({
           </h3>
           <p className="text-xs text-text-secondary leading-relaxed max-w-md">
             {status === 'ON'
-              ? discoveryEligible
+              ? controls?.paused ? 'Your profile stays hidden while matching is paused.'
+                : controls?.activeMatchId || controls?.reservedArchiveId ? 'Discover and Likes are hidden while your connection is occupied.'
+                : discoveryEligible
                 ? MATCHING_COPY.onBody
                 : `Your account has matching on, but Discovery on web is exclusive to ${infinityTierName}. You can still view Likes, Hook requests, and Archive requests.`
               : status === 'ERASING'
@@ -125,9 +129,10 @@ export function MatchingSettingsCard({
         </div>
       </div>
 
-      {status === 'ON' && discoveryEligible && userState?.discoveryPaused && (
+      <MatchingOptions onChanged={onChanged} />
+      {!controls?.paused && status === 'ON' && discoveryEligible && userState?.discoveryPaused && (
         <p className="text-xs text-text-secondary">
-          Discover is paused right now: you have as many hooks as your plan allows.
+          Discover is paused while your connection is occupied.
         </p>
       )}
 

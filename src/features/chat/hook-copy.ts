@@ -6,14 +6,16 @@
 import type { HookOrigin } from '../../types';
 import { errorCode, errorStatus } from '../../lib/api-errors';
 
+export const MAX_SENT_HOOK_REQUESTS = 10;
+
 export const HOOK_COPY = {
   lockedRequest: 'Unhook to see this request',
   lockedRequestDetail:
-    'You have as many hooks as your plan allows. Someone sent you a request; it opens when a slot frees up.',
-  pendingOutgoing: 'Pending',
+    'The sender is hidden while your connection is occupied.',
+  sentLimit: `You have ${MAX_SENT_HOOK_REQUESTS} sent requests. Withdraw one in Requests to send another.`,
   suspendedTitle: 'This chat is paused',
   suspendedBody:
-    'You can still read this chat. Messages and calls are paused while one of you chooses which hooks to keep after a plan change.',
+    'You can still read this chat. Messages and calls are paused while one of you chooses a connection to keep.',
   suspendedComposer: 'This chat is paused',
   // An archived conversation (docs/archives.md): read-only for both members. Archive UI ships on iOS
   // first; the web only explains a refused write and drops the chat on the next state refresh.
@@ -47,7 +49,7 @@ export function formatDay(epochSeconds: number | undefined, locale?: string): st
 /** The downgrade chooser's explanation, with the auto-keep deadline when State gives one. */
 export function selectionExplainer(keepLimit: number, total: number, deadline?: number, locale?: string): string {
   const keep = keepLimit === 1 ? 'one hook' : `${keepLimit} hooks`;
-  const lead = `Your plan now allows ${keep}, and you have ${total}. Choose which to keep; the others end and their chats are erased.`;
+  const lead = `OneHook allows ${keep}, and you have ${total}. Choose which to keep. The others end and their chats are erased.`;
   const auto = keepLimit === 1 ? 'your most recently active chat' : `your ${keepLimit} most recently active chats`;
   return deadline
     ? `${lead} If you don't choose by ${formatDay(deadline, locale)}, we'll keep ${auto}.`
@@ -60,8 +62,10 @@ export function selectionExplainer(keepLimit: number, total: number, deadline?: 
  */
 export function sendRequestErrorCopy(err: unknown): string {
   switch (errorCode(err)) {
+    case 'HOOK_REQUEST_LIMIT':
+      return HOOK_COPY.sentLimit;
     case 'CONNECTION_LIMIT':
-      return 'You have as many hooks as your plan allows. Unhook someone to send a request.';
+      return 'You can have one active hook. Free your connection to send a request.';
     case 'SELECTION_REQUIRED':
       return 'Choose which hooks to keep first.';
     case 'NOT_READY':
@@ -76,7 +80,7 @@ export function sendRequestErrorCopy(err: unknown): string {
 /** Copy for a failed accept: 409 CONNECTION_LIMIT, 404 REQUEST_UNAVAILABLE. */
 export function acceptRequestErrorCopy(err: unknown): string {
   if (errorCode(err) === 'CONNECTION_LIMIT') {
-    return 'You have as many hooks as your plan allows. Unhook someone to accept this request.';
+    return 'Review your current connection before accepting this request.';
   }
   if (errorStatus(err) === 404) return 'This request is no longer available.';
   return "We couldn't accept that request. Please try again.";

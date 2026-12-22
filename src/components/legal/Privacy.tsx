@@ -190,49 +190,31 @@ export function Privacy() {
                     A suggestion alone does not mean the other person has liked you.
                   </p>
                   <p>
-                    <strong>Choosing Best fit.</strong> Under Likes, select Best fit in the Sort menu
-                    and opt in for up to 72 hours. We store when you joined, the expiry, an identifier
-                    for that window, your availability version, your goal setting, and any dating goal and
-                    priorities you select. We associate likes with the window in which you sent them.
-                    We also store a single-use permission with a random identifier and an expiry.
-                    Opening a Best fit chat requires both permissions to be valid at that moment.
-                    A person you like may learn that you both opted in and that you share a profile
-                    interest. We do not show them your private goal, ranked score, priorities or
-                    exact filter settings. You can leave your goal open, prefer it or require a match.
-                    If either person requires the same goal, both need an active window with the
-                    same specific answer for Discover and Likes. Someone who requires a particular
-                    goal may therefore infer yours from seeing you.
+                    <strong>Choosing Best fit.</strong> In Likes, select Best fit to rank unanswered
+                    likes using both people’s saved preferences. Visiting Discover or Likes can
+                    update your matching activity and influence the order of eligible profiles.
+                    We check each person’s requirements before ranking and check availability again
+                    before opening a chat. Your goal, priority choices and exact settings are private.
+                    Someone who requires the same dating goal may infer yours from seeing you.
                   </p>
                   <p>
-                    <strong>Building your list.</strong> Both people must have opted in. Best fit
-                    considers pending likes sent during the sender’s current window and checks
-                    requirements on both sides. We compare the remaining preferences and goals
-                    in both directions, giving extra weight to up to three priorities per person.
-                    For large lists, we may briefly keep the ordered account IDs in server memory.
-                    We reuse that order for up to 20 seconds, check for changes on every page and
-                    remove expired entries on a 20-second schedule.
-                    Boosts, roses and traditional compatibility do not improve this ranking.
-                    You choose whether to like back. We check availability again before opening a chat.
-                    During your window, Discover also gives priority to people who opted in and
-                    compares preferences both ways. Discover can still show other eligible people,
-                    including people who haven’t liked you.
+                    <strong>Availability and commitment.</strong> Pausing matching hides your profile
+                    and stops new connections while preserving likes, requests and conversations.
+                    Existing deadlines continue. For a match from likes, we record whether you opened
+                    the chat, your commitment decision and the deadline. We show your commitment to
+                    the other person. Your choice of what happens at expiry stays private.
                   </p>
                   <p>
-                    <strong>Stopping introductions.</strong> Choose Stop introductions in the
-                    same menu’s Best fit view. This deletes your window, goal and priority selections.
-                    Expired windows stop qualifying immediately. An hourly cleanup removes expired
-                    and invalidated records. Leaving matching also removes your window when your
-                    matching data is erased. Opting in again starts a new window. Earlier likes
-                    do not qualify again. Stopping keeps your ordinary likes, preferences and
-                    existing conversations. It withdraws permission for a Best fit chat that hasn’t
-                    opened yet, even if you already liked back. An expired permission is unusable
-                    immediately and is removed automatically.
+                    In the earlier opt-in version, Best fit uses a 72-hour introduction window.
+                    We record your choices, window identifier, start, expiry and availability version,
+                    associate likes with that window and check both permissions before opening a chat.
+                    Stopping introductions removes the window and its goal and priority selections.
                   </p>
                   <p>
                     <strong>Measuring results.</strong> We can link interaction, account, match,
                     sender and message identifiers and timestamps to count confirmed conversations
                     and whether both people sent a message within 72 hours. We keep these records
-                    separately from your introduction window, as described in section 9.
+                    separately from your matching preferences, as described in section 9.
                     We record when you join, the algorithm version, the ranking settings version
                     and list sizes for Best fit and Discover. We use these versions to compare
                     how often introductions lead to a conversation where both people reply.
@@ -832,8 +814,8 @@ export function Privacy() {
               <div>
                 <strong>Matching activity and analytics</strong>
                 <p className="opacity-70">
-                  The 72-hour limit in section 3 applies to readiness, your optional goal and
-                  priorities. Turning off matching starts removal of your matching profile and
+                  The 72-hour introduction window applies only to the earlier opt-in version.
+                  Saved matching preferences remain until updated or erased. Turning off matching starts removal of your matching profile and
                   associated recommendations. Some interaction records and connection history
                   remain. Account deletion triggers a separate process that removes your usage
                   reports and replaces account IDs with random tokens in retained analytics
