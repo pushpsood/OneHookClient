@@ -51,9 +51,9 @@ describe('toUserStateSnapshot (GET /state/{userId})', () => {
     expect(snap.matching).toEqual({ status: 'OFF', generation: 0 });
   });
 
-  it('derives discoveryPaused from capacity when the field is absent (R6)', () => {
+  it('enforces one connection even when a legacy server reports bonus capacity', () => {
     expect(toUserStateSnapshot({ ...base, effectiveCapacity: 1 }).discoveryPaused).toBe(true);
-    expect(toUserStateSnapshot({ ...base, activeConnections: 1, effectiveCapacity: 3 }).discoveryPaused).toBe(false);
+    expect(toUserStateSnapshot({ ...base, activeConnections: 1, effectiveCapacity: 3 }).discoveryPaused).toBe(true);
     expect(toUserStateSnapshot({ ...base, effectiveCapacity: 3, discoveryPaused: true }).discoveryPaused).toBe(true);
   });
 

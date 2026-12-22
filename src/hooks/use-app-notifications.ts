@@ -38,7 +38,8 @@ export function useAppNotifications(
     message: string;
     destination: AppNotificationDestination;
   }) => void,
-  onReview?: (removed: boolean) => void
+  onReview?: (removed: boolean) => void,
+  onControlsChanged?: () => void,
 ) {
   const { showToast } = useOptionalToast();
   const bumpRequests = useAppStore((s) => s.bumpRequests);
@@ -46,6 +47,8 @@ export function useAppNotifications(
   refetchProfileRef.current = refetchProfile;
   const onActionableRef = useRef(onActionableDestination);
   onActionableRef.current = onActionableDestination;
+  const controls = useRef(onControlsChanged);
+  controls.current = onControlsChanged;
   const review = useRef(onReview);
   review.current = onReview;
   const dedupRef = useRef(new NotificationDedupStore());
@@ -53,6 +56,7 @@ export function useAppNotifications(
   useEffect(() => {
     if (!userId) return;
     const apply = (effect: NotificationEffect, matchId: string | undefined) => {
+      if (effect.refreshControls) controls.current?.();
       if (effect.refreshState) void refreshUserStateInStore();
       if (effect.refreshRequests) bumpRequests();
       if (effect.refreshArchives) void refreshArchives();

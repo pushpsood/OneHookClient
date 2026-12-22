@@ -1,3 +1,5 @@
+import { CommitmentBanner } from '../matching/CommitmentBanner';
+import { blocksMatching, useMatching } from '../matching/controls';
 import { MrOneHookFeedback } from './MrOneHookFeedback';
 import { PlanLinks, MrOneHookActions, MrOneHookReply, SuggestedReplies } from './MrOneHookActions';
 import { SuggestedProfiles } from './SuggestedProfiles';
@@ -312,6 +314,12 @@ export function ChatView({
   const [wallpaper, setWallpaper] = useChatWallpaper();
   const bumpRequests = useAppStore((s) => s.bumpRequests);
   const matchingOn = isMatchingOn(userState);
+  const { controls, checking, failed } = useMatching();
+  const blocked = checking || failed || blocksMatching(userState, controls);
+  const openAdd = () => {
+    if (blocked) showToast(controls?.paused ? 'Resume matching to send a request.' : 'You need an available connection to send a request.', 'info');
+    else setAddOpen(true);
+  };
 
   // A live share that ends by itself (expiry, stopped on another device, hook ended or paused, server
   // refusal, location access revoked) says so once. Stop here needs no explanation.
@@ -816,7 +824,7 @@ export function ChatView({
         <div className="relative group/add flex items-center">
           <button
             type="button"
-            onClick={() => setAddOpen(true)}
+            onClick={openAdd}
             className="w-9 h-9 flex items-center justify-center rounded-xl text-text hover:bg-surface-hover transition-colors cursor-pointer"
             title="Add by username"
             aria-label="Add someone by username"
@@ -884,6 +892,7 @@ export function ChatView({
           currentUserId={currentUser.id}
           wallpaper={wallpaper}
           suspended={activeMatch.suspended}
+          covered={pickerOpen || shieldOpen || requestsOpen || addOpen || settingsOpen || profileOpen || archivedDialogOpen || wallpaperOpen}
           onSuspended={handleSuspended}
           onReportPeer={openBlockForActive}
           reportOpen={chatReportOpen}
@@ -921,7 +930,7 @@ export function ChatView({
         <EmptyState
           onNavigateToDiscovery={onNavigateToDiscovery}
           onOpenPicker={() => setPickerOpen(true)}
-          onAddByUsername={() => setAddOpen(true)}
+          onAddByUsername={openAdd}
         />
       )}
 
@@ -950,7 +959,7 @@ export function ChatView({
 
       {/* ── ADD BY USERNAME ───────────────────────────────────────────────── */}
       <AddByUsernameModal
-        open={addOpen}
+        open={addOpen && !blocked}
         onClose={() => setAddOpen(false)}
         onSent={() => bumpRequests()}
       />
@@ -1075,7 +1084,7 @@ export function ChatView({
         open={introOpen}
         onClose={() => setIntroOpen(false)}
         onExploreDiscover={() => onNavigateToDiscovery?.()}
-        onAddByUsername={() => setAddOpen(true)}
+        onAddByUsername={openAdd}
       />
     </motion.div>
   );
@@ -1355,6 +1364,7 @@ export function MatchConversation({
   peerPhoto,
   currentUserId,
   wallpaper,
+  covered,
   suspended: suspendedByState,
   onSuspended,
   onReportPeer,
@@ -1376,6 +1386,7 @@ export function MatchConversation({
   onAskMrOneHook,
 }: {
   key?: string;
+  covered?: boolean;
   matchId: string;
   peerId?: string;
   peerName: string;
@@ -2298,6 +2309,8 @@ export function MatchConversation({
         </div>
       </div>
 
+      {!suspended && <CommitmentBanner matchId={matchId} peerName={peerName}
+        visible={!covered && !loading && !error && !isContactOpen && !reportOpen} />}
       {/* In-conversation Search bar */}
       {searchOpen && (
         <div className="shrink-0 px-4 py-2.5 bg-surface-card border-b border-border space-y-2">
@@ -3411,6 +3424,8 @@ export function MrOneHookChatBody({
     }
     chat.clear();
   };
+  const matching = useMatching();
+  const blocked = matching.failed || matching.checking || blocksMatching(undefined, matching.controls);
   const { messages, loading, pendingReview, availability, send, confirmReview, cancelReview } = chat;
   const [input, setInput] = useState('');
   const [composerNotice, setComposerNotice] = useState<string | null>(null);
@@ -3643,7 +3658,7 @@ export function MrOneHookChatBody({
                     <span className="whitespace-pre-wrap">{m.role === 'user' && /^(Confirm|Cancel) [0-9A-F]{10}$/.test(m.content)
                       ? m.content.startsWith('Confirm') ? 'Confirm preferences' : 'Cancel'
                       : m.content}</span>}
-                  {scopeType === 'product' && m.role === 'assistant' && !m.isError && m.nextStep?.kind === 'matches' &&
+                  {scopeType === 'product' && m.role === 'assistant' && !m.isError && m.nextStep?.kind === 'matches' && !blocked &&
                     <SuggestedProfiles step={m.nextStep} note={chat.noteCard} />}
                   {m.role === 'assistant' && !m.isError && m.nextStep && (
                     m.nextStep.kind === 'plans' || m.nextStep.kind === 'discoverMembership'

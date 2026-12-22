@@ -1,3 +1,5 @@
+import { SwitchHookDialog, useHookSwitch } from '../matching/SwitchHookDialog';
+import { useMatching } from '../matching/controls';
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Archive, Lock, X } from 'lucide-react';
@@ -38,7 +40,7 @@ const SORT_LABELS: ReadonlyArray<{ value: RequestSort; label: string }> = [
  *
  * Received: an unlocked row shows the sender's chat profile (opened with the request list's chat
  * pass) with Accept, Decline and Block. A locked row — the member is at capacity — names nobody and
- * offers nothing: "Unhook to see this request". Sent: every request shows as pending until it expires,
+ * can offer an explicit switch. Sent requests show as pending until expiry,
  * whatever the recipient did, so the sender can never tell decline, clear or ignore apart.
  */
 export function HookRequestsSheet({
@@ -65,6 +67,8 @@ export function HookRequestsSheet({
   const { showToast } = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const [sort, setSort] = useState<RequestSort>('recent');
+  const switching = useHookSwitch();
+  const {controls,failed,checking} = useMatching();
   const [guardPrompt, setGuardPrompt] = useState<HookFormingPromptSpec | null>(null);
   const [pendingAction, setPendingAction] = useState<
     | { kind: 'hook'; req: HookRequestItem }
@@ -92,6 +96,10 @@ export function HookRequestsSheet({
     if (open) {
       trackScreenView(Screen.HOOK_REQUESTS);
       void refreshArchives();
+    } else {
+      switching.dismiss();
+      setGuardPrompt(null);
+      setPendingAction(null);
     }
   }, [open]);
 
@@ -171,8 +179,9 @@ export function HookRequestsSheet({
     });
 
   const accept = (r: HookRequestItem) => {
+    if (switching.intercept('USERNAME', String(r.requestId))) return;
     const senderName = r.fromUserId ? senders[String(r.fromUserId)]?.name : undefined;
-    const prompt = buildHookFormingPrompt('acceptHookRequest', userState, archiveList?.allowance, senderName);
+    const prompt = buildHookFormingPrompt('acceptHookRequest', userState, archiveList?.allowance, senderName, Boolean(controls));
     if (prompt) {
       setPendingAction({ kind: 'hook', req: r });
       setGuardPrompt(prompt);
@@ -182,8 +191,9 @@ export function HookRequestsSheet({
   };
 
   const acceptHeldUnarchive = (item: ArchiveItem) => {
+    if (switching.intercept('UNARCHIVE', item.matchId)) return;
     const partnerName = senders[item.peerId]?.name ?? 'this match';
-    const prompt = buildHookFormingPrompt('respondUnarchive', userState, archiveList?.allowance, partnerName);
+    const prompt = buildHookFormingPrompt('respondUnarchive', userState, archiveList?.allowance, partnerName, Boolean(controls));
     if (prompt) {
       setPendingAction({ kind: 'unarchive', item });
       setGuardPrompt(prompt);
@@ -239,7 +249,10 @@ export function HookRequestsSheet({
     const act = pendingAction;
     setGuardPrompt(null);
     setPendingAction(null);
-    if (!act) return;
+    if (!act || failed || checking || controls?.paused) return;
+    if (controls && switching.intercept(act.kind === 'hook' ? 'USERNAME' : 'UNARCHIVE',
+      act.kind === 'hook' ? String(act.req.requestId) : act.item.matchId)) return;
+    if (controls && choice) return;
     if (act.kind === 'hook') {
       if (choice && userState?.hooks?.[0]) {
         try {
@@ -321,6 +334,7 @@ export function HookRequestsSheet({
               </div>
 
               <div className="flex-1 overflow-y-auto min-h-0 p-4 space-y-6">
+                {controls?.paused && <p className="text-sm p-3 text-text-secondary">Resume matching in Settings to accept a request.</p>}
                 {loading && incoming.length === 0 && outgoing.length === 0 && heldUnarchiveRequests.length === 0 ? (
                   <div className="py-10 flex justify-center">
                     <LoadingSpinner size="md" />
@@ -402,8 +416,10 @@ export function HookRequestsSheet({
                                   <Lock className="w-4 h-4 text-text-muted" aria-hidden="true" />
                                 </span>
                                 <span className="flex-1 min-w-0">
-                                  <span className="block text-sm font-semibold">{HOOK_COPY.lockedRequest}</span>
+                                  <span className="block text-sm font-semibold">{controls ? 'Private hook request' : HOOK_COPY.lockedRequest}</span>
                                   <span className="block text-xs text-text-muted">{HOOK_COPY.lockedRequestDetail}</span>
+                                  {!controls?.paused && (controls?.activeMatchId || controls?.reservedArchiveId) &&
+                                    <button type="button" className="text-xs text-ig-blue py-2" onClick={() => accept(r)} data-track-exempt="disabled: review locked request">Review switch</button>}
                                 </span>
                               </li>
                             ) : (
@@ -462,6 +478,8 @@ export function HookRequestsSheet({
         )}
       </AnimatePresence>
 
+      {open && switching.target && <SwitchHookDialog target={switching.target} allowance={archiveList?.allowance} onClose={switching.dismiss}
+        onAccepted={async id => {onChanged(); await onAccepted(id); onClose();}} />}
       <HookFormingGuardDialog
         prompt={guardPrompt}
         busy={Boolean(busy)}

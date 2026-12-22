@@ -18,6 +18,7 @@ import { SettingsView } from '../features/settings/SettingsView';
 import { useAppStore } from '../store/app-store';
 import { useArchiveStore, useChatActivityStore, useWalletStore } from '../store/archive-store';
 import { useMrOneHookProStore } from '../store/mr-onehook-pro-store';
+import { sdkClient } from '../api/sdk-client';
 import { StateApi } from '../api/state';
 import { ProfileApi } from '../api/profile';
 import { IdentityApi } from '../api/identity';
@@ -189,6 +190,9 @@ describe('E2E Verification of all 4 user goals', () => {
   });
 
   beforeEach(() => {
+    vi.spyOn(sdkClient, 'getMatchingControls').mockResolvedValue({
+      enabled: false, paused: false, unmatchAtExpiry: false, serverTime: 1,
+    } as never);
     window.localStorage.clear();
     useArchiveStore.setState({ list: null, loading: false });
     useWalletStore.setState({ wallet: null, loading: false, boosting: false });
@@ -436,6 +440,31 @@ describe('E2E Verification of all 4 user goals', () => {
     fireEvent.click(retry);
     expect(await screen.findByText(/Kabir/i)).toBeTruthy();
     expect(PreferencesApi.activation).toHaveBeenCalledTimes(2);
+  });
+
+  it('records matching activity only on an intentional visit and hides both surfaces while paused', async () => {
+    const state = makeState({ subscriptionTier: SubscriptionTier.INFINITY });
+    const controls = { enabled:true, serverTime:10, paused:false, unmatchAtExpiry:false };
+    const read = vi.spyOn(sdkClient,'getMatchingControls').mockResolvedValue(controls as never);
+    const register = vi.spyOn(sdkClient,'updateMatchingControls').mockResolvedValue(controls as never);
+    const activity = vi.spyOn(PreferencesApi,'recordActivity').mockResolvedValue({} as never);
+    vi.spyOn(StateApi,'getUserState').mockResolvedValue(state);
+    useAppStore.setState({ userState:state, currentUser:makeUser() });
+    render(wrap(<AppContent />));
+    const mobile = within(await screen.findByRole('navigation', { name:'Mobile Navigation' }));
+    await screen.findByRole('button',{name:'Pass'});
+    expect(register).toHaveBeenCalledWith({supportsCommitment:true});
+    expect(activity).not.toHaveBeenCalled();
+    fireEvent.click(mobile.getByRole('button',{name:'Likes'}));
+    await screen.findByLabelText('Sort likes');
+    expect(activity).toHaveBeenCalledWith(state.userId,'LIKES');
+    read.mockResolvedValue({...controls,paused:true} as never);
+    fireEvent(window,new Event('focus'));
+    await screen.findByText('Matching is paused');
+    fireEvent.click(mobile.getByRole('button',{name:'Discover'}));
+    expect(screen.queryByRole('button',{name:'Pass'})).toBeNull();
+    expect(screen.getByText('Hook requests')).toBeTruthy();
+    expect(activity).toHaveBeenCalledOnce();
   });
 
   it('only advances after a successful pass and keeps the deck when switching tabs', async () => {

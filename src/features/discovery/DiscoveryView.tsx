@@ -1,3 +1,4 @@
+import { useMatching } from '../matching/controls';
 import type { DeckTiming } from './deck-timing';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -90,6 +91,7 @@ export function DiscoveryView({
   availableCategories?: DiscoveryCategory[];
   onCategoryChange?: (category: DiscoveryCategory) => void;
 }) {
+  const { controls } = useMatching();
   const userState = useAppStore((s) => s.userState);
   const allowance = useArchiveStore((s) => s.list?.allowance);
   const discoveryEligible = hasDiscoveryAccess(userState);
@@ -186,7 +188,7 @@ export function DiscoveryView({
       'firstLike',
       userState,
       allowance,
-      activeComposer.displayName
+      activeComposer.displayName, Boolean(controls)
     );
     if (firstLikePrompt) {
       setPendingComment(comment);
@@ -331,9 +333,10 @@ export function DiscoveryView({
           {search}
           <DiscoveryEmptyState
             chips={selector}
-            title={search ? 'No more profiles for this search' : DISCOVER_EMPTY_COPY.title}
-            message={search ? 'Try another interest or return to Discover. Your preferences are unchanged.' : DISCOVER_EMPTY_COPY.message}
+            title={search ? 'No more profiles for this search' : controls ? 'No one fits your current requirements yet' : DISCOVER_EMPTY_COPY.title}
+            message={search ? 'Try another interest or return to Discover. Your preferences are unchanged.' : controls ? 'Your preferences stay in place. Check back later or review your choices.' : DISCOVER_EMPTY_COPY.message}
           />
+          {controls && !search && <button type="button" className="block mx-auto py-3 text-ig-blue font-semibold text-sm" data-track-exempt="disabled: review preferences" onClick={() => setPrefsOpen(true)}>Review preferences</button>}
         </div>
         {sharedDialogs}
       </div>
