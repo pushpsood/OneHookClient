@@ -12,13 +12,9 @@ const off = { code: 'MATCHING_OFF', $metadata: { httpStatusCode: 403 } };
 const active = { userId: 'viewer', matching: { status: 'ON', generation: 3 } };
 
 describe('matching activation', () => {
-  it('bundles the initial filters with the draft before enable', () => {
-    expect(matchingSetupFields(['FEMALE'])).toEqual({
-      interestedIn: ['FEMALE'],
-      initialPreferences: { minAge: 18, maxAge: 99, maxDistanceKm: 50 },
-    });
-    expect(matchingSetupFields(['MALE'], { minAge: 22, maxAge: 33, maxDistanceKm: 9 }))
-      .toEqual({ interestedIn: ['MALE'], initialPreferences: { minAge: 22, maxAge: 33, maxDistanceKm: 9 } });
+  it('sends only what the member chose and leaves age and distance to Profile', () => {
+    expect(matchingSetupFields(['FEMALE'])).toStrictEqual({ interestedIn: ['FEMALE'] });
+    expect(matchingSetupFields([])).not.toHaveProperty('initialPreferences');
   });
 
   beforeEach(() => {
