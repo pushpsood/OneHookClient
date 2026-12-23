@@ -122,12 +122,29 @@ describe('Profile editor places', () => {
 });
 
 describe('Profile prompts', () => {
+  it('keeps existing answers, excludes their preset aliases, and stops at five', async () => {
+    const legacy = { promptId: 'Typical Sunday looks like...', answer: 'x'.repeat(400) };
+    renderEditor({ prompts: [legacy] });
+    const picker = city('Choose a prompt');
+    expect(within(picker).queryByRole('option', { name: legacy.promptId })).toBeNull();
+    for (let n = 1; n < 5; n++) {
+      fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'a'.repeat(250) } });
+      fireEvent.click(screen.getByRole('button', { name: 'Add prompt' }));
+    }
+    expect(screen.queryByLabelText('Choose a prompt')).toBeNull();
+    expect(screen.getByText('5 of 5')).toBeTruthy();
+    save();
+    await waitFor(() => expect(write()?.prompts).toHaveLength(5));
+    expect(write()?.prompts?.[0]).toEqual(legacy);
+  });
+
   it('advances to a different question and includes a typed answer in page-level Save', async () => {
     renderEditor();
     const picker = city('Choose a prompt');
     const first = picker.value;
     const answer = screen.getByLabelText('Your answer') as HTMLTextAreaElement;
-    expect(answer.maxLength).toBe(500);
+    expect(answer.maxLength).toBe(250);
+    expect(first).toBe('my_boundary');
     expect(answer.value).toBe('');
     fireEvent.change(answer, { target: { value: '  A nice walk.  ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add prompt' }));

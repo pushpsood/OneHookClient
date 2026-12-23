@@ -101,6 +101,8 @@ const MUST_INVITES = '1 invite a month';
 const SUPER_EXTRAS = '3 invites a month, 1 boost a month';
 const INFINITY_INVITES = '5 invites a month';
 const INFINITY_BOOSTS = '3 boosts a month';
+const IN_TUNE = 'In Tune · AI compares bios and prompts';
+const IN_TUNE_PLUS = 'In Tune+ · AI compares answers to the same question';
 
 /** The lowest tier whose membership includes Mr OneHook Pro (from the SDK's `MR_ONEHOOK_PRO_TIERS`). */
 export const MR_ONEHOOK_PRO_TIER: SubscriptionTier =
@@ -143,6 +145,7 @@ const TIER_COPY: Readonly<Record<SubscriptionTier, TierCopy>> = {
     headline: 'See who liked you',
     highlights: [
       'See who liked you',
+      IN_TUNE,
       'Unlimited likes & advanced filters',
       'Incognito browsing',
       'Match anywhere with global mode',
@@ -150,6 +153,7 @@ const TIER_COPY: Readonly<Record<SubscriptionTier, TierCopy>> = {
     ],
     adds: [
       'See who liked you',
+      IN_TUNE,
       'Unlimited likes',
       'Advanced filters and saved Discover interests',
       'Incognito browsing',
@@ -168,6 +172,7 @@ const TIER_COPY: Readonly<Record<SubscriptionTier, TierCopy>> = {
     highlights: [
       'Top priority in discovery',
       'Full-size profile photos in full screen',
+      IN_TUNE_PLUS,
       `${INFINITY_INFO.archivePlanAllowance} archived chats for ${INFINITY_INFO.archiveValidityDays} days each`,
       MR_ONEHOOK_PRO_INCLUDED,
       INFINITY_BOOSTS,
@@ -177,6 +182,7 @@ const TIER_COPY: Readonly<Record<SubscriptionTier, TierCopy>> = {
       `${INFINITY_ARCHIVES}: let a hook go without losing the conversation`,
       'Top priority in discovery',
       'Full-size profile photos in full screen',
+      IN_TUNE_PLUS,
       MR_ONEHOOK_PRO_INCLUDED,
       INFINITY_BOOSTS,
       INFINITY_INVITES,
@@ -303,6 +309,9 @@ export const FEATURE_GROUPS: readonly FeatureGroup[] = [
         label: 'Discovery filters',
         values: { [MUST]: 'Age, distance, gender', [SUPER]: 'Advanced', [INFINITY]: 'All filters' },
       },
+      { label: 'Matching on interests, qualities and causes', values: all(true) },
+      { label: IN_TUNE, values: { [MUST]: false, [SUPER]: true, [INFINITY]: true } },
+      { label: IN_TUNE_PLUS, values: { [MUST]: false, [SUPER]: false, [INFINITY]: true } },
       { label: 'Global mode (match anywhere)', values: { [MUST]: false, [SUPER]: true, [INFINITY]: true } },
       { label: 'Incognito browsing', values: { [MUST]: false, [SUPER]: true, [INFINITY]: true } },
       {
