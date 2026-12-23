@@ -60,8 +60,8 @@ export const IdentityApi = {
     return sdkClient.resolvePasskeyAccount({ userHandle });
   },
 
-  linkSocial: async (provider: 'APPLE' | 'GOOGLE', identityToken: string) => {
-    return sdkClient.linkSocial({ provider, identityToken });
+  linkSocial: async (provider: 'APPLE' | 'GOOGLE', identityToken: string, authorizationCode?: string) => {
+    return sdkClient.linkSocial({ provider, identityToken, ...(authorizationCode ? { authorizationCode } : {}) });
   },
 
   /**

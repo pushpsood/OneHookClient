@@ -187,7 +187,7 @@ export function setPasswordFailure(err: unknown): SetPasswordFailure {
 
 // ── Sign-in options ─────────────────────────────────────────────────────────────────────────────
 
-/** True when the member closed the Google sheet (lib/google-identity rejects with "…was cancelled."). */
+/** True when the member closed the Apple or Google sheet (both providers reject with "…was cancelled."). */
 export function isProviderCancel(err: unknown): boolean {
   // error-message-guard: matches the provider's text, never shown
   const message = err instanceof Error ? err.message : typeof err === 'string' ? err : '';

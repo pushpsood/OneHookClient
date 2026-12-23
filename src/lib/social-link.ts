@@ -1,6 +1,7 @@
 import { IdentityApi } from '../api/identity';
 import { requestGoogleAuthorizationCode, requestGoogleIdToken } from './google-identity';
-import { googleClientId, googleLinkUsesCodeFlow } from '../utils/env.config';
+import { requestAppleIdToken } from './apple-identity';
+import { appleRedirectUri, appleServicesId, googleClientId, googleLinkUsesCodeFlow } from '../utils/env.config';
 
 /**
  * Links Google to the signed-in member (`POST /identity/user/social/link`). Used by account settings and
@@ -20,4 +21,10 @@ export async function linkGoogleAccount(): Promise<void> {
   }
   const token = await requestGoogleIdToken(googleClientId);
   await IdentityApi.linkSocial('GOOGLE', token);
+}
+
+/** Use the authenticated link endpoint so a popup can never switch the active member. */
+export async function linkAppleAccount(): Promise<void> {
+  const { idToken, authorizationCode } = await requestAppleIdToken(appleServicesId, appleRedirectUri);
+  await IdentityApi.linkSocial('APPLE', idToken, authorizationCode);
 }

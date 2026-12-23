@@ -17,6 +17,7 @@ function installAppleJs(signIn: (options: InitOptions) => Promise<unknown>) {
 
 afterEach(() => {
   delete window.AppleID;
+  document.getElementById('apple-sign-in-js')?.remove();
 });
 
 describe('requestAppleIdToken', () => {
@@ -42,6 +43,24 @@ describe('requestAppleIdToken', () => {
   it('says it is not set up, without loading Apple JS, when there is no Services ID', async () => {
     await expect(requestAppleIdToken('', 'https://onehook.club')).rejects.toThrow(/not set up for this site/);
     expect(document.querySelector('script[src*="appleid.cdn-apple.com"]')).toBeNull();
+  });
+
+  it('rejects a missing state even when the token is present', async () => {
+    installAppleJs(async () => ({ authorization: { id_token: 'id-token' } }));
+    await expect(requestAppleIdToken('web', 'https://onehook.club')).rejects.toThrow('Apple sign-in failed');
+  });
+
+  it('removes failed scripts, prevents overlapping popups, and reloads on the next click', async () => {
+    const first = requestAppleIdToken('web', 'https://onehook.club');
+    await expect(requestAppleIdToken('web', 'https://onehook.club')).rejects.toThrow('Finish the open');
+    const failed = document.getElementById('apple-sign-in-js')!;
+    failed.dispatchEvent(new Event('error'));
+    await expect(first).rejects.toThrow('Could not reach Apple');
+    expect(failed.isConnected).toBe(false);
+    const retry = requestAppleIdToken('web', 'https://onehook.club');
+    installAppleJs(async ({ state }) => ({ authorization: { state, id_token: 'retry-token' } }));
+    document.getElementById('apple-sign-in-js')!.dispatchEvent(new Event('load'));
+    await expect(retry).resolves.toEqual({ idToken: 'retry-token' });
   });
 
   it('maps a closed popup to "cancelled"', async () => {

@@ -35,7 +35,7 @@ export const LOCAL_UNAVAILABLE_COPY: Record<LocalUnavailableFeature, LocalUnavai
         steps:
           'Install OneHook Gamma (TestFlight, or the Debug build from Xcode). Sign in with your phone number, open Account settings and tap Link Apple, sign out, then tap Sign in with Apple.',
       },
-      { platform: 'Android', steps: 'Not supported yet.' },
+      { platform: 'Android', steps: 'In OneHook Gamma, link Apple from Profile → Account. Sign out, then open more sign-in options and choose Sign in with Apple.' },
     ],
   },
   passkey: {
@@ -46,7 +46,7 @@ export const LOCAL_UNAVAILABLE_COPY: Record<LocalUnavailableFeature, LocalUnavai
         steps:
           'In OneHook Gamma (TestFlight, or the Debug build from Xcode), sign in, open Account settings and tap Add a passkey. Sign out, then tap Use a passkey.',
       },
-      { platform: 'Android', steps: 'Coming with the Android gamma build.' },
+      { platform: 'Android', steps: 'Use the signed OneHook Gamma build. In Profile → Account, add a passkey, then sign out and use it to sign back in.' },
     ],
   },
 };

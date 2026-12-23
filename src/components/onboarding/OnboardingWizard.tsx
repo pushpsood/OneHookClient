@@ -37,7 +37,9 @@ import {
 } from '../../lib/account-setup';
 import { RECOVERY_COPY, recoveryDepsFor, setUpRestorePasskey } from '../../lib/account-recovery';
 import { usePasskeyStorePrompt } from '../profile/PasskeyStorePrompt';
-import { linkGoogleAccount } from '../../lib/social-link';
+import { isLocalDevHost } from '../../lib/local-dev';
+import { LocalUnavailableButton } from '../common/LocalUnavailableButton';
+import { linkAppleAccount, linkGoogleAccount } from '../../lib/social-link';
 import { NEW_PASSWORD_AUTOFILL } from '../../lib/password-autofill';
 import { AutofillUsernameField } from '../common/AutofillUsernameField';
 import { offerToSavePassword } from '../../lib/saved-password';
@@ -76,7 +78,7 @@ export const ONBOARDING_COPY = {
  * Every account starts with a CHAT profile only: display name, date of birth (18+, immutable) and an
  * optional avatar, saved with `PUT /profile/chat` when the photo step is done. Then the account steps:
  * the username (prefilled with the random one from sign-up), an optional first password (skipped when
- * GetUser says one exists), optional Google linking and optional account recovery. Last comes
+ * GetUser says one exists), optional Apple and Google linking and optional account recovery. Last comes
  * `POST /state/complete-onboarding`, and the member lands in a Messenger-only app. Every step is
  * idempotent, so a member who closes the app part-way resumes without anything breaking. Matching is
  * opt-in later: the matching profile (photos, prompts, voice, preferences) is built there, never here.
@@ -99,7 +101,7 @@ export function OnboardingWizard() {
   /** Completing onboarding failed; the recovery step offers Finish again. */
   const [finishError, setFinishError] = useState<string | null>(null);
 
-  // From GetUser: the member's current username, whether a password exists, whether Google is linked.
+  // From GetUser: the member's current username, whether a password exists, which sign-in providers are linked.
   const [hasPassword, setHasPassword] = useState(false);
   const [currentUsername, setCurrentUsername] = useState('');
   const [username, setUsername] = useState('');
@@ -121,7 +123,8 @@ export function OnboardingWizard() {
    */
   const autofillUsername = accountPhone || accountEmail || currentUsername;
 
-  const [googleLinked, setGoogleLinked] = useState(false);
+  const [linked, setLinked] = useState({ apple: false, google: false });
+  const [linking, setLinking] = useState<'apple' | 'google' | null>(null);
   const [recoveryMessage, setRecoveryMessage] = useState<string | null>(null);
   const passkeyStorePrompt = usePasskeyStorePrompt();
 
@@ -179,7 +182,7 @@ export function OnboardingWizard() {
   }, []);
 
   // Prefill the account steps from GetUser: the username every member gets at sign-up, whether a
-  // password was chosen already (then the password step is skipped) and whether Google is linked.
+  // password was chosen already (then the password step is skipped) and which sign-in providers are linked.
   // Without it the steps still work: UpdateUsername and SetPassword are the authorities.
   useEffect(() => {
     let active = true;
@@ -195,7 +198,7 @@ export function OnboardingWizard() {
         setUsername((prev) => prev || name);
         setLastCheckedUsername((prev) => prev || name);
         setHasPassword(Boolean(me.hasPassword));
-        setGoogleLinked(Boolean(me.googleId));
+        setLinked({ google: Boolean(me.googleId), apple: Boolean(me.appleId) });
         setAccountPhone(me.phoneNumber?.trim() ?? '');
         setAccountEmail(me.email?.trim() ?? '');
       } catch {
@@ -457,19 +460,24 @@ export function OnboardingWizard() {
   };
 
   // ── Sign-in options ──
-  const handleLinkGoogle = async () => {
+  const handleLink = async (provider: 'apple' | 'google') => {
+    if (stepBusy || linked[provider]) return;
+    const label = provider === 'apple' ? 'Apple' : 'Google';
+    setLinking(provider);
     setStepBusy(true);
     setStepError(null);
     try {
-      await linkGoogleAccount();
-      setGoogleLinked(true);
+      if (provider === 'apple') await linkAppleAccount();
+      else await linkGoogleAccount();
+      setLinked((prev) => ({ ...prev, [provider]: true }));
     } catch (err) {
       if (isProviderCancel(err)) {
-        trackUi(UiElement.ONBOARDING_SOCIAL_LINK, { action: 'dismiss', value: 'google' });
+        trackUi(UiElement.ONBOARDING_SOCIAL_LINK, { action: 'dismiss', value: provider });
       } else {
-        setStepError(errorMessage(err, 'Could not link Google. Please try again.'));
+        setStepError(errorMessage(err, `Could not link ${label}. Please try again.`));
       }
     } finally {
+      setLinking(null);
       setStepBusy(false);
     }
   };
@@ -903,29 +911,40 @@ export function OnboardingWizard() {
           </form>
         )}
 
-        {/* ── STEP 5: OPTIONAL SIGN-IN OPTIONS (web links Google only; Apple linking is not built) ── */}
+        {/* ── STEP 5: OPTIONAL SIGN-IN OPTIONS ── */}
         {step === 'social' && (
           <div className="space-y-6">
             <p className="text-sm text-muted-foreground leading-relaxed">{ONBOARDING_COPY.social}</p>
-            <button
-              type="button"
-              onClick={() => void handleLinkGoogle()}
-              disabled={stepBusy || googleLinked}
-              {...trackProps(UiElement.ONBOARDING_SOCIAL_LINK, { value: 'google' })}
-              className="w-full py-4 border border-border text-xs font-bold uppercase tracking-[0.2em] hover:border-accent transition-all flex items-center justify-center gap-2 disabled:opacity-60"
-            >
-              {googleLinked ? (
-                <>
-                  <Check className="w-4 h-4 text-green-600" aria-hidden="true" /> Google · Linked
-                </>
-              ) : stepBusy ? (
-                <>
-                  <Loader className="w-4 h-4 animate-spin" aria-hidden="true" /> Linking Google…
-                </>
-              ) : (
-                'Link Google'
-              )}
-            </button>
+            {(['apple', 'google'] as const).map((provider) => {
+              const label = provider === 'apple' ? 'Apple' : 'Google';
+              const className = 'w-full py-4 px-3 border border-border text-xs font-bold uppercase tracking-[0.2em] hover:border-accent transition-all flex flex-wrap items-center justify-center gap-2 disabled:opacity-60';
+              if (provider === 'apple' && !linked.apple && isLocalDevHost()) {
+                return (
+                  <div key={provider}>
+                    <LocalUnavailableButton feature="apple" className={className}>Link Apple</LocalUnavailableButton>
+                  </div>
+                );
+              }
+              return (
+                <button
+                  key={provider}
+                  type="button"
+                  onClick={() => void handleLink(provider)}
+                  disabled={stepBusy || linked[provider]}
+                  aria-busy={linking === provider}
+                  {...trackProps(UiElement.ONBOARDING_SOCIAL_LINK, { value: provider })}
+                  className={className}
+                >
+                  {linked[provider] ? (
+                    <><Check className="w-4 h-4 text-green-600" aria-hidden="true" /> {label} · Linked</>
+                  ) : linking === provider ? (
+                    <><Loader className="w-4 h-4 animate-spin" aria-hidden="true" /> Linking {label}…</>
+                  ) : (
+                    `Link ${label}`
+                  )}
+                </button>
+              );
+            })}
             {stepError && <p className="text-xs text-red-600" role="alert">{stepError}</p>}
             <StepNav
               onBack={() => back('social')}
@@ -933,6 +952,7 @@ export function OnboardingWizard() {
               nextValue={onboardingNextValue('social')}
               disabled={stepBusy}
               onSkip={() => advance('social')}
+              busy={stepBusy}
               skipValue="social"
             />
           </div>

@@ -25,7 +25,7 @@ vi.mock('../lib/local-dev', async (importOriginal) => ({
   isLocalDevHost: () => false,
 }));
 
-const social = vi.hoisted(() => ({ linkGoogleAccount: vi.fn() }));
+const social = vi.hoisted(() => ({ linkGoogleAccount: vi.fn(), linkAppleAccount: vi.fn() }));
 vi.mock('../lib/social-link', () => social);
 
 /** The encryption manager every component builds, faked at the class boundary. */
@@ -159,6 +159,47 @@ afterEach(() => {
 });
 
 const googleButton = () => screen.getByRole('button', { name: /(Link|Unlink) Google/ });
+
+const appleButton = () => screen.getByRole('button', { name: /(Link|Unlink) Apple/ }) as HTMLButtonElement;
+
+describe('Apple account settings', () => {
+  it('preserves the other link, ignores duplicate taps, and reconciles stale link and unlink reads', async () => {
+    const user = { userId: 'u1', googleId: 'google' };
+    const getUser = vi.spyOn(IdentityApi, 'getUser').mockResolvedValue(user as never);
+    const unlink = vi.spyOn(IdentityApi, 'unlinkSocial').mockResolvedValue({} as never);
+    render(wrap(<AccountSettingsCard />));
+    await screen.findByText('Unlink Google');
+    const link = deferred();
+    social.linkAppleAccount.mockReturnValueOnce(link.promise);
+    fireEvent.click(appleButton());
+    fireEvent.click(appleButton());
+    expect(social.linkAppleAccount).toHaveBeenCalledTimes(1);
+    expect(appleButton().disabled).toBe(true);
+    await act(async () => link.resolve());
+    await waitFor(() => expect(getUser).toHaveBeenCalledTimes(2));
+    expect(appleButton().textContent).toContain('Unlink Apple');
+    getUser.mockResolvedValue({ ...user, appleId: 'apple' } as never);
+    fireEvent.click(appleButton());
+    expect(unlink).not.toHaveBeenCalled();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /^Unlink$/ })));
+    expect(unlink).toHaveBeenCalledWith('APPLE');
+    expect(appleButton().textContent).toBe('Link Apple');
+    expect(googleButton().textContent).toBe('Unlink Google');
+  });
+
+  it('quietly recovers from a closed Apple popup and lets the member retry errors', async () => {
+    vi.spyOn(IdentityApi, 'getUser').mockResolvedValue({ userId: 'u1' } as never);
+    render(wrap(<AccountSettingsCard />));
+    social.linkAppleAccount.mockRejectedValueOnce(new Error('Apple sign-in was cancelled.'))
+      .mockRejectedValueOnce(new Error('Could not reach Apple sign-in.')).mockResolvedValueOnce(undefined);
+    await act(async () => fireEvent.click(appleButton()));
+    expect(screen.queryByText('Apple sign-in was cancelled.')).toBeNull();
+    await act(async () => fireEvent.click(appleButton()));
+    expect(await screen.findByText('Could not reach Apple sign-in.')).toBeTruthy();
+    await act(async () => fireEvent.click(appleButton()));
+    expect(appleButton().textContent).toBe('Unlink Apple');
+  });
+});
 
 describe('Google link', () => {
   it('is guarded while in flight, flips to Unlink at once on success, and a stale refetch cannot flip it back', async () => {

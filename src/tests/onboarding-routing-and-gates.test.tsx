@@ -15,6 +15,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { ReactNode } from 'react';
 
+const linkAppleAccount = vi.hoisted(() => vi.fn());
+vi.mock('../lib/social-link', () => ({ linkAppleAccount, linkGoogleAccount: vi.fn() }));
+
 const sdk = vi.hoisted(() => ({ completeOnboarding: vi.fn() }));
 vi.mock('../api/sdk-client', () => ({ sdkClient: sdk }));
 vi.mock('../lib/local-dev', async (importOriginal) => ({
@@ -214,6 +217,28 @@ describe('onboarding wizard', () => {
       </>
     ));
   }
+
+  it('allows cancelling Apple, retrying, then linking without changing Google or advancing', async () => {
+    vi.spyOn(ProfileApi, 'upsertChat').mockResolvedValue({} as never);
+    renderWizard();
+    await waitFor(() => expect(IdentityApi.getUser).toHaveBeenCalled());
+    for (let i = 0; i < 3; i++) {
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: /^(Continue|Skip photo & continue)$/ })));
+    }
+    const apple = () => screen.getByRole('button', { name: 'Link Apple' });
+    linkAppleAccount.mockRejectedValueOnce(new Error('Apple sign-in was cancelled.'));
+    await act(async () => fireEvent.click(apple()));
+    expect(screen.queryByRole('alert')).toBeNull();
+    let finish!: () => void;
+    linkAppleAccount.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }));
+    fireEvent.click(apple());
+    for (const name of ['Back', 'Skip', 'Continue', 'Link Google']) {
+      expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true);
+    }
+    await act(async () => finish());
+    expect((screen.getByRole('button', { name: /Apple · Linked/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Link Google' }) as HTMLButtonElement).disabled).toBe(false);
+  });
 
   it('shows the specific gate message when Finish hits BIRTH_DATE_REQUIRED, and goes back to that step', async () => {
     vi.spyOn(ProfileApi, 'upsertChat').mockResolvedValue({} as never);

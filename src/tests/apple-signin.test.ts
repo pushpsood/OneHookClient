@@ -97,6 +97,19 @@ describe('Apple sign-in (web)', () => {
     expect(confirmSignIn).not.toHaveBeenCalled();
   });
 
+  it('handles the real 400 unlinked response while preserving account deletion refusals', async () => {
+    requestAppleIdToken.mockResolvedValue({ idToken: APPLE_ID_TOKEN });
+    authSocial.mockRejectedValueOnce({
+      $metadata: { httpStatusCode: 400 }, code: 'BAD_REQUEST',
+      error: 'Account not found. Please register with a phone number first.',
+    });
+    await expect(auth().signInWithApple()).rejects.toThrow(/link Apple from your profile/);
+    const refusal = { $metadata: { httpStatusCode: 400 }, code: 'ACCOUNT_DELETING' };
+    authSocial.mockRejectedValueOnce(refusal);
+    await expect(auth().signInWithApple()).rejects.toBe(refusal);
+    expect(signIn).not.toHaveBeenCalled();
+  });
+
   it('does not start a Cognito sign-in when the popup is cancelled', async () => {
     requestAppleIdToken.mockRejectedValue(new Error('Apple sign-in was cancelled.'));
 

@@ -498,6 +498,17 @@ describe('Sign in with Google / Apple buttons', () => {
     expect(useAppStore.getState().isAuthenticated).toBe(true);
   });
 
+  it('returns to the form after an Apple cancellation and permits a fresh sign-in', async () => {
+    auth.signInWithApple.mockRejectedValueOnce(new Error('Apple sign-in was cancelled.')).mockResolvedValueOnce(undefined);
+    render(wrap(<Login />));
+    const button = screen.getByRole('button', { name: /Sign in with Apple/i });
+    await act(async () => fireEvent.click(button));
+    expect(errorText()).toBeNull();
+    expect(useAppStore.getState().isAuthenticated).toBe(false);
+    await act(async () => fireEvent.click(button));
+    expect(useAppStore.getState().isAuthenticated).toBe(true);
+  });
+
   it('an Apple account with no OneHook account shows the "not linked" error and stays signed out', async () => {
     const notLinked =
       'No OneHook account is linked to this Apple account. Sign in with your phone number, then link Apple from your profile.';

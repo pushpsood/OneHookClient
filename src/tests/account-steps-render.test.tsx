@@ -138,22 +138,18 @@ describe('onboarding wiring', () => {
     expect(wizard).toMatch(/const finishOnboarding = async[\s\S]*StateApi\.completeOnboarding\(\)/);
   });
 
-  it('uses the Identity account operations and the shared Google link and recovery flows', () => {
+  it('uses the Identity account operations and the shared Apple and Google link and recovery flows', () => {
     for (const call of [
       'IdentityApi.getUser(',
       'IdentityApi.checkUsernameAvailability(',
       'IdentityApi.updateUsername(',
       'IdentityApi.setPassword(',
       'linkGoogleAccount()',
+      'linkAppleAccount()',
       'setUpRestorePasskey(',
     ]) {
       expect(wizard).toContain(call);
     }
-  });
-
-  it('offers no Apple linking on web', () => {
-    expect(wizard).not.toMatch(/ONBOARDING_SOCIAL_LINK[^)]*'apple'/);
-    expect(wizard).not.toMatch(/linkSocial\('APPLE'/);
   });
 
   it('the Matching intro mounts only while matching is off', () => {

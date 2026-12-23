@@ -137,6 +137,17 @@ export function createEnvConfig(envName: Environment = detectEnvironment()): Env
   const backendStage = requestedStage as BackendStage;
   const cognitoRegion = env.VITE_COGNITO_REGION?.trim() || deployment.cognitoRegion;
   const redirectOrigin = browserOrigin();
+  // Keep the registered URL byte-for-byte. Only start a popup on its own HTTPS origin.
+  const appleRedirectUri = env.VITE_APPLE_REDIRECT_URI?.trim() || deployment.appleRedirectUri || '';
+  let appleOrigin = '';
+  try {
+    if (appleRedirectUri) appleOrigin = new URL(appleRedirectUri).origin;
+  } catch {
+    // A bad local Apple override must leave the rest of the login methods usable.
+  }
+  const appleServicesId = appleOrigin.startsWith('https://') && appleOrigin === redirectOrigin
+    ? env.VITE_APPLE_SERVICES_ID?.trim() || deployment.appleServicesId || ''
+    : '';
   const resolvedGoogleClientId =
     env.VITE_GOOGLE_CLIENT_ID?.trim() ||
     (envName === 'production' ? deployment.hostedSiteGoogleClientId : undefined) ||
@@ -179,8 +190,8 @@ export function createEnvConfig(envName: Environment = detectEnvironment()): Env
     googleClientId: resolvedGoogleClientId,
     // Only the stage's own web client has its secret in the backend, so only it can use the code flow.
     googleLinkUsesCodeFlow: resolvedGoogleClientId === deployment.googleClientId,
-    appleServicesId: env.VITE_APPLE_SERVICES_ID?.trim() || deployment.appleServicesId || '',
-    appleRedirectUri: normalizeUrl(env.VITE_APPLE_REDIRECT_URI, redirectOrigin),
+    appleServicesId,
+    appleRedirectUri,
     matchingTiming: parseBoolean('VITE_MATCHING_TIMING', env.VITE_MATCHING_TIMING, true),
     enableAnalytics: parseBoolean(
       'VITE_ENABLE_ANALYTICS',

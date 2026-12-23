@@ -670,6 +670,22 @@ Real blockers found while scoping; they apply regardless of which option:
    upgrade handler in `src/app/AppContent.tsx` calls it, refreshes the session and refetches state
    and profile.
 
+## Android credential association
+
+The OneHook Gamma app uses Android Credential Manager with the Cognito relying party `onehook.club`. [Digital Asset Links](https://developer.android.com/identity/credential-manager/prerequisites) binds the package `club.onehook.android.gamma` to its dedicated signing certificate. The gamma certificate grants access to credentials for this domain. Protect its private key accordingly. The website holds only public certificate fingerprints.
+
+The approved list in `scripts/android-passkeys.mjs` generates `public/.well-known/assetlinks.json`. For a Play release, add a *separate* entry for `club.onehook.android` with its Play app signing SHA-256 fingerprint. Keep debug keys, upload keys and the test runner off this list. Update the allowlist test when changing the trusted identities. Keep the Apple association and other approved statements intact.
+
+```sh
+node scripts/android-passkeys.mjs generate > public/.well-known/assetlinks.json
+npm run test:android-passkeys
+npm run build:prod
+# After the approved website deployment
+node scripts/android-passkeys.mjs check
+```
+
+The production build checks the generated file in `dist/.well-known`. The live check requires a direct HTTP 200 response, JSON and the exact approved associations. Each website deployment synchronizes that directory with pruning enabled, so an older release can remove a file introduced later.
+
 ## Deployment
 
 A push to protected `main` is delivered directly to AWS through the CDK-managed GitHub

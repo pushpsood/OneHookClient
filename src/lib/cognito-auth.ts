@@ -16,6 +16,7 @@ import {
 import type { AuthWebAuthnCredential } from 'aws-amplify/auth';
 import { IdentityApi } from '../api/identity';
 import { requestGoogleIdToken } from './google-identity';
+import { errorMessage, errorStatus } from './api-errors';
 import { requestAppleIdToken } from './apple-identity';
 import { appleRedirectUri, appleServicesId, googleClientId } from '../utils/env.config';
 import { removeThisDeviceKeys, resetSharedEncryptionState, secureHistoryKeyForSignOut } from './chat-encryption';
@@ -369,16 +370,20 @@ class CognitoAuthService {
     authorizationCode?: string
   ): Promise<void> {
     const label = provider === 'google' ? 'Google' : 'Apple';
-    const account =
-      provider === 'google'
-        ? await IdentityApi.authSocial('GOOGLE', idToken)
-        : await IdentityApi.authSocial('APPLE', idToken, authorizationCode);
+    const notLinked = `No OneHook account is linked to this ${label} account. Sign in with your phone number, then link ${label} from your profile.`;
+    const account = await (provider === 'google'
+      ? IdentityApi.authSocial('GOOGLE', idToken)
+      : IdentityApi.authSocial('APPLE', idToken, authorizationCode)
+    ).catch((error: unknown) => {
+      // AuthSocial returns a 400 for an unlinked, verified identity. Other refusals (including
+      // ACCOUNT_DELETING) must keep their own guidance.
+      if (errorStatus(error) === 400 && errorMessage(error, '').startsWith('Account not found.')) {
+        throw new Error(notLinked);
+      }
+      throw error;
+    });
     const username = socialSignInUsername(account);
-    if (!username) {
-      throw new Error(
-        `No OneHook account is linked to this ${label} account. Sign in with your phone number, then link ${label} from your profile.`
-      );
-    }
+    if (!username) throw new Error(notLinked);
 
     await signIn({ username, options: { authFlowType: 'CUSTOM_WITHOUT_SRP' } });
     const result = await confirmSignIn({ challengeResponse: JSON.stringify({ provider, token: idToken }) });

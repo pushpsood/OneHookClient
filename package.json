@@ -14,6 +14,8 @@
     "build:dev": "vite build --mode development",
     "prebuild:prod": "node scripts/telemetry-contract.mjs",
     "build:prod": "vite build --mode production",
+    "postbuild:prod": "node scripts/android-passkeys.mjs validate dist/.well-known/assetlinks.json",
+    "test:android-passkeys": "node --test scripts/android-passkeys.test.mjs",
     "preview": "vite preview",
     "clean": "rm -rf dist node_modules package-lock.json",
     "test": "vitest run src/tests",
