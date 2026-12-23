@@ -449,10 +449,6 @@ export function PendingNoticeDialog({
               <span className="font-bold text-text">{pending.hookRequestsIn}</span>
             </li>
             <li className="flex justify-between">
-              <span className="text-text-secondary">Sent hook requests</span>
-              <span className="font-bold text-text">{pending.hookRequestsOut}</span>
-            </li>
-            <li className="flex justify-between">
               <span className="text-text-secondary">Incoming unarchive requests</span>
               <span className="font-bold text-text">{pending.archiveRequestsIn}</span>
             </li>

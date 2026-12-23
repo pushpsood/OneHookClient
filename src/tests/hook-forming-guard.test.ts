@@ -46,6 +46,10 @@ describe('hook-forming-guard unit tests', () => {
     window.localStorage.clear();
   });
 
+  it('keeps the last username receipt out of pending counts', () => {
+    expect(totalPendingCount({hookRequestsIn:0,hookRequestsOut:1,archiveRequestsIn:0,archiveRequestsOut:0})).toBe(0);
+  });
+
   it('prompts once per UTC day on firstLike only when pending requests exist', () => {
     const withPending = makeState({
       pending: { hookRequestsIn: 1, hookRequestsOut: 0, archiveRequestsIn: 0, archiveRequestsOut: 0 },

@@ -18,9 +18,12 @@ export function useViewPassRefreshers(matchingOn: boolean) {
       'profile.chat',
       batchRefresher(async (targetIds) => {
         await refreshUserStateInStore();
-        if (targetIds.some((id) => !viewPasses.passFor('profile.chat', id))) {
-          await StateApi.listIncomingRequests().catch(() => undefined);
-        }
+        const pages = new Set(
+          targetIds
+            .filter((id) => !viewPasses.passFor('profile.chat', id) || viewPasses.requestPageFor(id))
+            .map((id) => viewPasses.requestPageFor(id))
+        );
+        await Promise.allSettled([...pages].map((page) => StateApi.listIncomingRequests(page)));
       })
     );
     return () => setViewPassRefresher('profile.chat', undefined);

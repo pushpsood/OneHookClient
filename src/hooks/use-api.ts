@@ -16,6 +16,7 @@ import type { DiscoverResponse } from 'onehook-api-client';
 import { MessageStatus } from 'onehook-api-client/graphql';
 import { PreferencesApi } from '../api/preferences';
 import { StateApi } from '../api/state';
+import type { IncomingRequestPage } from '../lib/view-pass';
 import { ProfileApi } from '../api/profile';
 import { MatchingApi, type DiscoveryCategory } from '../api/matching';
 import { ChatSettingsApi, type ReceivedLike } from '../api/rest';
@@ -1469,23 +1470,27 @@ export function usePreferences(userId: string | undefined, enabled: boolean) {
 export function usePartnerProfiles(peerIds: readonly string[]): Record<string, PartnerProfile | null | undefined> {
   const [profiles, setProfiles] = useState<Record<string, PartnerProfile | null>>({});
   const key = [...new Set(peerIds.filter(Boolean))].sort().join(',');
+  const current = useRef(new Map<string, Promise<void>>());
 
   useEffect(() => {
-    if (!key) return;
-    let active = true;
-    for (const id of key.split(',')) {
-      ProfileApi.getChat(id)
-        .then((p) => {
-          if (active) setProfiles((prev) => ({ ...prev, [id]: toPartnerProfile(p, id) }));
-        })
-        .catch(() => {
-          if (active) setProfiles((prev) => ({ ...prev, [id]: null }));
+    const ids = new Set(key ? key.split(',') : []);
+    const reads = current.current;
+    for (const id of reads.keys()) if (!ids.has(id)) reads.delete(id);
+    // Appending a page must not fetch earlier pages' profiles again. Forget removed or locked
+    // senders, including any in-flight response which completes after access changes.
+    setProfiles((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => ids.has(id))));
+    for (const id of ids) {
+      if (reads.has(id)) continue;
+      const read = ProfileApi.getChat(id)
+        .then((p) => toPartnerProfile(p, id))
+        .catch(() => null)
+        .then((profile) => {
+          if (reads.get(id) === read) setProfiles((prev) => ({ ...prev, [id]: profile }));
         });
+      reads.set(id, read);
     }
-    return () => {
-      active = false;
-    };
   }, [key]);
+  useEffect(() => () => current.current.clear(), []);
 
   return profiles;
 }
@@ -1496,36 +1501,76 @@ export function usePartnerProfiles(peerIds: readonly string[]): Record<string, P
  */
 export function useHookRequests(enabled = true) {
   const requestsVersion = useAppStore((s) => s.requestsVersion);
+  const member = useAppStore((s) => s.userState?.userId);
   const [incoming, setIncoming] = useState<HookRequestItem[]>([]);
   const [outgoing, setOutgoing] = useState<HookRequestItem[]>([]);
   const [loading, setLoading] = useState(enabled);
   const [error, setError] = useState<unknown>(null);
   const [nonce, setNonce] = useState(0);
+  const [order, setOrder] = useState<IncomingRequestPage['sort']>('RECENT');
+  const [nextToken, setNextToken] = useState<string>();
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
+  const generation = useRef(0);
+  const appending = useRef(false);
+
+  useEffect(() => {
+    setIncoming([]);
+    setOutgoing([]);
+  }, [member]);
 
   useEffect(() => {
     if (!enabled) return;
-    let active = true;
+    const revision = ++generation.current;
+    appending.current = false;
     setLoading(true);
-    Promise.all([StateApi.listIncomingRequests(), StateApi.listOutgoingRequests()])
+    setLoadingMore(false);
+    setNextToken(undefined);
+    setMoreFailed(false);
+    Promise.all([StateApi.listIncomingRequests({ sort: order }), StateApi.listOutgoingRequests()])
       .then(([inc, out]) => {
-        if (!active) return;
+        if (revision !== generation.current) return;
         setIncoming(inc.requests);
         setOutgoing(out.requests);
+        setNextToken(inc.nextToken);
         setError(null);
       })
       .catch((err) => {
-        if (active) setError(err);
+        if (revision === generation.current) setError(err);
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (revision === generation.current) setLoading(false);
       });
-    return () => {
-      active = false;
-    };
-  }, [enabled, requestsVersion, nonce]);
+    return () => { generation.current++; };
+  }, [enabled, member, requestsVersion, nonce, order]);
+
+  const loadMore = async () => {
+    if (!enabled || loading || appending.current || !nextToken) return;
+    const revision = generation.current;
+    appending.current = true;
+    setLoadingMore(true);
+    setMoreFailed(false);
+    try {
+      const page = await StateApi.listIncomingRequests({ sort: order, nextToken });
+      if (revision !== generation.current) return;
+      setIncoming((previous) => {
+        const byId = new Map(previous.map((item) => [item.requestId, item]));
+        for (const item of page.requests) byId.set(item.requestId, item);
+        return [...byId.values()];
+      });
+      setNextToken(page.nextToken === nextToken ? undefined : page.nextToken);
+    } catch {
+      if (revision === generation.current) setMoreFailed(true);
+    } finally {
+      if (revision === generation.current) {
+        appending.current = false;
+        setLoadingMore(false);
+      }
+    }
+  };
 
   const refresh = useCallback(() => setNonce((n) => n + 1), []);
-  return { incoming, outgoing, loading, error, refresh };
+  return { incoming, outgoing, loading, error, refresh, setOrder, hasMore: Boolean(nextToken), loadMore, loadingMore, moreFailed };
 }
 
 export function useCompleteOnboarding() {

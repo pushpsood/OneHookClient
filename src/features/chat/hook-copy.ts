@@ -6,13 +6,14 @@
 import type { HookOrigin } from '../../types';
 import { errorCode, errorStatus } from '../../lib/api-errors';
 
-export const MAX_SENT_HOOK_REQUESTS = 10;
+export const DAILY_HOOK_REQUEST_LIMIT = 20;
 
 export const HOOK_COPY = {
   lockedRequest: 'Unhook to see this request',
   lockedRequestDetail:
     'The sender is hidden while your connection is occupied.',
-  sentLimit: `You have ${MAX_SENT_HOOK_REQUESTS} sent requests. Withdraw one in Requests to send another.`,
+  requestChanged: 'Your last request changed. Review the latest details before sending.',
+  dailyLimit: `You’ve reached the limit of ${DAILY_HOOK_REQUEST_LIMIT} requests today. Try again after midnight UTC. Your last request is unchanged.`,
   suspendedTitle: 'This chat is paused',
   suspendedBody:
     'You can still read this chat. Messages and calls are paused while one of you chooses a connection to keep.',
@@ -28,7 +29,6 @@ export const HOOK_COPY = {
   endedBody: "It's no longer available.",
   endedComposer: 'This conversation has ended',
   noRequests: 'No requests right now.',
-  noSentRequests: 'You have not sent any requests.',
 } as const;
 
 /** How the hook formed, for the chat list and the chooser. */
@@ -62,8 +62,10 @@ export function selectionExplainer(keepLimit: number, total: number, deadline?: 
  */
 export function sendRequestErrorCopy(err: unknown): string {
   switch (errorCode(err)) {
-    case 'HOOK_REQUEST_LIMIT':
-      return HOOK_COPY.sentLimit;
+    case 'HOOK_REQUEST_CHANGED':
+      return HOOK_COPY.requestChanged;
+    case 'HOOK_REQUEST_DAILY_LIMIT':
+      return HOOK_COPY.dailyLimit;
     case 'CONNECTION_LIMIT':
       return 'You can have one active hook. Free your connection to send a request.';
     case 'SELECTION_REQUIRED':
