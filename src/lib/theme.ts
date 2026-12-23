@@ -11,10 +11,11 @@ function getSystemTheme(): ResolvedTheme {
 }
 
 export function getStoredTheme(): Theme {
-  if (typeof window === 'undefined' || typeof window.localStorage?.getItem !== 'function') return 'system';
-  const stored = window.localStorage.getItem(STORAGE_KEY);
-  if (stored === 'light' || stored === 'dark' || stored === 'system') {
-    return stored;
+  try {
+    const stored = typeof window !== 'undefined' && window.localStorage?.getItem?.(STORAGE_KEY);
+    if (stored === 'light' || stored === 'dark') return stored;
+  } catch {
+    // Storage can be disabled in private browsing.
   }
   return 'system';
 }
@@ -42,11 +43,26 @@ if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
   });
 }
 
+// The boot splash sets this up before React loads. Keep browser icons in sync with live changes.
+if (typeof document !== 'undefined') {
+  const updateBrand = (_theme: Theme, mode: ResolvedTheme) => {
+    document.documentElement.dataset.brandTheme = mode;
+    document.querySelectorAll<HTMLLinkElement>('link[data-brand-icon]').forEach((link) => {
+      link.media = link.dataset.brandIcon === mode ? 'all' : 'not all';
+    });
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', mode === 'dark' ? '#121212' : '#FDFDFD');
+  };
+  updateBrand(currentTheme, currentResolved);
+  listeners.add(updateBrand);
+}
+
 export function setAppTheme(newTheme: Theme) {
   currentTheme = newTheme;
   currentResolved = resolveTheme(newTheme);
-  if (typeof window !== 'undefined' && typeof window.localStorage?.setItem === 'function') {
-    window.localStorage.setItem(STORAGE_KEY, newTheme);
+  try {
+    if (typeof window !== 'undefined') window.localStorage?.setItem?.(STORAGE_KEY, newTheme);
+  } catch {
+    // Keep the current tab responsive even when storage is unavailable.
   }
   listeners.forEach((l) => l(currentTheme, currentResolved));
 }

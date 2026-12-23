@@ -1,4 +1,5 @@
-import React from 'react';
+import { brand } from '../../lib/brand';
+import { useTheme } from '../../lib/theme';
 
 interface LoadingSpinnerProps {
   size?: 'sm' | 'md' | 'lg';
@@ -20,8 +21,10 @@ const FULLSCREEN_PX = 124;
  * loader used everywhere in the app — inline, per-view (menu switches), and full screen — so the
  * loading experience is identical in every surface.
  */
-function HeartLoader({ px }: { px: number }) {
-  return (
+export function LoadingSpinner({ size = 'md', fullScreen = false }: LoadingSpinnerProps) {
+  const { resolvedTheme, isDark } = useTheme();
+  const px = fullScreen ? FULLSCREEN_PX : SIZE_PX[size];
+  const loader = (
     <div
       className="relative"
       style={{ width: px, height: px, perspective: px * 5 }}
@@ -29,27 +32,22 @@ function HeartLoader({ px }: { px: number }) {
       aria-label="Loading"
     >
       <img
-        src="/media/LogoHeart.png"
+        src={brand[resolvedTheme].heart}
         alt=""
-        className="absolute inset-0 w-full h-full object-contain animate-oh-flip origin-center"
+        className="absolute inset-0 w-full h-full object-contain animate-oh-flip motion-reduce:animate-none origin-center"
       />
       <img
-        src="/media/LogoOne.png"
+        src={brand[resolvedTheme].one}
         alt=""
         className="absolute inset-0 w-full h-full object-contain z-10"
       />
     </div>
   );
-}
 
-export function LoadingSpinner({ size = 'md', fullScreen = false }: LoadingSpinnerProps) {
-  if (fullScreen) {
-    return (
-      <div className="min-h-dvh bg-bg flex items-center justify-center">
-        <HeartLoader px={FULLSCREEN_PX} />
-      </div>
-    );
-  }
-
-  return <HeartLoader px={SIZE_PX[size]} />;
+  if (!fullScreen) return loader;
+  return (
+    <div className={`min-h-dvh flex items-center justify-center ${isDark ? 'bg-[#121212]' : 'bg-bg'}`}>
+      {loader}
+    </div>
+  );
 }

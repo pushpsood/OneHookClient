@@ -2,7 +2,7 @@ import { build, defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { resolve } from 'path';
-import { rm } from 'fs/promises';
+import { copyFile, rm } from 'fs/promises';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { createRequire } from 'module';
 import { pathToFileURL } from 'url';
@@ -196,6 +196,18 @@ const leanMediaPrunePlugin = (): Plugin => ({
   name: 'lean-media-prune',
   apply: 'build',
   async closeBundle() {
+    // Previously cached pages and public links can still request the original logo URLs.
+    const legacyBrandFiles = {
+      'LogoHeart.png': 'heart.png',
+      'LogoOne.png': 'one.png',
+      'onehook-512.png': 'mark.png',
+      'onehook_white_inside-180.png': 'icon-180.png',
+      'onehook_white_inside-512.png': 'icon-512.png',
+    };
+    for (const [legacy, current] of Object.entries(legacyBrandFiles)) {
+      await copyFile(resolve(__dirname, 'public/media/brand', current), resolve(distDir, 'media', legacy));
+    }
+
     const pruneTargets = [
       'media/aerial-view-of-the-city-in-the-fog-5ZBZNUT.jpg',
       'media/man-playing-guitar-close-up.jpg',

@@ -1,4 +1,5 @@
-import React from 'react';
+import { brand } from '../../lib/brand';
+import { useTheme } from '../../lib/theme';
 
 interface BrandWordmarkProps {
   text?: string;
@@ -13,10 +14,11 @@ export function BrandWordmark({
   textClassName = '',
   imageClassName = '',
 }: BrandWordmarkProps) {
+  const { resolvedTheme } = useTheme();
   return (
     <div className={`inline-flex items-center gap-2 align-middle ${className}`.trim()}>
       <img
-        src="/media/onehook-512.png"
+        src={brand[resolvedTheme].mark}
         alt=""
         aria-hidden="true"
         className={`w-auto shrink-0 object-contain ${imageClassName || 'h-[1em]'}`.trim()}

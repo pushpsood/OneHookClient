@@ -117,7 +117,7 @@ export function Constellation({ converge, beating = false, className = '' }: { c
         {/* Heartbeat: lub · softer dub · long rest (CSS). Nested inside the converge scale so the two compose. */}
         <g className={beating ? 'oh-heartbeat' : undefined}>
           <motion.image
-            href={BRAND.logo}
+            href={BRAND.logoOnDark}
             x={CX - LOGO / 2}
             y={CY - LOGO / 2}
             width={LOGO}

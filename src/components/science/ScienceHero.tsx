@@ -580,7 +580,7 @@ export function ScienceDisc({
           <span className="absolute inset-0 rounded-full border border-white/[0.18]" />
           {!children && !reduce && <span className="oh-ping absolute inset-0 rounded-full border border-white/25" style={{ animationPlayState: spin ? 'running' : 'paused' }} />}
           <img
-            src={BRAND.logo}
+            src={BRAND.logoOnDark}
             alt=""
             draggable={false}
             className="oh-disc-logo absolute max-w-none"

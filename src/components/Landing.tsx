@@ -33,6 +33,7 @@ import {
 import { QRCodeSVG } from 'qrcode.react';
 import { PHONE_OWNER, PHONE_PROFILE, PHONE_THREAD } from './common/phone-demo';
 import { MrOneHookLink, ProductMenu } from './common/ProductMenu';
+import { brand } from '../lib/brand';
 import { BrandWordmark } from './common/BrandWordmark';
 import { Seo } from './common/Seo';
 import { ROUTE_SEO } from '../config/seo-routes';
@@ -55,7 +56,8 @@ const heroVideoSource =
   '/media/young-couple-in-love-on-a-romantic-date-2022-03-31-17-43-11-utc-1080.mp4';
 const heroVideoPoster =
   '/media/young-couple-in-love-on-a-romantic-date-2022-03-31-17-43-11-utc-poster.jpg';
-const brandMarkImage = '/media/onehook-512.png';
+// The phone mock-up and QR code both have a fixed white background.
+const brandMarkImage = brand.light.mark;
 
 /**
  * The QR code encodes the platform-aware smart link (app.onehook.club), because whoever scans it is on

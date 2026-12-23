@@ -1,3 +1,4 @@
+import { brand } from '../../lib/brand';
 import { useId, type ReactNode } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import type { EngineId } from './science-model';
@@ -11,7 +12,8 @@ export const BRAND = {
   mist: '#EEF0F3',
   navy: '#1F3A6B',
   silver: '#C9CDD3',
-  logo: '/media/onehook-512.png',
+  logo: brand.light.mark,
+  logoOnDark: brand.dark.mark,
   /** Brushed-silver text, used for the single accent word in a headline. */
   silverText: 'linear-gradient(180deg,#FFFFFF 0%,#D9DDE2 45%,#8F96A0 100%)',
   hairlineDark: 'rgba(255,255,255,0.10)',

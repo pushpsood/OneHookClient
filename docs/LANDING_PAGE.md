@@ -35,7 +35,7 @@ then navigates to `/`.
 
 Sections in render order. Chapter numbers come from the `Kicker` component's `chapter` prop.
 
-1. **Navigation** (fixed). `BrandWordmark` (`/media/onehook-512.png` plus the text "ONEHOOK."),
+1. **Navigation** (fixed). `BrandWordmark` (`/media/brand/mark.png` plus the text "ONEHOOK."),
    a chrome pill with Dating Science and Private Messenger, the four section links, Pricing, and the
    account buttons. A layout effect measures two hidden copies of the nav and folds links into an
    "Explore" dropdown when they would overflow: level 0 shows everything inline, level 1 folds the
@@ -122,7 +122,7 @@ All under `public/` and served from the site root.
 | Step 2, Connect with Purpose | `/media/man-playing-guitar-close-up-1600.jpg` |
 | Step 3, Get Hooked | `/media/photodune-33277756-pleased-redhead-woman-student-watches-training-webinar-1600.jpg` |
 | Device mock and floating card photos | `/media/profile-demo/profile-1.jpg`, `profile-2.jpg`, `profile-3.jpg`, `profile-male-1.jpg` |
-| Brand mark (wordmark, device mock, galaxy, QR centre) | `/media/onehook-512.png` |
+| Brand mark (wordmark, device mock, galaxy, QR centre) | `/media/brand/mark.png` |
 
 There are no remote images. The only external media is the mascot's YouTube embed.
 
