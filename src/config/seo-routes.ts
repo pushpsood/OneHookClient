@@ -157,7 +157,7 @@ export const ROUTE_SEO: Record<string, RouteSeo> = {
       'Join OneHook and help build a private, intentional dating app that replaces endless swiping with one real connection at a time. See open roles and apply.',
   },
   '/contact': {
-    title: 'Contact OneHook — Dating Support & Partnerships',
+    title: 'Contact',
     description:
       'Contact the OneHook team for help with your account, privacy and security questions, press, or partnership enquiries about our intentional dating app.',
   },
