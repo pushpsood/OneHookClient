@@ -15,7 +15,10 @@ import { useAppStore } from '../../store/app-store';
 import { useToast } from '../common/Toast';
 import { PhoneNumberInput } from '../common/PhoneNumberInput';
 import { ModalDialog } from '../common/ModalDialog';
-import { linkGoogleAccount } from '../../lib/social-link';
+import { isProviderCancel } from '../../lib/account-setup';
+import { isLocalDevHost } from '../../lib/local-dev';
+import { LocalUnavailableButton } from '../common/LocalUnavailableButton';
+import { linkAppleAccount, linkGoogleAccount } from '../../lib/social-link';
 import { Screen, UiElement, trackProps } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
 import { useGuardedAction } from '../../hooks/use-guarded-action';
@@ -206,38 +209,30 @@ export function AccountSettingsCard() {
   const googleBusy = isBusy('google');
   const appleBusy = isBusy('apple');
 
-  const handleLinkGoogle = () => {
-    if (googleLinked) {
-      setPendingUnlink('GOOGLE');
+  const handleSocial = (key: 'apple' | 'google') => {
+    if (key === 'apple' ? appleLinked : googleLinked) {
+      setPendingUnlink(key === 'apple' ? 'APPLE' : 'GOOGLE');
       return;
     }
-    void run('google', async () => {
-      const previous = socialRef.current;
+    const label = key === 'apple' ? 'Apple' : 'Google';
+    void run(key, async () => {
       try {
-        await linkGoogleAccount();
-      } catch (err: any) {
-        setSocialState(previous);
-        showToast(errorMessage(err, 'Could not link Google account.'), 'error');
+        if (key === 'apple') await linkAppleAccount();
+        else await linkGoogleAccount();
+      } catch (err) {
+        if (key === 'apple' && isProviderCancel(err)) return;
+        showToast(errorMessage(err, `Could not link ${label} account.`), 'error');
         return;
       }
-      // Linked: flip the control now. The refetch only adds details (the Google email) and cannot flip
-      // it back, because the expectation keeps a stale read from undoing a confirmed link.
+      // Protect the confirmed link against a stale read without changing the other provider.
       identitySeq.current += 1;
-      expectedSocial.current = { ...expectedSocial.current, google: true };
-      setSocialState((s) => ({ ...s, googleId: s.googleId ?? LINKED_PLACEHOLDER }));
-      showToast('Google account linked successfully!', 'success');
+      expectedSocial.current = { ...expectedSocial.current, [key]: true };
+      const id = key === 'apple' ? 'appleId' : 'googleId';
+      setSocialState((s) => ({ ...s, [id]: s[id] ?? LINKED_PLACEHOLDER }));
+      showToast(`${label} account linked successfully!`, 'success');
       notifyAccountChanged('identity');
       void refreshIdentity();
     });
-  };
-
-  const handleLinkApple = async () => {
-    if (appleLinked) {
-      setPendingUnlink('APPLE');
-      return;
-    }
-    showToast('Apple linking will be available soon.', 'info');
-    // Implement Apple JS linking here once configured
   };
 
   const confirmUnlinkSocial = () => {
@@ -246,11 +241,9 @@ export function AccountSettingsCard() {
     const key = provider === 'GOOGLE' ? 'google' : 'apple';
     const label = provider === 'GOOGLE' ? 'Google' : 'Apple';
     void run(key, async () => {
-      const previous = socialRef.current;
       try {
         await IdentityApi.unlinkSocial(provider);
       } catch (err: any) {
-        setSocialState(previous);
         showToast(errorMessage(err, `Could not unlink ${label} account.`), 'error');
         return;
       }
@@ -568,7 +561,7 @@ export function AccountSettingsCard() {
             </span>
             <div className="flex flex-col sm:flex-row gap-4">
               <button
-                onClick={handleLinkGoogle}
+                onClick={() => handleSocial('google')}
                 disabled={googleBusy}
                 aria-busy={googleBusy}
                 {...trackProps(UiElement.SETTINGS_GOOGLE_LINK, {
@@ -581,20 +574,26 @@ export function AccountSettingsCard() {
                   ? `Unlink Google${socialState.googleEmail ? ` (${socialState.googleEmail})` : ''}`
                   : 'Link Google'}
               </button>
-              <button
-                onClick={handleLinkApple}
-                disabled={appleBusy}
-                aria-busy={appleBusy}
-                {...trackProps(UiElement.SETTINGS_APPLE_LINK, {
-                  value: appleLinked ? 'unlink' : 'link',
-                })}
-                className="py-3 px-4 sm:px-6 border border-border bg-black text-white dark:bg-white dark:text-black hover:opacity-90 transition-opacity text-[10px] uppercase tracking-[0.18em] sm:tracking-[0.2em] font-black disabled:opacity-50 inline-flex items-center justify-center gap-2 flex-1 min-w-0 max-w-full break-all text-center"
-              >
-                {isBusy('apple') ? <Loader className="w-4 h-4 animate-spin shrink-0" /> : <Apple className="w-4 h-4 shrink-0" />}
-                {appleLinked
-                  ? `Unlink Apple${socialState.appleEmail ? ` (${socialState.appleEmail})` : ''}`
-                  : 'Link Apple'}
-              </button>
+              {isLocalDevHost() && !appleLinked ? (
+                <LocalUnavailableButton feature="apple" className="flex-1 py-3 px-4 border border-border text-xs font-bold">
+                  Link Apple
+                </LocalUnavailableButton>
+              ) : (
+                <button
+                  onClick={() => handleSocial('apple')}
+                  disabled={appleBusy}
+                  aria-busy={appleBusy}
+                  {...trackProps(UiElement.SETTINGS_APPLE_LINK, {
+                    value: appleLinked ? 'unlink' : 'link',
+                  })}
+                  className="py-3 px-4 sm:px-6 border border-border bg-black text-white dark:bg-white dark:text-black hover:opacity-90 transition-opacity text-[10px] uppercase tracking-[0.18em] sm:tracking-[0.2em] font-black disabled:opacity-50 inline-flex items-center justify-center gap-2 flex-1 min-w-0 max-w-full break-all text-center"
+                >
+                  {isBusy('apple') ? <Loader className="w-4 h-4 animate-spin shrink-0" /> : <Apple className="w-4 h-4 shrink-0" />}
+                  {appleLinked
+                    ? `Unlink Apple${socialState.appleEmail ? ` (${socialState.appleEmail})` : ''}`
+                    : 'Link Apple'}
+                </button>
+              )}
             </div>
           </div>
         </div>

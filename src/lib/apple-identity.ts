@@ -41,6 +41,7 @@ declare global {
   }
 }
 
+let popupActive = false;
 let scriptPromise: Promise<AppleIdAuthApi> | null = null;
 
 function loadAppleSignInJs(): Promise<AppleIdAuthApi> {
@@ -53,28 +54,24 @@ function loadAppleSignInJs(): Promise<AppleIdAuthApi> {
 
   if (!scriptPromise) {
     scriptPromise = new Promise<AppleIdAuthApi>((resolve, reject) => {
-      const settle = () => {
-        const api = window.AppleID?.auth;
-        if (api) resolve(api);
-        else reject(new Error('Apple sign-in failed to initialise.'));
-      };
-      const unreachable = () => reject(new Error('Could not reach Apple sign-in.'));
-
-      const alreadyAdded = document.getElementById(APPLE_SCRIPT_ID) as HTMLScriptElement | null;
-      if (alreadyAdded) {
-        alreadyAdded.addEventListener('load', settle, { once: true });
-        alreadyAdded.addEventListener('error', unreachable, { once: true });
-        return;
-      }
-
       const script = document.createElement('script');
       script.id = APPLE_SCRIPT_ID;
       script.src = APPLE_SCRIPT_URL;
       script.async = true;
-      script.onload = settle;
-      script.onerror = unreachable;
+      const timeout = window.setTimeout(() => reject(new Error('Could not reach Apple sign-in.')), 15000);
+      script.onload = () => {
+        window.clearTimeout(timeout);
+        const api = window.AppleID?.auth;
+        if (api) resolve(api);
+        else reject(new Error('Apple sign-in failed to initialise.'));
+      };
+      script.onerror = () => {
+        window.clearTimeout(timeout);
+        reject(new Error('Could not reach Apple sign-in.'));
+      };
       document.head.appendChild(script);
     }).catch((error) => {
+      document.getElementById(APPLE_SCRIPT_ID)?.remove();
       scriptPromise = null;
       throw error;
     });
@@ -106,7 +103,17 @@ export async function requestAppleIdToken(servicesId: string, redirectUri: strin
     throw new Error('Sign in with Apple is not set up for this site yet. Sign in with your phone number or email.');
   }
 
-  const appleAuth = await loadAppleSignInJs();
+  if (popupActive) throw new Error('Finish the open Apple sign-in window first.');
+  popupActive = true;
+  try {
+    const auth = window.AppleID?.auth ?? await loadAppleSignInJs();
+    return await openApplePopup(auth, servicesId, redirectUri);
+  } finally {
+    popupActive = false;
+  }
+}
+
+async function openApplePopup(appleAuth: AppleIdAuthApi, servicesId: string, redirectUri: string): Promise<AppleSignInResult> {
   const state = randomState();
   appleAuth.init({ clientId: servicesId, scope: 'name email', redirectURI: redirectUri, state, usePopup: true });
 
@@ -125,10 +132,10 @@ export async function requestAppleIdToken(servicesId: string, redirectUri: strin
   }
 
   const authorization = response?.authorization;
-  if (!authorization?.id_token) {
+  if (typeof authorization?.id_token !== 'string' || !authorization.id_token.trim()) {
     throw new Error('Apple did not return an identity token.');
   }
-  if (authorization.state !== undefined && authorization.state !== state) {
+  if (authorization.state !== state) {
     throw new Error('Apple sign-in failed. Please try again.');
   }
   return {

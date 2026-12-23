@@ -14,7 +14,7 @@ import { Seo } from '../common/Seo';
 import { ROUTE_SEO } from '../../config/seo-routes';
 import { SOCIALS } from '../common/socials';
 import { useAppStore } from '../../store/app-store';
-import { normalizeUsername, passwordError, PASSWORD_RULES_COPY, usernameFormatError } from '../../lib/account-setup';
+import { isProviderCancel, normalizeUsername, passwordError, PASSWORD_RULES_COPY, usernameFormatError } from '../../lib/account-setup';
 import { UiElement, trackProps, trackScreenView, Screen } from '../../lib/analytics/analytics';
 import { isLocalDevHost } from '../../lib/local-dev';
 import { LocalUnavailableButton } from '../common/LocalUnavailableButton';
@@ -774,6 +774,7 @@ function SignInForm() {
       setAuthenticated(true);
       navigate('/auth/setup', { replace: true });
     } catch (err) {
+      if (isProviderCancel(err)) return;
       if (showRestricted(err)) return;
       const message = signInFailureMessage(err, 'Apple sign-in failed.');
       setError(message);

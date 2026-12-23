@@ -25,6 +25,8 @@ function stubBlankOverrides(): void {
     'VITE_COGNITO_REDIRECT_SIGN_IN',
     'VITE_COGNITO_REDIRECT_SIGN_OUT',
     'VITE_GOOGLE_CLIENT_ID',
+    'VITE_APPLE_SERVICES_ID',
+    'VITE_APPLE_REDIRECT_URI',
     'VITE_ENABLE_ANALYTICS',
     'VITE_ENABLE_DEBUG',
     'VITE_API_TIMEOUT_MS',
@@ -35,6 +37,24 @@ function stubBlankOverrides(): void {
 }
 
 describe('env config', () => {
+  it('selects only the registered Apple origin for this backend and preserves exact URL overrides', () => {
+    stubBlankOverrides();
+    for (const origin of ['http://localhost:3000', 'https://www.onehook.club', 'https://preview.onehook.club']) {
+      vi.stubGlobal('window', { location: { origin } });
+      expect(createEnvConfig('production').appleServicesId).toBe('');
+    }
+    vi.stubGlobal('window', { location: { origin: 'https://onehook.club' } });
+    expect(createEnvConfig('production')).toMatchObject({
+      appleServicesId: 'club.onehook.services.gamma', appleRedirectUri: 'https://onehook.club',
+    });
+    vi.stubGlobal('window', { location: { origin: 'https://www.onehook.club' } });
+    vi.stubEnv('VITE_APPLE_SERVICES_ID', 'test.production');
+    vi.stubEnv('VITE_APPLE_REDIRECT_URI', 'https://www.onehook.club/');
+    expect(createEnvConfig('production')).toMatchObject({
+      appleServicesId: 'test.production', appleRedirectUri: 'https://www.onehook.club/',
+    });
+  });
+
   it('uses the checked-in Gamma backend config when no local overrides are present', () => {
     stubBlankOverrides();
 

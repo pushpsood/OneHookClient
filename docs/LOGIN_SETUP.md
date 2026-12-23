@@ -116,14 +116,17 @@ redirectURI, usePopup: true })`, `AppleID.auth.signIn()`), then `authSocial('APP
 code)` returns `signInUsername` and the first challenge is answered with
 `{ provider: 'apple', token }`.
 
-It needs a Services ID (`appleServicesId` in `src/config/deployment.config.ts`, or
-`VITE_APPLE_SERVICES_ID`) registered for the site's domain with the return URL
-`appleRedirectUri` (default: the page origin, or `VITE_APPLE_REDIRECT_URI`), and that Services ID
-must be in the backend's `appleClientId` for the stage. None is registered yet, so the button
-says Sign in with Apple is not set up for this site. Apple does not allow localhost, so the button
-is disabled there.
+Gamma uses the public Services ID `club.onehook.services.gamma` and registered popup return URL
+`https://onehook.club`. Configure both in Apple Developer under the **OneHook Gamma** primary app
+and deploy the matching Gamma backend audience before releasing this build. The browser must be on
+the registered HTTPS origin. Localhost shows the local testing notice. Onboarding and Account
+Settings share the authenticated Apple link flow and send the identity token and code together.
 
-Passkeys can be registered on the web (see below), but `/login` has no passkey sign-in option.
+For production, add a separate backend deployment entry with its own `appleServicesId` and
+`appleRedirectUri`. Group the production service with **OneHook**. Register the final browser
+origin after redirects. If the site stays at `www.onehook.club`, use `https://www.onehook.club`.
+Align the production Identity and Cognito audiences and Apple code-exchange redirect before switching
+the build's backend stage. The local overrides are `VITE_APPLE_SERVICES_ID` and `VITE_APPLE_REDIRECT_URI`.
 
 ## After sign-in
 
@@ -247,8 +250,8 @@ storage key and other accounts' data stay. The web app uses no Cache Storage.
 ## Account settings related to sign-in
 
 - `AccountSettingsCard`: link an email (`/identity/user/email/link/request-otp`, then
-  `/identity/user/email/link`), link Google, add a passkey (also added as a history-unlock method when
-  the browser supports passkey PRF). The "Link Apple" button only shows an "available soon" toast.
+  `/identity/user/email/link`), link or unlink Google and Apple, add a passkey (also added as a history-unlock method when
+  the browser supports passkey PRF).
 - Onboarding: choose a username (`PUT /identity/user/username`) and an optional first password
   (`PUT /identity/user/password`).
 - `SetPasswordCard` (Settings): signs the member out so they can use "Forgot your password" on
@@ -272,7 +275,7 @@ bypasses Identity registration and the native key setup, and is not covered here
 | "Cognito auth service not initialized" | The user pool ID or client ID is empty, so `App.tsx` skipped `initializeCognitoAuth`. Check `deployment.config.ts` and any `.env` overrides. |
 | "No OneHook account is linked to this Google account" | The Google identity is not linked. Sign in another way and link Google from account settings. |
 | Google sign-in rejected by the backend | `VITE_GOOGLE_CLIENT_ID` does not match the backend `GOOGLE_CLIENT_ID`. |
-| Apple sign-in fails immediately | Hosted UI OAuth is not configured (empty `cognitoDomain`). |
+| Apple sign-in fails immediately | Check the popup, registered return URL and stage-specific Services ID in Apple, Identity and Cognito. |
 | New password rejected after reset | The pool requires 12+ characters with a symbol; the form only checks for 8. |
 | Username mode has no "Send Code" | Expected: usernames sign in with a password only. |
 | Signed in but sent to `/onboarding` | State says `ONBOARDING`, or has no record for the member (404). |
