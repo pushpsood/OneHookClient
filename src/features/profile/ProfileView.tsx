@@ -61,18 +61,8 @@ import { ProfilePreviewHoverCard } from '../../components/profile/ProfilePreview
 import type { DiscoveryProfileData } from '../discovery/DiscoveryCard';
 import { PhotoStatsBadge, useMyPhotoStats } from '../../components/profile/PhotoStatsBadge';
 import { usePhotoLightbox } from '../../components/common/PhotoLightbox';
+import { ANSWER_LIMIT, MAX_PROMPTS, PROMPT_PRESETS, promptKey, promptTitle } from '../../lib/written-prompts';
 import { UiElement, trackProps, trackUi, Screen } from '../../lib/analytics/analytics';
-
-const PROMPT_PRESETS = [
-  'A boundary of mine is...',
-  'Dating me looks like...',
-  'Typical Sunday looks like...',
-  'I won’t stop talking about...',
-  'The most spontaneous thing I’ve done...',
-  'My simple pleasures in life...',
-  'Together, we could...',
-  'The key to my heart is...',
-];
 
 // A blank field is a choice the member has not made. Keep it out of both the
 // Discovery preview and unrelated profile writes, including after an account switch.
@@ -217,9 +207,9 @@ export function ProfileView({
   const [promptsList, setPromptsList] = useState(user.prompts ?? []);
   const [selectedPrompt, setSelectedPrompt] = useState<string>();
   const [newPromptAnswer, setNewPromptAnswer] = useState('');
-  const availablePrompts = PROMPT_PRESETS.filter((preset) => !promptsList.some((p) => p.promptId === preset));
+  const availablePrompts = PROMPT_PRESETS.map(p => p.id).filter(id => !promptsList.some(p => promptKey(p.promptId) === id));
   const newPromptId = selectedPrompt && availablePrompts.includes(selectedPrompt) ? selectedPrompt : availablePrompts[0];
-  const canAddPrompt = Boolean(newPromptId && promptsList.length < PROMPT_PRESETS.length);
+  const canAddPrompt = Boolean(newPromptId && promptsList.length < MAX_PROMPTS);
   const promptsToSave = canAddPrompt && newPromptAnswer.trim()
     ? [...promptsList, { promptId: newPromptId, answer: newPromptAnswer.trim() }]
     : promptsList;
@@ -1190,7 +1180,7 @@ export function ProfileView({
                 <span className="rounded-full p-2 bg-accent/10 text-accent"><MessageSquareText className="size-4" aria-hidden /></span>
                 Written Prompts
               </h3>
-              <span className="text-xs text-text-secondary tabular-nums">{promptsList.length} of {PROMPT_PRESETS.length}</span>
+              <span className="text-xs text-text-secondary tabular-nums">{promptsList.length} of {MAX_PROMPTS}</span>
             </div>
             {promptsList.length > 0 && (
               <div className="space-y-2.5">
@@ -1202,7 +1192,7 @@ export function ProfileView({
                     <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-[11px] font-bold text-accent">
-                          {p.promptId}
+                          {promptTitle(p.promptId)}
                         </span>
                         <ModerationBadge
                           status={fieldStatus['prompt:' + p.promptId] || fieldStatus['prompt:' + index]}
@@ -1239,19 +1229,19 @@ export function ProfileView({
                   }}
                   className="field-input rounded-xl font-semibold bg-accent/5 text-sm"
                 >
-                  {availablePrompts.map((preset) => <option key={preset} value={preset}>{preset}</option>)}
+                  {availablePrompts.map((preset) => <option key={preset} value={preset}>{promptTitle(preset)}</option>)}
                 </select>
                 <textarea
                   aria-label="Your answer"
                   value={newPromptAnswer}
-                  maxLength={500}
+                  maxLength={ANSWER_LIMIT}
                   rows={3}
                   onChange={(event) => setNewPromptAnswer(event.target.value)}
                   placeholder="Add a detail someone could ask you about."
                   className="field-input block min-w-0 rounded-xl resize-y focus:placeholder-transparent"
                 />
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs text-text-secondary tabular-nums">{newPromptAnswer.length}/500</span>
+                  <span className="text-xs text-text-secondary tabular-nums">{newPromptAnswer.length}/{ANSWER_LIMIT}</span>
                   <button
                     type="button"
                     onClick={addPrompt}
