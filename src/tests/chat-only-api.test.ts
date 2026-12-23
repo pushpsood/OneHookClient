@@ -89,6 +89,8 @@ describe('StateApi', () => {
     sdk.sendHookRequest.mockResolvedValue({ status: 'REQUEST_SENT' });
     await StateApi.sendHookRequest('bob');
     expect(sdk.sendHookRequest).toHaveBeenCalledWith({ username: 'bob' });
+    await StateApi.sendHookRequest('alex', 'last-request');
+    expect(sdk.sendHookRequest).toHaveBeenLastCalledWith({ username: 'alex', replaceRequestId: 'last-request' });
     // One constant confirmation for every recipient outcome (R4): it names nobody.
     expect(HOOK_REQUEST_SENT_CONFIRMATION).not.toMatch(/bob|exist|found|blocked/i);
   });
@@ -104,16 +106,33 @@ describe('StateApi', () => {
       chatViewPass,
     });
     const res = await StateApi.listIncomingRequests();
-    expect(sdk.listHookRequests).toHaveBeenCalledWith({ direction: 'INCOMING' });
+    expect(sdk.listHookRequests).toHaveBeenCalledWith({ direction: 'INCOMING', sort: 'RECENT' });
     expect(res.requests).toHaveLength(2);
     expect(viewPasses.passFor('profile.chat', 'carol')).toBe(chatViewPass);
   });
 
-  it('returns all sent username requests unchanged including the zero expiry sentinel', async () => {
-    const requests = [
-      { requestId: 'r1', createdAt: 1, expiresAt: 0, toUsername: 'carol' },
-      { requestId: 'r2', createdAt: 1, expiresAt: 2, toUsername: 'bob' },
-    ];
+  it('retains separate profile permissions and the original sort for later incoming pages', async () => {
+    const first = pass('profile.chat', ['alex']);
+    const second = pass('profile.chat', ['priya']);
+    sdk.listHookRequests
+      .mockResolvedValueOnce({ requests: [], chatViewPass: first, nextToken: 'opaque+/=' })
+      .mockResolvedValueOnce({ requests: [], chatViewPass: second });
+    const page = await StateApi.listIncomingRequests({sort:'OLDEST'});
+    await StateApi.listIncomingRequests({sort:'OLDEST',nextToken:page.nextToken});
+    expect(sdk.listHookRequests).toHaveBeenLastCalledWith({direction:'INCOMING',sort:'OLDEST',nextToken:'opaque+/='});
+    sdk.getChatProfile.mockResolvedValue({});
+    await ProfileApi.getChat('alex');
+    await ProfileApi.getChat('priya');
+    expect(sdk.getChatProfile.mock.calls).toEqual([
+      [{userId:'alex',viewPass:first}], [{userId:'priya',viewPass:second}],
+    ]);
+    expect(viewPasses.requestPageFor('priya')).toEqual({sort:'OLDEST',nextToken:'opaque+/='});
+    viewPasses.clear();
+    expect(viewPasses.requestPageFor('priya')).toBeUndefined();
+  });
+
+  it('reads a single outgoing receipt and keeps its zero expiry sentinel', async () => {
+    const requests = [{ requestId: 'r1', createdAt: 1, expiresAt: 0, toUsername: 'carol' }];
     sdk.listHookRequests.mockResolvedValue({ direction: 'OUTGOING', requests });
     await expect(StateApi.listOutgoingRequests()).resolves.toEqual({ requests });
     expect(sdk.listHookRequests).toHaveBeenCalledWith({ direction: 'OUTGOING' });

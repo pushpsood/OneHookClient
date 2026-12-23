@@ -169,19 +169,13 @@ State ON completes setup. No readiness loop runs in the profile builder or Setti
 
 READY permits discovery subject to entitlement and capacity. PAUSED confirms setup while keeping the deck closed. Errors, obsolete generations and inconsistent responses leave the deck closed. The member can return to chats at any time.
 
-### Matching rollout and local SDK
+### Username hook requests
 
-The matching changes require the new State operations and versioned preferences from the matching branch of OneHookBackend. The published dependency range and lockfile are unchanged until the SDK release, expected in 2.46.0. Use a standalone checkout for local verification. After installing dependencies in both projects, build `packages/api-models` in the adjacent backend checkout and run these commands from OneHookClient.
+The sent receipt shows only the last username and the date. The app reads the current receipt before sending. Replacing it requires confirming both handles and sending the reviewed request ID. A conflict triggers another read and review. There is a limit of 20 sends per UTC day. Incoming pages retain their own chat profile passes and follow the opaque cursor in the same order.
 
-```sh
-npm ci
-node scripts/use-local-matching-sdk.mjs
-npm run lint
-npm test
-npm run build
-```
+The pinned `onehook-api-client` 2.47.0 already provides the authenticated operations. The two compatibility adapters in [sdk-client.ts](src/api/sdk-client.ts) preserve `replaceRequestId` and `nextToken` until the published SDK models them. After a future SDK update, remove the adapters and run `npx vitest run src/tests/hook-request-wire.test.ts` to verify the transport.
 
-The script replaces the SDK under local `node_modules` only. Run `npm ci` to restore the locked version. Before deployment, update the dependency and lockfile to the published SDK with matching controls. Check that the generated route manifest matches the release.
+For normal verification use `npm ci`, `npm run lint`, `npm test` and `npm run build`. To check a locally generated replacement SDK, build `packages/api-models` in the adjacent OneHookBackend checkout and run `node scripts/use-local-matching-sdk.mjs` from a standalone OneHookClient checkout. Run `npm ci` to restore the locked SDK.
 
 ### Best fit in Likes and commitment
 

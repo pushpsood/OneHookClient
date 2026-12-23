@@ -14,7 +14,7 @@ import {
 } from '../types';
 import type { BlockReason, ReportCategory, ReportMemberResponse, SubscriptionTier } from 'onehook-api-client';
 import { DEFAULT_SUBSCRIPTION_TIER } from 'onehook-api-client/membership';
-import { viewPasses } from '../lib/view-pass';
+import { viewPasses, type IncomingRequestPage } from '../lib/view-pass';
 import { errorStatus } from '../lib/api-errors';
 import { MatchingTabApi } from './rest';
 
@@ -93,6 +93,7 @@ export function toUserStateSnapshot(res: UserStateResponse): UserStateSnapshot {
 export interface HookRequestList {
   requests: HookRequestItem[];
   chatViewPass?: string;
+  nextToken?: string;
 }
 
 export const StateApi = {
@@ -158,20 +159,20 @@ export const StateApi = {
 
   /**
    * Sends a hook request. Resolves the same way for every recipient outcome; rejects only for the
-   * caller's own state (409 CONNECTION_LIMIT, HOOK_REQUEST_LIMIT, SELECTION_REQUIRED, NOT_READY; 400 malformed or self).
+   * caller's own state. Supply an existing ID only after reviewing a replacement.
    */
-  sendHookRequest: async (username: string): Promise<void> => {
-    await sdkClient.sendHookRequest({ username });
+  sendHookRequest: async (username: string, replaceRequestId?: string): Promise<void> => {
+    await sdkClient.sendHookRequest({ username, ...(replaceRequestId ? { replaceRequestId } : {}) });
   },
 
   /** Pending received requests (locked ones name nobody), with a pass for the unlocked senders. */
-  listIncomingRequests: async (): Promise<HookRequestList> => {
-    const res = await sdkClient.listHookRequests({ direction: 'INCOMING' });
-    viewPasses.add(res.chatViewPass);
-    return { requests: res.requests ?? [], chatViewPass: res.chatViewPass };
+  listIncomingRequests: async (page: IncomingRequestPage = { sort: 'RECENT' }): Promise<HookRequestList> => {
+    const res = await sdkClient.listHookRequests({ direction: 'INCOMING', ...page });
+    viewPasses.add(res.chatViewPass, page);
+    return { requests: res.requests ?? [], chatViewPass: res.chatViewPass, nextToken: (res as HookRequestList).nextToken };
   },
 
-  /** Sent requests have no deadline. Keep expiresAt for compatibility and never infer recipient status. */
+  /** At most one receipt for the sender. Its date and handle never imply a recipient status. */
   listOutgoingRequests: async (): Promise<HookRequestList> => {
     const res = await sdkClient.listHookRequests({ direction: 'OUTGOING' });
     return { requests: res.requests ?? [] };

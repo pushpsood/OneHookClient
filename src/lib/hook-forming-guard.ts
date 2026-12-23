@@ -47,7 +47,6 @@ export function totalPendingCount(pending?: PendingCounts | null): number {
   if (!pending) return 0;
   return (
     (pending.hookRequestsIn ?? 0) +
-    (pending.hookRequestsOut ?? 0) +
     (pending.archiveRequestsIn ?? 0) +
     (pending.archiveRequestsOut ?? 0)
   );

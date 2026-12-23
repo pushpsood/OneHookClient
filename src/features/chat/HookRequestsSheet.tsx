@@ -14,14 +14,13 @@ import {
 import { useAppStore } from '../../store/app-store';
 import { buildHookFormingPrompt, type HookFormingPromptSpec } from '../../lib/hook-forming-guard';
 import { HookFormingGuardDialog } from './LetHookGoDialog';
-import { ModalDialog } from '../../components/common/ModalDialog';
 import { MediaImage } from '../../components/common/MediaImage';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { useToast } from '../../components/common/Toast';
 import { FALLBACK_PROFILE_IMAGE } from '../../utils/profile-image';
 import { Screen, UiElement, trackProps, trackScreenView } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
-import { HOOK_COPY, MAX_SENT_HOOK_REQUESTS, acceptRequestErrorCopy, formatDay } from './hook-copy';
+import { HOOK_COPY, acceptRequestErrorCopy, formatDay } from './hook-copy';
 import { errorMessage } from '../../lib/api-errors';
 
 type RequestSort = 'recent' | 'oldest' | 'name_asc' | 'name_desc' | 'age_asc' | 'age_desc';
@@ -49,6 +48,10 @@ export function HookRequestsSheet({
   outgoing,
   loading,
   loadFailed = false,
+  onOrderChange,
+  onLoadMore,
+  loadingMore = false,
+  moreFailed = false,
   onChanged,
   onAccepted,
   onBlock,
@@ -59,6 +62,10 @@ export function HookRequestsSheet({
   outgoing: HookRequestItem[];
   loading: boolean;
   loadFailed?: boolean;
+  onOrderChange?: (order: 'RECENT' | 'OLDEST') => void;
+  onLoadMore?: () => void;
+  loadingMore?: boolean;
+  moreFailed?: boolean;
   /** Re-read the requests (and the state, when a hook formed). */
   onChanged: () => void;
   onAccepted: (matchId: string) => Promise<void> | void;
@@ -67,8 +74,6 @@ export function HookRequestsSheet({
 }) {
   const { showToast } = useToast();
   const [busy, setBusy] = useState<string | null>(null);
-  const [withdrawIds, setWithdrawIds] = useState<string[]>([]);
-  const [withdrawing, setWithdrawing] = useState(false);
   const [sort, setSort] = useState<RequestSort>('recent');
   const switching = useHookSwitch();
   const {controls,failed,checking} = useMatching();
@@ -93,7 +98,7 @@ export function HookRequestsSheet({
     ],
     [incoming, heldUnarchiveRequests]
   );
-  const senders = usePartnerProfiles(senderIds);
+  const senders = usePartnerProfiles(open ? senderIds : []);
 
   useEffect(() => {
     if (open) {
@@ -101,7 +106,6 @@ export function HookRequestsSheet({
       void refreshArchives();
     } else {
       switching.dismiss();
-      setWithdrawIds([]);
       setGuardPrompt(null);
       setPendingAction(null);
     }
@@ -132,24 +136,7 @@ export function HookRequestsSheet({
     return arr;
   }, [incoming, sort, senders]);
 
-  const sortedOutgoing = useMemo(() => {
-    const arr = [...outgoing];
-    arr.sort((a, b) => {
-      const ca = Number(a.createdAt) || 0;
-      const cb = Number(b.createdAt) || 0;
-      switch (sort) {
-        case 'oldest':
-          return ca - cb;
-        case 'name_asc':
-          return (a.toUsername ?? '').localeCompare(b.toUsername ?? '');
-        case 'name_desc':
-          return (b.toUsername ?? '').localeCompare(a.toUsername ?? '');
-        default:
-          return cb - ca;
-      }
-    });
-    return arr;
-  }, [outgoing, sort]);
+  const lastSent = outgoing[0];
 
   const run = async (requestId: string, action: () => Promise<void>) => {
     setBusy(requestId);
@@ -241,27 +228,6 @@ export function HookRequestsSheet({
       onChanged();
     });
 
-  const withdrawAll = async () => {
-    if (!withdrawIds.length || withdrawing || busy || loading || loadFailed) return;
-    setWithdrawing(true);
-    try {
-      // Never include requests sent after confirmation opened, or any archive requests.
-      const current = new Set(outgoing.map((item) => item.requestId));
-      const ids = withdrawIds.filter((id) => current.has(id));
-      const results = await Promise.allSettled(ids.map((id) => StateApi.cancelHookRequest(id)));
-      const failedCount = results.filter((result) => result.status === 'rejected').length;
-      if (failedCount) {
-        showToast(`Withdrew ${ids.length - failedCount} of ${ids.length} requests. Check the refreshed list and try again.`, 'error');
-      } else if (ids.length) {
-        showToast('Sent requests withdrawn.', 'success');
-      }
-    } finally {
-      setWithdrawing(false);
-      setWithdrawIds([]);
-      onChanged();
-    }
-  };
-
   const handleGuardConfirm = async (choice?: CurrentHookAction) => {
     const act = pendingAction;
     setGuardPrompt(null);
@@ -326,7 +292,11 @@ export function HookRequestsSheet({
                 <div className="flex items-center gap-2 min-w-0">
                   <select
                     value={sort}
-                    onChange={(e) => setSort(e.target.value as RequestSort)}
+                    onChange={(e) => {
+                      const next = e.target.value as RequestSort;
+                      setSort(next);
+                      onOrderChange?.(next === 'oldest' ? 'OLDEST' : 'RECENT');
+                    }}
                     aria-label="Sort requests"
                     // TODO(telemetry-parity): add hook_requests.sort_select when backend parity enables it.
                     data-track-exempt="disabled: pending telemetry web parity enablement for hook_requests.sort_select"
@@ -367,6 +337,29 @@ export function HookRequestsSheet({
                   </div>
                 ) : (
                   <>
+                    {lastSent && (
+                      <section aria-labelledby="requests-sent" className="space-y-2">
+                        <h3 id="requests-sent" className="text-[10px] uppercase tracking-widest font-bold text-text-muted">
+                          Last request sent
+                        </h3>
+                        <div className="flex items-center gap-3 p-3 rounded-xl border border-border">
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-semibold truncate">@{lastSent.toUsername}</p>
+                            <p className="text-xs text-text-muted">{formatDay(lastSent.createdAt)}</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void cancel(lastSent)}
+                            disabled={Boolean(busy) || loading || loadFailed}
+                            {...trackProps(UiElement.HOOK_REQUESTS_CANCEL, { targetId: String(lastSent.requestId) })}
+                            aria-label={`Withdraw request to @${lastSent.toUsername}`}
+                            className="px-3 py-1.5 border border-border text-xs font-semibold rounded-lg hover:bg-surface-hover transition-colors disabled:opacity-40 cursor-pointer"
+                          >
+                            Withdraw
+                          </button>
+                        </div>
+                      </section>
+                    )}
                     {heldUnarchiveRequests.length > 0 && (
                       <section aria-labelledby="requests-unarchive">
                         <h3
@@ -462,55 +455,19 @@ export function HookRequestsSheet({
                           )}
                         </ul>
                       )}
-                    </section>
-
-                    <section aria-labelledby="requests-sent">
-                      <div className="flex items-center justify-between gap-3 mb-2">
-                        <h3 id="requests-sent" className="text-[10px] uppercase tracking-widest font-bold text-text-muted">
-                          Sent
-                        </h3>
-                        {sortedOutgoing.length > 1 && (
+                      {onLoadMore && (
+                        <div className="mt-3 text-center">
+                          {moreFailed && <p role="alert" className="text-xs text-text-secondary">Couldn’t load more requests.</p>}
                           <button
                             type="button"
-                            className="text-xs font-semibold text-ig-blue py-2 disabled:opacity-40"
-                            disabled={Boolean(busy) || withdrawing || loading || loadFailed}
-                            onClick={() => setWithdrawIds([...new Set(outgoing.map((item) => item.requestId))])}
-                            data-track-exempt="disabled: pending telemetry for bulk hook request withdrawal"
+                            onClick={onLoadMore}
+                            disabled={loadingMore || loading}
+                            data-track-exempt="disabled: pending telemetry for incoming hook request pagination"
+                            className="text-sm text-ig-blue font-semibold py-2 disabled:opacity-40"
                           >
-                            Withdraw all
+                            {loadingMore ? 'Loading…' : moreFailed ? 'Try loading more again' : 'Load more requests'}
                           </button>
-                        )}
-                      </div>
-                      {sortedOutgoing.length >= MAX_SENT_HOOK_REQUESTS && (
-                        <p className="text-xs text-text-secondary mb-3">
-                          You’ve reached the limit of {MAX_SENT_HOOK_REQUESTS} sent requests. Withdraw one to send another.
-                        </p>
-                      )}
-                      {sortedOutgoing.length === 0 ? (
-                        <p className="text-xs text-text-secondary">{HOOK_COPY.noSentRequests}</p>
-                      ) : (
-                        <ul className="space-y-2">
-                          {sortedOutgoing.map((r) => (
-                            <li key={r.requestId} className="flex items-center gap-3 p-3 rounded-xl border border-border">
-                              <span className="flex-1 min-w-0">
-                                <span className="block text-sm font-semibold truncate">@{r.toUsername}</span>
-                                <span className="block text-xs text-text-muted">
-                                  Sent · {formatDay(r.createdAt)}
-                                </span>
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => void cancel(r)}
-                                disabled={Boolean(busy) || withdrawing || loading || loadFailed}
-                                {...trackProps(UiElement.HOOK_REQUESTS_CANCEL, { targetId: String(r.requestId) })}
-                                aria-label={`Withdraw request to @${r.toUsername}`}
-                                className="px-3 py-1.5 border border-border text-xs font-semibold rounded-lg hover:bg-surface-hover transition-colors disabled:opacity-40 cursor-pointer"
-                              >
-                                Withdraw
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
+                        </div>
                       )}
                     </section>
                   </>
@@ -521,33 +478,6 @@ export function HookRequestsSheet({
         )}
       </AnimatePresence>
 
-      <ModalDialog
-        open={open && withdrawIds.length > 0}
-        onClose={() => { if (!withdrawing) setWithdrawIds([]); }}
-        labelledBy="withdraw-all-title"
-        className="max-w-sm"
-      >
-        <div className="p-5 space-y-4 text-text">
-          <h2 id="withdraw-all-title" className="text-base font-bold">
-            Withdraw all {withdrawIds.length} sent requests?
-          </h2>
-          <p className="text-sm text-text-secondary">
-            Only these username requests will be withdrawn. Received requests, likes, chats and requests to reopen archives stay as they are.
-          </p>
-          {loadFailed && !loading && <p role="alert" className="text-sm">Cancel and refresh the list before trying again.</p>}
-          <div className="flex items-center justify-end gap-4">
-            <button type="button" disabled={withdrawing} onClick={() => setWithdrawIds([])}
-              className="py-2 text-sm font-medium" data-track-exempt="disabled: cancel bulk hook request withdrawal">
-              Cancel
-            </button>
-            <button type="button" disabled={withdrawing || loading || loadFailed}
-              onClick={() => void withdrawAll()} className="px-4 py-2 text-sm font-semibold rounded-xl bg-accent text-bg disabled:opacity-40"
-              data-track-exempt="disabled: confirm bulk hook request withdrawal">
-              {withdrawing ? 'Withdrawing…' : 'Confirm withdrawal'}
-            </button>
-          </div>
-        </div>
-      </ModalDialog>
       {open && switching.target && <SwitchHookDialog target={switching.target} allowance={archiveList?.allowance} onClose={switching.dismiss}
         onAccepted={async id => {onChanged(); await onAccepted(id); onClose();}} />}
       <HookFormingGuardDialog

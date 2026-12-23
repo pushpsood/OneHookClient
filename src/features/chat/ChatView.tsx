@@ -44,7 +44,8 @@ import {
 } from 'lucide-react';
 import type { BlockReason } from 'onehook-api-client';
 import type { ChatMessageDTO, ChatMessageView, Hook, UserProfile, UserStateSnapshot } from '../../types';
-import { HOOK_REQUEST_SENT_CONFIRMATION, StateApi } from '../../api/state';
+import { StateApi } from '../../api/state';
+import { AddByUsernameModal } from './AddByUsernameModal';
 import { DistanceApi, PartnerRestrictionsApi, type PartnerChatRestrictions } from '../../api/rest';
 import { useChatMessages, useHookRequests, usePartnerProfiles } from '../../hooks/use-api';
 import { usePageVisible } from '../../hooks/use-page-visible';
@@ -64,7 +65,7 @@ import {
 } from '../../lib/call-errors';
 import type { PartnerProfile } from '../../lib/profile-model';
 import { HookRequestsSheet } from './HookRequestsSheet';
-import { HOOK_COPY, MAX_SENT_HOOK_REQUESTS, originLabel, readOnlyCopy, sendRequestErrorCopy } from './hook-copy';
+import { HOOK_COPY, originLabel, readOnlyCopy } from './hook-copy';
 import { useCallEligibility } from '../../hooks/use-calls';
 import { bothHaveMessaged } from '../../lib/call-eligibility';
 import { useCall } from '../../app/CallProvider';
@@ -815,6 +816,7 @@ export function ChatView({
         {/* Hook requests (received + sent) */}
         <RequestsButton
           count={pendingIncoming}
+          hasMore={requests.hasMore}
           unlocked={unlockedIncoming}
           onOpen={() => setRequestsOpen(true)}
           tooltip={inPortal ? 'center' : 'right'}
@@ -958,8 +960,8 @@ export function ChatView({
       />
 
       {/* ── ADD BY USERNAME ───────────────────────────────────────────────── */}
-      <AddByUsernameModal
-        open={addOpen && !blocked}
+      {addOpen && !blocked && <AddByUsernameModal
+        key={currentUser.id}
         onClose={() => setAddOpen(false)}
         onSent={() => bumpRequests()}
         onManageSent={() => {
@@ -967,7 +969,7 @@ export function ChatView({
           setRequestsOpen(true);
           requests.refresh();
         }}
-      />
+      />}
 
       {/* ── HOOK REQUESTS (received and sent) ─────────────────────────────── */}
       <HookRequestsSheet
@@ -977,6 +979,10 @@ export function ChatView({
         outgoing={requests.outgoing}
         loading={requests.loading}
         loadFailed={Boolean(requests.error)}
+        onOrderChange={requests.setOrder}
+        onLoadMore={requests.hasMore ? requests.loadMore : undefined}
+        loadingMore={requests.loadingMore}
+        moreFailed={requests.moreFailed}
         onChanged={() => bumpRequests()}
         onAccepted={async (matchId) => {
           if (onRefetchState) await onRefetchState();
@@ -3904,11 +3910,13 @@ function EmptyState({
 /** Header button for the hook requests sheet, with a count of received requests. */
 function RequestsButton({
   count,
+  hasMore,
   unlocked,
   onOpen,
   tooltip,
 }: {
   count: number;
+  hasMore: boolean;
   unlocked: number;
   onOpen: () => void;
   tooltip: 'center' | 'right';
@@ -3916,7 +3924,7 @@ function RequestsButton({
   const label =
     count === 0
       ? 'Hook requests'
-      : `Hook requests, ${count} received${unlocked < count ? ` (${count - unlocked} locked)` : ''}`;
+      : `Hook requests, ${count}${hasMore ? " or more" : ""} received${unlocked < count ? ` (${count - unlocked} locked)` : ''}`;
   return (
     <div className="relative group/requests flex items-center">
       <button
@@ -4200,119 +4208,6 @@ function ConversationPickerModal({
               </div>
             </div>
           </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Add by username
-// ─────────────────────────────────────────────────────────────────────────────
-
-function AddByUsernameModal({
-  open,
-  onClose,
-  onSent,
-  onManageSent,
-}: {
-  open: boolean;
-  onClose: () => void;
-  onSent: () => void;
-  onManageSent: () => void;
-}) {
-  const { showToast } = useToast();
-  const [username, setUsername] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-
-  const submit = async () => {
-    const handle = username.trim().replace(/^@/, '');
-    if (!handle || submitting) return;
-    setSubmitting(true);
-    try {
-      await StateApi.sendHookRequest(handle);
-      // CRITICAL: identical confirmation for every outcome — never reveal whether the handle
-      // exists, is full, has blocked you, or declines (R4, E10).
-      showToast(HOOK_REQUEST_SENT_CONFIRMATION, 'success');
-      setUsername('');
-      onSent();
-      onClose();
-    } catch (err) {
-      // Only the caller's own state produces an error (no free slot, choosing hooks, not set up).
-      showToast(sendRequestErrorCopy(err), 'error');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6"
-          onClick={onClose}
-          data-track-exempt="backdrop: click-away that closes the add-by-username dialog; the explicit close control (chat.add_hook_open dismiss) is tracked."
-        >
-          <div
-            className="max-w-md w-full max-h-[90dvh] overflow-y-auto bg-surface-card text-text border border-border p-5 sm:p-8 space-y-6 shadow-2xl rounded-2xl"
-            onClick={(e) => e.stopPropagation()}
-            data-track-exempt="backdrop: modal container; stops backdrop dismissal, not an interactive control."
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-xl font-bold text-text">Add by username</h3>
-              <button onClick={onClose} {...trackProps(UiElement.CHAT_ADD_HOOK_OPEN, { action: 'dismiss' })} className={ICON_SECTION.modalHeader.button} aria-label="Close">
-                <X className={ICON_SECTION.modalHeader.icon} />
-              </button>
-            </div>
-            <p id="add-by-username-help" className="text-xs text-text-secondary leading-relaxed">
-              Enter a username. If they accept, you can chat. You can have up to {MAX_SENT_HOOK_REQUESTS} sent
-              requests at a time. You can withdraw them anytime.{' '}
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={onManageSent}
-                {...trackProps(UiElement.CHAT_REQUESTS_OPEN)}
-                className="text-ig-blue font-semibold hover:underline disabled:opacity-40"
-              >
-                Manage sent requests
-              </button>
-            </p>
-            <input
-              type="text"
-              autoFocus
-              aria-label="Username"
-              aria-describedby="add-by-username-help"
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && submit()}
-              placeholder="@username"
-              className="w-full p-3 border border-border text-sm bg-surface text-text rounded-xl outline-none focus:border-accent"
-            />
-            <div className="flex items-center gap-4">
-              <button
-                onClick={onClose}
-                disabled={submitting}
-                {...trackProps(UiElement.CHAT_ADD_HOOK_OPEN, { action: 'dismiss' })}
-                className="flex-1 py-3 border border-border text-xs font-semibold rounded-xl hover:bg-surface-hover transition-colors text-text cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={submit}
-                disabled={submitting || !username.trim()}
-                {...trackProps(UiElement.DISCOVER_ADD_HOOK_SUBMIT)}
-                className="flex-1 py-3 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity disabled:opacity-30 flex items-center justify-center gap-2 cursor-pointer"
-              >
-                {submitting ? <LoadingSpinner size="sm" /> : 'Send request'}
-              </button>
-            </div>
-          </div>
         </motion.div>
       )}
     </AnimatePresence>

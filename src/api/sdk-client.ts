@@ -62,6 +62,50 @@ export const sdkClient = new OneHook({
   credentials: async () => ({ accessKeyId: 'unused', secretAccessKey: 'unused' }),
 });
 
+// onehook-api-client 2.47.0 knows both operations but drops the new optional fields.
+// Keep all endpoint, auth, recovery and error handling in the generated client. Remove both
+// adapters once the locked SDK passes hook-request-wire.test.ts without them.
+const incomingCursors = new WeakMap<object, string>();
+sdkClient.middlewareStack.add(
+  (next, context) => async (args) => {
+    const input = args.input as { replaceRequestId?: string; direction?: string; nextToken?: string };
+    const request = args.request as { body?: string; query?: Record<string, string> };
+    if (context.commandName === 'SendHookRequestCommand' && input.replaceRequestId) {
+      const body = JSON.parse(request.body ?? '{}');
+      if (!body.username) throw new Error('Missing hook request username');
+      request.body = JSON.stringify({ ...body, replaceRequestId: input.replaceRequestId });
+    }
+    if (context.commandName !== 'ListHookRequestsCommand' || input.direction !== 'INCOMING') {
+      return next(args);
+    }
+    if (input.nextToken) request.query = { ...request.query, nextToken: input.nextToken };
+    const result = await next(args);
+    const cursor = incomingCursors.get(result.response as object);
+    if (cursor) Object.assign(result.output, { nextToken: cursor });
+    return result;
+  },
+  { step: 'build', priority: 'high', name: 'hookRequestFields', override: true }
+);
+
+sdkClient.middlewareStack.add(
+  (next, context) => async (args) => {
+    const result = await next(args);
+    if (context.commandName === 'ListHookRequestsCommand' &&
+        (args.input as { direction?: string }).direction === 'INCOMING') {
+      const response = result.response as { statusCode: number; body: BodyInit };
+      if (response.statusCode === 200) {
+        // Preserve the entire page for the generated deserializer. Only lift its omitted cursor.
+        const bytes = new Uint8Array(await new Response(response.body).arrayBuffer());
+        response.body = bytes;
+        const page = JSON.parse(new TextDecoder().decode(bytes));
+        if (typeof page?.nextToken === 'string') incomingCursors.set(response, page.nextToken);
+      }
+    }
+    return result;
+  },
+  { step: 'deserialize', priority: 'low', name: 'incomingHookRequestCursor', override: true }
+);
+
 // Drop SigV4 request signing: authentication is the Cognito JWT Bearer token added in `authMiddleware`.
 // Without this, the signer overwrites `Authorization` with a SigV4 signature and the Cognito
 // authorizer rejects the request (and the resolver throws when no AWS credentials are present).
