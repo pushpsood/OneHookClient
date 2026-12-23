@@ -42,7 +42,7 @@ const ALLOWED: ReadonlyArray<TargetIdSite & { kind: Kind }> = [
   { file: 'features/discovery/LikesYouView.tsx', element: 'LIKES_YOU_PROFILE_OPEN', expr: 'like.fromUserId', kind: 'user' },
   { file: 'features/chat/ChatView.tsx', element: 'CHAT_CONVERSATION_SWITCH', expr: 'row.id', kind: 'match' },
   { file: 'features/chat/KeepHooksChooser.tsx', element: 'CHAT_KEEP_HOOK_TOGGLE', expr: 'matchId', kind: 'match' },
-  { file: 'features/chat/HookRequestsSheet.tsx', element: 'HOOK_REQUESTS_CANCEL', expr: 'String(r.requestId)', kind: 'request' },
+  { file: 'features/chat/HookRequestsSheet.tsx', element: 'HOOK_REQUESTS_CANCEL', expr: 'String(lastSent.requestId)', kind: 'request' },
   { file: 'features/chat/HookRequestsSheet.tsx', element: 'HOOK_REQUESTS_ACCEPT', expr: 'requestId', kind: 'request' },
   { file: 'features/chat/HookRequestsSheet.tsx', element: 'HOOK_REQUESTS_DECLINE', expr: 'requestId', kind: 'request' },
   { file: 'features/chat/HookRequestsSheet.tsx', element: 'HOOK_REQUESTS_BLOCK', expr: 'requestId', kind: 'request' },

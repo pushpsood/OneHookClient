@@ -55,7 +55,11 @@ export function decodeViewPass(token: string | null | undefined): DecodedViewPas
 /** A pass is used only while it has at least this many seconds left, so it cannot expire in flight. */
 const EXPIRY_MARGIN_SECONDS = 20;
 
+export type IncomingRequestPage = { sort: 'RECENT' | 'OLDEST'; nextToken?: string };
+
 export class ViewPassStore {
+  // An expired sender pass must be reissued from the page that granted it.
+  private requestPages = new Map<string, IncomingRequestPage>();
   private passes: DecodedViewPass[] = [];
   private generation = 0;
 
@@ -66,9 +70,12 @@ export class ViewPassStore {
   constructor(private readonly nowSeconds: () => number = () => Math.floor(Date.now() / 1000)) {}
 
   /** Remembers a pass (ignores malformed ones). The newest pass for a target wins. */
-  add(token: string | null | undefined): void {
+  add(token: string | null | undefined, page?: IncomingRequestPage): void {
     const decoded = decodeViewPass(token);
     if (!decoded) return;
+    if (page && decoded.aud === 'profile.chat') {
+      for (const id of decoded.tgt) this.requestPages.set(id, page);
+    }
     const now = this.nowSeconds();
     if (this.passes[0]?.token !== token) this.generation++;
     this.passes = [decoded, ...this.passes.filter((p) => p.token !== decoded.token && p.exp > now)];
@@ -81,8 +88,13 @@ export class ViewPassStore {
       ?.token;
   }
 
+  requestPageFor(targetId: string): IncomingRequestPage | undefined {
+    return this.requestPages.get(targetId);
+  }
+
   /** Drops every pass (sign-out, or matching turned off for `profile.matching`). */
   clear(aud?: ViewPassAudience): void {
+    if (!aud || aud === 'profile.chat') this.requestPages.clear();
     this.generation++;
     this.passes = aud ? this.passes.filter((p) => p.aud !== aud) : [];
   }

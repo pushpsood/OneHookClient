@@ -98,8 +98,9 @@ describe('HookRequestsSheet', () => {
       />
     );
     expect(html).toContain('@bob');
-    expect(html).toContain('Sent · ' + formatDay(1767000000));
-    expect(html).not.toMatch(/>Pending|expires |Expiring soon|Delivered|Declined|Cleared|30 days/i);
+    expect(html).toContain('Last request sent');
+    expect(html).toContain(formatDay(1767000000));
+    expect(html).not.toMatch(/>Pending|expires |Expiring soon|Delivered|Declined|Cleared|30 days|Withdraw all|sent requests/i);
     expect(html).toContain('data-track-id="hook_requests.cancel"');
   });
 });
