@@ -135,6 +135,6 @@ describe('birth time and place live on the matching profile only', () => {
 
   it('the matching editor saves them with PUT /profile/matching', () => {
     const view = stripComments(read('features/profile/ProfileView.tsx'));
-    expect(view).toMatch(/const profilePayload[\s\S]*?\.\.\.birthTimePlaceEdit,[\s\S]*?saveMatching\(profilePayload\)/);
+    expect(view).toMatch(/const profilePayload[\s\S]*?\.\.\.birthTimePlaceEdit[\s\S]*?saveMatching\(profilePayload, base\)/);
   });
 });

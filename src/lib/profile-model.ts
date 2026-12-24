@@ -20,7 +20,13 @@ export function toUserProfile(res: MyProfileResponse): UserProfile {
   const userId = String(chat.userId || matching?.userId || '');
   const displayName = chat.displayName || matching?.displayName || '';
   const pictures = matching?.pictures ?? [];
-  const verdicts = { ...matching?.fieldModerationStatus, ...chat.fieldModerationStatus };
+  // A historical MATCHING verdict cannot fill in a missing CHAT avatar review, or vice versa.
+  const verdicts = { ...matching?.fieldModerationStatus };
+  delete verdicts.avatarKey;
+  if (chat.avatarKey) delete verdicts[chat.avatarKey];
+  for (const [key, value] of Object.entries(chat.fieldModerationStatus ?? {})) {
+    if (!key.startsWith(`media/${userId}/matching/`)) verdicts[key] = value;
+  }
   // Strip historical failed verdicts from removed content before rendering form badges.
   const media = new Set([...pictures, ...(matching?.videos ?? []), chat.avatarKey]);
   for (const [key, verdict] of Object.entries(verdicts)) {
@@ -41,7 +47,7 @@ export function toUserProfile(res: MyProfileResponse): UserProfile {
     birthTimePlace: matching?.birthTimePlace,
     pictures,
     photos: pictures,
-    moderationStatus: matching?.moderationStatus ?? chat.moderationStatus,
+    moderationStatus: matching ? matching.moderationStatus : chat.moderationStatus,
     chatModerationStatus: chat.moderationStatus,
     // Chat-owned fields (displayName, avatarKey) carry the chat profile's moderation state.
     fieldModerationStatus: verdicts,

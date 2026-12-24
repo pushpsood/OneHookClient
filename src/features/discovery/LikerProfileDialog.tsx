@@ -24,7 +24,7 @@ import { DiscoveryCard, type DiscoveryProfileData } from './DiscoveryCard';
 import { CommentComposer } from './CommentComposer';
 import type { LikeTarget } from './like-target';
 import { ICON_SECTION } from '../../lib/icon-tokens';
-import { errorMessage } from '../../lib/api-errors';
+import { errorMessage, isNotFound } from '../../lib/api-errors';
 
 export function toCandidateData(like: Pick<ReceivedLike, 'fromUserId' | 'distanceKm'>, p: MatchingProfile | null | undefined): DiscoveryProfileData {
   const photos = p?.pictures ?? [];
@@ -89,6 +89,7 @@ export function LikerProfileDialog({
   const userState = useAppStore((s) => s.userState);
   const allowance = useArchiveStore((s) => s.list?.allowance);
   const [profile, setProfile] = useState<MatchingProfile | null | undefined>(initialProfile);
+  const [unavailable, setUnavailable] = useState(false);
   const [loading, setLoading] = useState(false);
   const [rosesRemaining, setRosesRemaining] = useState<number | null>(null);
   const [composer, setComposer] = useState<{ target: LikeTarget; kind: 'like' | 'rose' } | null>(null);
@@ -103,6 +104,8 @@ export function LikerProfileDialog({
 
   useEffect(() => {
     setProfile(initialProfile);
+    setUnavailable(false);
+    setLoading(false);
   }, [initialProfile, like?.fromUserId]);
 
   useEffect(() => {
@@ -114,8 +117,10 @@ export function LikerProfileDialog({
         .then((p) => {
           if (active) setProfile(p);
         })
-        .catch(() => {
-          if (active) setProfile(null);
+        .catch((error) => {
+          if (!active) return;
+          setUnavailable(isNotFound(error));
+          setProfile(null);
         })
         .finally(() => {
           if (active) setLoading(false);
@@ -132,6 +137,27 @@ export function LikerProfileDialog({
   }, [open, like?.fromUserId, initialProfile]);
 
   if (!like) return null;
+  if (!profile) {
+    return (
+      <ModalDialog open={open} onClose={onClose} label="Profile" className="max-w-lg">
+        <div className="flex items-center gap-3 p-4">
+          <div role="status" className="flex-1">
+            {loading || profile === undefined ? <LoadingSpinner size="md" /> :
+              unavailable ? 'This profile is no longer available.' : 'Could not load this profile. Please try again.'}
+          </div>
+          <button
+            type="button"
+            aria-label="Close profile"
+            className={ICON_SECTION.modalHeader.button}
+            data-track-exempt="disabled: pending telemetry web parity enablement for likes_you.close"
+            onClick={onClose}
+          >
+            <X className={ICON_SECTION.modalHeader.icon} />
+          </button>
+        </div>
+      </ModalDialog>
+    );
+  }
 
   const displayName = profile?.displayName || like.fromUserId;
   const candidate = toCandidateData(like, profile);
@@ -271,24 +297,18 @@ export function LikerProfileDialog({
             </div>
           )}
 
-          {loading ? (
-            <div className="py-12 flex justify-center">
-              <LoadingSpinner size="md" />
-            </div>
-          ) : (
-            <DiscoveryCard
-              candidate={candidate}
-              onPass={() => void handlePass()}
-              onComment={(target) => setComposer({ target, kind: 'like' })}
-              onRose={() =>
-                setComposer({
-                  target: { type: 'BIO', label: 'Profile', preview: profile?.bio },
-                  kind: 'rose',
-                })
-              }
-              rosesRemaining={rosesRemaining}
-            />
-          )}
+          <DiscoveryCard
+            candidate={candidate}
+            onPass={() => void handlePass()}
+            onComment={(target) => setComposer({ target, kind: 'like' })}
+            onRose={() =>
+              setComposer({
+                target: { type: 'BIO', label: 'Profile', preview: profile?.bio },
+                kind: 'rose',
+              })
+            }
+            rosesRemaining={rosesRemaining}
+          />
         </div>
       </ModalDialog>
 

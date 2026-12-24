@@ -1558,25 +1558,6 @@ function SignInForm() {
                   <div className="flex-1 border-t border-border" />
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => navigate('/redeem')}
-                  {...trackProps(UiElement.LOGIN_REDEEM_INVITE)}
-                  className="w-full py-3 px-4 border border-border text-xs font-bold uppercase tracking-[0.2em] sm:tracking-[0.3em] rounded hover:bg-bg transition-colors"
-                >
-                  Redeem Invite Code
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleGoogleSignIn}
-                  disabled={loading}
-                  {...trackProps(UiElement.LOGIN_GOOGLE)}
-                  className="w-full py-3 px-4 border border-blue-500 text-blue-500 text-xs font-bold uppercase tracking-[0.2em] sm:tracking-[0.3em] rounded hover:bg-blue-50 transition-colors flex items-center justify-center gap-2"
-                >
-                  <GoogleIcon className="w-4 h-4 shrink-0" /> Sign in with Google
-                </button>
-
                 {localDev ? (
                   <LocalUnavailableButton
                     feature="apple"
@@ -1595,6 +1576,16 @@ function SignInForm() {
                     <AppleIcon className="w-4 h-4 shrink-0" /> Sign in with Apple
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  onClick={handleGoogleSignIn}
+                  disabled={loading}
+                  {...trackProps(UiElement.LOGIN_GOOGLE)}
+                  className="w-full py-3 px-4 border border-blue-500 text-blue-500 text-xs font-bold uppercase tracking-[0.2em] sm:tracking-[0.3em] rounded hover:bg-blue-50 transition-colors flex items-center justify-center gap-2"
+                >
+                  <GoogleIcon className="w-4 h-4 shrink-0" /> Sign in with Google
+                </button>
 
                 {localDev ? (
                   <LocalUnavailableButton
@@ -1649,6 +1640,15 @@ function SignInForm() {
                     </p>
                   </div>
                 )}
+
+                <button
+                  type="button"
+                  onClick={() => navigate('/redeem')}
+                  {...trackProps(UiElement.LOGIN_REDEEM_INVITE)}
+                  className="w-full py-3 px-4 border border-border text-xs font-bold uppercase tracking-[0.2em] sm:tracking-[0.3em] rounded hover:bg-bg transition-colors"
+                >
+                  Redeem Invite Code
+                </button>
               </>
             ) : step === 'OTP' ? (
               <>

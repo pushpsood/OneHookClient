@@ -299,12 +299,36 @@ describe('Profile Hub, Settings & Security end-to-end flows', () => {
     expect(updatePhoneSpy).toHaveBeenCalledWith('+14155550101', '123456');
   });
 
+  it('waits for the profile to confirm the avatar before showing Verified', async () => {
+    vi.spyOn(LivenessApi, 'getStatus').mockResolvedValue({ status: 'APPROVED' });
+    const refresh = vi.fn();
+    const view = render(wrap(<LivenessVerification verified={false} onVerified={refresh} />));
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText(/^Verified$/)).toBeNull();
+    view.rerender(wrap(<LivenessVerification verified onVerified={refresh} />));
+    expect(await screen.findByText(/^Verified$/)).toBeTruthy();
+  });
+
+  it('shows the failed avatar check and retry time even when cached verification is true', async () => {
+    vi.spyOn(LivenessApi, 'getStatus').mockResolvedValue({
+      status: 'FACE_MATCH_FAILED', nextScanAt: Math.floor(Date.now() / 1000) + 300, scansLeftToday: 0,
+    });
+    render(wrap(<LivenessVerification verified />));
+    expect(await screen.findByText('No Match')).toBeTruthy();
+    expect(screen.queryByText(/^Verified$/)).toBeNull();
+    expect(screen.getByText(/Scan limit reached/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Try again/i })).toBeNull();
+  });
+
   it('completes liveness session evaluation and supports WebAuthn passkey sign-in', async () => {
     const createSpy = vi.spyOn(LivenessApi, 'createSession').mockResolvedValue({ sessionId: 'sess-123' });
     const completeSpy = vi
       .spyOn(LivenessApi, 'completeSession')
-      .mockResolvedValue({ status: 'APPROVED' } as never);
-    vi.spyOn(LivenessApi, 'getStatus').mockResolvedValue({ status: 'NONE' });
+      .mockResolvedValue({ status: 'PROCESSING' } as never);
+    vi.spyOn(LivenessApi, 'getStatus')
+      .mockResolvedValueOnce({ status: 'NONE' })
+      .mockResolvedValueOnce({ status: 'PENDING' })
+      .mockResolvedValue({ status: 'APPROVED' });
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
       value: {
@@ -323,7 +347,9 @@ describe('Profile Hub, Settings & Security end-to-end flows', () => {
       fireEvent.click(completeBtn);
     });
     expect(completeSpy).toHaveBeenCalledWith('sess-123');
-    expect(onVerified).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText('Verification under review')).toBeTruthy();
+    await waitFor(() => expect(onVerified).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    expect(screen.queryByText(/^Verified$/)).toBeNull();
 
     cleanup();
     const passkeySpy = vi.fn().mockResolvedValue({ isSignedIn: true, nextStep: { signInStep: 'DONE' } });

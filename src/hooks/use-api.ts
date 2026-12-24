@@ -306,6 +306,7 @@ export function useCandidates(
         const ready = new Map<number, DiscoveryCandidate | null>();
         let next = 0;
         let prefix = 0;
+        let failedReads = 0;
         const hydrate = async (candidate: (typeof page)[number]) => {
           const fallback = toDiscoveryCandidate(candidate);
           try {
@@ -328,9 +329,10 @@ export function useCandidates(
               ...finderOf(candidate),
             } as DiscoveryCandidate;
           } catch (pErr) {
-            if (topics.length) return null;
-            console.warn(`Could not hydrate profile for candidate ${candidate.userId}:`, pErr);
-            return fallback;
+            // The page can outlive a member's availability. Only the normal profile read
+            // authorizes a card. Never turn its 404 into a swipeable placeholder.
+            if (errorStatus(pErr) !== 404) failedReads++;
+            return null;
           }
         };
         const worker = async () => {
@@ -353,7 +355,7 @@ export function useCandidates(
         };
         await Promise.all(Array.from({ length: Math.min(4, page.length) }, worker));
         if (active) {
-          if (page.length && !mapped.length) throw new Error('Could not open these profiles. Please retry.');
+          if (failedReads && !mapped.length) throw new Error('Could not open these profiles. Please retry.');
           setCandidatesList(mapped);
           setError(null);
         }

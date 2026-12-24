@@ -45,6 +45,19 @@ describe('membership catalogue — mirrors onehook-api-client', () => {
     });
   });
 
+  it('shows In Tune for both paid plans and same-question matching only for Infinity', () => {
+    const { MUST, SUPER, INFINITY } = SubscriptionTier;
+    const rows = FEATURE_GROUPS.flatMap((group) => group.rows);
+    const basic = rows.find((row) => row.label.startsWith('In Tune ·'));
+    const plus = rows.find((row) => row.label.startsWith('In Tune+ ·'));
+    expect(basic?.values).toEqual({ [MUST]: false, [SUPER]: true, [INFINITY]: true });
+    expect(plus?.values).toEqual({ [MUST]: false, [SUPER]: false, [INFINITY]: true });
+    for (const [tier, row] of [[SUPER, basic], [INFINITY, plus]] as const) {
+      expect(tierByWire(tier).highlights).toContain(row?.label);
+      expect(tierByWire(tier).adds.slice(0, 5)).toContain(row?.label);
+    }
+  });
+
   it('every feature row has a value for every SDK tier and nothing else', () => {
     for (const row of FEATURE_GROUPS.flatMap((g) => g.rows)) {
       expect(Object.keys(row.values).sort(), row.label).toEqual(Object.values(SubscriptionTier).sort());

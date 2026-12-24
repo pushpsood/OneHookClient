@@ -265,6 +265,22 @@ describe('Best fit', () => {
     expect(screen.getByText('Reason b')).toBeTruthy();
   });
 
+  it('drops an unavailable profile without passing and fills the visible list in order', async () => {
+    vi.spyOn(ProfileApi, 'getMatching').mockImplementation(async userId => {
+      if (userId === 'b') throw new ApiError('Unavailable', 404, 'NOT_FOUND');
+      return { userId, displayName: userId };
+    });
+    const pass = vi.spyOn(MatchingApi, 'pass');
+    vi.spyOn(MatchingApi, 'getReceivedLikes')
+      .mockResolvedValueOnce({ likes: [], count: 0 })
+      .mockResolvedValue({ likes, count: 4, readyUntil });
+    showLikes();
+    fireEvent.change(await screen.findByLabelText('Sort likes'), { target: { value: ReceivedLikesSort.BEST_FIT } });
+    await screen.findByText('Reason d');
+    expect(screen.getAllByText(/^Reason /).map(x => x.textContent)).toEqual(['Reason a', 'Reason c', 'Reason d']);
+    expect(pass).not.toHaveBeenCalled();
+  });
+
   it('switches from ordinary likes to the first three server-ranked profiles, then expands', async () => {
     vi.spyOn(ProfileApi, 'getMatching').mockRejectedValue(new Error('no photo'));
     const observe = vi.spyOn(sdkClient, 'recordIntroductionOutcome').mockResolvedValue({} as never);

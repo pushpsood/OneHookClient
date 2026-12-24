@@ -262,11 +262,12 @@ export function SettingsView({
 
         {/* Verification marks the MATCHING profile (Profile writes `verified` on that item), so it is
             offered once the member has one. */}
-        {user.matchingStatus && (
+        {user.matchingStatus && userState?.matching.status !== 'ERASING' && (
           <Suspense fallback={null}>
             <LivenessVerification
+              key={[user.id, user.avatarKey].join(':')}
               userId={user.id}
-              verified={Boolean(user.verified)}
+              verified={Boolean(user.avatarKey && user.verified)}
               onVerified={onVerified}
             />
           </Suspense>

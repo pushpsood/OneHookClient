@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ProfileApi } from '../api/profile';
 import { ownerModeration, toUserProfile } from '../lib/profile-model';
-import { avatarVerdict, canDeletePhoto, canUsePhoto, uploadGalleryPhoto, finishPhotoChange, gallery, promotePhoto, saveWithFaceCheck, withSavedGallery } from '../features/profile/profile-photos';
+import { avatarVerdict, canDeletePhoto, canUsePhoto, uploadGalleryPhoto, gallery, promotePhoto, saveWithFaceCheck, withSavedGallery } from '../features/profile/profile-photos';
 import { ProfileView } from '../features/profile/ProfileView';
 import { useAppStore } from '../store/app-store';
 import { ToastProvider } from '../components/common/Toast';
@@ -40,8 +40,36 @@ beforeEach(() => {
   vi.spyOn(ProfileApi, 'getDownloadUrl').mockResolvedValue({ downloadUrl: 'https://media.invalid/object', expiresInSeconds: 60 });
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, blob: async () => new Blob(['test'], { type: 'image/png' }) }));
   vi.spyOn(ProfileApi, 'uploadMedia').mockImplementation(async (_, purpose) => purpose === 'CHAT' ? pending : previous);
-  vi.spyOn(ProfileApi, 'upsertChat').mockResolvedValue({ status: 'OK', $metadata: {} });
-  vi.spyOn(ProfileApi, 'upsertMatching').mockResolvedValue({ status: 'ACTIVE', lastEditedAt: 1 });
+  vi.spyOn(ProfileApi, 'upsertChat').mockImplementation(async () => {
+    // A chat avatar write also advances the gallery revision. Model the follow-up owner read.
+    const read = vi.mocked(ProfileApi.getMine);
+    const data = await read.mock.results.at(-1)?.value;
+    if (data?.matching) {
+      const updated = structuredClone(data);
+      updated.chat.avatarKey = saved;
+      updated.chat.fieldModerationStatus = { [saved]: 'PENDING' };
+      updated.matching.verified = false;
+      updated.matching.pictures[0] = saved;
+      delete updated.matching.fieldModerationStatus[old];
+      delete updated.matching.pictureTransforms[old];
+      read.mockResolvedValueOnce(updated);
+    }
+    return { status: 'OK', $metadata: {} };
+  });
+  vi.spyOn(ProfileApi, 'upsertMatching').mockImplementation(async input => {
+    if (input.promotePicture) {
+      const read = vi.mocked(ProfileApi.getMine);
+      const data = structuredClone(await read.mock.results.at(-1)?.value);
+      const preserve = !['REJECTED', 'AI_GENERATED_IMAGE'].includes(data.chat.fieldModerationStatus[old]);
+      data.chat.avatarKey = saved;
+      data.chat.fieldModerationStatus = { [saved]: 'APPROVED' };
+      data.matching.pictures = [saved, ...(preserve || input.pictures ? [retained] : []), ...data.matching.pictures.slice(2)];
+      data.matching.pictureTransforms = { [saved]: 'chosen-crop', ...(preserve && { [retained]: 'old-crop' }) };
+      data.matching.fieldModerationStatus = { [other]: 'PENDING' };
+      read.mockResolvedValueOnce(data);
+    }
+    return { status: 'ACTIVE', lastEditedAt: 1 };
+  });
 });
 afterEach(() => {
   cleanup();
@@ -50,7 +78,128 @@ afterEach(() => {
   useAppStore.setState({ currentUser: null });
 });
 
+describe('Legacy galleries', () => {
+  it('D4 keeps the original three approvals during an optimistic upload', async () => {
+    const data = profile('APPROVED');
+    data.matching!.pictures = [old, chosen, other];
+    data.matching!.fieldModerationStatus = undefined;
+    vi.mocked(ProfileApi.getMine).mockResolvedValue(data);
+    const updated = await uploadGalleryPhoto(toUserProfile(data), new File(['img'], 'new.jpg'), yes, active);
+    expect(updated!.moderationStatus).toBe('PENDING_MEDIA');
+    expect(canDeletePhoto(updated!, chosen)).toBe(false);
+    expect(canUsePhoto(updated!, chosen)).toBe(true);
+    expect(canDeletePhoto(updated!, retained)).toBe(true);
+  });
+
+  it('D5 ignores a stale MATCHING rejection when CHAT has no verdict', () => {
+    const data = profile();
+    data.chat!.fieldModerationStatus = undefined;
+    data.matching!.fieldModerationStatus = { [old]: 'REJECTED', [chosen]: 'PENDING', [other]: 'APPROVED', [fourth]: 'APPROVED' };
+    expect(canDeletePhoto(toUserProfile(data), chosen)).toBe(true);
+  });
+
+  it('D6 excludes lowercase approval from deletion and promotion decisions', () => {
+    const data = profile('APPROVED');
+    data.matching!.fieldModerationStatus = { [chosen]: 'APPROVED', [other]: 'APPROVED', [fourth]: 'approved' };
+    expect(canDeletePhoto(toUserProfile(data), chosen)).toBe(false);
+    expect(canUsePhoto(toUserProfile(data), fourth)).toBe(false);
+  });
+
+  it.each([
+    ['D7 missing avatar', [chosen, other, fourth], [old, chosen, other, fourth]],
+    ['D8 duplicate path', [old, chosen, other, other], [old, chosen, other]],
+  ] as const)('%s requires a conditional repair before promotion', async (_, stored, normalized) => {
+    const data = profile('APPROVED');
+    data.matching!.fieldModerationStatus = undefined;
+    data.matching!.pictures = [...stored];
+    const user = { ...toUserProfile(data), editToken: 'original@3' };
+    useAppStore.setState({ currentUser: user });
+    const view = render(<MemoryRouter><ToastProvider><ProfileView user={user} /></ToastProvider></MemoryRouter>);
+    expect(view.queryByLabelText('Set photo 2 as profile picture')).toBeNull();
+    expect(canUsePhoto(user, chosen)).toBe(false);
+    fireEvent.click(view.getByText('Save photo order'));
+    await waitFor(() => expect(useAppStore.getState().currentUser?.pictures).toEqual(normalized));
+    expect(ProfileApi.upsertMatching).toHaveBeenCalledWith({ pictures: normalized, editToken: 'original@3' });
+    expect(canUsePhoto(useAppStore.getState().currentUser!, chosen)).toBe(true);
+  });
+
+  it('R7 submits the original gallery condition once across an identity repair', async () => {
+    const data = profile('APPROVED');
+    const owner = { ...toUserProfile(data), editToken: 'legacy@3' };
+    Object.assign(data.matching!, { editToken: 'assigned@4' });
+    vi.mocked(ProfileApi.getMine).mockResolvedValue(data);
+    await promotePhoto(owner, chosen, yes, active);
+    expect(ProfileApi.upsertMatching).toHaveBeenCalledWith({ editToken: 'legacy@3', promotePicture: chosen });
+    vi.mocked(ProfileApi.upsertMatching).mockRejectedValueOnce({ code: 'CONFLICT' });
+    await expect(promotePhoto(owner, chosen, yes, active)).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(ProfileApi.upsertMatching).toHaveBeenCalledTimes(2);
+    data.matching!.pictures = [old, chosen, fourth, other];
+    await expect(promotePhoto(owner, chosen, yes, active)).rejects.toThrow('Photo no longer available');
+    expect(ProfileApi.upsertMatching).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('Gallery replacement', () => {
+  it('R4 offers only swaps and deletions that leave distinct approved copies', () => {
+    const alias = 'media/me/matching/old.jpg';
+    const user = { ...toUserProfile(profile('APPROVED')), pictures: [old, chosen, other, alias] };
+    expect(canUsePhoto(user, alias)).toBe(false);
+    expect(canUsePhoto(user, chosen)).toBe(true);
+    expect(canDeletePhoto(user, other)).toBe(false);
+    expect(canUsePhoto({ ...user, pictures: [old, chosen, alias] }, chosen)).toBe(false);
+    user.fieldModerationStatus![alias] = 'PENDING';
+    expect(canUsePhoto(user, chosen)).toBe(false);
+    expect(canDeletePhoto(user, alias)).toBe(true);
+    user.fieldModerationStatus![alias] = 'APPROVED';
+    delete user.fieldModerationStatus![old];
+    expect(canUsePhoto(user, chosen)).toBe(false);
+  });
+
+  it('R6 counts only an explicit, settled CHAT approval toward the active minimum', () => {
+    const data = profile('APPROVED');
+    data.matching!.fieldModerationStatus![other] = 'APPROVED';
+    const chat = data.chat!;
+    expect(canDeletePhoto(toUserProfile(data), chosen)).toBe(true);
+    chat.moderationStatus = 'PENDING_MEDIA';
+    expect(canDeletePhoto(toUserProfile(data), chosen)).toBe(false);
+    chat.moderationStatus = 'APPROVED';
+    chat.fieldModerationStatus = { avatarKey: 'APPROVED' };
+    // The merged MATCHING row still carries a stale approval under the avatar key.
+    expect(toUserProfile(data).fieldModerationStatus?.[old]).toBeUndefined();
+    expect(canDeletePhoto(toUserProfile(data), chosen)).toBe(false);
+    chat.fieldModerationStatus = undefined;
+    expect(canDeletePhoto(toUserProfile(data), chosen)).toBe(false);
+  });
+
+  it('R8 offers a legacy gallery promotion only for eligible media and matching review states', () => {
+    const data = profile('APPROVED');
+    data.matching!.fieldModerationStatus = undefined;
+    expect(canUsePhoto(toUserProfile(data), chosen)).toBe(true);
+    data.matching!.moderationStatus = undefined;
+    data.chat!.moderationStatus = 'APPROVED';
+    expect(canUsePhoto(toUserProfile(data), chosen)).toBe(false);
+    data.matching!.moderationStatus = 'PENDING_TEXT';
+    expect(canUsePhoto(toUserProfile(data), chosen)).toBe(true);
+    data.matching!.moderationStatus = 'PENDING_MEDIA';
+    expect(canUsePhoto(toUserProfile(data), chosen)).toBe(false);
+    data.matching!.moderationStatus = 'APPROVED';
+    data.chat!.fieldModerationStatus = { [chosen]: 'APPROVED' };
+    data.matching!.fieldModerationStatus = { [chosen]: 'REJECTED' };
+    expect(canUsePhoto(toUserProfile(data), chosen)).toBe(false);
+    const user = toUserProfile(data);
+    for (const key of [pending, 'media/someone/matching/a.jpg', 'media/me/matching/old.jpg']) {
+      expect(canUsePhoto({ ...user, pictures: [old, key] }, key)).toBe(false);
+    }
+  });
+
+  it('protects the third approved picture while a replacement is pending', () => {
+    const user = toUserProfile(profile('APPROVED'));
+    expect(canDeletePhoto(user, chosen)).toBe(false);
+    expect(canDeletePhoto(user, other)).toBe(true);
+    user.fieldModerationStatus![other] = 'APPROVED';
+    expect(canDeletePhoto(user, chosen)).toBe(true);
+  });
+
   it('shows every spare slot and identifies a rejected photo without losing its review state', () => {
     const user = me();
     useAppStore.setState({ currentUser: user });
@@ -77,7 +226,7 @@ describe('Gallery replacement', () => {
     for (const current of states) for (const candidate of states) for (const verified of [true, false]) {
       const user = { ...toUserProfile(profile(current, candidate)), verified };
       expect(avatarVerdict(user)).toBe(current);
-      expect(canUsePhoto(user, chosen)).toBe(candidate.toUpperCase() === 'APPROVED');
+      expect(canUsePhoto(user, chosen)).toBe(candidate === 'APPROVED');
       expect(canUsePhoto(user, old)).toBe(false);
       expect(canUsePhoto(user, 'missing')).toBe(false);
     }
@@ -91,28 +240,25 @@ describe('Gallery replacement', () => {
     expect(gallery({ ...me(), pictures: [chosen, old, chosen, other] })).toEqual([old, chosen, other]);
   });
 
-  it.each(['REJECTED', 'AI_GENERATED_IMAGE'])('updates the actual avatar and moves the crop once from %s', async current => {
+  it.each(['REJECTED', 'AI_GENERATED_IMAGE', 'APPROVED', 'PENDING', 'PENDING_REVIEW', 'UNDER_REVIEW', ''])('updates the actual avatar and moves the crop once from %s', async current => {
     const data = profile(current);
     vi.mocked(ProfileApi.getMine).mockResolvedValue(data);
     const preserve = !['REJECTED', 'AI_GENERATED_IMAGE'].includes(current);
     const confirm = vi.fn(yes);
     const result = await promotePhoto(toUserProfile(data), chosen, confirm, active);
     expect(confirm).toHaveBeenCalledWith(preserve ? 'swap' : 'replace');
-    expect(ProfileApi.uploadMedia).toHaveBeenCalledTimes(preserve ? 2 : 1);
-    expect(ProfileApi.uploadMedia).toHaveBeenCalledWith(expect.objectContaining({ type: 'image/png' }), 'CHAT');
-    expect(ProfileApi.upsertChat).toHaveBeenCalledWith({ avatarKey: pending });
-    expect(ProfileApi.upsertMatching).toHaveBeenCalledWith({
-      pictures: preserve ? [previous, other, fourth] : [other, fourth],
-      pictureTransforms: { [saved]: 'chosen-crop', [other]: 'other-crop', ...(preserve && { [previous]: 'old-crop' }) },
-    });
+    expect(ProfileApi.uploadMedia).not.toHaveBeenCalled();
+    expect(ProfileApi.getDownloadUrl).not.toHaveBeenCalled();
+    expect(ProfileApi.upsertChat).not.toHaveBeenCalled();
+    expect(ProfileApi.upsertMatching).toHaveBeenCalledTimes(1);
+    expect(ProfileApi.upsertMatching).toHaveBeenCalledWith({ promotePicture: chosen });
+    expect(result?.user.pictureTransforms?.[saved]).toBe('chosen-crop');
     expect(result?.user.avatarKey).toBe(saved);
     expect(result?.user.pictures).toEqual(preserve ? [saved, retained, other, fourth] : [saved, other, fourth]);
     if (preserve) {
       expect(result?.user.pictureTransforms?.[retained]).toBe('old-crop');
-      expect(result?.user.fieldModerationStatus?.[retained]).toBe('PENDING');
     }
-    expect(result?.user.verified).toBe(false);
-    expect(avatarVerdict(result!.user)).toBe('PENDING');
+    expect(avatarVerdict(result!.user)).toBe('APPROVED');
     expect(result?.user.fieldModerationStatus?.[old]).toBeUndefined();
   });
 
@@ -143,89 +289,42 @@ describe('Gallery replacement', () => {
     expect(ProfileApi.upsertChat).not.toHaveBeenCalled();
   });
 
-  it('keeps the gallery intact on cancellation or download, upload and face check failures', async () => {
+  it('keeps the gallery intact on cancellation, conflict, copy and face check failures', async () => {
     expect(await promotePhoto(me(), chosen, async () => false, active)).toBeNull();
     expect(ProfileApi.getMine).not.toHaveBeenCalled();
-    vi.mocked(fetch).mockResolvedValueOnce({ ok: false } as Response);
-    await expect(promotePhoto(me(), chosen, yes, active)).rejects.toThrow();
-    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, blob: async () => new Blob(['error'], { type: 'text/html' }) } as Response);
-    await expect(promotePhoto(me(), chosen, yes, active)).rejects.toThrow();
-    expect(ProfileApi.uploadMedia).not.toHaveBeenCalled();
-    vi.mocked(ProfileApi.uploadMedia).mockRejectedValueOnce(new Error('Upload failed'));
-    await expect(promotePhoto(me(), chosen, yes, active)).rejects.toThrow();
-    for (const code of ['FACE_CHECK_LIMIT', 'FACE_CHECK_UNAVAILABLE', 'MATCHING_ERASING']) {
-      vi.mocked(ProfileApi.upsertChat).mockRejectedValueOnce({ code });
+    for (const code of ['CONFLICT', 'INTERNAL_ERROR', 'FACE_CHECK_LIMIT', 'FACE_CHECK_UNAVAILABLE']) {
+      vi.mocked(ProfileApi.upsertMatching).mockRejectedValueOnce({ code });
       await expect(promotePhoto(me(), chosen, yes, active)).rejects.toEqual({ code });
     }
-    vi.mocked(ProfileApi.upsertChat).mockRejectedValueOnce({ code: 'AVATAR_FACE_MISMATCH' });
+    vi.mocked(ProfileApi.upsertMatching).mockRejectedValueOnce({ code: 'AVATAR_FACE_MISMATCH' });
     expect(await promotePhoto(me(), chosen, async reason => reason === 'replace', active)).toBeNull();
-    expect(ProfileApi.upsertMatching).not.toHaveBeenCalled();
+    expect(ProfileApi.upsertMatching).toHaveBeenCalledTimes(5);
+    expect(ProfileApi.upsertChat).not.toHaveBeenCalled();
+    expect(ProfileApi.uploadMedia).not.toHaveBeenCalled();
   });
 
-  it('requires explicit opt-in for an unverified photo and reuses the same upload', async () => {
-    vi.mocked(ProfileApi.upsertChat).mockRejectedValueOnce({ code: 'AVATAR_FACE_MISMATCH' });
+  it('repeats the same atomic change only after explicit mismatch consent', async () => {
+    const data = profile('APPROVED');
+    Object.assign(data.matching!, { editToken: 'same@3' });
+    vi.mocked(ProfileApi.getMine).mockResolvedValue(data);
+    vi.mocked(ProfileApi.upsertMatching).mockRejectedValueOnce({ code: 'AVATAR_FACE_MISMATCH' });
     const confirm = vi.fn(yes);
-    await promotePhoto(me(), chosen, confirm, active);
-    expect(confirm.mock.calls).toEqual([['replace'], ['mismatch']]);
-    expect(ProfileApi.uploadMedia).toHaveBeenCalledTimes(1);
-    expect(ProfileApi.upsertChat).toHaveBeenLastCalledWith({ avatarKey: pending, keepUnverified: true });
-    expect(ProfileApi.upsertMatching).toHaveBeenCalledTimes(1);
-    const write = vi.fn().mockRejectedValueOnce({ code: 'AVATAR_FACE_MISMATCH' }).mockResolvedValueOnce({});
-    await saveWithFaceCheck(write, yes);
-    expect(write.mock.calls).toEqual([[false], [true]]);
+    await promotePhoto(toUserProfile(data), chosen, confirm, active);
+    expect(confirm).toHaveBeenCalledWith('mismatch');
+    const move = { editToken: 'same@3', promotePicture: chosen };
+    expect(vi.mocked(ProfileApi.upsertMatching).mock.calls).toEqual([[move], [{ ...move, keepUnverified: true }]]);
+    expect(ProfileApi.upsertChat).not.toHaveBeenCalled();
   });
 
-  it('can retry just the gallery after the avatar was committed', async () => {
-    vi.mocked(ProfileApi.upsertMatching).mockRejectedValueOnce(new Error('Offline'));
-    const result = await promotePhoto(me(), chosen, yes, active);
-    expect(result?.user.pictures).toEqual([saved, other, fourth]);
-    expect(result?.unfinished?.source).toBe(chosen);
-    expect(result?.user.avatarKey).toBe(saved);
-    const changed = profile();
-    changed.chat!.avatarKey = saved;
-    changed.matching!.pictures = [saved, chosen, fourth, 'new-photo'];
-    vi.mocked(ProfileApi.getMine).mockResolvedValueOnce(changed);
-    const finished = await finishPhotoChange(result!.user, result!.unfinished!, active);
-    expect(finished.pictures).toEqual([saved, fourth, 'new-photo']);
-    expect(ProfileApi.upsertChat).toHaveBeenCalledTimes(1);
-    expect(ProfileApi.uploadMedia).toHaveBeenCalledTimes(1);
-    await expect(finishPhotoChange(result!.user, result!.unfinished!, active)).rejects.toThrow();
+  it('never replays an edit on a new account or when the owner refresh fails', async () => {
+    vi.mocked(ProfileApi.getMine).mockResolvedValueOnce(profile()).mockRejectedValueOnce(new Error('offline'));
+    await expect(promotePhoto(me(), chosen, yes, active)).rejects.toThrow('offline');
+    vi.mocked(ProfileApi.getMine).mockReset().mockResolvedValueOnce(profile()).mockResolvedValueOnce({
+      ...profile(), chat: { userId: 'other' },
+    });
+    await expect(promotePhoto(me(), chosen, yes, active)).rejects.toThrow('Profile changed');
     expect(ProfileApi.upsertMatching).toHaveBeenCalledTimes(2);
-  });
-
-  it.each(['APPROVED', 'PENDING', 'UNDER_REVIEW', 'PENDING_REVIEW', ''])('swaps in one server transaction from %s', async current => {
-    const data = profile(current);
-    for (let slot = 1; slot < 6; slot++) {
-      const pictures = [old, other, fourth, '5', '6'];
-      pictures.splice(slot, 0, chosen);
-      data.matching!.pictures = pictures;
-      const persisted = profile('PENDING');
-      persisted.chat!.avatarKey = saved;
-      persisted.matching!.pictures = pictures.map(p => p === chosen ? retained : p === old ? saved : p);
-      persisted.matching!.pictureTransforms = { [saved]: 'chosen-crop', [retained]: 'old-crop' };
-      vi.mocked(ProfileApi.getMine).mockResolvedValueOnce(data).mockResolvedValueOnce(persisted);
-      const result = await promotePhoto(toUserProfile(data), chosen, yes, active);
-      expect(ProfileApi.upsertChat).toHaveBeenLastCalledWith({ promotePictureKey: chosen, expectedAvatarKey: old });
-      expect(result?.user.avatarKey).toBe(saved);
-      expect(result?.user.pictures?.[slot]).toBe(retained);
-      expect(result?.user.pictureTransforms?.[retained]).toBe('old-crop');
-      expect(result?.user.pictureTransforms?.[saved]).toBe('chosen-crop');
-    }
-    expect(ProfileApi.upsertChat).toHaveBeenCalledTimes(5);
-    expect(ProfileApi.upsertMatching).not.toHaveBeenCalled();
-    expect(ProfileApi.uploadMedia).not.toHaveBeenCalled();
-    expect(ProfileApi.getDownloadUrl).not.toHaveBeenCalled();
-  });
-
-  it('aborts if the verdict changes or a server copy fails', async () => {
-    const data = profile('PENDING');
-    const user = toUserProfile(data);
-    await expect(promotePhoto(user, chosen, yes, active)).rejects.toThrow();
-    vi.mocked(ProfileApi.getMine).mockResolvedValueOnce(data);
-    vi.mocked(ProfileApi.upsertChat).mockRejectedValueOnce(new Error('Cannot copy'));
-    await expect(promotePhoto(user, chosen, yes, active)).rejects.toThrow('Cannot copy');
-    expect(ProfileApi.uploadMedia).not.toHaveBeenCalled();
-    expect(ProfileApi.upsertMatching).not.toHaveBeenCalled();
+    expect(ProfileApi.upsertChat).not.toHaveBeenCalled();
   });
 
   it('marks the first matching upload as the avatar immediately and keeps the crop', () => {
@@ -269,6 +368,8 @@ describe('Gallery replacement', () => {
     await expect(promotePhoto(user, chosen, yes, active)).rejects.toThrow('at least three');
     expect(ProfileApi.upsertChat).not.toHaveBeenCalled();
     const result = await promotePhoto(user, chosen, yes, active, () => new File(['img'], 'new.jpg'));
+    expect(ProfileApi.upsertMatching).toHaveBeenCalledWith({ promotePicture: chosen, pictures: [previous] });
+    expect(ProfileApi.uploadMedia).toHaveBeenCalledTimes(1);
     expect(result?.user.pictures).toEqual([saved, retained, other]);
     expect(result?.user.pictureTransforms?.[retained]).toBeUndefined();
   });
@@ -319,7 +420,10 @@ describe('Gallery replacement', () => {
     expect(view.getByAltText('New main photo')).toBeTruthy();
     fireEvent.click(view.getByText('Use photo'));
     await waitFor(() => expect(useAppStore.getState().currentUser?.avatarKey).toBe(saved));
-    expect(view.queryByText('Choose approved photo')).toBeNull();
+    // The unkeyed fourth photo moves to slot three and inherits MATCHING approval.
+    expect(view.getByText('Choose approved photo')).toBeTruthy();
+    expect(view.queryByLabelText('Set photo 2 as profile picture')).toBeNull();
+    expect(view.getByLabelText('Set photo 3 as profile picture')).toBeTruthy();
     expect(view.queryByLabelText('View photo 4 full screen')).toBeNull();
   });
 });

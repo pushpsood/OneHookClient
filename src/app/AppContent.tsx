@@ -3,10 +3,12 @@ import { PreferencesApi } from '../api/preferences';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { Lock } from 'lucide-react';
+import { Lock, MessageCircle, Sparkles } from 'lucide-react';
 import { UserState } from '../types';
 import { isPaidSubscriptionTier, subscriptionTierDisplayName } from 'onehook-api-client/membership';
+import { MrOneHookPlan } from 'onehook-mr-onehook-client';
 import { isPaidTier, useAppStore } from '../store/app-store';
+import { openMrOneHookPro, useMrOneHookPro } from '../store/mr-onehook-pro-store';
 import { clearChatActivity, useChatActivityStore } from '../store/archive-store';
 import { confirmIntroduction } from '../lib/confirm-introduction';
 import {
@@ -47,6 +49,7 @@ import { SettingsView } from '../features/settings/SettingsView';
 import { MATCHING_INTRO_COPY, MatchingIntroView } from '../features/matching/MatchingIntroView';
 import { ResearchConsentAsk } from '../features/research/ResearchConsentAsk';
 import { KeyRecoveryResponder } from '../components/chat/KeyRecoveryResponder';
+import { ChatIntroStoriesDialog } from '../components/chat/ChatOverlays';
 import { MrOneHookProSheet } from '../components/chat/MrOneHookProSheet';
 import { useHistoryUnlock } from '../hooks/use-history-unlock';
 import { DeviceRevokedError, onDeviceRevoked } from '../lib/chat-encryption';
@@ -84,9 +87,71 @@ import { useTheme } from '../lib/theme';
 const tabAnimation = {
   initial: { opacity: 0 },
   animate: { opacity: 1 },
-  exit: { opacity: 0 },
   transition: { duration: 0.15 },
 };
+
+function DiscoveryChatButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      {...trackProps(UiElement.NAV_HOOKED_GO_TO_CHAT)}
+      className="w-full py-3 bg-accent text-bg text-sm font-semibold rounded-lg hover:opacity-90 transition-opacity cursor-pointer"
+    >
+      Go to Chat
+    </button>
+  );
+}
+
+function HookedActions({ userId, onOpenChat, onOpenMrOneHook }: {
+  userId: string;
+  onOpenChat: () => void;
+  onOpenMrOneHook: () => void;
+}) {
+  const pro = useMrOneHookPro(userId);
+  const showUpgrade = pro.proVisible && pro.plan === MrOneHookPlan.FREE;
+  const [tour, setTour] = useState<'chat' | 'mrOneHook' | null>(null);
+  const tourStyle = 'flex w-full min-h-11 items-center justify-center gap-2 rounded-lg border border-border text-sm font-medium hover:bg-accent/5 cursor-pointer';
+  return (
+    <div className="flex flex-col gap-3">
+      <DiscoveryChatButton onClick={onOpenChat} />
+      {showUpgrade && (
+        <button
+          type="button"
+          onClick={openMrOneHookPro}
+          {...trackProps(UiElement.DISCOVER_UPGRADE_OPEN)}
+          className="w-full py-3 bg-[#e0559a] dark:bg-[#ff8fc7] text-[#1a0a12] text-sm font-semibold rounded-lg hover:brightness-95 transition cursor-pointer"
+        >
+          Get Mr OneHook Pro
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={() => setTour('mrOneHook')}
+        data-track-exempt="disabled: pending telemetry web parity enablement for profile.mr_onehook_tour_open"
+        className={tourStyle}
+      >
+        <Sparkles className="size-4" aria-hidden="true" /> How Mr.OneHook works
+      </button>
+      <button
+        type="button"
+        onClick={() => setTour('chat')}
+        data-track-exempt="disabled: pending telemetry web parity enablement for profile.chat_tour_open"
+        className={tourStyle}
+      >
+        <MessageCircle className="size-4" aria-hidden="true" /> How OneHook chat works
+      </button>
+      {tour && (
+        <ChatIntroStoriesDialog
+          open
+          topic={tour}
+          onClose={() => setTour(null)}
+          onOpenChat={tour === 'mrOneHook' ? onOpenMrOneHook : onOpenChat}
+        />
+      )}
+    </div>
+  );
+}
 
 export function AppContent() {
   const navigate = useNavigate();
@@ -332,9 +397,14 @@ export function AppContent() {
     trackScreenView(APP_TAB_SCREEN[appState]);
   }, [appState]);
 
-  // Discovery is paused only at capacity (R6): while hooked, or while an outgoing unarchive request
-  // reserves the member's one slot (the backend folds both into discoveryPaused).
-  const discoveryPaused = canUseDiscovery && readiness.synced && Boolean(userState?.discoveryPaused);
+  // A hook takes precedence over the Infinity preview; readiness checks apply only to eligible Infinity discovery.
+  const waitingToUnarchive = userState?.unarchiveReserved && !userState?.hooks?.length;
+  const discoveryPaused =
+    !blocked &&
+    matchingOn &&
+    (!canUseDiscovery || readiness.synced) &&
+    Boolean(userState?.discoveryPaused) &&
+    (!waitingToUnarchive || canUseDiscovery);
 
   // The "one connection at a time" exclusivity overlay was shown — differentiator research signal.
   useEffect(() => {
@@ -499,7 +569,19 @@ export function AppContent() {
     likesCount: blocked ? 0 : pendingLikesCount,
     unreadCount: appState === 'MATCHES' ? 0 : unreadChatCount,
   };
-  const waitingToUnarchive = userState?.unarchiveReserved && !userState?.hooks?.length;
+  const capacity = userState?.effectiveCapacity ?? 1;
+  const openMrOneHookChat = () => {
+    autoSelectedHookRef.current = true;
+    setActiveMatchId(null);
+    setOpenMrOneHookTrigger((n) => n + 1);
+    setAppState('MATCHES');
+  };
+  const openHookedChat = () => {
+    trackHookedStateView(HookedStateAction.GO_TO_CHAT);
+    setOpenMrOneHookTrigger(0);
+    if (userState?.hooks?.length) setActiveMatchId(userState.hooks[0].matchId);
+    setAppState('MATCHES');
+  };
 
   return (
     <MatchingContext.Provider value={matchingSession}>
@@ -581,7 +663,6 @@ export function AppContent() {
 
             {/* Active Screen View */}
             <main className="flex-1 overflow-hidden min-h-0 bg-bg">
-              <AnimatePresence mode="wait">
                 {blocked && (appState === 'DISCOVERY' || appState === 'LIKES') && (
                   <motion.div key="matching-blocked" {...tabAnimation} className="flex h-full flex-col items-center justify-center gap-4 px-6 text-center">
                     <h2 className="text-lg font-semibold" role="status">
@@ -643,7 +724,7 @@ export function AppContent() {
                     />
                   </motion.div>
                 )}
-                {!blocked && appState === 'DISCOVERY' && !hasDiscoveryAccess(userState) && (
+                {!blocked && appState === 'DISCOVERY' && !discoveryPaused && !hasDiscoveryAccess(userState) && (
                   <motion.div key="discovery-sneak-peek" {...tabAnimation} className="h-full">
                     <DiscoverySneakPeek />
                   </motion.div>
@@ -726,18 +807,12 @@ export function AppContent() {
                         onLogout={requestLogout}
                         onMatchingChanged={refreshAccount}
                         onOpenMatchingProfile={showMatchingBuilder}
-                        onOpenMrOneHookChat={() => {
-                          autoSelectedHookRef.current = true;
-                          setActiveMatchId(null);
-                          setOpenMrOneHookTrigger((n) => n + 1);
-                          setAppState('MATCHES');
-                        }}
+                        onOpenMrOneHookChat={openMrOneHookChat}
                         onNavigateToDiscovery={() => visitTab(defaultTabFor(userState))}
                       />
                     </div>
                   </motion.div>
                 )}
-              </AnimatePresence>
             </main>
 
             <BottomTabBar {...navigation} />
@@ -750,7 +825,7 @@ export function AppContent() {
 
         <PasskeyUpdatePrompt userId={currentUser?.id} passkey={passkeyToUpdate} />
 
-        {/* Legacy discovery pause at capacity. */}
+        {/* Discovery paused: the member holds as many hooks as their plan allows (R6). */}
         <AnimatePresence>
           {discoveryPaused && appState === 'DISCOVERY' && (
             <motion.div
@@ -760,34 +835,31 @@ export function AppContent() {
               role="dialog"
               aria-modal="true"
               aria-labelledby="discovery-paused-title"
-              className="fixed inset-0 z-[60] bg-surface-card/95 backdrop-blur-sm flex items-center justify-center p-6 text-text"
+              className="fixed inset-0 z-[60] bg-surface-card/95 backdrop-blur-sm flex overflow-y-auto p-6 text-text"
             >
-              <div className="max-w-sm w-full text-center space-y-6">
-                <div className="w-16 h-16 border-2 border-accent rounded-full flex items-center justify-center mx-auto">
-                  <Lock className="w-6 h-6 text-text" aria-hidden="true" />
-                </div>
+              <div className={`m-auto grid w-full max-w-sm items-center gap-6 text-center ${waitingToUnarchive ? '' : 'landscape:min-[560px]:max-w-3xl landscape:min-[560px]:grid-cols-2 landscape:min-[560px]:gap-10'}`}>
                 <div className="space-y-3">
-                  <h2 id="discovery-paused-title" className="text-xl font-semibold text-text">
-                    {waitingToUnarchive ? 'Waiting to Unarchive' : 'You\u2019re Hooked'}
-                  </h2>
+                  <div className="flex flex-col items-center gap-5">
+                    <div className="flex size-16 items-center justify-center rounded-full border-2 border-accent">
+                      <Lock className="size-6" aria-hidden="true" />
+                    </div>
+                    <h2 id="discovery-paused-title" className="text-xl font-semibold text-text">
+                      {waitingToUnarchive ? 'Waiting to Unarchive' : 'You\u2019re Hooked'}
+                    </h2>
+                  </div>
                   <p className="text-sm text-text-secondary leading-relaxed">
                     {waitingToUnarchive
                       ? 'Your unarchive request reserves your connection slot while we wait for their answer. Discovery is paused so your focus stays clear.'
-                      : 'OneHook is about one connection at a time. Discovery is paused so you can focus on the person you’re already getting to know.'}
+                      : capacity > 1
+                        ? `You have ${capacity} hooks, the most your plan allows. Discovery is paused until one of them ends, and nobody sees you in theirs.`
+                        : 'OneHook is about one connection at a time. Discovery is paused so you can focus on the person you’re already getting to know.'}
                   </p>
                 </div>
-                <div className="space-y-2.5">
-                  <button
-                    onClick={() => {
-                      trackHookedStateView(HookedStateAction.GO_TO_CHAT);
-                      setAppState('MATCHES');
-                    }}
-                    {...trackProps(UiElement.NAV_HOOKED_GO_TO_CHAT)}
-                    className="w-full py-3 bg-accent text-bg text-sm font-semibold rounded-lg hover:opacity-90 transition-opacity cursor-pointer"
-                  >
-                    Go to Messages
-                  </button>
-                </div>
+                {waitingToUnarchive ? (
+                  <DiscoveryChatButton onClick={openHookedChat} />
+                ) : (
+                  <HookedActions userId={currentUser.id} onOpenChat={openHookedChat} onOpenMrOneHook={openMrOneHookChat} />
+                )}
               </div>
             </motion.div>
           )}
@@ -796,7 +868,7 @@ export function AppContent() {
         {/* Background key recovery responder */}
         <KeyRecoveryResponder />
 
-        {/* The Mr OneHook Pro screen, opened from the Mr OneHook chat and Settings */}
+        {/* Shared by Discovery, Mr OneHook chat and Settings */}
         <MrOneHookProSheet />
 
         {/* One-time, non-blocking research ask once onboarding is done (once per account per consent version) */}

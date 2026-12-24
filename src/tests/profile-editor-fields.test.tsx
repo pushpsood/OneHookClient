@@ -11,8 +11,8 @@ import { ToastProvider } from '../components/common/Toast';
 import { useAppStore } from '../store/app-store';
 import type { UserProfile } from '../types';
 
-const searchPlaces = vi.hoisted(() => vi.fn());
-vi.mock('../api/sdk-client', () => ({ sdkClient: { searchPlaces, getPlace: vi.fn() } }));
+const { searchPlaces, getPlace } = vi.hoisted(() => ({ searchPlaces: vi.fn(), getPlace: vi.fn() }));
+vi.mock('../api/sdk-client', () => ({ sdkClient: { searchPlaces, getPlace } }));
 vi.mock('../components/profile/PhotoStatsBadge', () => ({ PhotoStatsBadge: () => null, useMyPhotoStats: () => ({}) }));
 
 const pune = { placeId: 'place-1', label: 'Pune, Maharashtra, India' };
@@ -33,6 +33,7 @@ const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save Chan
 const write = () => vi.mocked(ProfileApi.upsertMatching).mock.calls.at(-1)?.[0];
 
 beforeEach(() => {
+  getPlace.mockResolvedValue({ ...pune, latitude: 18.52, longitude: 73.85, $metadata: {} });
   searchPlaces.mockResolvedValue({ places: [pune], $metadata: {} });
   vi.spyOn(ProfileApi, 'upsertMatching').mockResolvedValue({ status: 'ACTIVE', lastEditedAt: 1 });
 });
@@ -45,8 +46,41 @@ afterEach(() => {
   useAppStore.setState({ currentUser: null });
 });
 
+describe('D2 background owner refresh', () => {
+  function renderLegacy() {
+    function Editor() {
+      const profile = useAppStore(state => state.currentUser)!;
+      return <ProfileView user={profile} />;
+    }
+    useAppStore.setState({ currentUser: { ...user, bio: 'Outdated', editToken: 'legacy@3' } });
+    render(<MemoryRouter><ToastProvider><Editor /></ToastProvider></MemoryRouter>);
+    return () => act(() => useAppStore.setState({
+      currentUser: { ...user, bio: 'Updated on another device', editToken: 'assigned@5' },
+    }));
+  }
+
+  it('refreshes the visible text and edit condition together on a clean form', async () => {
+    const refresh = renderLegacy();
+    refresh();
+    fireEvent.change(screen.getByDisplayValue('Updated on another device'), { target: { value: 'Edited' } });
+    save();
+    await waitFor(() => expect(write()).toEqual({ bio: 'Edited', editToken: 'assigned@5' }));
+  });
+
+  it('keeps unsaved edits bound to the original condition on a dirty form', async () => {
+    const refresh = renderLegacy();
+    fireEvent.change(screen.getByDisplayValue('Outdated'), { target: { value: 'In progress' } });
+    refresh();
+    expect(screen.getByDisplayValue('In progress')).toBeTruthy();
+    save();
+    await waitFor(() => expect(write()).toEqual({ bio: 'In progress', editToken: 'legacy@3' }));
+  });
+});
+
 describe('Profile editor places', () => {
-  it('stores a selected label using the keyboard without looking up or changing private birth details', async () => {
+  it('stores the resolved city label without changing private birth details', async () => {
+    const label = 'Pune, India';
+    getPlace.mockResolvedValueOnce({ ...pune, label, latitude: 18.52, longitude: 73.85, $metadata: {} });
     renderEditor();
     const location = city('Current Location');
     fireEvent.change(location, { target: { value: '  Pun ' } });
@@ -54,15 +88,15 @@ describe('Profile editor places', () => {
     expect(sdkClient.searchPlaces).toHaveBeenCalledWith(expect.objectContaining({ q: 'Pun' }));
     fireEvent.keyDown(location, { key: 'ArrowDown' });
     fireEvent.keyDown(location, { key: 'Enter' });
-    expect(location.value).toBe(pune.label);
+    await waitFor(() => expect(location.value).toBe(label));
     expect(city('Hometown').value).toBe(user.hometown);
     expect(city('Birthplace').value).toBe(birth.placeName);
-    expect(sdkClient.getPlace).not.toHaveBeenCalled();
+    expect(sdkClient.getPlace).toHaveBeenCalledWith({ placeId: pune.placeId, lang: navigator.language });
     save();
-    expect(write()?.currentLocation).toBe(pune.label);
+    expect(write()?.currentLocation).toBe(label);
     expect(write()).not.toHaveProperty('hometown');
     expect(write()).not.toHaveProperty('birthTimePlace');
-    await waitFor(() => expect(useAppStore.getState().currentUser?.currentLocation).toBe(pune.label));
+    await waitFor(() => expect(useAppStore.getState().currentUser?.currentLocation).toBe(label));
   });
 
   it('ignores stale results and typed queries and clears only an explicitly removed city', async () => {
@@ -110,6 +144,7 @@ describe('Profile editor places', () => {
     await screen.findByText(/Place search is unavailable/);
     fireEvent.change(location, { target: { value: 'Pun' } });
     fireEvent.click(await screen.findByRole('option', { name: pune.label }));
+    await waitFor(() => expect(location.value).toBe(pune.label));
     save();
     await screen.findByText(/Profile save failed/);
     expect(screen.queryByText('Profile updated successfully!')).toBeNull();
@@ -122,12 +157,29 @@ describe('Profile editor places', () => {
 });
 
 describe('Profile prompts', () => {
+  it('keeps existing answers, excludes their preset aliases, and stops at five', async () => {
+    const legacy = { promptId: 'Typical Sunday looks like...', answer: 'x'.repeat(400) };
+    renderEditor({ prompts: [legacy] });
+    const picker = city('Choose a prompt');
+    expect(within(picker).queryByRole('option', { name: legacy.promptId })).toBeNull();
+    for (let n = 1; n < 5; n++) {
+      fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'a'.repeat(250) } });
+      fireEvent.click(screen.getByRole('button', { name: 'Add prompt' }));
+    }
+    expect(screen.queryByLabelText('Choose a prompt')).toBeNull();
+    expect(screen.getByText('5 of 5')).toBeTruthy();
+    save();
+    await waitFor(() => expect(write()?.prompts).toHaveLength(5));
+    expect(write()?.prompts?.[0]).toEqual(legacy);
+  });
+
   it('advances to a different question and includes a typed answer in page-level Save', async () => {
     renderEditor();
     const picker = city('Choose a prompt');
     const first = picker.value;
     const answer = screen.getByLabelText('Your answer') as HTMLTextAreaElement;
-    expect(answer.maxLength).toBe(500);
+    expect(answer.maxLength).toBe(250);
+    expect(first).toBe('my_boundary');
     expect(answer.value).toBe('');
     fireEvent.change(answer, { target: { value: '  A nice walk.  ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add prompt' }));
@@ -163,7 +215,7 @@ describe('Profile prompts', () => {
     fireEvent.click(screen.getByTitle('Remove prompt'));
     save();
     expect(write()?.prompts).toEqual([]);
-    expect(write()?.audioPrompt).toBe('data:audio/wav;base64,AA==');
+    expect(write()).not.toHaveProperty('audioPrompt');
     await waitFor(() => expect(useAppStore.getState().currentUser?.prompts).toEqual([]));
   });
 });
@@ -250,6 +302,7 @@ describe('Discovery draft preview', () => {
     expect(card.textContent).not.toMatch(/25|Monogamous|Travel|Fitness|Coffee|Lifestyle|Spiritual|English/i);
     fireEvent.keyDown(window, { key: 'Escape' });
     await waitFor(() => expect(document.body.contains(card)).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear hometown' }));
     save();
     await waitFor(() => expect(ProfileApi.upsertMatching).toHaveBeenCalledTimes(1));
     for (const key of ['gender', 'interestedIn', 'relationshipType', 'wantsKids', 'smokingStatus',
@@ -277,5 +330,116 @@ describe('Discovery draft preview', () => {
     rerender(<DiscoveryCard {...props} />);
     for (const button of screen.getAllByRole('button')) fireEvent.click(button);
     expect(action).toHaveBeenCalledTimes(live.length);
+  });
+});
+
+describe('Explicit removals in the matching profile', () => {
+  it('sends clear instructions for saved text and height and updates the editor after success', async () => {
+    renderEditor({ work: 'Engineer', education: 'MIT', height: 170 });
+    for (const field of ['Engineer', 'MIT', '170']) {
+      fireEvent.change(screen.getByDisplayValue(field), { target: { value: '' } });
+    }
+    save();
+    expect(JSON.parse(JSON.stringify(write()))).toMatchObject({ work: '', education: '', height: 0 });
+    await waitFor(() => expect(useAppStore.getState().currentUser?.height).toBeUndefined());
+    expect(useAppStore.getState().currentUser?.work).toBeUndefined();
+    expect(useAppStore.getState().currentUser?.education).toBeUndefined();
+  });
+
+  it.each(['-175', '175.5', '0', '276'])('refuses invalid height %s without clearing a saved height', (value) => {
+    renderEditor({ height: 170 });
+    fireEvent.change(screen.getByDisplayValue('170'), { target: { value } });
+    save();
+    expect(ProfileApi.upsertMatching).not.toHaveBeenCalled();
+    expect(useAppStore.getState().currentUser?.height).toBe(170);
+  });
+});
+
+describe('Versioned matching edits', () => {
+  it('sends only the changed bio, then safely rebases after a different field was cleared', async () => {
+    renderEditor({ editToken: 'draft@1', bio: 'Hello', work: 'Engineer', height: 170 });
+    vi.mocked(ProfileApi.upsertMatching).mockRejectedValueOnce({ code: 'CONFLICT' })
+      .mockResolvedValueOnce({ status: 'ACTIVE', lastEditedAt: 3, editToken: 'draft@3' });
+    vi.spyOn(ProfileApi, 'getMine').mockResolvedValueOnce({
+      chat: { userId: 'me', displayName: 'Ava' },
+      matching: { userId: 'me', status: 'ACTIVE', editToken: 'draft@2', bio: 'Hello' },
+    } as Awaited<ReturnType<typeof ProfileApi.getMine>>);
+    fireEvent.change(screen.getByDisplayValue('Hello'), { target: { value: 'Hi' } });
+    save();
+    await waitFor(() => expect(ProfileApi.upsertMatching).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(ProfileApi.upsertMatching).mock.calls.map(([patch]) => patch)).toEqual([
+      { bio: 'Hi', editToken: 'draft@1' }, { bio: 'Hi', editToken: 'draft@2' },
+    ]);
+    expect(useAppStore.getState().currentUser?.work).toBeUndefined();
+    expect(useAppStore.getState().currentUser?.height).toBeUndefined();
+  });
+
+  it('R7 keeps unsaved text without retrying onto an unproven legacy identity', async () => {
+    renderEditor({ editToken: 'legacy@3', bio: 'Hello' });
+    vi.mocked(ProfileApi.upsertMatching).mockRejectedValueOnce({ code: 'CONFLICT' });
+    vi.spyOn(ProfileApi, 'getMine').mockResolvedValueOnce({
+      chat: { userId: 'me', displayName: 'Ava' },
+      matching: { userId: 'me', status: 'ACTIVE', editToken: 'assigned@5', bio: 'Hello' },
+    } as Awaited<ReturnType<typeof ProfileApi.getMine>>);
+    fireEvent.change(screen.getByDisplayValue('Hello'), { target: { value: 'Keep this' } });
+    save();
+    await screen.findByText(/Copy any unsaved edits/);
+    expect(screen.getByDisplayValue('Keep this')).toBeTruthy();
+    expect(screen.queryByText(/profile was removed/)).toBeNull();
+    expect(ProfileApi.upsertMatching).toHaveBeenCalledTimes(1);
+  });
+
+  it('discards an erased draft instead of creating a replacement on conflict', async () => {
+    renderEditor({ editToken: 'old@4', bio: 'Old' });
+    vi.mocked(ProfileApi.upsertMatching).mockRejectedValueOnce({ code: 'CONFLICT' });
+    vi.spyOn(ProfileApi, 'getMine').mockResolvedValueOnce({ chat: { userId: 'me', displayName: 'Ava' } });
+    fireEvent.change(screen.getByDisplayValue('Old'), { target: { value: 'Hi' } });
+    save();
+    await screen.findByText(/previous matching profile was removed/);
+    expect(ProfileApi.upsertMatching).toHaveBeenCalledTimes(1);
+    expect(useAppStore.getState().currentUser?.matchingStatus).toBeUndefined();
+  });
+
+  it('does not retry a conflicting change to the same field', async () => {
+    renderEditor({ editToken: 'draft@1', bio: 'Hello' });
+    vi.mocked(ProfileApi.upsertMatching).mockRejectedValueOnce({ code: 'CONFLICT' });
+    vi.spyOn(ProfileApi, 'getMine').mockResolvedValueOnce({
+      chat: { userId: 'me', displayName: 'Ava' },
+      matching: { userId: 'me', status: 'ACTIVE', editToken: 'draft@2', bio: 'Newer' },
+    } as Awaited<ReturnType<typeof ProfileApi.getMine>>);
+    fireEvent.change(screen.getByDisplayValue('Hello'), { target: { value: 'Hi' } });
+    save();
+    await screen.findByText(/field changed elsewhere/);
+    expect(ProfileApi.upsertMatching).toHaveBeenCalledTimes(1);
+    expect(useAppStore.getState().currentUser?.bio).toBe('Newer');
+  });
+
+  it('discards unsaved changes if an expired draft was the only profile item', async () => {
+    renderEditor({ editToken: 'draft@1', matchingStatus: 'DRAFT', bio: 'Expired' });
+    vi.mocked(ProfileApi.upsertMatching).mockRejectedValueOnce({ code: 'CONFLICT' });
+    vi.spyOn(ProfileApi, 'getMine').mockRejectedValueOnce({ status: 404 });
+    fireEvent.change(screen.getByDisplayValue('Expired'), { target: { value: 'Hi' } });
+    save();
+    await screen.findByText(/previous matching profile was removed/);
+    expect(ProfileApi.upsertMatching).toHaveBeenCalledTimes(1);
+    expect(useAppStore.getState().currentUser?.bio).toBeUndefined();
+  });
+
+  it('leaves legacy interests alone when saving other fields after a downgrade', async () => {
+    renderEditor({ editToken: 'id@2', interests: ['ANIMALS', 'ANIMALS', 'COFFEE', 'WELLNESS', 'MUSIC'], bio: 'Hello' });
+    fireEvent.change(screen.getByDisplayValue('Hello'), { target: { value: 'Hi' } });
+    save();
+    await waitFor(() => expect(write()).toEqual({ editToken: 'id@2', bio: 'Hi' }));
+  });
+
+  it('uses distinct interests, respects MUST limits and clears the final language', async () => {
+    renderEditor({ editToken: 'id@2', languages: ['HINDI'] });
+    for (const name of ['Hindi', 'Podcasts', 'Animals', 'Travel', 'Gaming']) {
+      fireEvent.click(screen.getByRole('button', { name }));
+    }
+    expect(screen.getByText(/plan allows up to 3/)).toBeTruthy();
+    save();
+    await waitFor(() => expect(write()).toEqual({ editToken: 'id@2', languages: [],
+      interests: ['PODCASTS', 'ANIMALS', 'TRAVEL'] }));
   });
 });

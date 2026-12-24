@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { ShieldCheck, Loader, Camera, RefreshCw, CheckCircle2, AlertTriangle, Clock } from 'lucide-react';
-import { LivenessApi, type LivenessStatus } from '../../api/liveness';
+import { LivenessApi, livenessStatus, type LivenessStatus } from '../../api/liveness';
 import { cognitoRegion } from '../../utils/env.config';
 import { useToast } from '../common/Toast';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
@@ -37,31 +37,59 @@ export function LivenessVerification({
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const mounted = useRef(true);
+  const readId = useRef(0);
+  const [nextScanAt, setNextScanAt] = useState<number>();
+  const [scansLeft, setScansLeft] = useState<number>();
 
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      readId.current += 1;
     };
   }, []);
 
   const refreshStatus = useCallback(async () => {
+    const id = ++readId.current;
     try {
-      const { status: s } = await LivenessApi.getStatus();
-      if (mounted.current) setStatus(s);
-      return s;
+      const result = await LivenessApi.getStatus();
+      if (!mounted.current || id !== readId.current) return null;
+      setStatus(result.status);
+      setNextScanAt(result.nextScanAt && result.nextScanAt * 1000 > Date.now() ? result.nextScanAt : undefined);
+      setScansLeft(result.scansLeftToday);
+      return result.status;
     } catch {
       // Treat a transient status read failure as unknown; keep whatever we had.
       return null;
     }
   }, []);
 
-  // Load the authoritative status on mount.
+  // An earlier scan can finish while Settings is closed. Refresh the cached profile once.
+  const initialProfile = useRef({ verified, onVerified });
   useEffect(() => {
-    void refreshStatus();
+    void refreshStatus().then(async (s) => {
+      if (s === 'APPROVED' && !initialProfile.current.verified) {
+        try {
+          await initialProfile.current.onVerified?.();
+        } catch {
+          // The badge stays hidden until a profile read confirms the avatar.
+        }
+      }
+    });
   }, [refreshStatus]);
 
-  const effectiveVerified = Boolean(verified) || status === 'APPROVED';
+  // A successful scan can also mean a private face on file with no verified avatar.
+  const effectiveVerified = Boolean(verified) && status === 'APPROVED';
+
+  useEffect(() => {
+    if (!nextScanAt) return;
+    const remaining = nextScanAt * 1000 - Date.now();
+    const timer = setTimeout(() => {
+      setNextScanAt(undefined);
+      void refreshStatus();
+    }, Math.max(0, Math.min(remaining, 2_147_483_647)));
+    return () => clearTimeout(timer);
+  }, [nextScanAt, refreshStatus]);
 
   // While PENDING (and not yet approved), poll with exponential backoff so the state resolves to
   // APPROVED/REJECTED automatically — and refresh the profile so the Verified badge appears.
@@ -71,12 +99,12 @@ export function LivenessVerification({
     let attempt = 0;
     let timer: ReturnType<typeof setTimeout>;
     const tick = () => {
-      const delay = Math.min(5000 * 2 ** attempt, 30000); // 5s → 10s → 20s → 30s (capped)
+      const delay = attempt === 0 ? 0 : Math.min(1000 * 2 ** (attempt - 1), 30000);
       timer = setTimeout(async () => {
         if (cancelled) return;
         attempt += 1;
         const s = await refreshStatus();
-        if (s === 'APPROVED') {
+        if (!cancelled && s === 'APPROVED') {
           try {
             await onVerified?.();
           } catch {
@@ -101,6 +129,7 @@ export function LivenessVerification({
 
   const start = async () => {
     setErrorMsg(null);
+    readId.current += 1;
     setPhase('preparing');
     try {
       if (!navigator.mediaDevices?.getUserMedia) {
@@ -122,11 +151,11 @@ export function LivenessVerification({
     // e.g. { error: "Verification is on cooldown; retry in Ns", $metadata: { httpStatusCode: 400 } }.
     const rawMsg = errorMessage(err, '');
 
-    // A cooldown means a prior submission is still being evaluated → it's under review, not an error.
-    if (/cooldown/i.test(rawMsg)) {
+    // A cooldown or scan limit delegates authoritative status back to GET /profile/liveness/status.
+    if (/cooldown|scan limit/i.test(rawMsg)) {
       setPhase('idle');
-      setStatus('PENDING');
-      showToast('Your verification is still under review — hang tight.', 'info');
+      void refreshStatus();
+      showToast(rawMsg, 'info');
       return;
     }
 
@@ -151,7 +180,8 @@ export function LivenessVerification({
     try {
       const res = await LivenessApi.completeSession(completedSessionId);
       if (!mounted.current) return;
-      const nextStatus = (res?.status as LivenessStatus | undefined) ?? 'PENDING';
+      readId.current += 1;
+      const nextStatus = livenessStatus(res?.status ?? 'PROCESSING');
       setPhase('idle');
       setStatus(nextStatus);
       if (nextStatus === 'APPROVED') {
@@ -173,10 +203,17 @@ export function LivenessVerification({
     } catch (err) {
       if (!mounted.current) return;
       const rawMsg = errorMessage(err, '');
-      if (/cooldown/i.test(rawMsg)) {
+      // The delayed worker may already have consumed the session.
+      const current = await refreshStatus();
+      if (current && current !== 'NONE' && mounted.current) {
         setPhase('idle');
-        setStatus('PENDING');
-        showToast('Your verification is still under review — hang tight.', 'info');
+        if (current === 'APPROVED') {
+          try {
+            await onVerified?.();
+          } catch {
+            // The next profile refresh can confirm the avatar.
+          }
+        }
         return;
       }
       fail(rawMsg || 'Could not submit verification. Please try again.');
@@ -211,13 +248,13 @@ export function LivenessVerification({
   // Stage-specific guidance so the user knows exactly what to fix.
   const failureMessage =
     status === 'FACE_MATCH_FAILED'
-      ? 'Your liveness check passed, but your face didn’t match your profile photos. Make sure your photos clearly show your face — and that they’re really you — then try again.'
+      ? 'Your profile picture didn’t match your face scan. Choose a clear picture of yourself or try the scan again.'
       : status === 'LIVENESS_FAILED'
         ? 'We couldn’t confirm a live person. Try again in good, even lighting with your face centered and looking straight at the camera.'
         : 'Your last verification didn’t pass. Please try again in good lighting with your face centered.';
   // The verify prompt is shown only when there's nothing in flight and no approval.
   const canVerify =
-    !effectiveVerified && (status === 'NONE' || status === null || failed) && phase === 'idle';
+    !effectiveVerified && !nextScanAt && (status === 'NONE' || status === null || failed) && phase === 'idle';
 
   return (
     <div className="border border-border p-5 sm:p-8 space-y-5 bg-surface-card text-text">
@@ -229,8 +266,8 @@ export function LivenessVerification({
               Identity Verification
             </div>
             <p className="mt-1 text-xs opacity-50 leading-relaxed max-w-sm">
-              A quick face scan confirms you&rsquo;re a real person. It earns you a Verified badge
-              that other members can trust.
+              A quick face scan checks that your profile picture shows you.
+              Your badge appears when the picture matches.
             </p>
           </div>
         </div>
@@ -280,6 +317,16 @@ export function LivenessVerification({
           <AlertTriangle className="w-8 h-8 text-red-500 mx-auto" />
           <p className="text-sm text-red-600 italic">{failureMessage}</p>
         </div>
+      )}
+
+      {status === 'APPROVED' && !effectiveVerified && (
+        <p className="text-sm">Scan complete. Your badge appears once your current profile picture is verified.</p>
+      )}
+      {nextScanAt && !underReview && status !== 'APPROVED' && phase === 'idle' && (
+        <p className="text-sm" role="status">
+          {scansLeft === 0 ? 'Scan limit reached. ' : ''}
+          You can try again after {new Date(nextScanAt * 1000).toLocaleString()}.
+        </p>
       )}
 
       {/* Idle / retry — verify prompt (hidden while verified or under review) */}

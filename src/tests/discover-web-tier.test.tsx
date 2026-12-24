@@ -80,6 +80,40 @@ describe('Discover on the web: Infinity only', () => {
     expect(discover).toHaveBeenCalledTimes(2);
   });
 
+  it('skips unavailable cards during hydration without a preflight or a swipe', async () => {
+    const discover = vi.spyOn(MatchingApi, 'discover').mockResolvedValue({
+      candidates: ['gone', 'available'].map(userId => ({ userId, distanceKm: 1, score: 0.8 })),
+      count: 2, algorithm: 'Discover',
+    } as Awaited<ReturnType<typeof MatchingApi.discover>>);
+    const read = vi.spyOn(ProfileApi, 'getMatching').mockImplementation(async userId => {
+      if (userId === 'gone') throw { $metadata: { httpStatusCode: 404 } };
+      return { userId, displayName: 'Mira' };
+    });
+    const pass = vi.spyOn(MatchingApi, 'pass');
+    const { result } = renderHook(() => useCandidates({ lat: 20, lon: 70 }, { enabled: true }));
+    await waitFor(() => expect(result.current.candidates.map(c => c.id)).toEqual(['available']));
+    expect(discover).toHaveBeenCalledTimes(1);
+    expect(discover.mock.invocationCallOrder[0]).toBeLessThan(read.mock.invocationCallOrder[0]);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(pass).not.toHaveBeenCalled();
+    expect(result.current.error).toBeNull();
+  });
+
+  it('treats an entirely unavailable page as empty and preserves retry for outages', async () => {
+    vi.spyOn(MatchingApi, 'discover').mockResolvedValue({
+      candidates: [{ userId: 'gone', distanceKm: 1, score: 0.8 }], count: 1, algorithm: 'Discover',
+    } as Awaited<ReturnType<typeof MatchingApi.discover>>);
+    vi.spyOn(ProfileApi, 'getMatching').mockRejectedValueOnce(new ApiError('Gone', 404, 'NOT_FOUND'))
+      .mockRejectedValueOnce(new Error('Offline'));
+    const { result } = renderHook(() => useCandidates({ lat: 20, lon: 70 }, { enabled: true }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.candidates).toEqual([]);
+    expect(result.current.error).toBeNull();
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.error).toBeTruthy());
+    expect(result.current.candidates).toEqual([]);
+  });
+
   it('any other failure is still shown', async () => {
     vi.spyOn(MatchingApi, 'discover').mockRejectedValue(new ApiError('Server error', 500, 'INTERNAL'));
     const onRefused = vi.fn();

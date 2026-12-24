@@ -372,17 +372,41 @@ const CHAT_INTRO_STORIES: readonly ChatStoryCard[] = [
   },
 ];
 
-export function ChatIntroStoriesDialog({
-  open,
-  onClose,
-  onExploreDiscover,
-  onAddByUsername,
-}: {
+const MR_ONEHOOK_STORIES: readonly ChatStoryCard[] = [
+  {
+    eyebrow: 'YOUR AI GUIDE',
+    title: 'Meet Mr.OneHook',
+    body: 'Open Mr.OneHook in Messages to ask how the app works, practise a reply or plan a date around an interest you share.',
+  },
+  {
+    eyebrow: 'ASK ABOUT A MESSAGE',
+    title: 'Get another perspective',
+    body: 'Open the menu on a message and choose Ask Mr.OneHook. You can select several messages together if the conversation needs more context.',
+  },
+  {
+    eyebrow: 'YOUR PRIVACY',
+    title: 'You choose what to share',
+    body: 'Mr.OneHook can’t read your personal chats. Review the messages you selected and confirm what to share before asking your question.',
+  },
+  {
+    eyebrow: 'SAVED CHATS',
+    title: 'Pick up where you left off',
+    body: 'Use the tabs in Mr.OneHook to return to a saved conversation. Free keeps one chat and Pro keeps three.',
+  },
+];
+
+type IntroStoriesProps = {
   open: boolean;
   onClose: () => void;
-  onExploreDiscover: () => void;
-  onAddByUsername: () => void;
-}) {
+} & (
+  | { topic?: undefined; onExploreDiscover: () => void; onAddByUsername: () => void }
+  | { topic: 'chat' | 'mrOneHook'; onOpenChat: () => void }
+);
+
+export function ChatIntroStoriesDialog(props: IntroStoriesProps) {
+  const { open, onClose } = props;
+  const assistant = props.topic === 'mrOneHook';
+  const stories = assistant ? MR_ONEHOOK_STORIES : CHAT_INTRO_STORIES;
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
 
@@ -403,18 +427,18 @@ export function ChatIntroStoriesDialog({
     if (reduced) return;
 
     const timer = window.setInterval(() => {
-      setIndex((i) => (i + 1 < CHAT_INTRO_STORIES.length ? i + 1 : i));
+      setIndex((i) => (i + 1 < stories.length ? i + 1 : i));
     }, 6000);
     return () => window.clearInterval(timer);
-  }, [open, paused]);
+  }, [open, paused, stories]);
 
-  const card = CHAT_INTRO_STORIES[index];
+  const card = stories[index];
 
   return (
     <ModalDialog open={open} onClose={onClose} labelledBy="chat-intro-title" className="max-w-md">
       <div className="p-5 space-y-5 bg-surface-card text-text flex-1 min-h-0 overflow-y-auto">
         <div className="flex items-center gap-1.5" aria-label="Story progress">
-          {CHAT_INTRO_STORIES.map((_, i) => (
+          {stories.map((_, i) => (
             <div
               key={i}
               className={`h-1 flex-1 rounded-full transition-colors ${
@@ -472,14 +496,26 @@ export function ChatIntroStoriesDialog({
           >
             Previous
           </button>
-          {index < CHAT_INTRO_STORIES.length - 1 ? (
+          {index < stories.length - 1 ? (
             <button
               type="button"
-              onClick={() => setIndex((i) => Math.min(CHAT_INTRO_STORIES.length - 1, i + 1))}
+              onClick={() => setIndex((i) => Math.min(stories.length - 1, i + 1))}
               data-track-exempt="duplicate: walkthrough pagination control"
               className="px-4 py-2 rounded-xl bg-accent text-bg text-xs font-semibold cursor-pointer"
             >
               Next
+            </button>
+          ) : 'onOpenChat' in props ? (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                props.onOpenChat();
+              }}
+              {...trackProps(assistant ? UiElement.CHAT_MR_ONEHOOK_OPEN : UiElement.NAV_HOOKED_GO_TO_CHAT)}
+              className="px-4 py-2 rounded-xl bg-accent text-bg text-xs font-semibold cursor-pointer"
+            >
+              {assistant ? 'Open Mr.OneHook' : 'Go to Chat'}
             </button>
           ) : (
             <div className="flex flex-wrap items-center justify-end gap-2">
@@ -487,7 +523,7 @@ export function ChatIntroStoriesDialog({
                 type="button"
                 onClick={() => {
                   onClose();
-                  onAddByUsername();
+                  props.onAddByUsername();
                 }}
                 {...trackProps(UiElement.CHAT_ADD_HOOK_OPEN)}
                 className="px-3 py-2 rounded-xl border border-border text-xs font-semibold text-text cursor-pointer"
@@ -498,7 +534,7 @@ export function ChatIntroStoriesDialog({
                 type="button"
                 onClick={() => {
                   onClose();
-                  onExploreDiscover();
+                  props.onExploreDiscover();
                 }}
                 // TODO(telemetry-parity): switch to UiElement.CHAT_INTRO_GET_STARTED once enabled on web.
                 data-track-exempt="disabled: pending telemetry web parity enablement for chat.intro_get_started"

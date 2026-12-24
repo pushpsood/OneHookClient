@@ -1,0 +1,57 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { sdkClient } from '../api/sdk-client';
+import { ProfileApi } from '../api/profile';
+import { toUserProfile } from '../lib/profile-model';
+import { matchingCondition, promotePhoto } from '../features/profile/profile-photos';
+
+afterEach(() => vi.restoreAllMocks());
+
+// Exercise the installed client through serialization, HTTP middleware and deserialization.
+function captureRequests() {
+  const writes: unknown[] = [];
+  const old = 'media/member/chat/a.jpg';
+  const chosen = 'media/member/matching/b.jpg';
+  const target = 'media/member/chat/b.jpg';
+  let promoted = false;
+  vi.spyOn(sdkClient.config.requestHandler, 'handle').mockImplementation(async request => {
+    if (request.method !== 'GET') {
+      const body = JSON.parse(request.body);
+      writes.push({ method: request.method, path: request.path, body });
+      promoted = body.promotePicture === chosen;
+    }
+    const avatarKey = promoted ? target : old;
+    const json = request.method === 'GET' ? {
+      chat: { userId: 'member', avatarKey, fieldModerationStatus: { [avatarKey]: 'APPROVED' } },
+      matching: {
+        userId: 'member', status: 'DRAFT', editToken: promoted ? 'draft@2' : 'draft@1',
+        pictures: [avatarKey, promoted ? 'media/member/matching/a.jpg' : chosen], moderationStatus: 'APPROVED',
+      },
+    } : { status: 'DRAFT', lastEditedAt: 2, editToken: 'draft@2' };
+    return { response: { statusCode: 200, headers: {}, body: new Response(JSON.stringify(json)).body } };
+  });
+  return { writes, chosen, target };
+}
+
+it('serializes creation and owner edit conditions and recovers both response tokens', async () => {
+  const { writes } = captureRequests();
+  const first = toUserProfile({ chat: { userId: 'member' } });
+  await ProfileApi.upsertMatching({ bio: 'First draft', ...matchingCondition(first) });
+  const owner = toUserProfile(await ProfileApi.getMine());
+  expect(owner.editToken).toBe('draft@1');
+  const saved = await ProfileApi.upsertMatching({ height: 173, ...matchingCondition(owner) });
+  expect(saved.editToken).toBe('draft@2');
+  expect(writes).toEqual([
+    { method: 'PUT', path: '/profile/matching', body: { bio: 'First draft', editToken: 'new' } },
+    { method: 'PUT', path: '/profile/matching', body: { height: 173, editToken: 'draft@1' } },
+  ]);
+});
+
+it('sends one atomic MATCHING promotion with the owner token and reads back both slots', async () => {
+  const { writes, chosen, target } = captureRequests();
+  const owner = toUserProfile(await ProfileApi.getMine());
+  const saved = await promotePhoto(owner, chosen, async () => true, () => {});
+  expect(writes).toEqual([{
+    method: 'PUT', path: '/profile/matching', body: { promotePicture: chosen, editToken: 'draft@1' },
+  }]);
+  expect(saved?.user).toMatchObject({ editToken: 'draft@2', avatarKey: target, pictures: [target, 'media/member/matching/a.jpg'] });
+});

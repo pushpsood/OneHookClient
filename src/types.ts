@@ -161,6 +161,7 @@ export type UserProfile = Omit<MatchingProfile, 'userId' | 'status'> & {
   /** DRAFT until matching is turned on, ACTIVE while it is on; absent without a matching profile. */
   chatModerationStatus?: string;
   matchingStatus?: MatchingProfileStatus;
+  editToken?: string;
   /** DRAFT only: epoch seconds when the draft is erased unless edited again. */
   draftExpiresAt?: number;
   /** Epoch seconds of the last matching-profile edit. */

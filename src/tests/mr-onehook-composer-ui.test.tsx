@@ -562,7 +562,7 @@ describe('Mr OneHook shortcuts', () => {
     fireEvent.change(screen.getByLabelText('Time and preferences'), { target: { value: 'quiet art tomorrow' } });
     fireEvent.click(await screen.findByText('Kyoto, Japan'));
     expect(input).toHaveProperty('value', 'Kyoto, Japan');
-    expect(lookup.mock.calls).toEqual([[{ q: 'Kyoto', lang: navigator.language.slice(0, 2) }]]);
+    expect(lookup.mock.calls).toEqual([[{ q: 'Kyoto', lang: navigator.language }]]);
     expect(chatSpy).not.toHaveBeenCalled();
     fireEvent.change(input, { target: { value: 'Nara, Japan' } });
     fireEvent.click(screen.getByText('Plan here'));

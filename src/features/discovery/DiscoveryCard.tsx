@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { MatchHighlightCards } from './MatchHighlightCards';
 import { ProfilePhoto } from '../../components/common/ProfileMedia';
+import { promptTitle } from '../../lib/written-prompts';
 import { useVoiceSource } from '../../utils/media-url';
 import { mediaLikeType, type LikeTarget } from './like-target';
 import { trackMediaView, trackSectionView, trackPromptView, Screen, CardVariant, UiElement, trackProps } from '../../lib/analytics/analytics';
@@ -298,7 +299,7 @@ function PromptBlock({
 
   return (
     <div ref={ref}>
-      <ElementCard title={prompt.promptId}>
+      <ElementCard title={promptTitle(prompt.promptId)}>
         <p className="text-sm text-text leading-snug font-medium break-words">{prompt.answer}</p>
         <CommentButton
           isPreview={isPreview}

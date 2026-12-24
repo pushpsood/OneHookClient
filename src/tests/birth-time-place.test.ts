@@ -105,8 +105,8 @@ describe('the matching request carries birthTimePlace', () => {
 
   it('the matching editor spreads it into the request it saves', () => {
     const view = code('features/profile/ProfileView.tsx');
-    expect(view).toContain('birthTimePlaceUpdate(birthTimePlace, user.birthTimePlace)');
-    expect(view).toMatch(/const profilePayload[\s\S]*?\.\.\.birthTimePlaceEdit,[\s\S]*?saveMatching\(profilePayload\)/);
+    expect(view).toContain('birthTimePlaceUpdate(birthTimePlace, base.birthTimePlace)');
+    expect(view).toMatch(/const profilePayload[\s\S]*?\.\.\.birthTimePlaceEdit[\s\S]*?saveMatching\(profilePayload, base\)/);
     const fields = view.match(/<BirthTimePlaceFields\b[^>]*\/>/)?.[0];
     expect(fields).toContain('value={birthTimePlace}');
     expect(fields).toContain('onChange={setBirthTimePlace}');

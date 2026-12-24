@@ -92,9 +92,9 @@ export const INTEREST_ENUM_MAP: Record<string, string> = {
   Yoga: 'YOGA',
   'Wine & Dining': 'WINE',
   Running: 'RUNNING',
-  Podcasts: 'WELLNESS',
-  Dogs: 'ANIMALS',
-  Cats: 'ANIMALS',
+  Podcasts: 'PODCASTS',
+  Wellness: 'WELLNESS',
+  Animals: 'ANIMALS',
 };
 
 export const LANGUAGE_PRESETS = [

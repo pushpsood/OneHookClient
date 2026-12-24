@@ -15,6 +15,7 @@ import { prepareProfileUpload } from '../utils/profile-upload';
 import { setCachedMediaPreview, blobToDataUrl, mediaScope } from '../utils/profile-image';
 import { mediaKeyOwner, refreshViewPass, viewPasses, withViewPass } from '../lib/view-pass';
 import { isNotFound } from '../lib/api-errors';
+import { PROMPT_PRESETS, promptKey } from '../lib/written-prompts';
 
 /**
  * Profile service wrapper.
@@ -30,14 +31,14 @@ import { isNotFound } from '../lib/api-errors';
  */
 export const ProfileApi = {
   searchPlaces: async (q: string) => {
-    const response = await sdkClient.searchPlaces({ q, lang: navigator.language?.slice(0, 2) });
+    const response = await sdkClient.searchPlaces({ q, lang: navigator.language });
     return (response.places ?? []).flatMap(({ placeId, label }) =>
       placeId && label?.trim() && label.length <= 200 ? [{ placeId, label: label.trim() }] : []
     );
   },
 
   getPlace: (placeId: string) =>
-    sdkClient.getPlace({ placeId, lang: navigator.language?.slice(0, 2) }),
+    sdkClient.getPlace({ placeId, lang: navigator.language }),
 
   /** The caller's own chat profile and, when one exists, matching profile. 404 before either exists. */
   getMine: async (): Promise<MyProfileResponse> => {
@@ -57,8 +58,18 @@ export const ProfileApi = {
    * until matching is turned on. 409 MATCHING_ERASING while an opt-out is still erasing.
    * `birthTimePlace`: omitted keeps what is stored, an object replaces it whole, `{}` clears it.
    */
-  upsertMatching: async (data: MatchingProfileUpdateRequest): Promise<MatchingProfileUpsertResponse> => {
-    return sdkClient.upsertMatchingProfile(data);
+  upsertMatching: async (data: Omit<MatchingProfileUpdateRequest, 'openers' | 'socialLinks' | 'editToken'> & {
+    editToken?: string;
+    promotePicture?: string;
+  }): Promise<MatchingProfileUpsertResponse & { editToken?: string }> => {
+    if (data.prompts?.some(prompt => !prompt?.promptId?.trim() || !prompt.answer?.trim())) {
+      throw new Error('Answer each prompt or remove it before saving.');
+    }
+    if (data.prompts?.some(prompt => !PROMPT_PRESETS.some(p => p.id === promptKey(prompt.promptId)))) {
+      throw new Error('Choose a question from the OneHook prompts.');
+    }
+    const input = { ...data, editToken: data.editToken };
+    return sdkClient.upsertMatchingProfile(input);
   },
 
   /** A hook partner's (or an unlocked request sender's) chat profile, through a State pass. */
@@ -149,12 +160,13 @@ export const ProfileApi = {
   uploadMedia: async (file: Blob, purpose: MediaPurpose): Promise<string> => {
     if (/^audio\/(x-)?m4a\b/i.test(file.type)) file = file.slice(0, file.size, 'audio/mp4');
     file = await prepareProfileUpload(file);
-    let contentType = file.type;
-    if (!contentType || contentType === 'application/octet-stream') {
-      contentType = 'image/jpeg';
+    const contentType = file.type;
+    if (!file.size || !/^(image|audio|video)\//i.test(contentType)
+        || (purpose === 'CHAT' && !contentType.startsWith('image/'))) {
+      throw new Error(purpose === 'CHAT' ? 'Choose a photo for your avatar.' : 'Choose a supported photo, video or recording.');
     }
 
-    const contentLength = file.size > 0 ? file.size : 1024;
+    const contentLength = file.size;
     const { uploadUrl, objectKey, formData } = await ProfileApi.getUploadUrl(contentType, contentLength, purpose);
     if (!uploadUrl || !objectKey) throw new Error('Media upload is unavailable. Please try again.');
 

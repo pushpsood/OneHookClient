@@ -33,15 +33,11 @@ export function AudioRecorder({ onSave, onCancel, context }: AudioRecorderProps)
   const analyserRef = useRef<AnalyserNode | null>(null);
   const animationFrameRef = useRef<number | null>(null);
 
-  // Stop recording automatically when reaching MAX_RECORDING_TIME
-  useEffect(() => {
-    if (isRecording && recordingTime >= MAX_RECORDING_TIME) {
-      stopRecording();
-    }
-  }, [recordingTime, isRecording]);
+  const stopTimer = useRef<number | undefined>(undefined);
 
   // Clean up
   const releaseMicrophone = () => {
+    window.clearTimeout(stopTimer.current);
     if (timerRef.current != null) clearInterval(timerRef.current);
     if (animationFrameRef.current != null) cancelAnimationFrame(animationFrameRef.current);
     mediaRecorderRef.current?.stream.getTracks().forEach((track) => track.stop());
@@ -150,7 +146,14 @@ export function AudioRecorder({ onSave, onCancel, context }: AudioRecorderProps)
         releaseMicrophone();
       };
 
-      mediaRecorder.start(200); 
+      mediaRecorder.start(200);
+      // Leave one recorder timeslice for the final encoded packet. The server measures playback.
+      stopTimer.current = window.setTimeout(() => {
+        if (mediaRecorder.state === 'recording') {
+          mediaRecorder.stop();
+          setIsRecording(false);
+        }
+      }, MAX_RECORDING_TIME * 1000 - 200);
       setIsRecording(true);
       setRecordingTime(0);
       setPlaybackTime(0);

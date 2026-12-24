@@ -44,7 +44,7 @@ import type { MatchingProfile } from '../../types';
 import { MembershipCompareModal } from '../profile/MembershipCompareModal';
 import { LikesCompareDialog } from './LikesCompareDialog';
 import { LikerProfileDialog } from './LikerProfileDialog';
-import { errorMessage } from '../../lib/api-errors';
+import { errorMessage, isNotFound } from '../../lib/api-errors';
 
 const TYPE_META: Record<
   string,
@@ -71,6 +71,7 @@ const LIKES_SORT_OPTIONS: ReadonlyArray<{ value: ReceivedLikesSort; label: strin
 ];
 
 interface LikerEntry {
+  unavailable?: boolean;
   profile: MatchingProfile | null;
   displayName?: string;
   photo?: string;
@@ -317,6 +318,11 @@ export function LikesYouView({
   const [sort, setSort] = useState<ReceivedLikesSort>(ReceivedLikesSort.NEWEST);
   const { likes, sample, count, readyUntil, windowGoal, loading, error, refresh, hasMore, loadMore, loadingMore } = useReceivedLikes(true, sort);
   const automatic = Boolean(useMatching().controls);
+  const [profiles, setProfiles] = useState<Record<string, LikerEntry>>({});
+  const sortedLikes = useMemo(
+    () => sortLikesList(likes.filter((like) => !profiles[like.fromUserId]?.unavailable), sort, profiles),
+    [likes, sort, profiles]
+  );
   const focused = sort === ReceivedLikesSort.BEST_FIT;
   const [expanded, setExpanded] = useState(false);
   const list = useRef<HTMLDivElement>(null);
@@ -328,7 +334,7 @@ export function LikesYouView({
       for (const entry of entries) {
         if (!entry.isIntersecting || entry.intersectionRatio < 0.5 || document.hidden) continue;
         const position = Number((entry.target as HTMLElement).dataset.rank);
-        const key = likes[position - 1]?.introductionKey;
+        const key = sortedLikes[position - 1]?.introductionKey;
         if (!key || viewed.current.has(key)) continue;
         viewed.current.add(key);
         observeIntroductions('VISIBLE', position);
@@ -336,11 +342,10 @@ export function LikesYouView({
     }, { threshold: 0.5 });
     list.current.querySelectorAll('[data-rank]').forEach((row) => observer.observe(row));
     return () => observer.disconnect();
-  }, [automatic, focused, readyUntil, likes, expanded, loading]);
+  }, [automatic, focused, readyUntil, sortedLikes, expanded, loading]);
   const userState = useAppStore((s) => s.userState);
   const tier = userState?.subscriptionTier;
   const pending = userState?.pending;
-  const [profiles, setProfiles] = useState<Record<string, LikerEntry>>({});
   const [compareMode, setCompareMode] = useState(false);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
@@ -373,8 +378,16 @@ export function LikesYouView({
           const profile = await ProfileApi.getMatching(id);
           if (!profile || profile.userId !== id) throw new Error('Profile unavailable');
           entry = { profile, displayName: profile.displayName, photo: profile.pictures?.[0] };
-        } catch { entry = { profile: null }; }
-        if (active) setProfiles(previous => ({ ...previous, [id]: entry }));
+        } catch (error) {
+          entry = { profile: null, unavailable: isNotFound(error) };
+        }
+        if (active) {
+          if (entry.unavailable) {
+            setCompareIds((prev) => prev.filter((cid) => cid !== id));
+            setInspectedUserId((cur) => (cur === id ? null : cur));
+          }
+          setProfiles((previous) => ({ ...previous, [id]: entry }));
+        }
       }
     };
     for (let i = 0; i < Math.min(4, ids.length); ++i) void drain();
@@ -413,8 +426,6 @@ export function LikesYouView({
     });
     return () => cancelAnimationFrame(frame);
   }, [sample, loading, pendingProfiles, hasCard, result, focused]);
-
-  const sortedLikes = useMemo(() => sortLikesList(likes, sort, profiles), [likes, sort, profiles]);
 
   const toggleCompareId = (userId: string) => {
     setCompareIds((prev) => {
@@ -612,7 +623,7 @@ export function LikesYouView({
           </label>
 
           <div className="flex items-center gap-2">
-            {likes.length >= 2 && (
+            {sortedLikes.length >= 2 && (
               <button
                 type="button"
                 onClick={() => {

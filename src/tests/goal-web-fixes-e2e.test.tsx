@@ -198,13 +198,16 @@ describe('E2E Verification of all 4 user goals', () => {
     useWalletStore.setState({ wallet: null, loading: false, boosting: false });
     useChatActivityStore.setState({ unreadMatchIds: new Set(), hasNewActivity: false });
     useMrOneHookProStore.setState({
+      userId: 'u1',
+      sheetOpen: false,
       status: {
         plan: MrOneHookPlan.FREE,
-        proVisible: true,
-        offers: [],
+        source: 'NONE',
+        canPurchase: true,
+        offers: [{ billingPeriod: 'MONTHLY', priceMinor: 79900, currency: 'INR' }],
         notices: [],
-        limits: { maxSessions: 1, maxMessagesPerDay: 10, maxAttachmentsPerMessage: 3, maxAttachmentBytes: 5_242_880 },
-      } as never,
+        limits: { maxSessions: 1, dailyMessages: 10, attachmentsAllowed: false, maxAttachmentsPerMessage: 3, maxAttachmentBytes: 5_242_880 },
+      },
       availability: 'ready',
     });
 
@@ -327,6 +330,8 @@ describe('E2E Verification of all 4 user goals', () => {
       fireEvent.click(discoverBtns[0]);
       await screen.findByTestId('discovery-sneak-peek');
       expect(screen.getByText('Discovery sneak peek')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'How Mr.OneHook works' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'How OneHook chat works' })).toBeNull();
       expect(screen.getByText('Ananya')).toBeTruthy();
       expect(discoverSpy).not.toHaveBeenCalled();
 
@@ -465,6 +470,88 @@ describe('E2E Verification of all 4 user goals', () => {
     expect(screen.queryByRole('button',{name:'Pass'})).toBeNull();
     expect(screen.getByText('Hook requests')).toBeTruthy();
     expect(activity).toHaveBeenCalledOnce();
+  });
+
+  it.each([SubscriptionTier.MUST, SubscriptionTier.SUPER])('offers Pro instead of the Infinity preview when hooked on %s', async (subscriptionTier) => {
+    const state = makeState({
+      subscriptionTier,
+      state: UserState.HOOKED,
+      hooks: [{ matchId: 'match-1', peerId: 'peer-1', origin: HookOrigin.DISCOVERY, hookedAt: 1_700_000_000, suspended: false }],
+      activeConnections: 1,
+      discoveryPaused: true,
+    });
+    vi.spyOn(StateApi, 'getUserState').mockResolvedValue(state);
+    const free = useMrOneHookProStore.getState().status!;
+    vi.spyOn(mrOneHookClient, 'getMrOneHookPro').mockResolvedValue({ ...free, $metadata: {} } as never);
+    useAppStore.setState({ userState: state, currentUser: makeUser() });
+    render(wrap(<AppContent />));
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Discover' }))[0]);
+    const dialog = within(await screen.findByRole('dialog', { name: 'You’re Hooked' }));
+    expect(screen.queryByTestId('discovery-sneak-peek')).toBeNull();
+    expect(dialog.getByRole('button', { name: 'How Mr.OneHook works' })).toBeTruthy();
+    expect(dialog.getByRole('button', { name: 'How OneHook chat works' })).toBeTruthy();
+    expect(MatchingApi.discover).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole('button', { name: 'Get Mr OneHook Pro' }));
+    const sheet = within(await screen.findByRole('dialog', { name: 'Mr OneHook Pro' }));
+    expect(sheet.getByRole('button', { name: /Buy .*month/ })).toBeTruthy();
+    fireEvent.click(sheet.getByRole('button', { name: 'Close' }));
+    act(() => useMrOneHookProStore.setState({ status: { ...free, plan: MrOneHookPlan.PRO, source: 'SUBSCRIPTION' } }));
+    expect(dialog.queryByText('Get Mr OneHook Pro')).toBeNull();
+    expect(dialog.getByRole('button', { name: 'How Mr.OneHook works' })).toBeTruthy();
+    expect(dialog.getByRole('button', { name: 'How OneHook chat works' })).toBeTruthy();
+    fireEvent.click(dialog.getByRole('button', { name: 'Go to Chat' }));
+    expect(await screen.findByPlaceholderText('Encrypted message')).toBeTruthy();
+  });
+
+  it('opens both hooked stories with Infinity and without a Pro service, and routes each to the right chat', async () => {
+    const state = makeState({
+      subscriptionTier: SubscriptionTier.INFINITY,
+      state: UserState.HOOKED,
+      hooks: [{ matchId: 'match-1', peerId: 'peer-1', origin: HookOrigin.REQUEST, hookedAt: 1_700_000_000, suspended: false }],
+      activeConnections: 1,
+      discoveryPaused: true,
+    });
+    vi.spyOn(StateApi, 'getUserState').mockResolvedValue(state);
+    useAppStore.setState({ userState: state, currentUser: makeUser() });
+    useMrOneHookProStore.setState({ status: { ...useMrOneHookProStore.getState().status!, plan: MrOneHookPlan.PRO, source: 'MEMBERSHIP' } });
+    render(wrap(<AppContent />));
+
+    const hooked = within(await screen.findByRole('dialog', { name: 'You’re Hooked' }));
+    expect(hooked.queryByText('Get Mr OneHook Pro')).toBeNull();
+    fireEvent.click(hooked.getByRole('button', { name: 'How Mr.OneHook works' }));
+    const assistant = within(await screen.findByRole('dialog', { name: 'Meet Mr.OneHook' }));
+    fireEvent.click(assistant.getByLabelText('Pause walkthrough'));
+    fireEvent.click(assistant.getByText('Next'));
+    expect(assistant.getByText('Get another perspective')).toBeTruthy();
+    fireEvent.click(assistant.getByLabelText('Close walkthrough'));
+    fireEvent.click(hooked.getByRole('button', { name: 'How Mr.OneHook works' }));
+    const reopened = within(await screen.findByRole('dialog', { name: 'Meet Mr.OneHook' }));
+    for (let i = 0; i < 3; i++) fireEvent.click(reopened.getByText('Next'));
+    fireEvent.click(reopened.getByText('Open Mr.OneHook'));
+    expect(await screen.findByPlaceholderText('Ask Mr.OneHook…')).toBeTruthy();
+
+    act(() => useMrOneHookProStore.setState({ availability: 'off', status: null }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Discover' })[0]);
+    const back = within(await screen.findByRole('dialog', { name: 'You’re Hooked' }));
+    expect(back.getByRole('button', { name: 'How Mr.OneHook works' })).toBeTruthy();
+    fireEvent.click(back.getByRole('button', { name: 'How OneHook chat works' }));
+    const chat = within(await screen.findByRole('dialog', { name: 'Real conversations, unhurried' }));
+    for (let i = 0; i < 3; i++) fireEvent.click(chat.getByText('Next'));
+    fireEvent.click(chat.getByText('Go to Chat'));
+    expect(await screen.findByPlaceholderText('Encrypted message')).toBeTruthy();
+    expect(MatchingApi.discover).not.toHaveBeenCalled();
+  });
+
+  it('keeps a pending unarchive request separate from the hooked Pro offer', async () => {
+    const state = makeState({ subscriptionTier: SubscriptionTier.INFINITY, unarchiveReserved: true, discoveryPaused: true });
+    vi.spyOn(StateApi, 'getUserState').mockResolvedValue(state);
+    useAppStore.setState({ userState: state, currentUser: makeUser() });
+    render(wrap(<AppContent />));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Waiting to Unarchive' }));
+    expect(dialog.queryByText('Get Mr OneHook Pro')).toBeNull();
+    expect(dialog.queryByRole('button', { name: 'How Mr.OneHook works' })).toBeNull();
+    expect(dialog.queryByRole('button', { name: 'How OneHook chat works' })).toBeNull();
+    expect(dialog.getByRole('button', { name: 'Go to Chat' })).toBeTruthy();
   });
 
   it('only advances after a successful pass and keeps the deck when switching tabs', async () => {

@@ -9,6 +9,21 @@ export type LivenessStatus =
   | 'LIVENESS_FAILED'
   | 'FACE_MATCH_FAILED';
 
+export function livenessStatus(value: string | undefined): LivenessStatus {
+  switch (value) {
+    case 'PROCESSING':
+      return 'PENDING';
+    case 'APPROVED':
+    case 'REJECTED':
+    case 'LIVENESS_FAILED':
+    case 'FACE_MATCH_FAILED':
+    case 'PENDING':
+      return value;
+    default:
+      return 'NONE';
+  }
+}
+
 /**
  * Face Liveness verification (client side).
  *
@@ -29,8 +44,8 @@ export const LivenessApi = {
   },
 
   /** Read the authoritative liveness verification status for the caller. */
-  getStatus: async (): Promise<{ status: LivenessStatus }> => {
+  getStatus: async (): Promise<{ status: LivenessStatus; nextScanAt?: number; scansLeftToday?: number }> => {
     const res = await sdkClient.getLivenessStatus({});
-    return { status: (res.status as LivenessStatus | undefined) ?? 'NONE' };
+    return { status: livenessStatus(res.status), nextScanAt: res.nextScanAt, scansLeftToday: res.scansLeftToday };
   },
 };

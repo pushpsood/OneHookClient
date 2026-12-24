@@ -18,6 +18,7 @@ const GAP_COPY: Record<string, string> = {
   PHOTOS: 'Add at least 3 photos to your matching profile.',
   GENDER: 'Choose your gender.',
   INTERESTED_IN: 'Choose who you are interested in.',
+  DISPLAY_NAME: 'Your display name is under review. Try turning on matching again shortly.',
   NO_CHAT_PROFILE: 'Finish your chat profile first.',
   NO_MATCHING_PROFILE: 'Create your matching profile first.',
 };

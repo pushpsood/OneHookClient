@@ -228,6 +228,25 @@ describe('ProfileApi', () => {
     vi.unstubAllGlobals();
   });
 
+  it('rejects unsupported video before requesting an upload', async () => {
+    await expect(ProfileApi.uploadMedia(new Blob(['x'], { type: 'video/webm;codecs=vp8,opus' }), 'MATCHING'))
+      .rejects.toThrow('MP4');
+  });
+
+  it('keeps prompts optional and prevents unattached images or non-image avatars', async () => {
+    await expect(ProfileApi.upsertMatching({ prompts: [
+      { promptId: 'dating_me', answer: '  ', imageKey: 'pending/me/matching/photo' },
+    ] })).rejects.toThrow('Answer each prompt');
+    await expect(ProfileApi.upsertMatching({ prompts: [
+      { promptId: 'My own question', answer: 'Test' },
+    ] })).rejects.toThrow('OneHook prompts');
+    expect(sdk.upsertMatchingProfile).not.toHaveBeenCalled();
+    await ProfileApi.upsertMatching({ prompts: [] });
+    expect(sdk.upsertMatchingProfile).toHaveBeenCalledWith({ prompts: [] });
+    await expect(ProfileApi.uploadMedia(new Blob(['x'], { type: 'audio/webm' }), 'CHAT')).rejects.toThrow('photo');
+    expect(sdk.generateUploadUrl).not.toHaveBeenCalled();
+  });
+
   it('writes the chat and matching profiles to their own routes', async () => {
     sdk.upsertMatchingProfile.mockResolvedValue({ status: 'DRAFT', lastEditedAt: 1, draftExpiresAt: 2 });
     await ProfileApi.upsertChat({ displayName: 'A' });

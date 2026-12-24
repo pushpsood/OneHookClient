@@ -4,6 +4,9 @@ import { convertHeicToJpeg, isHeicFile } from '../lib/heic-to-jpeg';
 export async function prepareProfileUpload(file: Blob): Promise<Blob> {
   const name = typeof File !== 'undefined' && file instanceof File ? file.name : '';
   const type = file.type.toLowerCase();
+  if (type.startsWith('video/') && !/^video\/(mp4|quicktime)(;|$)/.test(type)) {
+    throw new Error('Choose an MP4 or QuickTime video.');
+  }
   if (type === 'image/jpeg' || type === 'image/png') return file;
   const heic = isHeicFile({ name, type });
   if (!heic && !type.startsWith('image/') && !/\.(webp|avif|gif|bmp)$/i.test(name)) return file;

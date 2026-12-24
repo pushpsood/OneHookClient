@@ -36,7 +36,26 @@ import { ProfileApi } from '../../api/profile';
 import { matchingSetupFields } from './matching-setup';
 import { CitySearch } from '../../components/profile/CitySearch';
 import { ChatProfileCard } from './ChatProfileCard';
-import { type GalleryEdit, avatarVerdict, canDeletePhoto, canUsePhoto, finishPhotoChange, gallery, needsAnotherPhoto, pictureError, promotePhoto, rejectedPicture, rejectedSlot, uploadGalleryPhoto } from './profile-photos';
+import { toUserProfile } from '../../lib/profile-model';
+import {
+  approvedPhotos,
+  avatarVerdict,
+  canDeletePhoto,
+  canUsePhoto,
+  gallery,
+  galleryNeedsRepair,
+  retainedPhotoVerdicts,
+  matchingCondition,
+  minimumPhotos,
+  needsAnotherPhoto,
+  pictureError,
+  possibleIdentityRepair,
+  promotePhoto,
+  rejectedPicture,
+  rejectedSlot,
+  sameDraft,
+  uploadGalleryPhoto,
+} from './profile-photos';
 import { usePictureConfirmation } from './usePictureConfirmation';
 import { ICON_SECTION } from '../../lib/icon-tokens';
 import {
@@ -46,7 +65,7 @@ import {
   type BirthTimePlace,
 } from '../../components/onboarding/BirthTimePlaceFields';
 import { hasDiscoveryAccess } from '../../lib/app-mode';
-import { errorCode, errorMessage } from '../../lib/api-errors';
+import { errorCode, errorMessage, isNotFound } from '../../lib/api-errors';
 import { MATCHING_COPY, draftNotice, gapCopy, useMatchingMode } from '../settings/matching-mode';
 import { useAppStore } from '../../store/app-store';
 import { useToast } from '../../components/common/Toast';
@@ -61,21 +80,26 @@ import { ProfilePreviewHoverCard } from '../../components/profile/ProfilePreview
 import type { DiscoveryProfileData } from '../discovery/DiscoveryCard';
 import { PhotoStatsBadge, useMyPhotoStats } from '../../components/profile/PhotoStatsBadge';
 import { usePhotoLightbox } from '../../components/common/PhotoLightbox';
+import { isHeicFile } from '../../lib/heic-to-jpeg';
+import { ANSWER_LIMIT, MAX_PROMPTS, PROMPT_PRESETS, promptKey, promptTitle } from '../../lib/written-prompts';
 import { UiElement, trackProps, trackUi, Screen } from '../../lib/analytics/analytics';
 
-const PROMPT_PRESETS = [
-  'A boundary of mine is...',
-  'Dating me looks like...',
-  'Typical Sunday looks like...',
-  'I won’t stop talking about...',
-  'The most spontaneous thing I’ve done...',
-  'My simple pleasures in life...',
-  'Together, we could...',
-  'The key to my heart is...',
-];
+// The save helper has already told the member how to recover from this failure.
+class ExplainedSaveError extends Error {}
 
 // A blank field is a choice the member has not made. Keep it out of both the
 // Discovery preview and unrelated profile writes, including after an account switch.
+function basicFields(user: UserProfile) {
+  return {
+    bio: user.bio || '',
+    work: user.work || '',
+    education: user.education || '',
+    hometown: user.hometown || '',
+    currentLocation: user.currentLocation || '',
+    height: user.height ? String(user.height) : '',
+  };
+}
+
 function optionalFields(user: UserProfile) {
   return {
     relationshipType: user.relationshipType ?? '',
@@ -89,16 +113,12 @@ function optionalFields(user: UserProfile) {
 }
 
 function interestLabels(user: UserProfile) {
-  return (user.interests ?? []).map((value) =>
+  return [...new Set(user.interests ?? [])].map((value) =>
     Object.keys(INTEREST_ENUM_MAP).find((key) => INTEREST_ENUM_MAP[key] === value) ?? value
   );
 }
 
-const INTEREST_PRESETS = [
-  'Travel', 'Fitness', 'Art & Design', 'Coffee', 'Music', 'Tech',
-  'Cinema', 'Reading', 'Cooking', 'Outdoors', 'Photography', 'Gaming',
-  'Yoga', 'Wine & Dining', 'Running', 'Podcasts', 'Dogs', 'Cats',
-];
+const INTEREST_PRESETS = Object.keys(INTEREST_ENUM_MAP);
 
 /**
  * The member's own profiles (docs/chat-only-profiles.md §8.1). The chat profile (name, age, avatar)
@@ -158,6 +178,8 @@ export function ProfileView({
   const tierLabel = userState?.subscriptionTier
     ? subscriptionTierDisplayName(userState.subscriptionTier)
     : '—';
+  const tier = userState?.subscriptionTier ?? user.subscriptionTier ?? SubscriptionTier.MUST;
+  const interestLimit = tier === SubscriptionTier.INFINITY ? 15 : tier === SubscriptionTier.SUPER ? 6 : 3;
   const { showToast } = useToast();
   const fieldStatus = user.fieldModerationStatus || {};
 
@@ -172,8 +194,7 @@ export function ProfileView({
     user.pictureTransforms?.[changingPicture ?? ''], needsAnotherPhoto(user));
   const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
   const replaceRejected = rejectedSlot(user) >= 0;
-  const [unfinished, setUnfinished] = useState<{ owner: string; avatar: string; edit: GalleryEdit } | null>(null);
-  const retry = unfinished?.owner === user.id && unfinished.avatar === user.avatarKey ? unfinished : null;
+  const [resolvingCities, setResolvingCities] = useState(0);
   const [resolvingBirthplace, setResolvingBirthplace] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
@@ -213,13 +234,14 @@ export function ProfileView({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const previousUser = useRef<UserProfile | undefined>(undefined);
+  const detailBase = useRef(user);
 
   const [promptsList, setPromptsList] = useState(user.prompts ?? []);
   const [selectedPrompt, setSelectedPrompt] = useState<string>();
   const [newPromptAnswer, setNewPromptAnswer] = useState('');
-  const availablePrompts = PROMPT_PRESETS.filter((preset) => !promptsList.some((p) => p.promptId === preset));
+  const availablePrompts = PROMPT_PRESETS.map(p => p.id).filter(id => !promptsList.some(p => promptKey(p.promptId) === id));
   const newPromptId = selectedPrompt && availablePrompts.includes(selectedPrompt) ? selectedPrompt : availablePrompts[0];
-  const canAddPrompt = Boolean(newPromptId && promptsList.length < PROMPT_PRESETS.length);
+  const canAddPrompt = Boolean(newPromptId && promptsList.length < MAX_PROMPTS);
   const promptsToSave = canAddPrompt && newPromptAnswer.trim()
     ? [...promptsList, { promptId: newPromptId, answer: newPromptAnswer.trim() }]
     : promptsList;
@@ -229,14 +251,7 @@ export function ProfileView({
     user.interestedIn ?? []
   );
 
-  const [basic, setBasic] = useState({
-    bio: user.bio || '',
-    work: user.work || '',
-    education: user.education || '',
-    hometown: user.hometown || '',
-    currentLocation: user.currentLocation || '',
-    height: user.height ? String(user.height) : '',
-  });
+  const [basic, setBasic] = useState(() => basicFields(user));
 
   // Age comes from the chat profile's birth date (edited in ChatProfileCard).
   const displayAge = user.age;
@@ -254,7 +269,22 @@ export function ProfileView({
     if (!user) return;
     const previous = previousUser.current;
     previousUser.current = user;
-    if (previous && previous.id === user.id) {
+    const continuing = previous?.id === user.id &&
+      (sameDraft(previous, user) || possibleIdentityRepair(previous, user) || !previous.matchingStatus);
+    const base = detailBase.current;
+    // A clean editor adopts the whole snapshot, including its write condition. A dirty editor
+    // retains the base it was edited against, even across an apparent ID-only repair.
+    const dirty = () => newPromptAnswer.length > 0 || JSON.stringify([
+      basic, gender, interestedInGenders, promptsList, optional, selectedInterests, selectedLanguages, birthTimePlace,
+    ]) !== JSON.stringify([
+      basicFields(base), base.gender ?? '', base.interestedIn ?? [], base.prompts ?? [],
+      optionalFields(base), interestLabels(base), base.languages ?? [], fromApiBirthTimePlace(base.birthTimePlace),
+    ]);
+    if (continuing && (base.editToken === user.editToken || dirty())) {
+      if (!previous.matchingStatus && user.matchingStatus) {
+        // First photo or voice upload created this draft while the details editor was open.
+        detailBase.current = { ...detailBase.current, matchingStatus: user.matchingStatus, editToken: user.editToken };
+      }
       // Reconcile moderation removals without discarding unsaved edits to other fields.
       if (previous.audioPrompt && !user.audioPrompt && audioPromptKey === previous.audioPrompt) {
         setAudioPromptKey('');
@@ -275,7 +305,13 @@ export function ProfileView({
       });
       return;
     }
-    // Initial render or a different signed-in account.
+    // Discard all local edits when the draft is erased or replaced.
+    if (!continuing && previous?.id === user.id && previous.matchingStatus) {
+      setBuilding(false);
+      setShowAudioRecorder(false);
+      setShowFullPreview(false);
+    }
+    detailBase.current = user;
     setAudioPreviewUrl('');
     setAudioPromptKey(user.audioPrompt || '');
     setPromptsList(user.prompts ?? []);
@@ -286,15 +322,7 @@ export function ProfileView({
       user.interestedIn ?? []
     );
 
-    setBasic({
-      bio: user.bio || '',
-      work: user.work || '',
-      education: user.education || '',
-      hometown: user.hometown || '',
-      currentLocation: user.currentLocation || '',
-      height: user.height ? String(user.height) : '',
-    });
-
+    setBasic(basicFields(user));
     setOptional(optionalFields(user));
     setSelectedInterests(interestLabels(user));
     setSelectedLanguages(user.languages ?? []);
@@ -308,6 +336,10 @@ export function ProfileView({
   };
 
   const toggleInterest = (interest: string) => {
+    if (!selectedInterests.includes(interest) && selectedInterests.length >= interestLimit) {
+      showToast(`Your plan allows up to ${interestLimit} interests.`, 'error');
+      return;
+    }
     setSelectedInterests((prev) =>
       prev.includes(interest) ? prev.filter((i) => i !== interest) : [...prev, interest]
     );
@@ -315,7 +347,7 @@ export function ProfileView({
 
   const toggleLanguage = (lang: string) => {
     setSelectedLanguages((prev) =>
-      prev.includes(lang) ? (prev.length > 1 ? prev.filter((l) => l !== lang) : prev) : [...prev, lang]
+      prev.includes(lang) ? prev.filter((l) => l !== lang) : [...prev, lang]
     );
   };
 
@@ -332,38 +364,77 @@ export function ProfileView({
 
   const numberOrUndefined = (value: string) => {
     const parsed = Number(value);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+    return Number.isInteger(parsed) && parsed >= 50 && parsed <= 275 ? parsed : undefined;
   };
 
   /**
    * `PUT /profile/matching` (a patch-merge). It stays a DRAFT until matching is turned on; every edit
    * restarts the draft's 30-day clock, which the response carries.
    */
-  const saveMatching = async (patch: Parameters<typeof ProfileApi.upsertMatching>[0]) => {
+  const saveMatching = async (patch: Parameters<typeof ProfileApi.upsertMatching>[0], base = user) => {
+    const write = (owner: UserProfile) => ProfileApi.upsertMatching({ ...patch, ...matchingCondition(owner) });
+    const explain = (message: string): never => {
+      showToast(message, 'error');
+      throw new ExplainedSaveError(message);
+    };
+    let res;
     try {
-      const res = await ProfileApi.upsertMatching(patch);
-      const latest = useAppStore.getState().currentUser;
-      if (latest?.id !== user.id) return res;
-      setCurrentUser({
-        ...latest,
-        matchingStatus: res.status,
-        lastEditedAt: res.lastEditedAt,
-        draftExpiresAt: res.draftExpiresAt,
-      });
-      return res;
+      res = await write(base);
     } catch (err) {
-      if (errorCode(err) === 'MATCHING_ERASING') {
-        showToast(MATCHING_COPY.erasingConflict, 'error');
+      if (errorCode(err) === 'MATCHING_ERASING') explain(MATCHING_COPY.erasingConflict);
+      if (errorCode(err) !== 'CONFLICT') throw err;
+      const fresh = await ProfileApi.getMine().then(toUserProfile).catch(error => {
+        if (!isNotFound(error)) throw error;
+        // A draft can be the only item before signup. Discard all of its fields on expiry.
+        return toUserProfile({ chat: { userId: user.id } });
+      });
+      if (fresh.id !== user.id || useAppStore.getState().currentUser?.id !== user.id) throw err;
+      // Retry once only when every field the member edited is unchanged on the same draft.
+      const changed = Object.keys(patch).some(key => {
+        const field = key as keyof UserProfile;
+        return JSON.stringify(base[field]) !== JSON.stringify(fresh[field]);
+      });
+      if (possibleIdentityRepair(base, fresh)) {
+        // Keep the original form and token. Rebinding them here could write to a replacement draft.
+        explain('Your profile changed. Copy any unsaved edits, then refresh before saving again.');
       }
-      throw err;
+      if (!sameDraft(base, fresh) || changed || !fresh.editToken) {
+        previousUser.current = undefined;
+        setBuilding(false);
+        setCurrentUser(fresh);
+        if (!base.matchingStatus && fresh.matchingStatus) {
+          explain('A matching profile was created elsewhere. Review it before saving.');
+        }
+        explain(sameDraft(base, fresh)
+          ? 'This field changed elsewhere. Review the refreshed profile before saving.'
+          : 'Your previous matching profile was removed. Its edits were discarded.');
+      }
+      setCurrentUser(fresh);
+      try {
+        res = await write(fresh);
+      } catch (retryError) {
+        if (errorCode(retryError) === 'MATCHING_ERASING') explain(MATCHING_COPY.erasingConflict);
+        if (errorCode(retryError) === 'CONFLICT') explain('Your profile changed again. Refresh it before saving.');
+        throw retryError;
+      }
     }
+    const latest = useAppStore.getState().currentUser;
+    if (latest?.id !== user.id) return res;
+    setCurrentUser({
+      ...latest,
+      editToken: res.editToken,
+      matchingStatus: res.status,
+      lastEditedAt: res.lastEditedAt,
+      draftExpiresAt: res.draftExpiresAt,
+    });
+    return res;
   };
 
   const turnOnMatching = async () => {
     setEnableMessage(null);
     const result = await matchingMode.enable();
     if (result.ok) {
-      showToast('Matching is on.', 'success');
+      showToast('Matching is on. Discover is ready for you.', 'success');
     } else {
       setEnableMessage(result.message);
     }
@@ -371,7 +442,12 @@ export function ProfileView({
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || photoBusy || retry || (!replaceRejected && photos.length >= 6)) return;
+    if (!file || photoBusy || (!replaceRejected && photos.length >= 6)) return;
+    if (!file.size || (!file.type.startsWith('image/') && !isHeicFile(file))) {
+      e.target.value = '';
+      showToast('Choose an image for your profile photo.', 'error');
+      return;
+    }
     setUploadingPhoto(true);
     try {
       const updated = await uploadGalleryPhoto(user, file, confirm, checkOwner);
@@ -380,7 +456,7 @@ export function ProfileView({
       void onSaved?.();
       showToast('Photo uploaded — screening for safety…', 'success');
     } catch (err) {
-      showToast(errorMessage(err, 'Failed to upload photo.'), 'error');
+      showToast(errorCode(err) === 'MATCHING_ERASING' ? MATCHING_COPY.erasingConflict : errorMessage(err, 'Failed to upload photo.'), 'error');
     } finally {
       setUploadingPhoto(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -389,7 +465,7 @@ export function ProfileView({
 
   const handleRemovePhoto = async (index: number) => {
     const removed = photos[index];
-    if (!removed || photoBusy || retry || !canDeletePhoto(user, removed)) return;
+    if (!removed || photoBusy || !canDeletePhoto(user, removed)) return;
     const pictures = photos.filter(key => key !== removed);
     setChangingPicture(removed);
     try {
@@ -403,7 +479,8 @@ export function ProfileView({
       setCurrentUser({ ...latest, pictures, photos: pictures, pictureTransforms, fieldModerationStatus });
       void onSaved?.();
       showToast('Photo removed.', 'success');
-    } catch {
+    } catch (err) {
+      if (err instanceof ExplainedSaveError) return;
       showToast('Could not remove photo.', 'error');
     } finally {
       setChangingPicture(null);
@@ -411,6 +488,10 @@ export function ProfileView({
   };
 
   const handleAudioBlobUpload = async (file: Blob) => {
+    if (!file.size || !file.type.startsWith('audio/')) {
+      showToast('Please record a voice prompt before saving.', 'error');
+      return;
+    }
     setUploadingAudio(true);
     try {
       const key = await ProfileApi.uploadMedia(file, 'MATCHING');
@@ -426,7 +507,7 @@ export function ProfileView({
         // showing an approved (or stale) badge: mark the new key PENDING and escalate the overall
         // status. The real per-field verdict replaces this on the next profile fetch.
         const nextFieldStatus = {
-          ...(latest.fieldModerationStatus || {}),
+          ...retainedPhotoVerdicts(latest),
           [key]: 'PENDING',
           audioPrompt: 'PENDING',
         };
@@ -439,8 +520,9 @@ export function ProfileView({
       }
       showToast('Voice note uploaded — screening for safety…', 'success');
     } catch (err: any) {
+      if (err instanceof ExplainedSaveError) return;
       console.error('Audio upload error:', err);
-      showToast(errorMessage(err, 'Failed to upload voice note.'), 'error');
+      showToast(errorCode(err) === 'MATCHING_ERASING' ? MATCHING_COPY.erasingConflict : errorMessage(err, 'Failed to upload voice note.'), 'error');
     } finally {
       setUploadingAudio(false);
       setShowAudioRecorder(false);
@@ -473,7 +555,8 @@ export function ProfileView({
         });
       }
       showToast('Voice note removed.', 'success');
-    } catch {
+    } catch (err) {
+      if (err instanceof ExplainedSaveError) return;
       showToast('Could not remove voice note.', 'error');
     } finally {
       setUploadingAudio(false);
@@ -525,7 +608,7 @@ export function ProfileView({
   };
 
   const setPrimaryPhoto = async (key: string) => {
-    if (photoBusy || retry || erasing) return;
+    if (photoBusy || erasing) return;
     setChangingPicture(key);
     try {
       const result = await promotePhoto(user, key, confirm, checkOwner, extraPhoto);
@@ -533,10 +616,6 @@ export function ProfileView({
       checkOwner();
       if (result.user.id !== user.id) return;
       setCurrentUser(result.user);
-      if (result.unfinished) {
-        setUnfinished({ owner: user.id, avatar: result.user.avatarKey!, edit: result.unfinished });
-        return;
-      }
       showToast('Profile picture changed. Check its review status here.', 'success');
       void onSaved?.();
     } catch (err) {
@@ -549,7 +628,7 @@ export function ProfileView({
 
   const reorderPhotos = async (from: number, to: number) => {
     setDrag(null);
-    if (photoBusy || retry || erasing || !photos[from] || !photos[to] || from === to) return;
+    if (photoBusy || erasing || !photos[from] || !photos[to] || from === to) return;
     if (user.avatarKey && (from === 0 || to === 0)) {
       const candidate = photos[Math.max(from, to)];
       if (canUsePhoto(user, candidate)) await setPrimaryPhoto(candidate);
@@ -558,7 +637,11 @@ export function ProfileView({
     }
     const pictures = [...photos];
     pictures.splice(to, 0, pictures.splice(from, 1)[0]);
-    setChangingPicture(photos[from]);
+    await savePhotoOrder(pictures, photos[from]);
+  };
+
+  const savePhotoOrder = async (pictures: string[], busyKey: string) => {
+    setChangingPicture(busyKey);
     try {
       checkOwner();
       await saveMatching({ pictures });
@@ -566,7 +649,8 @@ export function ProfileView({
       const latest = useAppStore.getState().currentUser!;
       setCurrentUser({ ...latest, pictures, photos: pictures });
       void onSaved?.();
-    } catch {
+    } catch (err) {
+      if (err instanceof ExplainedSaveError) return;
       showToast('Could not reorder photos. Please try again.', 'error');
     } finally {
       setChangingPicture(null);
@@ -578,30 +662,28 @@ export function ProfileView({
     return tile && photosSection.current?.contains(tile) ? Number(tile.dataset.photoSlot) : -1;
   };
 
-  const finishGallery = async () => {
-    if (!retry || photoBusy) return;
-    setChangingPicture(retry.avatar);
-    try {
-      checkOwner();
-      const updated = await finishPhotoChange(user, retry.edit, checkOwner);
-      checkOwner();
-      setCurrentUser(updated);
-      setUnfinished(null);
-      void onSaved?.();
-    } catch {
-      showToast('Could not finish updating the gallery. Please try again.', 'error');
-    } finally {
-      setChangingPicture(null);
-    }
-  };
-
   const finalInterests = selectedInterests.map(
     (i) => INTEREST_ENUM_MAP[i] || i.toUpperCase().replace(/[\s&-]+/g, '_')
   );
   const finalLanguages = selectedLanguages.map((l) => l.toUpperCase().replace(/[\s&-]+/g, '_'));
 
   const handleSaveMatchingDetails = async () => {
-    if (savingProfile || resolvingBirthplace || showAudioRecorder) return;
+    if (savingProfile || resolvingCities > 0 || resolvingBirthplace || showAudioRecorder) return;
+    if (promptsToSave.some(prompt => !prompt.answer?.trim())) {
+      showToast('Answer the prompt or remove it before saving.', 'error');
+      return;
+    }
+    const base = detailBase.current;
+    const baseInterests = [...new Set(base.interests ?? [])];
+    if (finalInterests.length > interestLimit && JSON.stringify(finalInterests) !== JSON.stringify(baseInterests)) {
+      showToast(`Choose up to ${interestLimit} interests before saving your changes.`, 'error');
+      return;
+    }
+    const height = numberOrUndefined(basic.height);
+    if (basic.height.trim() && height === undefined) {
+      showToast('Enter a whole height between 50 and 275 cm or leave it blank.', 'error');
+      return;
+    }
     setSavingProfile(true);
 
     const trimmedBio = basic.bio.trim();
@@ -612,124 +694,92 @@ export function ProfileView({
 
     // Sent only when it changed (omitted keeps what is stored); it replaces the stored value whole,
     // and `{}` clears it.
-    const birthTimePlaceEdit = birthTimePlaceUpdate(birthTimePlace, user.birthTimePlace);
-
-    const profilePayload: Parameters<typeof ProfileApi.upsertMatching>[0] = {
-      // Display name and birth date belong to the chat profile (ChatProfileCard), not here.
+    const birthTimePlaceEdit = birthTimePlaceUpdate(birthTimePlace, base.birthTimePlace);
+    const profilePayload: Parameters<typeof ProfileApi.upsertMatching>[0] = { ...birthTimePlaceEdit };
+    // Compare against the original editor snapshot, even after a background profile refresh.
+    // Gallery and voice changes already have their own writes.
+    const textValues = {
       bio: trimmedBio,
-      gender: gender || undefined,
-      ...matchingSetupFields(interestedInGenders),
-      // Photos are saved separately. A details edit must not replay a stale gallery.
-      // Send the actual key, or an explicit blank string to CLEAR it. `|| undefined` would omit the
-      // field and the null-coalescing merge would keep a previously-removed voice note (see
-      // handleRemoveAudio) — a blank string is the backend's "delete this" signal.
-      audioPrompt: audioPromptKey,
-      ...(promptsToSave.length || user.prompts?.length ? { prompts: promptsToSave } : {}),
-      work: trimmedWork || undefined,
-      education: trimmedEducation || undefined,
-      ...(trimmedHometown !== (user.hometown ?? '').trim() ? { hometown: trimmedHometown } : {}),
-      ...(trimmedLocation !== (user.currentLocation ?? '').trim() ? { currentLocation: trimmedLocation } : {}),
-      height: numberOrUndefined(basic.height),
-      relationshipType: optional.relationshipType || undefined,
-      wantsKids: optional.wantsKids || undefined,
-      familyPlans: optional.familyPlans || undefined,
-      smokingStatus: optional.smoking || undefined,
-      drinkingStatus: optional.drinking || undefined,
-      religion: optional.religion || undefined,
-      starSign: optional.starSign || undefined,
-      interests: finalInterests.length > 0 ? finalInterests : undefined,
-      languages: finalLanguages.length > 0 ? finalLanguages : undefined,
-      ...birthTimePlaceEdit,
+      work: trimmedWork,
+      education: trimmedEducation,
+      hometown: trimmedHometown,
+      currentLocation: trimmedLocation,
     };
+    for (const [field, value] of Object.entries(textValues)) {
+      const key = field as keyof typeof textValues;
+      if (value !== (base[key] ?? '').trim()) profilePayload[key] = value;
+    }
+    if (gender && gender !== base.gender) profilePayload.gender = gender;
+    if (height !== base.height) profilePayload.height = height ?? 0;
+    const selectors = {
+      relationshipType: optional.relationshipType,
+      wantsKids: optional.wantsKids,
+      familyPlans: optional.familyPlans,
+      smokingStatus: optional.smoking,
+      drinkingStatus: optional.drinking,
+      religion: optional.religion,
+      starSign: optional.starSign,
+    };
+    for (const [field, value] of Object.entries(selectors)) {
+      const key = field as keyof typeof selectors;
+      if (value !== (base[key] ?? '')) profilePayload[key] = value;
+    }
+    if (JSON.stringify(interestedInGenders) !== JSON.stringify(base.interestedIn ?? [])) {
+      Object.assign(
+        profilePayload,
+        interestedInGenders.length ? matchingSetupFields(interestedInGenders) : { interestedIn: [] }
+      );
+    }
+    const lists = { interests: finalInterests, languages: finalLanguages };
+    for (const [field, value] of Object.entries(lists)) {
+      const key = field as keyof typeof lists;
+      const initial = key === 'interests' ? baseInterests : base[key] ?? [];
+      if (JSON.stringify(value) !== JSON.stringify(initial)) profilePayload[key] = value;
+    }
+    if (JSON.stringify(promptsToSave) !== JSON.stringify(base.prompts ?? [])) profilePayload.prompts = promptsToSave;
 
-    // Detect moderated text changes to show optimistic 'PENDING' (Under Review) status immediately
-    const nextFieldStatus: Record<string, string> = { ...(user?.fieldModerationStatus || {}) };
-    let anyTextChanged = false;
-
-    const checkFieldChanged = (key: string, newVal: string, oldVal?: string) => {
-      if (newVal !== (oldVal || '').trim()) {
-        if (newVal) nextFieldStatus[key] = 'PENDING';
+    try {
+      // A first save creates a draft even with no details. Later no-op saves need no write.
+      if (!base.matchingStatus || Object.keys(profilePayload).length) await saveMatching(profilePayload, base);
+      const latest = useAppStore.getState().currentUser;
+      if (latest?.id !== user.id) return;
+      const updated: UserProfile = { ...latest };
+      for (const [key, value] of Object.entries(profilePayload)) {
+        const clear = value === '' || (key === 'height' && value === 0)
+          || (key === 'birthTimePlace' && Object.keys(value).length === 0);
+        Object.assign(updated, { [key]: clear ? undefined : value });
+      }
+      // Apply only the changed fields to the latest snapshot, including after a conflict retry.
+      const nextFieldStatus = { ...latest.fieldModerationStatus };
+      let anyTextChanged = false;
+      for (const key of Object.keys(textValues)) {
+        if (!(key in profilePayload)) continue;
+        if (textValues[key as keyof typeof textValues]) nextFieldStatus[key] = 'PENDING';
         else delete nextFieldStatus[key];
         anyTextChanged = true;
       }
-    };
-
-    checkFieldChanged('bio', trimmedBio, user?.bio);
-    checkFieldChanged('work', trimmedWork, user?.work);
-    checkFieldChanged('education', trimmedEducation, user?.education);
-    checkFieldChanged('hometown', trimmedHometown, user?.hometown);
-    checkFieldChanged('currentLocation', trimmedLocation, user?.currentLocation);
-
-    const oldPromptsJson = JSON.stringify(user?.prompts || []);
-    const newPromptsJson = JSON.stringify(promptsToSave);
-    if (oldPromptsJson !== newPromptsJson) {
-      promptsToSave.forEach((p, idx) => {
-        nextFieldStatus['prompt:' + p.promptId] = 'PENDING';
-        nextFieldStatus['prompt:' + idx] = 'PENDING';
-      });
-      anyTextChanged = true;
-    }
-
-    let anyMediaChanged = false;
-    if (audioPromptKey !== (user?.audioPrompt || '')) {
-      if (audioPromptKey) {
-        nextFieldStatus['audioPrompt'] = 'PENDING';
-        nextFieldStatus[audioPromptKey] = 'PENDING';
-        anyMediaChanged = true;
+      if (profilePayload.prompts) {
+        profilePayload.prompts.forEach((p, idx) => {
+          nextFieldStatus['prompt:' + p.promptId] = 'PENDING';
+          nextFieldStatus['prompt:' + idx] = 'PENDING';
+        });
+        anyTextChanged = true;
       }
-    }
-
-    try {
-      await saveMatching(profilePayload);
-      const latest = useAppStore.getState().currentUser;
-      if (latest?.id !== user.id) return;
-      setCurrentUser({
-        ...latest,
-        bio: trimmedBio,
-        gender,
-        interestedIn: interestedInGenders,
-        audioPrompt: audioPromptKey,
-        prompts: promptsToSave,
-        work: trimmedWork || undefined,
-        education: trimmedEducation || undefined,
-        hometown: trimmedHometown || undefined,
-        currentLocation: trimmedLocation || undefined,
-        height: numberOrUndefined(basic.height),
-        relationshipType: optional.relationshipType,
-        wantsKids: optional.wantsKids,
-        familyPlans: optional.familyPlans || undefined,
-        smokingStatus: optional.smoking,
-        drinkingStatus: optional.drinking,
-        religion: optional.religion,
-        starSign: optional.starSign,
-        interests: finalInterests,
-        languages: finalLanguages,
-        ...(birthTimePlaceEdit.birthTimePlace
-          ? {
-              birthTimePlace:
-                Object.keys(birthTimePlaceEdit.birthTimePlace).length > 0
-                  ? birthTimePlaceEdit.birthTimePlace
-                  : undefined,
-            }
-          : {}),
-        fieldModerationStatus: nextFieldStatus,
-        moderationStatus: anyMediaChanged
-          ? anyTextChanged
-            ? 'PENDING_REVIEW'
-            : 'PENDING_MEDIA'
-          : anyTextChanged
-          ? user.moderationStatus === 'APPROVED' || !user.moderationStatus
-            ? 'PENDING_TEXT'
-            : 'PENDING_REVIEW'
-          : user.moderationStatus,
-      });
+      if (anyTextChanged) {
+        updated.fieldModerationStatus = nextFieldStatus;
+        updated.moderationStatus = !latest.moderationStatus || latest.moderationStatus === 'APPROVED'
+          ? 'PENDING_TEXT' : 'PENDING_REVIEW';
+      }
+      detailBase.current = updated;
+      previousUser.current = undefined;
+      setCurrentUser(updated);
       setPromptsList(promptsToSave);
       setSelectedPrompt(undefined);
       setNewPromptAnswer('');
       showToast('Profile updated successfully!', 'success');
       void onSaved?.();
     } catch (err) {
-      if (errorCode(err) === 'MATCHING_ERASING') return;
+      if (err instanceof ExplainedSaveError) return;
       const message = errorMessage(err, '');
       showToast(message.startsWith('birthTimePlace.') ? message : 'Profile save failed — please try again.', 'error');
     } finally {
@@ -789,7 +839,7 @@ export function ProfileView({
     >
       <div className="bg-surface-card text-text rounded-2xl">
         {dialog}
-        <ChatProfileCard user={user} onSaved={onSaved} busy={photoBusy || Boolean(retry)} onBusy={setChatBusy}
+        <ChatProfileCard user={user} onSaved={onSaved} busy={photoBusy} onBusy={setChatBusy}
           onChoosePhoto={showEditor && hasApproved ? () => {
             photosSection.current?.scrollIntoView?.({ block: 'start' });
             photosSection.current?.querySelector<HTMLButtonElement>('[data-primary-photo]')?.focus({ preventScroll: true });
@@ -945,7 +995,7 @@ export function ProfileView({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              disabled={photoBusy || Boolean(retry) || (!replaceRejected && photos.length >= 6)}
+              disabled={photoBusy || (!replaceRejected && photos.length >= 6)}
               {...trackProps(UiElement.PROFILE_EDIT_PHOTO_ADD)}
               className="py-2 px-3.5 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity flex items-center gap-1.5 disabled:opacity-40 cursor-pointer shrink-0 whitespace-nowrap"
             >
@@ -953,22 +1003,30 @@ export function ProfileView({
             </button>
           </div>
 
-          {retry && (
-            <div role="alert" className="text-sm">
-              Main photo saved. Retry to finish saving the gallery.
-              <button type="button" onClick={() => void finishGallery()} disabled={photoBusy}
-                {...trackProps(UiElement.PROFILE_EDIT_PHOTO_SET_PRIMARY)}
-                className="ml-2 font-semibold underline cursor-pointer">Retry</button>
+          {user.matchingStatus && galleryNeedsRepair(user) && (
+            <div className="text-sm text-text-secondary">
+              Save the displayed photo order to put your main photo first and remove duplicate entries before switching photos.
+              <button type="button" disabled={photoBusy || erasing || photos.length > 6}
+                {...trackProps(UiElement.PROFILE_EDIT_PHOTO_REORDER)}
+                onClick={() => void savePhotoOrder(photos, photos[0])}
+                className="ml-2 font-semibold text-accent disabled:opacity-40">
+                Save photo order
+              </button>
             </div>
+          )}
+          {user.matchingStatus === 'ACTIVE' && approvedPhotos(user).length < minimumPhotos && (
+            <p role="status" className="text-sm text-text-secondary">
+              Your profile needs three approved photos to appear in Discover.
+            </p>
           )}
           <div className="grid grid-cols-2 min-[420px]:grid-cols-3 gap-2">
             {photos.map((photo, index) => (
               <div
                 key={photo}
                 data-photo-slot={index}
-                draggable={photos.length > 1 && !photoBusy && !retry}
+                draggable={photos.length > 1 && !photoBusy}
                 onDragStart={event => {
-                  if (photoBusy || retry) { event.preventDefault(); return; }
+                  if (photoBusy) { event.preventDefault(); return; }
                   event.dataTransfer.effectAllowed = 'move';
                   event.dataTransfer.setData('text/plain', String(index));
                   setDrag({ from: index, to: index });
@@ -999,7 +1057,7 @@ export function ProfileView({
                   <PhotoStatsBadge stats={photoStats[photo]} />
                   {photos.length > 1 && (
                     <button type="button" aria-label={`Move photo ${index + 1}`} title="Drag to reorder or use the arrow keys"
-                      disabled={photoBusy || Boolean(retry)}
+                      disabled={photoBusy}
                       {...trackProps(UiElement.PROFILE_EDIT_PHOTO_REORDER)}
                       draggable={false} className="absolute top-1 left-1 size-10 rounded-xl bg-black/65 text-white flex items-center justify-center cursor-grab active:cursor-grabbing touch-none"
                       onPointerDown={event => {
@@ -1031,7 +1089,7 @@ export function ProfileView({
                   )}
                   {canDeletePhoto(user, photo) && (
                     <button type="button" onClick={() => void handleRemovePhoto(index)}
-                      disabled={photoBusy || Boolean(retry)} aria-label={`Remove photo ${index + 1}`}
+                      disabled={photoBusy} aria-label={`Remove photo ${index + 1}`}
                       {...trackProps(UiElement.PROFILE_EDIT_PHOTO_REMOVE)}
                       className="absolute top-1 right-1 p-3 rounded-xl bg-black/70 hover:bg-red-600 text-white cursor-pointer">
                       <Trash2 className={ICON_SECTION.section.rowIcon} />
@@ -1041,7 +1099,7 @@ export function ProfileView({
                 <div className="min-h-11 flex flex-col items-center justify-center text-xs">
                   {canUsePhoto(user, photo) ? (
                     <button type="button" data-primary-photo onClick={() => void setPrimaryPhoto(photo)}
-                      disabled={photoBusy || Boolean(retry)} aria-label={`Set photo ${index + 1} as profile picture`}
+                      disabled={photoBusy} aria-label={`Set photo ${index + 1} as profile picture`}
                       {...trackProps(UiElement.PROFILE_EDIT_PHOTO_SET_PRIMARY)}
                       className="min-h-11 w-full px-1 flex flex-col items-center justify-center bg-surface-hover text-accent font-semibold disabled:opacity-50 cursor-pointer">
                       {changingPicture === photo ? 'Updating…' : 'Set as main'}
@@ -1063,7 +1121,7 @@ export function ProfileView({
               return (
                 <button key={'empty-' + i} type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  disabled={photoBusy || Boolean(retry)}
+                  disabled={photoBusy}
                   aria-label={'Add photo, slot ' + (photos.length + i + 1)}
                   {...trackProps(UiElement.PROFILE_EDIT_PHOTO_ADD)}
                   className="flex flex-col items-center justify-center min-w-0 rounded-xl border border-dashed border-border text-text-muted hover:bg-surface-hover disabled:opacity-40 cursor-pointer">
@@ -1190,7 +1248,7 @@ export function ProfileView({
                 <span className="rounded-full p-2 bg-accent/10 text-accent"><MessageSquareText className="size-4" aria-hidden /></span>
                 Written Prompts
               </h3>
-              <span className="text-xs text-text-secondary tabular-nums">{promptsList.length} of {PROMPT_PRESETS.length}</span>
+              <span className="text-xs text-text-secondary tabular-nums">{promptsList.length} of {MAX_PROMPTS}</span>
             </div>
             {promptsList.length > 0 && (
               <div className="space-y-2.5">
@@ -1202,7 +1260,7 @@ export function ProfileView({
                     <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-[11px] font-bold text-accent">
-                          {p.promptId}
+                          {promptTitle(p.promptId)}
                         </span>
                         <ModerationBadge
                           status={fieldStatus['prompt:' + p.promptId] || fieldStatus['prompt:' + index]}
@@ -1239,19 +1297,19 @@ export function ProfileView({
                   }}
                   className="field-input rounded-xl font-semibold bg-accent/5 text-sm"
                 >
-                  {availablePrompts.map((preset) => <option key={preset} value={preset}>{preset}</option>)}
+                  {availablePrompts.map((preset) => <option key={preset} value={preset}>{promptTitle(preset)}</option>)}
                 </select>
                 <textarea
                   aria-label="Your answer"
                   value={newPromptAnswer}
-                  maxLength={500}
+                  maxLength={ANSWER_LIMIT}
                   rows={3}
                   onChange={(event) => setNewPromptAnswer(event.target.value)}
                   placeholder="Add a detail someone could ask you about."
                   className="field-input block min-w-0 rounded-xl resize-y focus:placeholder-transparent"
                 />
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs text-text-secondary tabular-nums">{newPromptAnswer.length}/500</span>
+                  <span className="text-xs text-text-secondary tabular-nums">{newPromptAnswer.length}/{ANSWER_LIMIT}</span>
                   <button
                     type="button"
                     onClick={addPrompt}
@@ -1290,6 +1348,9 @@ export function ProfileView({
                   <input
                     value={basic.height}
                     type="number"
+                    min={50}
+                    max={275}
+                    step={1}
                     placeholder="e.g. 178"
                     onChange={(e) => setBasic((prev) => ({ ...prev, height: e.target.value }))}
                     className="field-input rounded-xl min-w-0 focus:placeholder-transparent"
@@ -1395,7 +1456,19 @@ export function ProfileView({
                       badge={basic[key] && basic[key] === user[key] && (
                         <ModerationBadge status={fieldStatus[key] || (user.moderationStatus === 'APPROVED' ? 'APPROVED' : undefined)} showLabel />
                       )}
-                      onSelect={({ label }) => setBasic((prev) => ({ ...prev, [key]: label }))}
+                      onSelect={async ({ placeId }) => {
+                        setResolvingCities(count => count + 1);
+                        try {
+                          // Autocomplete labels are suggestions. Only persist the storage-enabled lookup.
+                          const city = await ProfileApi.getPlace(placeId);
+                          checkOwner();
+                          const label = city.label?.trim();
+                          if (!label || label.length > 200) throw new Error('Invalid city label');
+                          setBasic(prev => ({ ...prev, [key]: label }));
+                        } finally {
+                          setResolvingCities(count => count - 1);
+                        }
+                      }}
                       onClear={() => setBasic((prev) => ({ ...prev, [key]: '' }))}
                     />
                   </div>
@@ -1558,7 +1631,7 @@ export function ProfileView({
 
             <div className="space-y-2">
               <label className="text-[9px] uppercase tracking-[0.25em] font-black opacity-40 block">
-                Interests & Passions ({selectedInterests.length} selected)
+                Interests & Passions ({selectedInterests.length} selected, plan limit {interestLimit})
               </label>
               <div className="flex flex-wrap gap-2">
                 {INTEREST_PRESETS.map((interest) => {
@@ -1599,7 +1672,7 @@ export function ProfileView({
         <div className="flex justify-end pt-1">
           <button
             onClick={handleSaveMatchingDetails}
-            disabled={photoBusy || Boolean(retry) || resolvingBirthplace || showAudioRecorder}
+            disabled={photoBusy || resolvingCities > 0 || resolvingBirthplace || showAudioRecorder}
             {...trackProps(UiElement.PROFILE_EDIT_SAVE)}
             className="w-full sm:w-auto px-8 py-3 bg-accent text-bg text-sm font-semibold rounded-xl hover:opacity-90 shadow-sm transition-all disabled:opacity-40 cursor-pointer"
           >

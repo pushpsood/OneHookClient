@@ -115,6 +115,49 @@ try {
   /* middleware name stable across the generated SDK; ignore if already absent */
 }
 
+// Pinned SDK 2.47 drops unknown Smithy fields (editToken, promotePicture) on both serialization
+// and deserialization. Bridge only owner reads and saves until all builds consume that model.
+const ownerTokens = new WeakMap<object, string>();
+sdkClient.middlewareStack.add(
+  (next, context) => async (args) => {
+    const result = await next(args);
+    if (!['GetMyProfileCommand', 'UpsertMatchingProfileCommand'].includes(context.commandName ?? '')) return result;
+    const response = result.response as { statusCode: number; body?: ReadableStream<Uint8Array> | Uint8Array };
+    if (response.statusCode === 200 && response.body) {
+      const bytes = response.body instanceof Uint8Array
+        ? response.body : new Uint8Array(await new Response(response.body).arrayBuffer());
+      response.body = bytes;
+      const data = JSON.parse(new TextDecoder().decode(bytes));
+      const token = data.matching?.editToken ?? data.editToken;
+      if (typeof token === 'string') ownerTokens.set(response, token);
+    }
+    return result;
+  },
+  { step: 'deserialize', name: 'captureOwnerToken', priority: 'low' }
+);
+sdkClient.middlewareStack.add(
+  (next, context) => async (args) => {
+    const save = context.commandName === 'UpsertMatchingProfileCommand';
+    if (!save && context.commandName !== 'GetMyProfileCommand') return next(args);
+    const request = args.request as { body?: string };
+    const { editToken: token, promotePicture } = args.input as { editToken?: string; promotePicture?: string };
+    if (save && (token || promotePicture) && typeof request.body === 'string') {
+      request.body = JSON.stringify({
+        ...JSON.parse(request.body),
+        ...(token ? { editToken: token } : {}),
+        ...(promotePicture ? { promotePicture } : {}),
+      });
+    }
+    const result = await next(args);
+    const output = result.output as { matching?: { editToken?: string }; editToken?: string };
+    const owner = save ? output : output.matching;
+    const returned = ownerTokens.get(result.response as object);
+    if (owner && returned) owner.editToken = returned;
+    return result;
+  },
+  { step: 'build', name: 'ownerEditToken', priority: 'high' }
+);
+
 function parseJwtSub(token: string): string | null {
   try {
     const base64Url = token.split('.')[1];
