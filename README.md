@@ -208,7 +208,7 @@ The Science FAQ distinguishes a two-way exchange within 72 hours from compatibil
   Amplify GraphQL client with `userPool` auth (`src/api/chat.ts`, `src/api/calls.ts`,
   `src/api/notifications.ts`).
 - **Mr OneHook chatbot**: `mrOneHookClient` from `onehook-mr-onehook-client` (published by
-  OneHookUXEnhancement) at `chatbotUrl` (Azure App Service, see "Mr OneHook member chat"), in
+  OneHookUXEnhancement) at `chatbotUrl` (see [Mr OneHook member chat](#mr-onehook-member-chat)), in
   `src/api/external-sdk-clients.ts`.
 - **Admin portal moderation gateway**: report evidence (see "Report evidence" below) presign/complete through
   `saha-equation-admin-portal-client` (published by OneHookAdminPortal for every tenant).
@@ -408,8 +408,8 @@ been removed; a v1 envelope fails with an "old encryption format" error.
 
 The signed-in chat surface uses `POST ${chatbotUrl}/api/member/product-connection-chat` with the
 Cognito **ID token** (the member route verifies `aud` and reads the member's `roles`/tier from claims
-the access token does not carry). `chatbotUrl` is `https://chatbot.gamma.onehook.club`, an Azure App
-Service from OneHookUXEnhancement. Members can choose product-only mode or one active match. Match
+the access token does not carry). Gamma uses `https://chatbot.gamma.onehook.club` on Azure Container Apps.
+Members can use personal chat or select one active match. Match
 messages remain end-to-end encrypted and are searched only after local decryption; when the service
 returns `needsMoreContext` with a `contextRequest`, the browser selects bounded readable, verifiable
 messages (`src/lib/mr-onehook-excerpts.ts`, after the partner's Mr OneHook restriction), shows them in
@@ -501,6 +501,29 @@ classifies terminal availability with `classifyMemberChatAvailability`
 only when no code is present. The UI shows a clear message and disables the composer rather than
 showing a retryable error. A recognised-but-unrelated code (e.g. a session or per-request validation
 code, including any 403) is handled on its own path and never gates the feature.
+
+### Profile recommendations in personal chat
+
+Ask “Find me someone who likes music” with no match selected. The web client sends a normal
+personal text turn. The MACRS 2.0 planner decides whether to ask a question, continue the
+conversation or request profiles from Matching. Only the backend searches for candidates.
+
+- [SuggestedProfiles](src/features/chat/SuggestedProfiles.tsx) renders up to five live
+  `nextStep.kind = "matches"` cards with a reason and an optional preference difference.
+  Keep the text reply visible even if the server returns no cards.
+- A thumbnail can load with the viewer-bound pass. Selecting a card fetches the matching
+  profile and opens the existing `DiscoveryCard` in a read-only, scrollable dialog over chat.
+  Closing it returns to the same thread. **Skip** records feedback without a swipe.
+- [Member chat](src/lib/mr-onehook.ts) queues up to 15 deduplicated receipt events. Opening a
+  profile records `open`. A preview still visible after ten seconds records `dwell`. A dismissal
+  through **Skip** records `skip`. The next personal text turn carries `recommendationEvents`.
+  File uploads, match-scoped turns and context retries omit them. Reply ratings are separate.
+
+**Gamma check.** Use a disposable member with matching enabled and an eligible candidate.
+Open a card, scroll, close it, skip a card and ask “Show just one”. Verify that the browser
+never navigates to Discover, calls the deck or internal search routes, or writes preferences.
+Profile and thumbnail reads are expected. After the five-minute step expires, request fresh
+suggestions. Reloading a saved chat must never restore actionable cards.
 
 ## Report evidence
 
@@ -842,7 +865,7 @@ The production site is deployed as a static site via:
   stack (ownership preserved)
 - **Mr OneHook chatbot DNS** (`OneHook-ChatbotDns-prod`, `infra/stacks/chatbot-dns-stack.ts`): CNAME
   and `asuid` TXT records for `chatbot.gamma.onehook.club` and `chatbot.onehook.club`, pointing at
-  the Azure App Service hosts
+  the stage-specific Azure endpoints
 
 Stage infrastructure is defined in `infra/stacks/frontend-app.ts`, `infra/stacks/frontend-stack.ts`,
 `infra/stacks/chatbot-dns-stack.ts` and `infra/stacks/constants.ts`; delivery infrastructure is
@@ -856,7 +879,7 @@ available for break-glass recovery, not the normal release path.
 - **OneHookBackend**: backend microservices (REST API, AppSync, Cognito, intelligence, telemetry
   catalog) and the source of `onehook-api-client`
 - **OneHookPlatform**: iOS and Android mobile applications (where sign-up happens)
-- **OneHookUXEnhancement**: the Mr OneHook chatbot API on Azure App Service
+- **OneHookUXEnhancement** hosts the Mr OneHook API on Azure Container Apps in Gamma.
 - **OneHookAdminPortal**: admin portal, including the public member moderation gateway used for report evidence
 
 ## Publishing Mr OneHook product context to gamma

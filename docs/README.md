@@ -11,6 +11,7 @@ deployment and infrastructure).
 These notes cover single topics in more depth than the README and were checked against `src/`.
 The README stays the reference for configuration, auth, E2EE, Mr OneHook, telemetry and deployment.
 
+- [Mr OneHook profile recommendations](../README.md#profile-recommendations-in-personal-chat) describes previews, feedback and the Gamma browser check.
 - [FRONTEND_PRODUCTION.md](./FRONTEND_PRODUCTION.md): Frontend architecture: source layout, backend integration (SDK, `fetch` helpers, GraphQL, view passes), state, hooks, error handling, build and deployment.
 - [LOGIN_SETUP.md](./LOGIN_SETUP.md): Sign-in methods (one-time code, password, Google, Apple), sessions and tokens, sign-out (including from another device), the suspended / banned screen with appeals, the 18+ rule, and why invite redemption on the web shows an "install the app" notice.
 - [ONBOARDING_SKIP_LOGOUT.md](./ONBOARDING_SKIP_LOGOUT.md): The onboarding "Skip for now" action, which signs the user out (including E2EE key hygiene) and reopens onboarding on the next sign-in.
