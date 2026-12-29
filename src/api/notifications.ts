@@ -1,3 +1,4 @@
+import { delivery } from './delivery';
 import { appSyncClient, graphql } from './chat';
 import { reportIfAccountRestricted } from '../lib/account-restricted';
 
@@ -57,26 +58,9 @@ export interface AppNotification {
 
 const ON_NOTIFICATION = /* GraphQL */ `
   subscription OnNotification($userId: ID!) {
-    onNotification(userId: $userId) {
-      id
-      userId
-      kind
-      title
-      body
-      matchId
-      deviceId
-      state
-      until
-      createdAt
-    }
+    onNotification(userId: $userId) { wake }
   }
 `;
-
-/** The selection without `state` / `until` (ACCOUNT_RESTRICTED), for an AppSync schema without them yet. */
-const ON_NOTIFICATION_WITHOUT_RESTRICTION = ON_NOTIFICATION.replace(/^\s*state\n\s*until\n/m, '');
-
-/** The selection without `deviceId` (nor `state` / `until`), for an AppSync schema older still. */
-const ON_NOTIFICATION_WITHOUT_DEVICE_ID = ON_NOTIFICATION_WITHOUT_RESTRICTION.replace(/^\s*deviceId\n/m, '');
 
 function errorText(err: unknown): string {
   try {
@@ -109,7 +93,8 @@ function subscribeWith(
   onNotification: (n: AppNotification) => void,
   onError: (err: unknown) => void
 ): NotificationSubscription {
-  return (
+  const listener = delivery('onNotification', {userId}, graphql, onNotification, onError);
+  const stream = (
     appSyncClient().graphql({ query, variables: { userId } }) as unknown as {
       subscribe: (o: {
         next: (v: { data?: { onNotification?: AppNotification } }) => void;
@@ -118,10 +103,11 @@ function subscribeWith(
     }
   ).subscribe({
     next: ({ data }) => {
-      if (data?.onNotification) onNotification(data.onNotification);
+      listener.next(data?.onNotification);
     },
     error: onError,
   });
+  return { unsubscribe() { listener.close(); stream.unsubscribe(); } };
 }
 
 export type ProfileNotice = Pick<AppNotification, 'id' | 'userId' | 'body'>;
@@ -138,35 +124,12 @@ export const NotificationsApi = {
   },
   /** Subscribes to the member's notifications. Returns an unsubscribe function. */
   subscribe: (userId: string, onNotification: (n: AppNotification) => void): (() => void) => {
-    let closed = false;
     const logError = (err: unknown) => {
       // Suspended or banned while signed in: the app signs out (lib/account-restricted.ts).
       if (reportIfAccountRestricted(err)) return;
       console.error('[notifications] onNotification subscription error', err);
     };
-    // Deployed before the backend added `deviceId`: listen without it rather than not at all.
-    const withoutDeviceId = (err: unknown): boolean => {
-      if (closed || !isMissingDeviceIdFieldError(err)) return false;
-      console.warn('[notifications] schema has no Notification.deviceId yet; subscribing without it');
-      sub = subscribeWith(ON_NOTIFICATION_WITHOUT_DEVICE_ID, userId, onNotification, logError);
-      return true;
-    };
-    let sub: NotificationSubscription = subscribeWith(ON_NOTIFICATION, userId, onNotification, (err) => {
-      if (withoutDeviceId(err)) return;
-      // Deployed before the backend added `state` / `until`: listen without them (ACCOUNT_RESTRICTED still
-      // arrives; its state is then read from the body).
-      if (!closed && isMissingRestrictionFieldError(err)) {
-        console.warn('[notifications] schema has no Notification.state / until yet; subscribing without them');
-        sub = subscribeWith(ON_NOTIFICATION_WITHOUT_RESTRICTION, userId, onNotification, (next) => {
-          if (!withoutDeviceId(next)) logError(next);
-        });
-        return;
-      }
-      logError(err);
-    });
-    return () => {
-      closed = true;
-      sub.unsubscribe();
-    };
+    const sub = subscribeWith(ON_NOTIFICATION, userId, onNotification, logError);
+    return () => sub.unsubscribe();
   },
 };

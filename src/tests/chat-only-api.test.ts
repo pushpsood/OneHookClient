@@ -241,6 +241,7 @@ describe('ProfileApi', () => {
       { promptId: 'My own question', answer: 'Test' },
     ] })).rejects.toThrow('OneHook prompts');
     expect(sdk.upsertMatchingProfile).not.toHaveBeenCalled();
+    sdk.upsertMatchingProfile.mockResolvedValueOnce({ status: 'DRAFT', editToken: 'draft@1' });
     await ProfileApi.upsertMatching({ prompts: [] });
     expect(sdk.upsertMatchingProfile).toHaveBeenCalledWith({ prompts: [] });
     await expect(ProfileApi.uploadMedia(new Blob(['x'], { type: 'audio/webm' }), 'CHAT')).rejects.toThrow('photo');
@@ -281,4 +282,29 @@ describe('MatchingApi', () => {
     expect(sdk.issueViewPasses.mock.calls[0][0].targetIds).toHaveLength(25);
     expect(viewPasses.passFor('profile.matching', 'u3')).toBeDefined();
   });
+});
+
+it.each([
+  { operationId: 'another', baseEditToken: 'draft@1', editToken: 'draft@2' },
+  { operationId: 'request', baseEditToken: 'other@1', editToken: 'draft@2' },
+  { operationId: 'request', baseEditToken: 'draft@1', editToken: 'other@2' },
+  { operationId: 'request', baseEditToken: 'draft@1', editToken: 'draft@1' },
+  { operationId: 'request', baseEditToken: 'draft@1', editToken: 'draft@9223372036854775808' },
+  { operationId: 'request', editToken: 'draft@2' },
+])('refuses to commit a mismatched save receipt %o', async reply => {
+  sdk.upsertMatchingProfile.mockResolvedValueOnce({
+    status: 'DRAFT', lastEditedAt: 1, ...reply,
+  });
+  await expect(ProfileApi.upsertMatching({ bio: 'Edit', operationId: 'request', editToken: 'draft@1' }))
+    .rejects.toThrow('Profile changed');
+});
+
+it('accepts the revision of this operation even above the safe integer range', async () => {
+  const base = 'draft@9007199254740992';
+  const accepted = 'draft@9007199254740993';
+  sdk.upsertMatchingProfile.mockResolvedValueOnce({
+    status: 'DRAFT', lastEditedAt: 1, operationId: 'request', baseEditToken: base, editToken: accepted,
+  });
+  const result = await ProfileApi.upsertMatching({ bio: 'Edit', operationId: 'request', editToken: base });
+  expect(result.editToken).toBe(accepted);
 });

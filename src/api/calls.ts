@@ -1,3 +1,4 @@
+import { delivery } from './delivery';
 import { graphRequest } from '../lib/request-recovery';
 import { appSyncClient } from './chat';
 import { hasGraphQLErrors, toGraphQLError } from './graphql-error';
@@ -229,8 +230,7 @@ const RELAY_CALL_SIGNAL = /* GraphQL */ `
       toDeviceId: $toDeviceId
       fromDeviceId: $fromDeviceId
       ciphertext: $ciphertext
-    ) {
-      userId
+    ) { wake userId
       callId
       matchId
       kind
@@ -246,18 +246,7 @@ const RELAY_CALL_SIGNAL = /* GraphQL */ `
 
 const ON_CALL_EVENT = /* GraphQL */ `
   subscription OnCallEvent($userId: ID!) {
-    onCallEvent(userId: $userId) {
-      userId
-      callId
-      matchId
-      kind
-      media
-      fromDeviceId
-      toDeviceId
-      ciphertext
-      endReason
-      at
-    }
+    onCallEvent(userId: $userId) { wake }
   }
 `;
 
@@ -405,6 +394,7 @@ export const CallApi = {
    * unsubscribe function.
    */
   subscribeToCallEvents: (userId: string, onEvent: (event: CallEvent) => void): (() => void) => {
+    const listener = delivery('onCallEvent', {userId}, graphql, onEvent, err => { reportIfAccountRestricted(err); });
     const sub = (
       client().graphql({ query: ON_CALL_EVENT, variables: { userId } }) as unknown as {
         subscribe: (o: {
@@ -414,7 +404,7 @@ export const CallApi = {
       }
     ).subscribe({
       next: ({ data }) => {
-        if (data?.onCallEvent) onEvent(data.onCallEvent);
+        listener.next(data?.onCallEvent);
       },
       // Never log the event body (it carries sealed ciphertext); only the subscription-level error.
       error: (err) => {
@@ -423,6 +413,6 @@ export const CallApi = {
         console.error('[calls] onCallEvent subscription error', err);
       },
     });
-    return () => sub.unsubscribe();
+    return () => { listener.close(); sub.unsubscribe(); };
   },
 };

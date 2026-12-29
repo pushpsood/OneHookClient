@@ -172,25 +172,18 @@ describe('useAppNotifications', () => {
 });
 
 describe('the onNotification selection', () => {
-  it('selects deviceId, and falls back to the old selection when the schema lacks it', async () => {
+  it('keeps deviceId off the open socket and never falls back to a private selection', async () => {
+    const actual = await vi.importActual<typeof import('../api/notifications')>('../api/notifications');
     appsync.queries = [];
     appsync.handlers = [];
-    const actual = await vi.importActual<typeof import('../api/notifications')>('../api/notifications');
-    const got: unknown[] = [];
-    const unsubscribe = actual.NotificationsApi.subscribe(USER, (n) => got.push(n));
-    expect(appsync.queries[0]).toMatch(/\bdeviceId\b/);
-    appsync.handlers[0].error({
-      errors: [{ message: "Validation error of type FieldUndefined: Field 'deviceId' in type 'Notification' is undefined" }],
-    });
-    expect(appsync.queries).toHaveLength(2);
-    expect(appsync.queries[1]).not.toMatch(/deviceId/);
-    expect(appsync.queries[1]).toMatch(/matchId\s+createdAt/);
-    appsync.handlers[1].next({ data: { onNotification: { id: 'n', kind: 'MUTUAL_MATCH' } } });
-    expect(got).toEqual([{ id: 'n', kind: 'MUTUAL_MATCH' }]);
-    // Any other error does not resubscribe.
+    const receive = vi.fn();
+    const unsubscribe = actual.NotificationsApi.subscribe(USER, receive);
+    expect(appsync.queries[0]).toMatch(/onNotification\(userId: \$userId\)\s*\{\s*wake\s*\}/);
+    expect(appsync.queries[0]).not.toMatch(/\bdeviceId\b|\bstate\b|\buntil\b|\bbody\b/);
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    appsync.handlers[1].error(new Error('Socket closed'));
-    expect(appsync.queries).toHaveLength(2);
+    appsync.handlers[0].error({errors:[{message:"Field 'wake' is undefined"}]});
+    expect(appsync.queries).toHaveLength(1);
+    expect(receive).not.toHaveBeenCalled();
     unsubscribe();
   });
 

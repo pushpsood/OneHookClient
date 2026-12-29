@@ -39,6 +39,8 @@ export function toUserProfile(res: MyProfileResponse): UserProfile {
     displayName,
     name: displayName,
     avatarKey: chat.avatarKey || undefined,
+    chatEditToken: (chat as ChatProfile & { editToken?: string }).editToken,
+    chatProfileSaved: !!chat.displayName?.trim(),
     age: chat.age ?? matching?.age,
     // The chat profile owns the birth date; the optional birth time and place belong to the
     // matching profile (owner only) and are erased with it.
@@ -98,7 +100,6 @@ export function ownerModeration(user: UserProfile, uploading = false) {
     keys.add(fields[id] ? id : 'prompt:' + index);
     if (prompt.imageKey) keys.add(prompt.imageKey);
   });
-  user.openers?.forEach(opener => { if (opener.imageKey) keys.add(opener.imageKey); });
   const current = [user.chatModerationStatus, user.moderationStatus, avatar]
     .map(s => s?.toUpperCase());
   if (current.some(s => s === 'REJECTED' || s === 'AI_GENERATED_IMAGE')) return 'REJECTED';

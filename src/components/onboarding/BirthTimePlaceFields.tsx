@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { Clock } from 'lucide-react';
 import type { BirthTimePlace as ApiBirthTimePlace } from 'onehook-api-client';
 import { ProfileApi } from '../../api/profile';
@@ -56,10 +56,16 @@ export function BirthTimePlaceFields({ value, onChange, onResolving, surface = '
   const latest = useRef(value);
   latest.current = value;
 
+  // Discard results from an editor that was replaced while its lookup was in flight.
+  const lookup = useRef(0);
+  useEffect(() => () => { ++lookup.current; }, []);
+
   const choose = async ({ placeId }: { placeId: string }) => {
+    const request = ++lookup.current;
     onResolving?.(true);
     try {
       const p = await ProfileApi.getPlace(placeId);
+      if (request !== lookup.current) return;
       if (!p.label || p.latitude == null || p.longitude == null) throw new Error('Missing birthplace');
       const current = latest.current;
       onChange({
@@ -70,7 +76,7 @@ export function BirthTimePlaceFields({ value, onChange, onResolving, surface = '
         timeZone: selectedZone.current ?? p.timeZone ?? defaultZone,
       });
     } finally {
-      onResolving?.(false);
+      if (request === lookup.current) onResolving?.(false);
     }
   };
 

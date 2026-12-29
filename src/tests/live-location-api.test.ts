@@ -61,11 +61,13 @@ afterEach(() => {
 });
 
 describe('selection sets', () => {
+  it('sends only a wake over the live-location socket', () => {
+    expect(ON_LIVE_LOCATION).toMatch(/onLiveLocation\(matchId: \$matchId\)\s*\{\s*wake\s*\}/);
+  });
   it.each([
     ['publishLiveLocation', PUBLISH_LIVE_LOCATION, 'publishLiveLocation'],
     ['stopLiveLocation', STOP_LIVE_LOCATION, 'stopLiveLocation'],
     ['getLiveLocations', GET_LIVE_LOCATIONS, 'getLiveLocations'],
-    ['onLiveLocation', ON_LIVE_LOCATION, 'onLiveLocation'],
   ])('%s selects all eight LiveLocationUpdate fields, commitment included', (_name, query, field) => {
     const selection = query.slice(query.indexOf(`${field}(`)).replace(/^[^{]*\{/, '');
     for (const f of ['matchId', 'userId', 'sessionId', 'ciphertext', 'commitment', 'at', 'expiresAt', 'ended']) {

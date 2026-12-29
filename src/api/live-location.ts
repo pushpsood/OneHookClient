@@ -1,3 +1,4 @@
+import { delivery } from './delivery';
 import { graphRequest } from '../lib/request-recovery';
 /**
  * Live-location AppSync operations (OneHookBackend/packages/api-models/model/schema.graphql, "Live
@@ -14,7 +15,7 @@ import { graphRequest } from '../lib/request-recovery';
  * the publisher's user id and the exact plaintext bytes; null once the share ended.
  */
 import { Amplify } from 'aws-amplify';
-import { appSyncClient } from './chat';
+import { appSyncClient, graphql } from './chat';
 import { hasGraphQLErrors, toGraphQLError } from './graphql-error';
 import { reportIfAccountRestricted, reportingRestriction } from '../lib/account-restricted';
 import type { LiveLocationRow } from '../lib/live-location';
@@ -40,7 +41,7 @@ export const GET_LIVE_LOCATIONS = /* GraphQL */ `
 
 export const ON_LIVE_LOCATION = /* GraphQL */ `
   subscription OnLiveLocation($matchId: ID!) {
-    onLiveLocation(matchId: $matchId) {${ROW_FIELDS}    }
+    onLiveLocation(matchId: $matchId) { wake }
   }
 `;
 
@@ -58,13 +59,13 @@ export const PUBLISH_LIVE_LOCATION = /* GraphQL */ `
       ciphertext: $ciphertext
       commitment: $commitment
       expiresAt: $expiresAt
-    ) {${ROW_FIELDS}    }
+    ) { wake ${ROW_FIELDS}    }
   }
 `;
 
 export const STOP_LIVE_LOCATION = /* GraphQL */ `
   mutation StopLiveLocation($matchId: ID!, $sessionId: ID!) {
-    stopLiveLocation(matchId: $matchId, sessionId: $sessionId) {${ROW_FIELDS}    }
+    stopLiveLocation(matchId: $matchId, sessionId: $sessionId) { wake ${ROW_FIELDS}    }
   }
 `;
 
@@ -199,6 +200,7 @@ export const LiveLocationApi = {
 
   /** Follows live-location updates and ends for a match. Returns an unsubscribe function. */
   subscribe: (matchId: string, onUpdate: (row: LiveLocationUpdate) => void): (() => void) => {
+    const listener = delivery('onLiveLocation', {matchId}, graphql, row => { if (isRow(row)) onUpdate(row); }, err => { reportIfAccountRestricted(err); });
     const sub = (
       appSyncClient().graphql({ query: ON_LIVE_LOCATION, variables: { matchId } }) as unknown as {
         subscribe: (o: {
@@ -209,7 +211,7 @@ export const LiveLocationApi = {
     ).subscribe({
       next: ({ data }) => {
         const row = data?.onLiveLocation;
-        if (isRow(row)) onUpdate(row);
+        listener.next(row);
       },
       error: (err) => {
         // Suspended or banned while signed in: the app signs out (lib/account-restricted.ts).
@@ -217,6 +219,6 @@ export const LiveLocationApi = {
         console.error('[chat] onLiveLocation subscription error', err);
       },
     });
-    return () => sub.unsubscribe();
+    return () => { listener.close(); sub.unsubscribe(); };
   },
 };

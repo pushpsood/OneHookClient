@@ -230,8 +230,8 @@ export const StateApi = {
    * Turns matching on. 409 MATCHING_PROFILE_INCOMPLETE carries `gaps`; 409 MATCHING_ERASING while a
    * previous opt-out is still erasing; 409 NOT_READY before onboarding is complete.
    */
-  enableMatching: async () => {
-    return sdkClient.enableMatching({});
+  enableMatching: async (editToken?: string) => {
+    return sdkClient.enableMatching({ editToken });
   },
 
   /** Turns matching off: 202 ERASING. Hooks, chats, blocks and requests are kept. */

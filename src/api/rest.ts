@@ -207,6 +207,7 @@ export interface SwipeResult {
 
 /** A single received like as returned by GET /matching/likes (newest first). */
 export interface ReceivedLike {
+  swipePass?: string;
   introductionKey?: string;
   introductionReason?: string;
   fromUserId: string;
@@ -239,9 +240,9 @@ export const SwipeApi = {
   /**
    * PASS (LEFT). Carries no comment or target — the server ignores both for LEFT anyway.
    */
-  pass: (targetId: string, viewedSection?: string): Promise<SwipeResult> =>
+  pass: (targetId: string, viewedSection?: string, viewPass?: string): Promise<SwipeResult> =>
     callSdk(async () =>
-      body<SwipeResult>(await sdkClient.swipe({ targetId, direction: 'LEFT', viewedSection }))
+      body<SwipeResult>(await sdkClient.swipe({ targetId, direction: 'LEFT', viewedSection, ...(viewPass && { viewPass }) }))
     ),
 
   /**
@@ -251,6 +252,7 @@ export const SwipeApi = {
    * can show the message and refrain from advancing the deck.
    */
   like: (input: {
+    viewPass?: string;
     introductionKey?: string;
     targetId: string;
     comment: string;
@@ -263,6 +265,7 @@ export const SwipeApi = {
     callSdk(async () =>
       body<SwipeResult>(
         await sdkClient.swipe({
+          ...(input.viewPass && { viewPass: input.viewPass }),
           targetId: input.targetId,
           direction: 'RIGHT',
           introductionKey: input.introductionKey,

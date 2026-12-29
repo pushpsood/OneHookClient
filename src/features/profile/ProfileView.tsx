@@ -44,6 +44,9 @@ import {
   canUsePhoto,
   gallery,
   galleryNeedsRepair,
+  orderProblem,
+  saveWithFaceCheck,
+  withSavedGallery,
   retainedPhotoVerdicts,
   matchingCondition,
   minimumPhotos,
@@ -159,7 +162,7 @@ export function ProfileView({
   const showMatchingBuilder = () => {
     if (!discoveryEligible && !hasMatchingProfile) return;
     setBuilding(true);
-    requestAnimationFrame(() => matchingSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    requestAnimationFrame(() => matchingSectionRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }));
   };
   useEffect(() => {
     if (!openMatchingBuilder) return;
@@ -189,6 +192,7 @@ export function ProfileView({
 
   const photosSection = useRef<HTMLElement>(null);
   const [changingPicture, setChangingPicture] = useState<string | null>(null);
+  const [unconfirmedOrder, setUnconfirmedOrder] = useState<UserProfile>();
   const [chatBusy, setChatBusy] = useState(false);
   const { confirm, dialog, extraPhoto } = usePictureConfirmation(user.id, changingPicture,
     user.pictureTransforms?.[changingPicture ?? ''], needsAnotherPhoto(user));
@@ -207,7 +211,10 @@ export function ProfileView({
 
   // The server mirrors the chat avatar at index zero. All photo actions persist immediately.
   const photos = gallery(user);
-  const photoBusy = Boolean(changingPicture || uploadingPhoto || savingProfile || chatBusy || uploadingAudio);
+  const repairProblem = orderProblem(user, photos);
+  const createsAvatar = !user.avatarKey && user.chatProfileSaved !== false;
+  const pendingOrder = unconfirmedOrder === user;
+  const photoBusy = Boolean(pendingOrder || changingPicture || uploadingPhoto || savingProfile || chatBusy || uploadingAudio);
   const hasApproved = photos.some(photo => canUsePhoto(user, photo));
   const ownStillPhotos = photos.filter((p) => !/\.(mp4|mov|webm|m4v)$/i.test(p));
   const { open: openOwnPhotoAt, lightbox: ownPhotoLightbox } = usePhotoLightbox({
@@ -235,14 +242,18 @@ export function ProfileView({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const previousUser = useRef<UserProfile | undefined>(undefined);
   const detailBase = useRef(user);
+  const lookupScope = useRef(0);
+  const scope = lookupScope.current;
+  const [reviewCreation, setReviewCreation] = useState(false);
 
   const [promptsList, setPromptsList] = useState(user.prompts ?? []);
   const [selectedPrompt, setSelectedPrompt] = useState<string>();
   const [newPromptAnswer, setNewPromptAnswer] = useState('');
   const availablePrompts = PROMPT_PRESETS.map(p => p.id).filter(id => !promptsList.some(p => promptKey(p.promptId) === id));
-  const newPromptId = selectedPrompt && availablePrompts.includes(selectedPrompt) ? selectedPrompt : availablePrompts[0];
+  const unavailablePrompt = !!selectedPrompt && (!availablePrompts.includes(selectedPrompt) || promptsList.length >= MAX_PROMPTS);
+  const newPromptId = selectedPrompt ?? availablePrompts[0];
   const canAddPrompt = Boolean(newPromptId && promptsList.length < MAX_PROMPTS);
-  const promptsToSave = canAddPrompt && newPromptAnswer.trim()
+  const promptsToSave = canAddPrompt && !unavailablePrompt && newPromptAnswer.trim()
     ? [...promptsList, { promptId: newPromptId, answer: newPromptAnswer.trim() }]
     : promptsList;
 
@@ -274,37 +285,47 @@ export function ProfileView({
     const base = detailBase.current;
     // A clean editor adopts the whole snapshot, including its write condition. A dirty editor
     // retains the base it was edited against, even across an apparent ID-only repair.
-    const dirty = () => newPromptAnswer.length > 0 || JSON.stringify([
+    const dirty = () => resolvingCities > 0 || resolvingBirthplace || selectedPrompt !== undefined
+      || newPromptAnswer.length > 0 || JSON.stringify([
       basic, gender, interestedInGenders, promptsList, optional, selectedInterests, selectedLanguages, birthTimePlace,
     ]) !== JSON.stringify([
       basicFields(base), base.gender ?? '', base.interestedIn ?? [], base.prompts ?? [],
       optionalFields(base), interestLabels(base), base.languages ?? [], fromApiBirthTimePlace(base.birthTimePlace),
     ]);
     if (continuing && (base.editToken === user.editToken || dirty())) {
-      if (!previous.matchingStatus && user.matchingStatus) {
-        // First photo or voice upload created this draft while the details editor was open.
-        detailBase.current = { ...detailBase.current, matchingStatus: user.matchingStatus, editToken: user.editToken };
-      }
+      // Only a local create receipt may advance an unsaved form from "new" to a draft.
+      if (!base.matchingStatus && user.matchingStatus) setReviewCreation(true);
       // Reconcile moderation removals without discarding unsaved edits to other fields.
       if (previous.audioPrompt && !user.audioPrompt && audioPromptKey === previous.audioPrompt) {
         setAudioPromptKey('');
         setAudioPreviewUrl('');
         setIsPlayingAudio(false);
       }
-      if (previous.prompts?.length) {
-        setPromptsList(draft => draft.filter(p =>
-          !previous.prompts?.some(old => old.promptId === p.promptId && old.answer === p.answer) ||
-          user.prompts?.some(current => current.promptId === p.promptId)));
-      }
-      setBasic(draft => {
-        const next = { ...draft };
-        for (const key of ['bio', 'work', 'education', 'hometown', 'currentLocation'] as const) {
-          if (previous[key] && !user[key] && draft[key] === previous[key]) next[key] = '';
+      // Move untouched fields and their comparison values together. Keep the original
+      // precondition for in-flight selections and for every field edited by the member.
+      const baseline = { ...base };
+      const next = { ...basic };
+      for (const key of ['bio', 'work', 'education', 'hometown', 'currentLocation'] as const) {
+        if (previous[key] && !user[key] && basic[key] === base[key]
+          && !(resolvingCities && (key === 'currentLocation' || key === 'hometown'))) {
+          next[key] = '';
+          baseline[key] = undefined;
         }
-        return next;
-      });
+      }
+      if (JSON.stringify(promptsList) === JSON.stringify(base.prompts ?? [])) {
+        baseline.prompts = user.prompts;
+        setPromptsList(user.prompts ?? []);
+      }
+      detailBase.current = baseline;
+      setBasic(next);
       return;
     }
+    if (!continuing && (previous || base.id !== user.id || !sameDraft(base, user))) {
+      ++lookupScope.current;
+      setResolvingCities(0);
+      setResolvingBirthplace(false);
+    }
+    setReviewCreation(false);
     // Discard all local edits when the draft is erased or replaced.
     if (!continuing && previous?.id === user.id && previous.matchingStatus) {
       setBuilding(false);
@@ -352,7 +373,7 @@ export function ProfileView({
   };
 
   const addPrompt = () => {
-    if (!canAddPrompt || !newPromptAnswer.trim()) return;
+    if (!canAddPrompt || unavailablePrompt || !newPromptAnswer.trim()) return;
     setPromptsList(promptsToSave);
     setSelectedPrompt(undefined);
     setNewPromptAnswer('');
@@ -367,6 +388,25 @@ export function ProfileView({
     return Number.isInteger(parsed) && parsed >= 50 && parsed <= 275 ? parsed : undefined;
   };
 
+  // The current store revision guards the async operation. The form's (possibly older)
+  // revision separately guards the server write. A response never crosses either owner.
+  const checkOwner = (expected = user) => {
+    const { currentUser, userState } = useAppStore.getState();
+    if (!currentUser || currentUser.id !== expected.id || currentUser.editToken !== expected.editToken
+      || currentUser.matchingStatus !== expected.matchingStatus || currentUser.avatarKey !== expected.avatarKey
+      || userState?.matching.status === 'ERASING') {
+      showToast('Your profile changed while saving. Review the latest version before editing again.', 'error');
+      throw new ExplainedSaveError('Profile changed');
+    }
+    return currentUser;
+  };
+
+  const acceptLocalCreation = (saved: UserProfile) => {
+    if (!user.matchingStatus && !detailBase.current.matchingStatus && saved.matchingStatus && saved.editToken) {
+      detailBase.current = { ...detailBase.current, matchingStatus: saved.matchingStatus, editToken: saved.editToken };
+    }
+  };
+
   /**
    * `PUT /profile/matching` (a patch-merge). It stays a DRAFT until matching is turned on; every edit
    * restarts the draft's 30-day clock, which the response carries.
@@ -377,18 +417,25 @@ export function ProfileView({
       showToast(message, 'error');
       throw new ExplainedSaveError(message);
     };
-    let res;
+    let expected = checkOwner();
+    if (!base.matchingStatus && expected.matchingStatus) {
+      setReviewCreation(true);
+      explain('A matching profile was created elsewhere. Review it before saving.');
+    }
+    let res: Awaited<ReturnType<typeof write>>;
     try {
       res = await write(base);
     } catch (err) {
       if (errorCode(err) === 'MATCHING_ERASING') explain(MATCHING_COPY.erasingConflict);
       if (errorCode(err) !== 'CONFLICT') throw err;
+      checkOwner(expected);
       const fresh = await ProfileApi.getMine().then(toUserProfile).catch(error => {
         if (!isNotFound(error)) throw error;
         // A draft can be the only item before signup. Discard all of its fields on expiry.
         return toUserProfile({ chat: { userId: user.id } });
       });
-      if (fresh.id !== user.id || useAppStore.getState().currentUser?.id !== user.id) throw err;
+      checkOwner(expected);
+      if (fresh.id !== user.id) throw err;
       // Retry once only when every field the member edited is unchanged on the same draft.
       const changed = Object.keys(patch).some(key => {
         const field = key as keyof UserProfile;
@@ -399,16 +446,21 @@ export function ProfileView({
         explain('Your profile changed. Copy any unsaved edits, then refresh before saving again.');
       }
       if (!sameDraft(base, fresh) || changed || !fresh.editToken) {
-        previousUser.current = undefined;
-        setBuilding(false);
-        setCurrentUser(fresh);
         if (!base.matchingStatus && fresh.matchingStatus) {
+          setReviewCreation(true);
+          setCurrentUser(fresh);
           explain('A matching profile was created elsewhere. Review it before saving.');
         }
+        if (!sameDraft(base, fresh)) {
+          previousUser.current = undefined;
+          setBuilding(false);
+        }
+        setCurrentUser(fresh);
         explain(sameDraft(base, fresh)
           ? 'This field changed elsewhere. Review the refreshed profile before saving.'
           : 'Your previous matching profile was removed. Its edits were discarded.');
       }
+      expected = fresh;
       setCurrentUser(fresh);
       try {
         res = await write(fresh);
@@ -418,21 +470,33 @@ export function ProfileView({
         throw retryError;
       }
     }
-    const latest = useAppStore.getState().currentUser;
-    if (latest?.id !== user.id) return res;
-    setCurrentUser({
-      ...latest,
-      editToken: res.editToken,
-      matchingStatus: res.status,
-      lastEditedAt: res.lastEditedAt,
-      draftExpiresAt: res.draftExpiresAt,
-    });
-    return res;
+    // Commit the receipt and its fields in one store update, at the caller's commit point.
+    return () => {
+      const saved = {
+        ...checkOwner(expected),
+        editToken: res.editToken,
+        matchingStatus: res.status,
+        lastEditedAt: res.lastEditedAt,
+        draftExpiresAt: res.draftExpiresAt,
+      };
+      acceptLocalCreation(saved);
+      // A media write can itself issue an ID. Its checked receipt proves the
+      // transition for this editor, unlike an unsolicited owner refresh. Never
+      // advance the detail precondition past an intervening remote revision.
+      if (saved.editToken && expected.editToken && previousUser.current?.id === saved.id
+        && previousUser.current.editToken === expected.editToken) {
+        previousUser.current = { ...previousUser.current, editToken: saved.editToken };
+        if (detailBase.current.editToken === expected.editToken) {
+          detailBase.current = { ...detailBase.current, editToken: saved.editToken, matchingStatus: saved.matchingStatus };
+        }
+      }
+      return saved;
+    };
   };
 
   const turnOnMatching = async () => {
     setEnableMessage(null);
-    const result = await matchingMode.enable();
+    const result = await matchingMode.enable(user.editToken);
     if (result.ok) {
       showToast('Matching is on. Discover is ready for you.', 'success');
     } else {
@@ -452,6 +516,8 @@ export function ProfileView({
     try {
       const updated = await uploadGalleryPhoto(user, file, confirm, checkOwner);
       if (!updated) return;
+      checkOwner();
+      acceptLocalCreation(updated);
       setCurrentUser(updated);
       void onSaved?.();
       showToast('Photo uploaded — screening for safety…', 'success');
@@ -471,9 +537,8 @@ export function ProfileView({
     try {
       const pictureTransforms = { ...user.pictureTransforms };
       delete pictureTransforms[removed];
-      await saveMatching({ pictures, pictureTransforms });
-      const latest = useAppStore.getState().currentUser;
-      if (latest?.id !== user.id) return;
+      const receipt = await saveMatching({ pictures, pictureTransforms });
+      const latest = receipt();
       const fieldModerationStatus = { ...latest.fieldModerationStatus };
       delete fieldModerationStatus[removed];
       setCurrentUser({ ...latest, pictures, photos: pictures, pictureTransforms, fieldModerationStatus });
@@ -496,28 +561,26 @@ export function ProfileView({
     try {
       const key = await ProfileApi.uploadMedia(file, 'MATCHING');
 
-      await saveMatching({ audioPrompt: key });
+      const receipt = await saveMatching({ audioPrompt: key });
+      const latest = receipt();
       setAudioPromptKey(key);
       setAudioPreviewUrl(URL.createObjectURL(file));
       setPlaybackProgress(0);
       setAudioDuration(0);
-      const latest = useAppStore.getState().currentUser;
-      if (latest?.id === user.id) {
-        // New media triggers asynchronous moderation server-side. Reflect that honestly rather than
-        // showing an approved (or stale) badge: mark the new key PENDING and escalate the overall
-        // status. The real per-field verdict replaces this on the next profile fetch.
-        const nextFieldStatus = {
-          ...retainedPhotoVerdicts(latest),
-          [key]: 'PENDING',
-          audioPrompt: 'PENDING',
-        };
-        setCurrentUser({
-          ...latest,
-          audioPrompt: key,
-          fieldModerationStatus: nextFieldStatus,
-          moderationStatus: 'PENDING_MEDIA',
-        });
-      }
+      // New media triggers asynchronous moderation server-side. Reflect that honestly rather than
+      // showing an approved (or stale) badge: mark the new key PENDING and escalate the overall
+      // status. The real per-field verdict replaces this on the next profile fetch.
+      const nextFieldStatus = {
+        ...retainedPhotoVerdicts(latest),
+        [key]: 'PENDING',
+        audioPrompt: 'PENDING',
+      };
+      setCurrentUser({
+        ...latest,
+        audioPrompt: key,
+        fieldModerationStatus: nextFieldStatus,
+        moderationStatus: 'PENDING_MEDIA',
+      });
       showToast('Voice note uploaded — screening for safety…', 'success');
     } catch (err: any) {
       if (err instanceof ExplainedSaveError) return;
@@ -538,22 +601,20 @@ export function ProfileView({
       // merge server-side: an omitted/undefined field means "keep existing", so `undefined` here
       // would silently NOT delete the voice note. A blank string is the backend's "clear" signal —
       // it drops the audioPrompt attribute and deletes the S3 object as an orphan.
-      await saveMatching({ audioPrompt: '' });
+      const receipt = await saveMatching({ audioPrompt: '' });
+      const latest = receipt();
       setAudioPromptKey('');
       setAudioPreviewUrl('');
       setPlaybackProgress(0);
       setAudioDuration(0);
-      const latest = useAppStore.getState().currentUser;
-      if (latest?.id === user.id) {
-        const nextFieldStatus = { ...(latest.fieldModerationStatus || {}) };
-        delete nextFieldStatus.audioPrompt;
-        if (oldKey) delete nextFieldStatus[oldKey];
-        setCurrentUser({
-          ...latest,
-          audioPrompt: undefined,
-          fieldModerationStatus: nextFieldStatus,
-        });
-      }
+      const nextFieldStatus = { ...(latest.fieldModerationStatus || {}) };
+      delete nextFieldStatus.audioPrompt;
+      if (oldKey) delete nextFieldStatus[oldKey];
+      setCurrentUser({
+        ...latest,
+        audioPrompt: undefined,
+        fieldModerationStatus: nextFieldStatus,
+      });
       showToast('Voice note removed.', 'success');
     } catch (err) {
       if (err instanceof ExplainedSaveError) return;
@@ -600,13 +661,6 @@ export function ProfileView({
     }
   };
 
-  const checkOwner = () => {
-    const state = useAppStore.getState();
-    if (state.currentUser?.id !== user.id || state.userState?.matching.status === 'ERASING') {
-      throw new Error('Profile changed');
-    }
-  };
-
   const setPrimaryPhoto = async (key: string) => {
     if (photoBusy || erasing) return;
     setChangingPicture(key);
@@ -640,15 +694,39 @@ export function ProfileView({
     await savePhotoOrder(pictures, photos[from]);
   };
 
-  const savePhotoOrder = async (pictures: string[], busyKey: string) => {
-    setChangingPicture(busyKey);
+  const refreshOrder = async (saved: UserProfile) => {
+    setUnconfirmedOrder(saved);
     try {
-      checkOwner();
-      await saveMatching({ pictures });
-      checkOwner();
-      const latest = useAppStore.getState().currentUser!;
-      setCurrentUser({ ...latest, pictures, photos: pictures });
-      void onSaved?.();
+      // The normal owner hook rejects responses overtaken by other edits. A refresh
+      // failure leaves the receipt intact and retrying only reads the saved profile.
+      if (onSaved) await onSaved();
+      else {
+        const fresh = toUserProfile(await ProfileApi.getMine());
+        if (useAppStore.getState().currentUser === saved && fresh.id === saved.id
+          && fresh.editToken === saved.editToken) setCurrentUser(fresh);
+      }
+    } catch {
+      // Keep the retry available. Do not send the mutation a second time.
+    } finally {
+      if (useAppStore.getState().currentUser !== saved) setUnconfirmedOrder(undefined);
+    }
+  };
+
+  const savePhotoOrder = async (pictures: string[], busyKey: string) => {
+    const problem = orderProblem(user, pictures);
+    if (problem) return showToast(problem, 'error');
+    setChangingPicture(createsAvatar ? pictures[0] : busyKey);
+    try {
+      if (createsAvatar && !await confirm('first')) return;
+      let receipt: Awaited<ReturnType<typeof saveMatching>> | undefined;
+      await saveWithFaceCheck(async keep => {
+        receipt = await saveMatching({ pictures, ...(keep ? { keepUnverified: true } : {}) });
+      }, confirm);
+      if (!receipt) return;
+      const updated = withSavedGallery(receipt(), pictures);
+      setCurrentUser(updated);
+      if (updated.editToken && (galleryNeedsRepair(user) || createsAvatar)) await refreshOrder(updated);
+      else void onSaved?.();
     } catch (err) {
       if (err instanceof ExplainedSaveError) return;
       showToast('Could not reorder photos. Please try again.', 'error');
@@ -669,6 +747,7 @@ export function ProfileView({
 
   const handleSaveMatchingDetails = async () => {
     if (savingProfile || resolvingCities > 0 || resolvingBirthplace || showAudioRecorder) return;
+    if (reviewCreation || unavailablePrompt) return;
     if (promptsToSave.some(prompt => !prompt.answer?.trim())) {
       showToast('Answer the prompt or remove it before saving.', 'error');
       return;
@@ -740,9 +819,9 @@ export function ProfileView({
 
     try {
       // A first save creates a draft even with no details. Later no-op saves need no write.
-      if (!base.matchingStatus || Object.keys(profilePayload).length) await saveMatching(profilePayload, base);
-      const latest = useAppStore.getState().currentUser;
-      if (latest?.id !== user.id) return;
+      const receipt = !base.matchingStatus || Object.keys(profilePayload).length
+        ? await saveMatching(profilePayload, base) : undefined;
+      const latest = receipt ? receipt() : checkOwner();
       const updated: UserProfile = { ...latest };
       for (const [key, value] of Object.entries(profilePayload)) {
         const clear = value === '' || (key === 'height' && value === 0)
@@ -750,7 +829,7 @@ export function ProfileView({
         Object.assign(updated, { [key]: clear ? undefined : value });
       }
       // Apply only the changed fields to the latest snapshot, including after a conflict retry.
-      const nextFieldStatus = { ...latest.fieldModerationStatus };
+      const nextFieldStatus = retainedPhotoVerdicts(latest);
       let anyTextChanged = false;
       for (const key of Object.keys(textValues)) {
         if (!(key in profilePayload)) continue;
@@ -1004,15 +1083,25 @@ export function ProfileView({
             </button>
           </div>
 
+          {pendingOrder && <p role="status" className="text-sm text-text-secondary">
+            Photo order saved. Waiting to confirm the photos and crops.
+            <button type="button" disabled={!!changingPicture}
+              {...trackProps(UiElement.PROFILE_EDIT_PHOTO_REORDER)}
+              onClick={() => void refreshOrder(user)} className="ml-2 font-semibold text-accent">
+              Refresh photos
+            </button>
+          </p>}
           {user.matchingStatus && galleryNeedsRepair(user) && (
             <div className="text-sm text-text-secondary">
-              Save the displayed photo order to put your main photo first and remove duplicate entries before switching photos.
-              <button type="button" disabled={photoBusy || erasing || photos.length > 6}
-                {...trackProps(UiElement.PROFILE_EDIT_PHOTO_REORDER)}
-                onClick={() => void savePhotoOrder(photos, photos[0])}
-                className="ml-2 font-semibold text-accent disabled:opacity-40">
-                Save photo order
-              </button>
+              {repairProblem ?? <>
+                Save the displayed photo order to put your main photo first and remove duplicate entries before switching photos.
+                <button type="button" disabled={photoBusy || erasing}
+                  {...trackProps(UiElement.PROFILE_EDIT_PHOTO_REORDER)}
+                  onClick={() => void savePhotoOrder(photos, photos[0])}
+                  className="ml-2 font-semibold text-accent disabled:opacity-40">
+                  {createsAvatar ? 'Review main photo and order' : 'Save photo order'}
+                </button>
+              </>}
             </div>
           )}
           {user.matchingStatus === 'ACTIVE' && approvedPhotos(user).length < minimumPhotos && (
@@ -1287,6 +1376,13 @@ export function ProfileView({
               </div>
             )}
 
+            {unavailablePrompt && <p role="alert">
+              {promptsList.length >= MAX_PROMPTS
+                ? 'Your prompts are full. Remove one to continue or clear your selection.'
+                : 'That question was answered elsewhere. Choose another question or clear your selection.'}
+              <button type="button" {...trackProps(UiElement.PROFILE_EDIT_PROMPT_REMOVE, { action: 'dismiss' })}
+                onClick={() => { setSelectedPrompt(undefined); setNewPromptAnswer(''); }}>Clear selection</button>
+            </p>}
             {canAddPrompt && (
               <fieldset disabled={savingProfile} className="min-w-0 space-y-3">
                 <select
@@ -1298,6 +1394,7 @@ export function ProfileView({
                   }}
                   className="field-input rounded-xl font-semibold bg-accent/5 text-sm"
                 >
+                  {unavailablePrompt && <option value={selectedPrompt} disabled>Choose another question</option>}
                   {availablePrompts.map((preset) => <option key={preset} value={preset}>{promptTitle(preset)}</option>)}
                 </select>
                 <textarea
@@ -1305,7 +1402,11 @@ export function ProfileView({
                   value={newPromptAnswer}
                   maxLength={ANSWER_LIMIT}
                   rows={3}
-                  onChange={(event) => setNewPromptAnswer(event.target.value)}
+                  disabled={unavailablePrompt}
+                  onChange={(event) => {
+                    setSelectedPrompt(newPromptId);
+                    setNewPromptAnswer(event.target.value);
+                  }}
                   placeholder="Add a detail someone could ask you about."
                   className="field-input block min-w-0 rounded-xl resize-y focus:placeholder-transparent"
                 />
@@ -1462,12 +1563,12 @@ export function ProfileView({
                         try {
                           // Autocomplete labels are suggestions. Only persist the storage-enabled lookup.
                           const city = await ProfileApi.getPlace(placeId);
-                          checkOwner();
+                          if (scope !== lookupScope.current) return;
                           const label = city.label?.trim();
                           if (!label || label.length > 200) throw new Error('Invalid city label');
                           setBasic(prev => ({ ...prev, [key]: label }));
                         } finally {
-                          setResolvingCities(count => count - 1);
+                          if (scope === lookupScope.current) setResolvingCities(count => count - 1);
                         }
                       }}
                       onClear={() => setBasic((prev) => ({ ...prev, [key]: '' }))}
@@ -1666,14 +1767,26 @@ export function ProfileView({
           >
             <MapPin className={`${ICON_SECTION.section.headingIcon} text-accent`} aria-hidden="true" /> Birth time and place
           </h3>
-          <BirthTimePlaceFields value={birthTimePlace} onChange={setBirthTimePlace} surface="profile"
-            onResolving={setResolvingBirthplace} />
+          <div key={scope}>
+            <BirthTimePlaceFields value={birthTimePlace} onChange={setBirthTimePlace} surface="profile"
+              onResolving={setResolvingBirthplace} />
+          </div>
         </section>
 
+        {reviewCreation && <p role="alert">
+          A matching profile was created elsewhere. Copy any unsaved details before reviewing it.
+          <button type="button" className="ml-2 font-semibold text-accent"
+            {...trackProps(UiElement.PROFILE_EDIT_SAVE, { action: 'dismiss' })}
+            onClick={() => {
+              if (useAppStore.getState().currentUser !== user) return;
+              previousUser.current = undefined;
+              setCurrentUser({ ...user });
+            }}>Discard my changes and review</button>
+        </p>}
         <div className="flex justify-end pt-1">
           <button
             onClick={handleSaveMatchingDetails}
-            disabled={photoBusy || resolvingCities > 0 || resolvingBirthplace || showAudioRecorder}
+            disabled={reviewCreation || unavailablePrompt || photoBusy || resolvingCities > 0 || resolvingBirthplace || showAudioRecorder}
             {...trackProps(UiElement.PROFILE_EDIT_SAVE)}
             className="w-full sm:w-auto px-8 py-3 bg-accent text-bg text-sm font-semibold rounded-xl hover:opacity-90 shadow-sm transition-all disabled:opacity-40 cursor-pointer"
           >

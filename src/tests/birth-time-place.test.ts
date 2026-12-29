@@ -131,7 +131,7 @@ describe('chat requests never carry birth time or place', () => {
     const withTime: BirthDetails = { date: '1990-05-17', time: '08:30' };
     // @ts-expect-error nor is the birthplace
     const withPlace: ChatProfileUpdateRequest = { birthDetails: { date: '1990-05-17', latitude: 1 } };
-    const matching: MatchingProfileUpdateRequest = { birthTimePlace: { time: '08:30', timeZone: 'UTC' } };
+    const matching: MatchingProfileUpdateRequest & { editToken: string } = { editToken: 'new', birthTimePlace: { time: '08:30', timeZone: 'UTC' } };
     expect([withTime, withPlace, matching]).toHaveLength(3);
   });
 

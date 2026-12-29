@@ -118,6 +118,7 @@ try {
 // Pinned SDK 2.47 drops unknown Smithy fields (editToken, promotePicture) on both serialization
 // and deserialization. Bridge only owner reads and saves until all builds consume that model.
 const ownerTokens = new WeakMap<object, string>();
+const chatTokens = new WeakMap<object, string>();
 sdkClient.middlewareStack.add(
   (next, context) => async (args) => {
     const result = await next(args);
@@ -128,6 +129,7 @@ sdkClient.middlewareStack.add(
         ? response.body : new Uint8Array(await new Response(response.body).arrayBuffer());
       response.body = bytes;
       const data = JSON.parse(new TextDecoder().decode(bytes));
+      if (typeof data.chat?.editToken === 'string') chatTokens.set(response, data.chat.editToken);
       const token = data.matching?.editToken ?? data.editToken;
       if (typeof token === 'string') ownerTokens.set(response, token);
     }
@@ -138,6 +140,19 @@ sdkClient.middlewareStack.add(
 sdkClient.middlewareStack.add(
   (next, context) => async (args) => {
     const save = context.commandName === 'UpsertMatchingProfileCommand';
+    const extensionFields: Record<string, string[]> = {
+      UpsertChatProfileCommand: ['editToken', 'clearAvatar'],
+      UpsertMatchingProfileCommand: ['operationId', 'clearFields'],
+      EnableMatchingCommand: ['editToken'],
+      SwipeCommand: ['viewPass'],
+    };
+    const additions = extensionFields[context.commandName ?? ''];
+    if (additions) {
+      const http = args.request as { body?: string };
+      const input = args.input as Record<string, unknown>;
+      const patch = Object.fromEntries(additions.filter(k => input[k] !== undefined).map(k => [k, input[k]]));
+      if (Object.keys(patch).length) http.body = JSON.stringify({ ...JSON.parse(http.body || '{}'), ...patch });
+    }
     if (!save && context.commandName !== 'GetMyProfileCommand') return next(args);
     const request = args.request as { body?: string };
     const { editToken: token, promotePicture } = args.input as { editToken?: string; promotePicture?: string };
@@ -150,6 +165,9 @@ sdkClient.middlewareStack.add(
     }
     const result = await next(args);
     const output = result.output as { matching?: { editToken?: string }; editToken?: string };
+    const chat = (output as { chat?: { editToken?: string } }).chat;
+    const chatToken = chatTokens.get(result.response as object);
+    if (chat && chatToken) chat.editToken = chatToken;
     const owner = save ? output : output.matching;
     const returned = ownerTokens.get(result.response as object);
     if (owner && returned) owner.editToken = returned;

@@ -141,6 +141,8 @@ export type UserStateSnapshot = {
  * birth date.
  */
 export type UserProfile = Omit<MatchingProfile, 'userId' | 'status'> & {
+  /** Only a registered CHAT profile receives a copy of the first gallery photo. */
+  chatProfileSaved?: boolean;
   userId: string;
   id: string;
   name: string;
@@ -162,6 +164,7 @@ export type UserProfile = Omit<MatchingProfile, 'userId' | 'status'> & {
   chatModerationStatus?: string;
   matchingStatus?: MatchingProfileStatus;
   editToken?: string;
+  chatEditToken?: string;
   /** DRAFT only: epoch seconds when the draft is erased unless edited again. */
   draftExpiresAt?: number;
   /** Epoch seconds of the last matching-profile edit. */
@@ -172,6 +175,7 @@ export type UserProfile = Omit<MatchingProfile, 'userId' | 'status'> & {
 };
 
 export type DiscoveryCandidate = CandidateDto & {
+  swipePass?: string;
   id: string;
   name: string;
   photos?: string[];

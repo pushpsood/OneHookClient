@@ -41,7 +41,7 @@ it('serializes creation and owner edit conditions and recovers both response tok
   const saved = await ProfileApi.upsertMatching({ height: 173, ...matchingCondition(owner) });
   expect(saved.editToken).toBe('draft@2');
   expect(writes).toEqual([
-    { method: 'PUT', path: '/profile/matching', body: { bio: 'First draft', editToken: 'new' } },
+    { method: 'PUT', path: '/profile/matching', body: { bio: 'First draft', editToken: 'new', operationId: expect.stringMatching(/^[0-9a-f-]{36}$/) } },
     { method: 'PUT', path: '/profile/matching', body: { height: 173, editToken: 'draft@1' } },
   ]);
 });
