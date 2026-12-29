@@ -173,7 +173,7 @@ READY permits discovery subject to entitlement and capacity. PAUSED confirms set
 
 The sent receipt shows only the last username and the date. The app reads the current receipt before sending. Replacing it requires confirming both handles and sending the reviewed request ID. A conflict triggers another read and review. There is a limit of 20 sends per UTC day. Incoming pages retain their own chat profile passes and follow the opaque cursor in the same order.
 
-The pinned `onehook-api-client` 2.47.0 already provides the authenticated operations. The two compatibility adapters in [sdk-client.ts](src/api/sdk-client.ts) preserve `replaceRequestId` and `nextToken` until the published SDK models them. After a future SDK update, remove the adapters and run `npx vitest run src/tests/hook-request-wire.test.ts` to verify the transport.
+The v3 `onehook-api-client` handles replacement IDs, incoming pagination, owner edit tokens and matching commands. Run `npx vitest run src/tests/hook-request-wire.test.ts` to check the hook request transport with the locked SDK.
 
 For normal verification use `npm ci`, `npm run lint`, `npm test` and `npm run build`. To check a locally generated replacement SDK, build `packages/api-models` in the adjacent OneHookBackend checkout and run `node scripts/use-local-matching-sdk.mjs` from a standalone OneHookClient checkout. Run `npm ci` to restore the locked SDK.
 
