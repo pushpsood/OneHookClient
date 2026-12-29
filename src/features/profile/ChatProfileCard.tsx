@@ -163,8 +163,8 @@ export function ChatProfileCard({ user, onSaved, onChoosePhoto, busy, onBusy }: 
             </span>
           )}
           {uploading && (
-            <span className="absolute inset-0 bg-black/40 flex items-center justify-center">
-              <LoadingSpinner />
+            <span className="absolute inset-0 bg-black/75 flex items-center justify-center">
+              <LoadingSpinner surface="dark" />
             </span>
           )}
         </span>

@@ -25,7 +25,7 @@ it('switches the chat vector with the theme while public wordmarks stay on white
   }
 });
 
-it('keeps both compact paths solid and readable on their header surface', () => {
+function expectLegiblePaths(mark: Document, background: string) {
   function luminance(hex: string) {
     const [r, g, b] = [1, 3, 5].map((start) => {
       const value = parseInt(hex.slice(start, start + 2), 16) / 255;
@@ -33,26 +33,110 @@ it('keeps both compact paths solid and readable on their header surface', () => 
     });
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   }
+  const paths = mark.querySelectorAll('path');
+  expect(paths).toHaveLength(2);
+  const bg = luminance(background);
+  for (const path of paths) {
+    const ink = luminance(path.getAttribute('fill')!);
+    expect((Math.max(ink, bg) + 0.05) / (Math.min(ink, bg) + 0.05)).toBeGreaterThanOrEqual(4.5);
+  }
+}
+
+it('keeps both compact paths solid and readable on their header surface', () => {
   for (const mode of ['dark', 'light'] as const) {
     const svg = readFileSync('public' + brand[mode].compact, 'utf8');
     const mark = new DOMParser().parseFromString(svg, 'image/svg+xml');
-    const paths = mark.querySelectorAll('path');
-    expect(paths).toHaveLength(2);
     expect(mark.querySelector('image, filter, [stroke], [opacity]')).toBeNull();
-    const bg = luminance(mode === 'dark' ? '#000000' : '#ffffff');
-    for (const path of paths) {
-      const ink = luminance(path.getAttribute('fill')!);
-      expect((Math.max(ink, bg) + 0.05) / (Math.min(ink, bg) + 0.05)).toBeGreaterThanOrEqual(4.5);
-    }
+    expectLegiblePaths(mark, mode === 'dark' ? '#000000' : '#ffffff');
   }
 });
 
-it('keeps the original splash layers and browser icon in sync with the theme', () => {
-  for (const appearance of ['light', 'dark']) {
-    const link = document.createElement('link');
-    link.dataset.brandIcon = appearance;
-    document.head.appendChild(link);
+it('keeps inline spinners readable on the actual surface in either appearance', () => {
+  render(
+    <>
+      <LoadingSpinner size="sm" />
+      <LoadingSpinner surface="inverse" />
+      <LoadingSpinner surface="light" />
+    </>
+  );
+  for (const mode of ['dark', 'light'] as const) {
+    act(() => setAppTheme(mode));
+    const expected = [brand[mode], mode === 'dark' ? brand.light : brand.dark, brand.light];
+    screen.getAllByRole('status').forEach((spinner, index) => {
+      const [ring, digit] = spinner.querySelectorAll('img');
+      const art = expected[index];
+      expect(ring.getAttribute('src')).toBe(art.compactHeart);
+      expect(digit.getAttribute('src')).toBe(art.compactOne);
+      expect(ring.classList.contains('animate-oh-flip')).toBe(true);
+      expect(digit.classList.contains('animate-oh-flip')).toBe(false);
+      const mark = readFileSync('public' + art.compact, 'utf8');
+      for (const layer of [art.compactHeart, art.compactOne]) {
+        const svg = readFileSync('public' + layer, 'utf8');
+        expect(mark).toContain(svg.match(/<path [^>]+>/)![0]);
+      }
+    });
   }
+});
+
+it('selects the small tab icon and a separate home-screen icon on theme changes', () => {
+  const html = new DOMParser().parseFromString(readFileSync('index.html', 'utf8'), 'text/html');
+  document.head.append(...html.querySelectorAll('link[data-brand-icon]'));
+  for (const mode of ['dark', 'light'] as const) {
+    act(() => setAppTheme(mode));
+    const suffix = mode === 'dark' ? '-dark' : '';
+    const active = [
+      ...document.querySelectorAll<HTMLLinkElement>('link[data-brand-icon][media="all"]'),
+    ];
+    const files = active.map((link) => link.getAttribute('href'));
+    expect(files).toEqual([
+      `/favicon${suffix}-32.png`,
+      `/favicon${suffix}.svg`,
+      `/apple-touch-icon${suffix}.png`,
+    ]);
+    expect(active.map((link) => link.rel)).toEqual(['icon', 'icon', 'apple-touch-icon']);
+    const svg = readFileSync('public' + files[1], 'utf8');
+    expect(svg).toContain('viewBox="0 0 16 16"');
+    const tab = new DOMParser().parseFromString(svg, 'image/svg+xml');
+    expectLegiblePaths(tab, tab.querySelector('rect')!.getAttribute('fill')!);
+    expect(svg).not.toMatch(/<image|<filter/);
+    for (const index of [0, 2]) {
+      const png = readFileSync('public' + files[index]);
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)].join('x')).toBe(
+        active[index].getAttribute('sizes')
+      );
+    }
+  }
+  const ico = readFileSync('public/favicon.ico');
+  expect(ico.readUInt16LE(4)).toBe(3);
+  expect([ico[6], ico[22], ico[38]]).toEqual([16, 32, 48]);
+});
+
+it('keeps the smiling close-up on the same white tile on both Mr.OneHook pages', () => {
+  const root = 'src/mr-onehook/';
+  const parser = new DOMParser();
+  for (const page of ['index.html', 'pricing/index.html']) {
+    const html = parser.parseFromString(readFileSync(root + page, 'utf8'), 'text/html');
+    const icons = [...html.querySelectorAll('link[rel="icon"]')];
+    expect(icons.map((link) => link.getAttribute('href'))).toEqual([
+      '/favicon.png',
+      '/favicon.svg',
+    ]);
+    expect(icons.every((link) => !link.hasAttribute('media'))).toBe(true);
+  }
+  const svg = readFileSync(root + 'public/favicon.svg', 'utf8');
+  const tile = parser.parseFromString(svg, 'image/svg+xml');
+  expect(tile.documentElement.getAttribute('viewBox')).toBe('0 0 64 64');
+  expect(tile.querySelector('clipPath rect')?.getAttribute('rx')).toBe('15');
+  expect(tile.querySelector('g[clip-path] > rect')?.getAttribute('fill')).toBe('#ffffff');
+  expect(tile.querySelectorAll('circle[fill="#0d1b3e"]')).toHaveLength(2);
+  expect(tile.querySelector('path[fill="#7d1f3d"]')).not.toBeNull();
+  const png = readFileSync(root + 'public/favicon.png');
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([64, 64]);
+  const ico = readFileSync(root + 'public/favicon.ico');
+  expect([ico[6], ico[22], ico[38]]).toEqual([16, 32, 48]);
+});
+
+it('keeps the original splash layers in sync with the theme', () => {
   const splash = readFileSync('index.html', 'utf8');
   render(<LoadingSpinner fullScreen />);
   const [heart, one] = screen.getByRole('status').querySelectorAll('img');
@@ -64,7 +148,5 @@ it('keeps the original splash layers and browser icon in sync with the theme', (
     expect(one.getAttribute('src')).toBe(brand[mode].one);
     expect(heart.classList.contains('animate-oh-flip')).toBe(true);
     expect(one.classList.contains('animate-oh-flip')).toBe(false);
-    expect(document.querySelectorAll('link[media="all"]')).toHaveLength(1);
-    expect(document.querySelector<HTMLLinkElement>('link[media="all"]')?.dataset.brandIcon).toBe(mode);
   }
 });

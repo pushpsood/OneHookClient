@@ -1,9 +1,11 @@
 import { brand } from '../../lib/brand';
-import { useTheme } from '../../lib/theme';
+import { useTheme, type ResolvedTheme } from '../../lib/theme';
 
 interface LoadingSpinnerProps {
   size?: 'sm' | 'md' | 'lg';
   fullScreen?: boolean;
+  /** Override the app surface for fixed backgrounds and inverted action buttons. */
+  surface?: ResolvedTheme | 'inverse';
 }
 
 /** Pixel dimensions for each named size. The full-screen loader uses a larger fixed size. */
@@ -15,14 +17,11 @@ const SIZE_PX = {
 
 const FULLSCREEN_PX = 124;
 
-/**
- * The OneHook brand loader: the silver heart flips around the Y axis in 3D while the navy "1" stays
- * fixed on top (matches the iOS HeartLoaderView and the index.html boot splash). This is the single
- * loader used everywhere in the app — inline, per-view (menu switches), and full screen — so the
- * loading experience is identical in every surface.
- */
-export function LoadingSpinner({ size = 'md', fullScreen = false }: LoadingSpinnerProps) {
+/** Only the heart rotates. Full-screen loading matches the original boot splash. */
+export function LoadingSpinner({ size = 'md', fullScreen = false, surface }: LoadingSpinnerProps) {
   const { resolvedTheme, isDark } = useTheme();
+  const background = surface === 'inverse' ? (isDark ? 'light' : 'dark') : surface;
+  const art = brand[fullScreen ? resolvedTheme : background ?? resolvedTheme];
   const px = fullScreen ? FULLSCREEN_PX : SIZE_PX[size];
   const loader = (
     <div
@@ -32,12 +31,12 @@ export function LoadingSpinner({ size = 'md', fullScreen = false }: LoadingSpinn
       aria-label="Loading"
     >
       <img
-        src={brand[resolvedTheme].heart}
+        src={fullScreen ? art.heart : art.compactHeart}
         alt=""
         className="absolute inset-0 w-full h-full object-contain animate-oh-flip motion-reduce:animate-none origin-center"
       />
       <img
-        src={brand[resolvedTheme].one}
+        src={fullScreen ? art.one : art.compactOne}
         alt=""
         className="absolute inset-0 w-full h-full object-contain z-10"
       />

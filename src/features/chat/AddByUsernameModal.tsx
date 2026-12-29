@@ -202,10 +202,11 @@ export function AddByUsernameModal({
             onClick={() => void submit()}
             disabled={busy || !username.trim().replace(/^@/, '')}
             {...trackProps(UiElement.DISCOVER_ADD_HOOK_SUBMIT)}
-            className="flex-1 py-3 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity disabled:opacity-30 flex items-center justify-center gap-2 cursor-pointer"
+            aria-busy={busy}
+            className="flex-1 py-3 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity disabled:opacity-30 disabled:aria-busy:opacity-100 flex items-center justify-center gap-2 cursor-pointer"
           >
             {busy ? (
-              <LoadingSpinner size="sm" />
+              <LoadingSpinner size="sm" surface="inverse" />
             ) : replacing ? (
               'Replace request'
             ) : review?.previous ? (

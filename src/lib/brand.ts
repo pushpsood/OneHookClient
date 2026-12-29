@@ -3,13 +3,15 @@
 export const brand = {
   light: {
     compact: '/media/brand/compact.svg',
-    mark: '/media/brand/mark.png',
+    compactHeart: '/media/brand/compact-heart.svg',
+    compactOne: '/media/brand/compact-one.svg',
     heart: '/media/brand/heart.png',
     one: '/media/brand/one.png',
   },
   dark: {
     compact: '/media/brand/compact-dark.svg',
-    mark: '/media/brand/mark-dark.png',
+    compactHeart: '/media/brand/compact-heart-dark.svg',
+    compactOne: '/media/brand/compact-one-dark.svg',
     heart: '/media/brand/heart-dark.png',
     one: '/media/brand/one-dark.png',
   },

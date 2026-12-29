@@ -4451,7 +4451,7 @@ function ReportBlockModal({
                 {...trackProps(UiElement.CHAT_BLOCK_CONFIRM)}
                 className="flex-1 py-3 bg-red-600 text-white text-xs font-semibold rounded-xl hover:bg-red-700 transition-colors flex items-center justify-center gap-2 cursor-pointer"
               >
-                {submitting ? <LoadingSpinner size="sm" /> : 'Block'}
+                {submitting ? <span className="brightness-0 invert"><LoadingSpinner size="sm" /></span> : 'Block'}
               </button>
             </div>
           </div>

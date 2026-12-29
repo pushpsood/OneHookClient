@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <clipPath id="tile"><rect width="64" height="64" rx="15"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="64" height="64" fill="#ffffff"/>
+    <!-- Happy face from Chatbot/Mascot.tsx, cropped below the smile. -->
+    <g transform="translate(-19 1) scale(.85)">
+      <path d="M60 12 C40 12 26 34 26 57 C26 82 40 96 60 96 C80 96 94 82 94 57 C94 34 80 12 60 12 Z" fill="#ff69b4"/>
+      <ellipse cx="48" cy="44" rx="11" ry="13" fill="#ffffff"/>
+      <ellipse cx="72" cy="44" rx="11" ry="13" fill="#ffffff"/>
+      <circle cx="48" cy="45" r="7.5" fill="#87ceeb"/>
+      <circle cx="48" cy="45" r="4" fill="#0d1b3e"/>
+      <circle cx="50" cy="42.5" r="1.8" fill="#ffffff"/>
+      <circle cx="72" cy="45" r="7.5" fill="#87ceeb"/>
+      <circle cx="72" cy="45" r="4" fill="#0d1b3e"/>
+      <circle cx="74" cy="42.5" r="1.8" fill="#ffffff"/>
+      <path d="M53 58 Q60 56.5 67 58 Q65.5 67 60 67.5 Q54.5 67 53 58 Z" fill="#7d1f3d"/>
+      <ellipse cx="60" cy="65" rx="3.4" ry="2.2" fill="#ff6f9c"/>
+    </g>
+  </g>
+</svg>

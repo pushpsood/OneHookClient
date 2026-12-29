@@ -997,9 +997,10 @@ export function ProfileView({
               onClick={() => fileInputRef.current?.click()}
               disabled={photoBusy || (!replaceRejected && photos.length >= 6)}
               {...trackProps(UiElement.PROFILE_EDIT_PHOTO_ADD)}
-              className="py-2 px-3.5 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity flex items-center gap-1.5 disabled:opacity-40 cursor-pointer shrink-0 whitespace-nowrap"
+              aria-busy={uploadingPhoto}
+              className="py-2 px-3.5 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity flex items-center gap-1.5 disabled:opacity-40 disabled:aria-busy:opacity-100 cursor-pointer shrink-0 whitespace-nowrap"
             >
-              {uploadingPhoto ? <LoadingSpinner /> : <Plus className={ICON_SECTION.section.actionIcon} />} {replaceRejected ? 'Replace rejected' : 'Add photo'}
+              {uploadingPhoto ? <LoadingSpinner surface="inverse" /> : <Plus className={ICON_SECTION.section.actionIcon} />} {replaceRejected ? 'Replace rejected' : 'Add photo'}
             </button>
           </div>
 

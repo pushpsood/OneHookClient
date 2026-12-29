@@ -723,7 +723,7 @@ export function OnboardingWizard() {
                 className="relative w-32 h-32 rounded-full border-2 border-dashed border-border hover:border-accent overflow-hidden flex items-center justify-center bg-bg/30 transition-all"
               >
                 {uploading ? (
-                  <LoadingSpinner />
+                  <LoadingSpinner surface="light" />
                 ) : avatarKey ? (
                   <MediaImage src={avatarKey} alt="Your profile photo" className="w-full h-full object-cover" />
                 ) : (
