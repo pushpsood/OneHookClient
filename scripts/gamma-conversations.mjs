@@ -6,15 +6,17 @@ import { readFile, stat } from 'node:fs/promises';
 import { createServer } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 import { chromium } from 'playwright-core';
+import { isGammaFixture } from './gamma-pair.mjs';
 
 const path = process.env.ONEHOOK_GAMMA_TEST_FILE;
-assert.ok(path && ((await stat(path)).mode & 0o077) === 0, 'Private gamma fixture required');
+const file = path && await stat(path);
+assert.ok(file && file.isFile() && file.uid === process.getuid() && (file.mode & 0o077) === 0,
+  'Private gamma fixture required');
 const { token, match, target, query, feedbackOnly, expectedDifference } = JSON.parse(await readFile(path, 'utf8'));
 const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url'));
-const qaName = claims['cognito:username'];
-assert.ok((/^mr-onehook-qa-[a-f0-9]{26}$/.test(qaName) || (target && /^zz-matching-probe-[a-f0-9]{20}$/.test(qaName))) &&
-  claims.iss?.endsWith('/ap-south-1_7cHT1Kxr6') && claims.exp > Date.now() / 1000 && (feedbackOnly === true || /^[a-f0-9-]{36}$/i.test(match ?? target)));
-if (target) assert.ok(query && /^[a-f0-9-]{36}$/i.test(target) && target !== claims.sub);
+assert.ok(isGammaFixture(claims, { match, target, feedbackOnly }),
+  'Use a fresh Gamma fixture for this mode. Connected tests require a verified Mr OneHook Identity pair.');
+if (target) assert.ok(query);
 const screenshot = process.env.ONEHOOK_GAMMA_CAPTURE_DIR;
 if (screenshot) assert.ok(target && ((await stat(screenshot)).mode & 0o077) === 0);
 
