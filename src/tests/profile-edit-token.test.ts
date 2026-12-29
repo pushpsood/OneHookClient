@@ -55,3 +55,19 @@ it('sends one atomic MATCHING promotion with the owner token and reads back both
   }]);
   expect(saved?.user).toMatchObject({ editToken: 'draft@2', avatarKey: target, pictures: [target, 'media/member/matching/a.jpg'] });
 });
+
+it('keeps explicit clears, activation tokens and signed passes on the v3 wire', async () => {
+  const { StateApi } = await import('../api/state');
+  const { SwipeApi } = await import('../api/rest');
+  const { writes } = captureRequests();
+  await ProfileApi.upsertMatching({ editToken: 'draft@1', bio: '', smokingStatus: '' });
+  await ProfileApi.upsertChat({ editToken: 'chat@3', clearAvatar: true });
+  await StateApi.enableMatching('draft@2');
+  await SwipeApi.pass('peer', undefined, 'signed-view');
+  expect(writes).toEqual([
+    { method: 'PUT', path: '/profile/matching', body: { editToken: 'draft@1', clearFields: ['bio', 'smokingStatus'] } },
+    { method: 'PUT', path: '/profile/chat', body: { editToken: 'chat@3', clearAvatar: true } },
+    { method: 'POST', path: '/state/matching/enable', body: { editToken: 'draft@2' } },
+    { method: 'POST', path: '/matching/swipe', body: { targetId: 'peer', direction: 'LEFT', viewPass: 'signed-view' } },
+  ]);
+});

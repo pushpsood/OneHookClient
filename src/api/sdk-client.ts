@@ -62,50 +62,6 @@ export const sdkClient = new OneHook({
   credentials: async () => ({ accessKeyId: 'unused', secretAccessKey: 'unused' }),
 });
 
-// onehook-api-client 2.47.0 knows both operations but drops the new optional fields.
-// Keep all endpoint, auth, recovery and error handling in the generated client. Remove both
-// adapters once the locked SDK passes hook-request-wire.test.ts without them.
-const incomingCursors = new WeakMap<object, string>();
-sdkClient.middlewareStack.add(
-  (next, context) => async (args) => {
-    const input = args.input as { replaceRequestId?: string; direction?: string; nextToken?: string };
-    const request = args.request as { body?: string; query?: Record<string, string> };
-    if (context.commandName === 'SendHookRequestCommand' && input.replaceRequestId) {
-      const body = JSON.parse(request.body ?? '{}');
-      if (!body.username) throw new Error('Missing hook request username');
-      request.body = JSON.stringify({ ...body, replaceRequestId: input.replaceRequestId });
-    }
-    if (context.commandName !== 'ListHookRequestsCommand' || input.direction !== 'INCOMING') {
-      return next(args);
-    }
-    if (input.nextToken) request.query = { ...request.query, nextToken: input.nextToken };
-    const result = await next(args);
-    const cursor = incomingCursors.get(result.response as object);
-    if (cursor) Object.assign(result.output, { nextToken: cursor });
-    return result;
-  },
-  { step: 'build', priority: 'high', name: 'hookRequestFields', override: true }
-);
-
-sdkClient.middlewareStack.add(
-  (next, context) => async (args) => {
-    const result = await next(args);
-    if (context.commandName === 'ListHookRequestsCommand' &&
-        (args.input as { direction?: string }).direction === 'INCOMING') {
-      const response = result.response as { statusCode: number; body: BodyInit };
-      if (response.statusCode === 200) {
-        // Preserve the entire page for the generated deserializer. Only lift its omitted cursor.
-        const bytes = new Uint8Array(await new Response(response.body).arrayBuffer());
-        response.body = bytes;
-        const page = JSON.parse(new TextDecoder().decode(bytes));
-        if (typeof page?.nextToken === 'string') incomingCursors.set(response, page.nextToken);
-      }
-    }
-    return result;
-  },
-  { step: 'deserialize', priority: 'low', name: 'incomingHookRequestCursor', override: true }
-);
-
 // Drop SigV4 request signing: authentication is the Cognito JWT Bearer token added in `authMiddleware`.
 // Without this, the signer overwrites `Authorization` with a SigV4 signature and the Cognito
 // authorizer rejects the request (and the resolver throws when no AWS credentials are present).
@@ -114,67 +70,6 @@ try {
 } catch {
   /* middleware name stable across the generated SDK; ignore if already absent */
 }
-
-// Pinned SDK 2.47 drops unknown Smithy fields (editToken, promotePicture) on both serialization
-// and deserialization. Bridge only owner reads and saves until all builds consume that model.
-const ownerTokens = new WeakMap<object, string>();
-const chatTokens = new WeakMap<object, string>();
-sdkClient.middlewareStack.add(
-  (next, context) => async (args) => {
-    const result = await next(args);
-    if (!['GetMyProfileCommand', 'UpsertMatchingProfileCommand'].includes(context.commandName ?? '')) return result;
-    const response = result.response as { statusCode: number; body?: ReadableStream<Uint8Array> | Uint8Array };
-    if (response.statusCode === 200 && response.body) {
-      const bytes = response.body instanceof Uint8Array
-        ? response.body : new Uint8Array(await new Response(response.body).arrayBuffer());
-      response.body = bytes;
-      const data = JSON.parse(new TextDecoder().decode(bytes));
-      if (typeof data.chat?.editToken === 'string') chatTokens.set(response, data.chat.editToken);
-      const token = data.matching?.editToken ?? data.editToken;
-      if (typeof token === 'string') ownerTokens.set(response, token);
-    }
-    return result;
-  },
-  { step: 'deserialize', name: 'captureOwnerToken', priority: 'low' }
-);
-sdkClient.middlewareStack.add(
-  (next, context) => async (args) => {
-    const save = context.commandName === 'UpsertMatchingProfileCommand';
-    const extensionFields: Record<string, string[]> = {
-      UpsertChatProfileCommand: ['editToken', 'clearAvatar'],
-      UpsertMatchingProfileCommand: ['operationId', 'clearFields'],
-      EnableMatchingCommand: ['editToken'],
-      SwipeCommand: ['viewPass'],
-    };
-    const additions = extensionFields[context.commandName ?? ''];
-    if (additions) {
-      const http = args.request as { body?: string };
-      const input = args.input as Record<string, unknown>;
-      const patch = Object.fromEntries(additions.filter(k => input[k] !== undefined).map(k => [k, input[k]]));
-      if (Object.keys(patch).length) http.body = JSON.stringify({ ...JSON.parse(http.body || '{}'), ...patch });
-    }
-    if (!save && context.commandName !== 'GetMyProfileCommand') return next(args);
-    const request = args.request as { body?: string };
-    const { editToken: token, promotePicture } = args.input as { editToken?: string; promotePicture?: string };
-    if (save && (token || promotePicture) && typeof request.body === 'string') {
-      request.body = JSON.stringify({
-        ...JSON.parse(request.body),
-        ...(token ? { editToken: token } : {}),
-        ...(promotePicture ? { promotePicture } : {}),
-      });
-    }
-    const result = await next(args);
-    const output = result.output as { matching?: { editToken?: string }; editToken?: string };
-    const chat = (output as { chat?: { editToken?: string } }).chat;
-    const chatToken = chatTokens.get(result.response as object);
-    if (chat && chatToken) chat.editToken = chatToken;
-    const owner = save ? output : output.matching;
-    const returned = ownerTokens.get(result.response as object);
-    if (owner && returned) owner.editToken = returned;
-    return result;
-  },
-  { step: 'build', name: 'ownerEditToken', priority: 'high' }
-);
 
 function parseJwtSub(token: string): string | null {
   try {
