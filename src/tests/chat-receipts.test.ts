@@ -39,19 +39,24 @@ describe('receipt selection sets (subscribers get only what the mutation selecte
     const { query, variables } = mocks.graphql.mock.calls[0][0];
     const selection = query.slice(query.indexOf(`${field}(`));
     for (const f of ['matchId', 'messageId', 'status', 'timestamp']) expect(selection).toMatch(new RegExp(`\\b${f}\\b`));
-    expect(selection).toMatch(/\{\s*matchId\s+messageId\s+status\s+timestamp\s*\}/);
+    expect(selection).toMatch(/\{\s*wake\s+matchId\s+messageId\s+status\s+timestamp\s*\}/);
     expect(variables).toEqual({ matchId: MATCH, timestamp: 42, messageId: 'msg-1', userId: ME });
   });
 
-  it('onMessageStatusUpdate subscribes per match and selects matchId', () => {
+  it('onMessageStatusUpdate fetches the receipt under the current sign-in', async () => {
     const next: Array<(v: unknown) => void> = [];
     mocks.graphql.mockReturnValue({ subscribe: (o: { next: (v: unknown) => void }) => (next.push(o.next), { unsubscribe: vi.fn() }) });
     const onUpdate = vi.fn();
     ChatMessagingApi.subscribeToStatusUpdates(MATCH, onUpdate);
     const { query, variables } = mocks.graphql.mock.calls[0][0];
     expect(variables).toEqual({ matchId: MATCH });
-    expect(query).toMatch(/onMessageStatusUpdate\(matchId: \$matchId\)\s*\{\s*matchId\s+messageId\s+status\s+timestamp\s*\}/);
-    next[0]({ data: { onMessageStatusUpdate: { matchId: MATCH, messageId: 'msg-1', status: 'READ', timestamp: 42 } } });
+    expect(query).toMatch(/onMessageStatusUpdate\(matchId: \$matchId\)\s*\{\s*wake\s*\}/);
+    mocks.graphql.mockResolvedValue({ data: { openMatchDelivery: JSON.stringify({
+      matchId: MATCH, messageId: 'msg-1', status: 'READ', timestamp: 42
+    }) } });
+    next[0]({ data: { onMessageStatusUpdate: { wake: 'opaque' } } });
+    await flush();
+    expect(mocks.graphql.mock.calls[1][0].variables).toEqual({ matchId: MATCH, kind: 'MessageReceipt', wake: 'opaque' });
     expect(onUpdate).toHaveBeenCalledWith({ matchId: MATCH, messageId: 'msg-1', status: 'READ', timestamp: 42 });
   });
 });

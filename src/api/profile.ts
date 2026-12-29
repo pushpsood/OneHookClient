@@ -1,3 +1,4 @@
+import { requireSaveReceipt } from '../lib/profile-receipt';
 import { takePhotoLink } from './photo-link';
 import { transfer } from '../lib/request-recovery';
 import { sdkClient } from './sdk-client';
@@ -16,6 +17,18 @@ import { setCachedMediaPreview, blobToDataUrl, mediaScope } from '../utils/profi
 import { mediaKeyOwner, refreshViewPass, viewPasses, withViewPass } from '../lib/view-pass';
 import { isNotFound } from '../lib/api-errors';
 import { PROMPT_PRESETS, promptKey } from '../lib/written-prompts';
+
+/** Fields added by the Gamma SDK, absent on older servers and older SDK readers. */
+type MatchingSave = MatchingProfileUpsertResponse & {
+  editToken?: string; baseEditToken?: string; operationId?: string;
+};
+type OwnerSaveInfo = {
+  matchingSetup?: { promotablePictures?: string[]; galleryApproved?: boolean; gaps?: unknown[] };
+  matchingReceipts?: Array<{
+    operationId?: string; baseEditToken?: string; editToken?: string;
+    outcome?: string; assignedAvatarKey?: string; avatarReview?: string;
+  }>;
+};
 
 /**
  * Profile service wrapper.
@@ -41,7 +54,7 @@ export const ProfileApi = {
     sdkClient.getPlace({ placeId, lang: navigator.language }),
 
   /** The caller's own chat profile and, when one exists, matching profile. 404 before either exists. */
-  getMine: async (): Promise<MyProfileResponse> => {
+  getMine: async (): Promise<MyProfileResponse & OwnerSaveInfo> => {
     return sdkClient.getMyProfile({});
   },
 
@@ -49,7 +62,7 @@ export const ProfileApi = {
    * Creates or updates the chat profile. `birthDetails` is only `{ date }`: required on creation, then
    * immutable (a provisional date may be replaced once). Birth time and place go on the matching profile.
    */
-  upsertChat: async (data: ChatProfileUpdateRequest) => {
+  upsertChat: async (data: ChatProfileUpdateRequest & { editToken?: string; clearAvatar?: boolean }) => {
     return sdkClient.upsertChatProfile(data);
   },
 
@@ -61,7 +74,9 @@ export const ProfileApi = {
   upsertMatching: async (data: Omit<MatchingProfileUpdateRequest, 'openers' | 'socialLinks' | 'editToken'> & {
     editToken?: string;
     promotePicture?: string;
-  }): Promise<MatchingProfileUpsertResponse & { editToken?: string }> => {
+    operationId?: string;
+    clearFields?: string[];
+  }): Promise<MatchingSave> => {
     if (data.prompts?.some(prompt => !prompt?.promptId?.trim() || !prompt.answer?.trim())) {
       throw new Error('Answer each prompt or remove it before saving.');
     }
@@ -69,7 +84,21 @@ export const ProfileApi = {
       throw new Error('Choose a question from the OneHook prompts.');
     }
     const input = { ...data, editToken: data.editToken };
-    return sdkClient.upsertMatchingProfile(input);
+    const cleared = new Set(input.clearFields);
+    for (const name of [
+      'bio', 'work', 'education', 'hometown', 'currentLocation', 'audioPrompt', 'relationshipType',
+      'wantsKids', 'familyPlans', 'smokingStatus', 'drinkingStatus', 'cannabisStatus', 'drugsStatus',
+      'religion', 'starSign', 'exercise', 'educationLevel', 'politicalView',
+    ] as const) {
+      if (input[name] !== '') continue;
+      delete input[name];
+      if (data.editToken !== 'new') cleared.add(name);
+    }
+    if (cleared.size) input.clearFields = [...cleared];
+    if (data.editToken === 'new') input.operationId ??= crypto.randomUUID();
+    const response: MatchingSave = await sdkClient.upsertMatchingProfile(input);
+    requireSaveReceipt(input, response);
+    return response;
   },
 
   /** A hook partner's (or an unlocked request sender's) chat profile, through a State pass. */

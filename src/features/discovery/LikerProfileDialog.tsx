@@ -170,6 +170,7 @@ export function LikerProfileDialog({
     likeKind: 'LIKE' | 'ROSE';
   }) => {
     const res = await MatchingApi.like({
+      ...(like.swipePass && { viewPass: like.swipePass }),
       targetId: like.fromUserId,
       comment: payload.comment,
       likeTargetType: payload.likeTargetType,
@@ -232,7 +233,7 @@ export function LikerProfileDialog({
 
   const handlePass = async () => {
     try {
-      await MatchingApi.pass(like.fromUserId);
+      await (like.swipePass ? MatchingApi.pass(like.fromUserId, undefined, like.swipePass) : MatchingApi.pass(like.fromUserId));
       window.dispatchEvent(new CustomEvent('onehook:likes-updated'));
       onActed?.(like.fromUserId);
       onClose();

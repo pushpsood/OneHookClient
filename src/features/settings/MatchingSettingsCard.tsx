@@ -41,7 +41,7 @@ export function MatchingSettingsCard({
 
   const turnOn = async () => {
     setMessage(null);
-    const result = await enable();
+    const result = await enable(user.editToken);
     if (result.ok) showToast('Matching is on.', 'success');
     else setMessage(result.message);
   };

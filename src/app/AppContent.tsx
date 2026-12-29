@@ -435,7 +435,7 @@ export function AppContent() {
 
   const handlePass = async (targetId: string) => {
     try {
-      await pass(targetId);
+      await (candidate?.swipePass ? pass(targetId, candidate.swipePass) : pass(targetId));
       trackCardSwipe('left', targetId);
       recordDecision(targetId, 'pass');
     } catch (error) {
@@ -454,7 +454,7 @@ export function AppContent() {
     likeTargetRef?: string,
     likeKind?: 'LIKE' | 'ROSE'
   ) => {
-    const result = await like({ targetId, comment, likeTargetType, likeTargetRef, likeKind });
+    const result = await like({ targetId, comment, likeTargetType, likeTargetRef, likeKind, ...(candidate?.swipePass && { viewPass: candidate.swipePass }) });
     recordDecision(targetId, 'like');
     if (result.matched) {
       showToast('You both chose each other. Confirming your conversation…', 'info');

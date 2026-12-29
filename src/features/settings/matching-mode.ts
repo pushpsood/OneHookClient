@@ -155,7 +155,7 @@ export function useMatchingMode(userId: string, onChanged: () => Promise<void> |
   const [busy, setBusy] = useState(false);
   const [gaps, setGaps] = useState<string[]>([]);
 
-  const enable = useCallback(async (): Promise<EnableResult> => {
+  const enable = useCallback(async (editToken?: string): Promise<EnableResult> => {
     const pending = { ok: false as const, gaps: [], message: 'Matching setup is still syncing. Check your profile again shortly.' };
     if (activation.current) return pending;
     const controller = new AbortController();
@@ -164,7 +164,7 @@ export function useMatchingMode(userId: string, onChanged: () => Promise<void> |
     let accepted = false;
     try {
       const result = acceptedGeneration.current === null
-        ? await StateApi.enableMatching()
+        ? await StateApi.enableMatching(editToken)
         : { status: 'ON', generation: acceptedGeneration.current };
       if (controller.signal.aborted) return pending;
       accepted = true;

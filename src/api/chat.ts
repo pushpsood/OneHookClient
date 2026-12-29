@@ -1,3 +1,4 @@
+import { delivery } from './delivery';
 import { graphRequest } from '../lib/request-recovery';
 import { generateClient, type GraphQLSubscription } from 'aws-amplify/api';
 import type {
@@ -151,8 +152,7 @@ const SEND_MESSAGE = /* GraphQL */ `
 // field. Without `matchId` here no receipt reaches the sender live (OneHookBackend schema.graphql).
 const MARK_AS_DELIVERED = /* GraphQL */ `
   mutation MarkAsDelivered($matchId: ID!, $timestamp: AWSTimestamp!, $messageId: ID!, $userId: String!) {
-    markAsDelivered(matchId: $matchId, timestamp: $timestamp, messageId: $messageId, userId: $userId) {
-      matchId
+    markAsDelivered(matchId: $matchId, timestamp: $timestamp, messageId: $messageId, userId: $userId) { wake matchId
       messageId
       status
       timestamp
@@ -162,8 +162,7 @@ const MARK_AS_DELIVERED = /* GraphQL */ `
 
 const MARK_AS_READ = /* GraphQL */ `
   mutation MarkAsRead($matchId: ID!, $timestamp: AWSTimestamp!, $messageId: ID!, $userId: String!) {
-    markAsRead(matchId: $matchId, timestamp: $timestamp, messageId: $messageId, userId: $userId) {
-      matchId
+    markAsRead(matchId: $matchId, timestamp: $timestamp, messageId: $messageId, userId: $userId) { wake matchId
       messageId
       status
       timestamp
@@ -173,8 +172,7 @@ const MARK_AS_READ = /* GraphQL */ `
 
 const DELETE_MESSAGE = /* GraphQL */ `
   mutation DeleteMessage($matchId: ID!, $timestamp: AWSTimestamp!) {
-    deleteMessage(matchId: $matchId, timestamp: $timestamp) {
-      matchId
+    deleteMessage(matchId: $matchId, timestamp: $timestamp) { wake matchId
       messageId
       timestamp
     }
@@ -185,16 +183,7 @@ const ON_NEW_MESSAGE = /* GraphQL */ `
   subscription OnNewMessage($matchId: ID!) {
     onNewMessage(matchId: $matchId) {
       messageId
-      matchId
-      senderId
-      ciphertext
-      commitment
       timestamp
-      status
-      contentType
-      replyToMessageId
-      replyToTimestamp
-      reactions
     }
   }
 `;
@@ -214,8 +203,7 @@ const REACT_TO_MESSAGE = /* GraphQL */ `
       messageId: $messageId
       userId: $userId
       reaction: $reaction
-    ) {
-      matchId
+    ) { wake matchId
       messageId
       timestamp
       userId
@@ -226,21 +214,14 @@ const REACT_TO_MESSAGE = /* GraphQL */ `
 
 const ON_MESSAGE_REACTION = /* GraphQL */ `
   subscription OnMessageReaction($matchId: ID!) {
-    onMessageReaction(matchId: $matchId) {
-      matchId
-      messageId
-      timestamp
-      userId
-      reaction
-    }
+    onMessageReaction(matchId: $matchId) { wake }
   }
 `;
 
 // Ephemeral conversation signals (nothing is persisted server-side).
 const SEND_TYPING_INDICATOR = /* GraphQL */ `
   mutation SendTypingIndicator($matchId: ID!, $userId: String!, $isTyping: Boolean!) {
-    sendTypingIndicator(matchId: $matchId, userId: $userId, isTyping: $isTyping) {
-      matchId
+    sendTypingIndicator(matchId: $matchId, userId: $userId, isTyping: $isTyping) { wake matchId
       userId
       isTyping
       timestamp
@@ -250,19 +231,13 @@ const SEND_TYPING_INDICATOR = /* GraphQL */ `
 
 const ON_TYPING_INDICATOR = /* GraphQL */ `
   subscription OnTypingIndicator($matchId: ID!) {
-    onTypingIndicator(matchId: $matchId) {
-      matchId
-      userId
-      isTyping
-      timestamp
-    }
+    onTypingIndicator(matchId: $matchId) { wake }
   }
 `;
 
 const UPDATE_PRESENCE = /* GraphQL */ `
   mutation UpdatePresence($matchId: ID!, $userId: String!, $state: PresenceState!) {
-    updatePresence(matchId: $matchId, userId: $userId, state: $state) {
-      matchId
+    updatePresence(matchId: $matchId, userId: $userId, state: $state) { wake matchId
       userId
       state
       lastActiveAt
@@ -272,19 +247,13 @@ const UPDATE_PRESENCE = /* GraphQL */ `
 
 const ON_PRESENCE_UPDATE = /* GraphQL */ `
   subscription OnPresenceUpdate($matchId: ID!) {
-    onPresenceUpdate(matchId: $matchId) {
-      matchId
-      userId
-      state
-      lastActiveAt
-    }
+    onPresenceUpdate(matchId: $matchId) { wake }
   }
 `;
 
 const NOTIFY_SCREENSHOT = /* GraphQL */ `
   mutation NotifyScreenshot($matchId: ID!, $userId: String!) {
-    notifyScreenshot(matchId: $matchId, userId: $userId) {
-      matchId
+    notifyScreenshot(matchId: $matchId, userId: $userId) { wake matchId
       userId
       timestamp
     }
@@ -293,32 +262,19 @@ const NOTIFY_SCREENSHOT = /* GraphQL */ `
 
 const ON_SCREENSHOT_TAKEN = /* GraphQL */ `
   subscription OnScreenshotTaken($matchId: ID!) {
-    onScreenshotTaken(matchId: $matchId) {
-      matchId
-      userId
-      timestamp
-    }
+    onScreenshotTaken(matchId: $matchId) { wake }
   }
 `;
 
 const ON_MESSAGE_STATUS_UPDATE = /* GraphQL */ `
   subscription OnMessageStatusUpdate($matchId: ID!) {
-    onMessageStatusUpdate(matchId: $matchId) {
-      matchId
-      messageId
-      status
-      timestamp
-    }
+    onMessageStatusUpdate(matchId: $matchId) { wake }
   }
 `;
 
 const ON_MESSAGE_DELETED = /* GraphQL */ `
   subscription OnMessageDeleted($matchId: ID!) {
-    onMessageDeleted(matchId: $matchId) {
-      matchId
-      messageId
-      timestamp
-    }
+    onMessageDeleted(matchId: $matchId) { wake }
   }
 `;
 
@@ -374,12 +330,15 @@ export function subscribeToField<F extends SubscriptionField>(
   onValue: (value: NonNullable<Subscription[F]>) => void,
   logTag: string
 ): () => void {
+  const listener = delivery(field, variables, graphql, onValue, err => {
+    if (!reportIfSessionEnded(err)) console.error('Delivery refused');
+  });
   const sub = appSyncClient()
     .graphql<GraphQLSubscription<Subscription>>({ query, variables })
     .subscribe({
       next: ({ data }) => {
         const value = data?.[field];
-        if (value != null) onValue(value);
+        listener.next(value);
       },
       error: (err) => {
         // A conversation that is over refuses its subscriptions (CONVERSATION_ERASED): say so app-wide.
@@ -390,7 +349,7 @@ export function subscribeToField<F extends SubscriptionField>(
         console.error(`[${logTag}] ${String(field)} subscription error`, err);
       },
     });
-  return () => sub.unsubscribe();
+  return () => { listener.close(); sub.unsubscribe(); };
 }
 
 export async function graphql<T>(query: string, variables: Record<string, unknown>): Promise<T> {
@@ -569,7 +528,16 @@ export const ChatMessagingApi = {
 
   /** Subscribe to new messages for a match. Returns an unsubscribe function. */
   subscribeToNewMessages: (matchId: string, onMessage: (m: ChatMessageExtended) => void): (() => void) => {
-    return subscribeToField(ON_NEW_MESSAGE, { matchId }, 'onNewMessage', onMessage, 'chat');
+    let active = true;
+    const stop = subscribeToField(ON_NEW_MESSAGE, { matchId }, 'onNewMessage', hint => {
+      const { messageId, timestamp } = hint;
+      if (!messageId || !Number.isSafeInteger(timestamp) || timestamp <= 0) return;
+      void ChatMessagingApi.getMessages(matchId, timestamp - 1).then(rows => {
+        const current = rows.find(m => m.matchId === matchId && m.messageId === messageId && m.timestamp === timestamp);
+        if (active && current) onMessage(current);
+      }).catch(() => { /* graphql reports invalid sessions. History catches up on reconnect. */ });
+    }, 'chat');
+    return () => { active = false; stop(); };
   },
 
   /** Subscribe to delivery/read receipt updates. Returns an unsubscribe function. */

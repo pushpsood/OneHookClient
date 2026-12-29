@@ -91,8 +91,8 @@ export const MatchingApi = {
    * PASS a candidate (LEFT). Liking is no longer possible by swipe/button — it now always requires a
    * comment attached to a specific profile element, sent via {@link MatchingApi.like}.
    */
-  pass: async (targetId: string, viewedSection?: ProfileSection): Promise<SwipeResult> => {
-    return SwipeApi.pass(targetId, viewedSection);
+  pass: async (targetId: string, viewedSection?: ProfileSection, viewPass?: string): Promise<SwipeResult> => {
+    return viewPass ? SwipeApi.pass(targetId, viewedSection, viewPass) : SwipeApi.pass(targetId, viewedSection);
   },
 
   /**
@@ -102,6 +102,7 @@ export const MatchingApi = {
    * caller can show the error and NOT advance the deck.
    */
   like: async (input: {
+    viewPass?: string;
     introductionKey?: string;
     targetId: string;
     comment: string;
@@ -127,7 +128,7 @@ export const MatchingApi = {
   getReceivedLikes: async (sort?: ReceivedLikesSort, pageToken?: string): Promise<ReceivedLikesResponse> => {
     const res = await ReceivedLikesApi.list(sort, pageToken);
     viewPasses.add(res?.viewPass);
-    return res;
+    return res?.viewPass ? { ...res, likes: res.likes.map(like => ({ ...like, swipePass: res.viewPass })) } : res;
   },
 
   /** Deletes the caller's discovery location (`DELETE /matching/location`). */

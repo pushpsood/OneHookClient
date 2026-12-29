@@ -53,7 +53,7 @@ const REQUEST_KEY_RECOVERY = /* GraphQL */ `
       targetDeviceId: $targetDeviceId
       targetEphemeralPublicKey: $targetEphemeralPublicKey
       challenge: $challenge
-    ) {${SESSION_FIELDS}}
+    ) { wake ${SESSION_FIELDS}}
   }
 `;
 
@@ -69,7 +69,7 @@ const UPDATE_KEY_RECOVERY = /* GraphQL */ `
       targetDeviceId: $targetDeviceId
       sessionId: $sessionId
       status: $status
-    ) {${SESSION_FIELDS}}
+    ) { wake ${SESSION_FIELDS}}
   }
 `;
 
@@ -87,13 +87,13 @@ const GET_KEY_RECOVERY_SESSION = /* GraphQL */ `
 
 const ON_KEY_RECOVERY_REQUESTED = /* GraphQL */ `
   subscription OnKeyRecoveryRequested($userId: ID!, $sourceDeviceId: ID!) {
-    onKeyRecoveryRequested(userId: $userId, sourceDeviceId: $sourceDeviceId) {${SESSION_FIELDS}}
+    onKeyRecoveryRequested(userId: $userId, sourceDeviceId: $sourceDeviceId) { wake }
   }
 `;
 
 const ON_KEY_RECOVERY_UPDATED = /* GraphQL */ `
   subscription OnKeyRecoveryUpdated($userId: ID!, $targetDeviceId: ID!) {
-    onKeyRecoveryUpdated(userId: $userId, targetDeviceId: $targetDeviceId) {${SESSION_FIELDS}}
+    onKeyRecoveryUpdated(userId: $userId, targetDeviceId: $targetDeviceId) { wake }
   }
 `;
 

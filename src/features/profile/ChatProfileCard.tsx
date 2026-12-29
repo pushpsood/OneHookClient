@@ -66,7 +66,7 @@ export function ChatProfileCard({ user, onSaved, onChoosePhoto, busy, onBusy }: 
       const key = await ProfileApi.uploadMedia(file, 'CHAT');
       const saved = await saveWithFaceCheck(keep => {
         if (useAppStore.getState().currentUser?.id !== user.id) throw new Error('Account changed');
-        return ProfileApi.upsertChat({ avatarKey: key, ...(keep && { keepUnverified: true }) });
+        return ProfileApi.upsertChat({ editToken: user.chatEditToken, avatarKey: key, ...(keep && { keepUnverified: true }) });
       }, confirm);
       const latest = useAppStore.getState().currentUser;
       if (!saved || latest?.id !== user.id) return;
@@ -88,7 +88,7 @@ export function ChatProfileCard({ user, onSaved, onChoosePhoto, busy, onBusy }: 
     onBusy?.(true);
     try {
       // An explicit "" clears the avatar (an omitted field would keep it).
-      await ProfileApi.upsertChat({ avatarKey: '' });
+      await ProfileApi.upsertChat({ editToken: user.chatEditToken, clearAvatar: true });
       setCurrentUser({ ...user, avatarKey: undefined });
       showToast('Photo removed.', 'success');
     } catch {
@@ -109,6 +109,7 @@ export function ChatProfileCard({ user, onSaved, onChoosePhoto, busy, onBusy }: 
     onBusy?.(true);
     try {
       await ProfileApi.upsertChat({
+        editToken: user.chatEditToken,
         displayName: name,
         ...(birthDetailsToSend ? { birthDetails: birthDetailsToSend } : {}),
       });

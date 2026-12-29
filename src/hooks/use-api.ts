@@ -92,19 +92,40 @@ export function useAsync<T>(fn: () => Promise<T>, dependencies: unknown[] = []) 
  * only happens before onboarding.
  */
 export function useProfile() {
-  const { setCurrentUser } = useAppStore();
-
-  const { data, loading, error, refetch } = useAsync<UserProfile>(async () => {
-    return toUserProfile(await ProfileApi.getMine());
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<ApiError | null>(null);
+  const sequence = useRef(0);
+  const refetch = useCallback(async () => {
+    const request = ++sequence.current;
+    const start = useAppStore.getState().currentUser;
+    setError(null);
+    try {
+      const fresh = toUserProfile(await ProfileApi.getMine());
+      // A concurrent save, review or account switch supersedes this read.
+      if (sequence.current !== request || useAppStore.getState().currentUser !== start) return;
+      if (start) {
+        if (start.id !== fresh.id) return;
+        const [draft, version] = start.editToken?.split('@') ?? [];
+        const [incoming, revision] = fresh.editToken?.split('@') ?? [];
+        if (draft && draft === incoming && Number(revision) < Number(version)) return;
+      }
+      setProfile(fresh);
+      useAppStore.getState().setCurrentUser(fresh);
+    } catch (err) {
+      if (sequence.current === request) setError(err as ApiError);
+    } finally {
+      if (sequence.current === request) setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
-    if (data) {
-      setCurrentUser(data);
-    }
-  }, [data, setCurrentUser]);
+    void refetch();
+    return () => { ++sequence.current; };
+  }, [refetch]);
 
-  return { profile: data, loading, error, refetch };
+  // Refresh in place. Switching back to the initial spinner destroys unsaved editor state.
+  return { profile, loading, error, refetch };
 }
 
 async function callerId(currentUserId?: string): Promise<string> {
@@ -327,6 +348,7 @@ export function useCandidates(
               distanceKm: candidate.distanceKm,
               score: candidate.score,
               ...finderOf(candidate),
+              ...(res.viewPass && { swipePass: res.viewPass }),
             } as DiscoveryCandidate;
           } catch (pErr) {
             // The page can outlive a member's availability. Only the normal profile read
@@ -439,7 +461,7 @@ export function useSwipe() {
 
   return {
     loading,
-    pass: (id: string) => submit(() => MatchingApi.pass(id)),
+    pass: (id: string, viewPass?: string) => submit(() => viewPass ? MatchingApi.pass(id, undefined, viewPass) : MatchingApi.pass(id)),
     like: (input: Parameters<typeof MatchingApi.like>[0]) => submit(() => MatchingApi.like(input)),
   };
 }

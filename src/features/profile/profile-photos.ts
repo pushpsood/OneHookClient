@@ -1,5 +1,6 @@
+import { containsEdit } from '../../lib/profile-receipt';
 import { ProfileApi } from '../../api/profile';
-import { errorCode } from '../../lib/api-errors';
+import { errorCode, errorStatus } from '../../lib/api-errors';
 import { toUserProfile } from '../../lib/profile-model';
 import type { UserProfile } from '../../types';
 
@@ -108,6 +109,34 @@ function avatarAlias(user: UserProfile) {
     ? 'media/' + user.id + '/matching/' + user.avatarKey.slice(prefix.length) : undefined;
 }
 
+// Mirror the server's ownership, upload identity and shrinking-gallery checks.
+// Never silently discard a distinct historical CHAT photo to make the request valid.
+export function orderProblem(user: UserProfile, keys: string[]) {
+  const prefix = 'media/' + user.id + '/matching/';
+  if (keys.some(key => key !== user.avatarKey && (!key.startsWith(prefix) || key.length === prefix.length
+    || key.includes('..') || key.includes('//')))) {
+    return 'An older photo cannot be saved in this gallery. Remove or replace it first.';
+  }
+  const alias = avatarAlias(user);
+  const canonical = keys.filter(key => key !== alias);
+  if (canonical.length > 6 || !canonical.length) return 'Choose between one and six different photos.';
+  const before = user.avatarKey ? gallery(user) : user.pictures ?? user.photos ?? [];
+  if (canonical.length < before.length) {
+    const usable = canonical.filter(key => !rejectedPicture(
+      key === user.avatarKey ? avatarVerdict(user) : user.fieldModerationStatus?.[key]));
+    if (usable.length < minimumPhotos) return 'Add another photo to keep at least three usable photos.';
+    if (user.matchingStatus === 'ACTIVE' && canonical.filter(key => photoApproved(user, key)).length
+      < Math.min(minimumPhotos, approvedPhotos(user).length)) {
+      return 'Wait for the replacement photo to be approved before saving this order.';
+    }
+  }
+  if (alias && keys.includes(alias) && user.avatarKey && user.pictureTransforms?.[alias]
+    && user.pictureTransforms[user.avatarKey] && user.pictureTransforms[alias] !== user.pictureTransforms[user.avatarKey]) {
+    return 'Two copies of the main photo have different crops. Remove the extra copy before saving.';
+  }
+  return undefined;
+}
+
 export function canUsePhoto(user: UserProfile, key: string) {
   if (galleryNeedsRepair(user)) return false;
   const photos = gallery(user);
@@ -138,7 +167,7 @@ export function pictureError(err: unknown) {
   }
 }
 
-export type PicturePrompt = 'swap' | 'replace' | 'mismatch';
+export type PicturePrompt = 'swap' | 'replace' | 'mismatch' | 'first';
 export type ConfirmPicture = (reason: PicturePrompt) => Promise<boolean>;
 
 // A mismatch saves nothing. Reuse the same object for the explicit opt-in so the face
@@ -181,14 +210,20 @@ export function withAvatar(user: UserProfile, key: string): UserProfile {
 // With no avatar the server copies the first matching object into chat and
 // renames its crop. Reflect that write even if the follow-up refresh is slow.
 export function withSavedGallery(user: UserProfile, keys: string[]): UserProfile {
-  const pictures = keys.map(savedKey);
+  const alias = avatarAlias(user);
+  const pictures = keys.map(savedKey).filter(key => key !== alias);
   const fields = { ...user.fieldModerationStatus };
+  const transforms = { ...user.pictureTransforms };
+  if (alias && user.avatarKey && keys.includes(alias)) {
+    if (transforms[alias]) transforms[user.avatarKey] = transforms[alias];
+    delete transforms[alias];
+    delete fields[alias];
+  }
   for (const key of keys) if (key.startsWith('pending/')) fields[savedKey(key)] = 'PENDING';
-  const updated = { ...user, pictures, photos: pictures, fieldModerationStatus: fields };
-  if (user.avatarKey || !pictures.length) return updated;
+  const updated = { ...user, pictures, photos: pictures, pictureTransforms: transforms, fieldModerationStatus: fields };
+  if (user.avatarKey || user.chatProfileSaved === false || !pictures.length) return updated;
   const first = pictures[0];
   const avatar = first.replace(/^media\/([^/]+)\/matching\//, 'media/$1/chat/');
-  const transforms = { ...user.pictureTransforms };
   if (transforms[first]) transforms[avatar] = transforms[first];
   if (avatar !== first) delete transforms[first];
   delete fields[first];
@@ -225,7 +260,7 @@ export async function uploadGalleryPhoto(owner: UserProfile, file: File, confirm
   const saved = await saveWithFaceCheck(async keep => {
     checkOwner();
     const consent = keep ? { keepUnverified: true } : {};
-    if (main) return ProfileApi.upsertChat({ avatarKey: key, ...consent });
+    if (main) return ProfileApi.upsertChat({ editToken: fresh.chatEditToken, avatarKey: key, ...consent });
     const response = await ProfileApi.upsertMatching({ ...condition, pictures, pictureTransforms, ...consent });
     revision = {
       editToken: response.editToken,
@@ -255,17 +290,63 @@ export async function promotePhoto(
       rejectedPicture(avatarVerdict(fresh)) !== rejectedPicture(avatarVerdict(owner)) ||
       !canUsePhoto(fresh, key)) throw new Error('Photo no longer available');
   const others = gallery(fresh).filter(p => p !== fresh.avatarKey && p !== key);
+  // Match the same request across face confirmation, response loss and the owner read.
+  // A legacy SDK cannot deserialize receipts. Do not guess a lost result for those clients.
+  const operationId = latest.matchingSetup ? crypto.randomUUID() : undefined;
+  if (operationId && fresh.avatarKey && !latest.matchingSetup?.promotablePictures?.includes(key)) {
+    throw new Error('Photo no longer available');
+  }
+  const submit = (input: Parameters<typeof ProfileApi.upsertMatching>[0]) =>
+    saveWithFaceCheck(async keep => {
+      checkOwner();
+      try {
+        await ProfileApi.upsertMatching({
+          ...condition, ...input, ...(operationId && { operationId }), ...(keep && { keepUnverified: true }),
+        });
+      } catch (err) {
+        const status = errorStatus(err);
+        if (!operationId || errorCode(err) || (status && status < 500)) throw err;
+        // The write may have committed before the transport failed. Verify without resubmitting.
+      }
+    }, confirm);
+  // Both operations copy the selected object into CHAT. A lost read, another avatar or
+  // another draft cannot confirm the assignment. Keep the actual review verdict from the owner read.
+  const confirmPromotion = async () => {
+    const stored = await ProfileApi.getMine();
+    checkOwner();
+    const promoted = key.replace(/^media\/([^/]+)\/matching\//, 'media/$1/chat/');
+    if (stored.chat?.userId !== owner.id || stored.matching?.userId !== owner.id
+      || stored.chat.avatarKey !== promoted || stored.matching.pictures?.[0] !== promoted) {
+      throw new Error('Profile changed');
+    }
+    const confirmed = toUserProfile(stored);
+    if (operationId) {
+      const receipts = stored.matchingReceipts?.filter(item => item.operationId === operationId);
+      const receipt = receipts?.[0];
+      const field = stored.chat.fieldModerationStatus?.[promoted];
+      const review = rejectedPicture(field) ? 'REJECTED'
+        : field === 'APPROVED' && !['PENDING_REVIEW','PENDING_MEDIA'].includes(stored.chat.moderationStatus ?? '')
+          ? 'APPROVED' : 'PENDING';
+      if (receipts?.length !== 1 || !receipt || receipt.outcome !== 'COMMITTED'
+        || !condition.editToken || receipt.baseEditToken !== condition.editToken
+        || !containsEdit(condition.editToken, receipt.editToken, confirmed.editToken)
+        || receipt.assignedAvatarKey !== promoted || !['PENDING', 'APPROVED', 'REJECTED'].includes(receipt.avatarReview ?? '')
+        || review !== receipt.avatarReview) {
+        throw new Error('Profile changed');
+      }
+      if (receipt.avatarReview === 'PENDING') {
+        confirmed.fieldModerationStatus = { ...confirmed.fieldModerationStatus, [promoted]: 'PENDING' };
+      }
+    }
+    if (!sameDraft(fresh, confirmed)) throw new Error('Profile changed');
+    return { user: confirmed };
+  };
   if (!fresh.avatarKey) {
     // The first matching picture is promoted by the service when there is no avatar.
-    const saved = await saveWithFaceCheck(keep => {
-      checkOwner();
-      return ProfileApi.upsertMatching({ ...condition, pictures: [key, ...others], ...(keep && { keepUnverified: true }) });
-    }, confirm);
+    const saved = await submit({ pictures: [key, ...others] });
     if (!saved) return null;
     checkOwner();
-    const stored = await ProfileApi.getMine().catch(() => null);
-    if (stored?.chat?.userId === owner.id && stored.chat.avatarKey) return { user: toUserProfile(stored) };
-    return { user: withSavedGallery(fresh, [key, ...others]) };
+    return confirmPromotion();
   }
 
   // The server moves both originals, their crops and verdicts under one revision.
@@ -273,17 +354,8 @@ export async function promotePhoto(
   if (needsAnotherPhoto(fresh) && !additional) throw new Error('Add a photo to keep at least three.');
   checkOwner();
   const upload = additional ? await ProfileApi.uploadMedia(additional, 'MATCHING') : undefined;
-  const saved = await saveWithFaceCheck(keep => {
-    checkOwner();
-    return ProfileApi.upsertMatching({
-      ...condition, promotePicture: key,
-      ...(upload && { pictures: [upload] }), ...(keep && { keepUnverified: true }),
-    });
-  }, confirm);
+  const saved = await submit({ promotePicture: key, ...(upload && { pictures: [upload] }) });
   if (!saved) return null;
   checkOwner();
-  const stored = await ProfileApi.getMine();
-  checkOwner();
-  if (stored.chat?.userId !== owner.id || stored.matching?.userId !== owner.id) throw new Error('Profile changed');
-  return { user: toUserProfile(stored) };
+  return confirmPromotion();
 }

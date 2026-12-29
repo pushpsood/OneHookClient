@@ -35,7 +35,7 @@ const write = () => vi.mocked(ProfileApi.upsertMatching).mock.calls.at(-1)?.[0];
 beforeEach(() => {
   getPlace.mockResolvedValue({ ...pune, latitude: 18.52, longitude: 73.85, $metadata: {} });
   searchPlaces.mockResolvedValue({ places: [pune], $metadata: {} });
-  vi.spyOn(ProfileApi, 'upsertMatching').mockResolvedValue({ status: 'ACTIVE', lastEditedAt: 1 });
+  vi.spyOn(ProfileApi, 'upsertMatching').mockResolvedValue({ status: 'ACTIVE', lastEditedAt: 1, editToken: 'draft@1' });
 });
 
 afterEach(() => {
@@ -44,6 +44,127 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
   useAppStore.setState({ currentUser: null });
+});
+
+describe('editing across concurrent owner changes', () => {
+  const initialState = useAppStore.getState().userState;
+  afterEach(() => useAppStore.setState({ userState: initialState }));
+
+  function live(patch: Partial<UserProfile>) {
+    function Editor() {
+      const current = useAppStore(state => state.currentUser)!;
+      return <ProfileView user={current} openMatchingBuilder />;
+    }
+    useAppStore.setState({ currentUser: { ...user, ...patch },
+      userState: { subscriptionTier: 'INFINITY', matching: { status: 'OFF' } } as NonNullable<typeof initialState> });
+    render(<MemoryRouter><ToastProvider><Editor /></ToastProvider></MemoryRouter>);
+    return (next: Partial<UserProfile>) => act(() => {
+      useAppStore.setState({ currentUser: { ...user, ...next } });
+    });
+  }
+
+  it.each(['Current Location', 'Hometown', 'Birthplace'])('A2 keeps %s bound to its original revision', async label => {
+    let resolve!: (place: Awaited<ReturnType<typeof ProfileApi.getPlace>>) => void;
+    vi.spyOn(ProfileApi, 'getPlace').mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+    const refresh = live({ editToken: 'legacy@3' });
+    fireEvent.change(city(label), { target: { value: 'Pun' } });
+    fireEvent.click(await screen.findByRole('option', { name: pune.label }));
+    refresh({ editToken: 'assigned@5', currentLocation: 'Remote', hometown: 'Remote',
+      birthTimePlace: { ...birth, placeName: 'Remote' } });
+    await act(async () => resolve({ ...pune, latitude: 18.5, longitude: 73.8, timeZone: 'Asia/Kolkata', $metadata: {} }));
+    save();
+    expect(write()?.editToken).toBe('legacy@3');
+    expect(write()?.birthTimePlace?.placeName ?? write()?.currentLocation ?? write()?.hometown).toBe(pune.label);
+  });
+
+  it.each(['Current Location', 'Birthplace'])('A2 ignores %s from a retired draft', async label => {
+    let resolve!: (place: Awaited<ReturnType<typeof ProfileApi.getPlace>>) => void;
+    vi.spyOn(ProfileApi, 'getPlace').mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+    const refresh = live({ editToken: 'first@3' });
+    fireEvent.change(city(label), { target: { value: 'Pun' } });
+    fireEvent.click(await screen.findByRole('option', { name: pune.label }));
+    refresh({ editToken: 'second@1', currentLocation: 'Remote', birthTimePlace: { ...birth, placeName: 'Remote' } });
+    await act(async () => resolve({ ...pune, latitude: 18.5, longitude: 73.8, timeZone: 'Asia/Kolkata', $metadata: {} }));
+    save();
+    expect(ProfileApi.upsertMatching).not.toHaveBeenCalled();
+    expect(city(label).value).toBe('Remote');
+  });
+
+  it('A3 preserves the chosen question before the answer is typed', async () => {
+    const refresh = live({ editToken: 'id@3' });
+    const choice = screen.getByLabelText('Choose a prompt') as HTMLSelectElement;
+    const promptId = choice.options[2].value;
+    fireEvent.change(choice, { target: { value: promptId } });
+    refresh({ editToken: 'id@4', bio: 'External' });
+    expect(choice.value).toBe(promptId);
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Brunch' } });
+    save();
+    expect(write()?.prompts).toEqual([{ promptId, answer: 'Brunch' }]);
+  });
+
+  it('A3 does not reassign an answer when the question was taken elsewhere', () => {
+    const refresh = live({ editToken: 'id@3' });
+    const choice = screen.getByLabelText('Choose a prompt') as HTMLSelectElement;
+    const promptId = choice.options[2].value;
+    fireEvent.change(choice, { target: { value: promptId } });
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Brunch' } });
+    refresh({ editToken: 'id@4', prompts: [{ promptId, answer: 'Remote' }] });
+    save();
+    expect(screen.getByText(/answered elsewhere/)).toBeTruthy();
+    expect(ProfileApi.upsertMatching).not.toHaveBeenCalled();
+  });
+
+  it('A3 keeps an answer recoverable when another device fills the last prompt slot', () => {
+    const refresh = live({ editToken: 'id@3' });
+    const choice = screen.getByLabelText('Choose a prompt') as HTMLSelectElement;
+    const ids = Array.from(choice.options, option => option.value);
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Brunch' } });
+    refresh({ editToken: 'id@4', prompts: ids.slice(1, 6).map(promptId => ({ promptId, answer: 'Remote' })) });
+    save();
+    expect(screen.getByText(/prompts are full/)).toBeTruthy();
+    expect(ProfileApi.upsertMatching).not.toHaveBeenCalled();
+    fireEvent.click(screen.getAllByRole('button', { name: /Remove prompt/ })[0]);
+    expect(screen.getByDisplayValue('Brunch')).toBeTruthy();
+  });
+
+  it('B1 requires review before adopting a draft created elsewhere', () => {
+    const refresh = live({ matchingStatus: undefined });
+    fireEvent.change(screen.getByPlaceholderText(/Share a hobby/), { target: { value: 'Mine' } });
+    refresh({ matchingStatus: 'DRAFT', editToken: 'other@2', bio: 'Other' });
+    save();
+    expect(ProfileApi.upsertMatching).not.toHaveBeenCalled();
+    expect(screen.getByDisplayValue('Mine')).toBeTruthy();
+    fireEvent.click(screen.getByText('Discard my changes and review'));
+    expect(screen.getByDisplayValue('Other')).toBeTruthy();
+  });
+
+  it('B2 rebases a bio edit without re-submitting a remote removal', async () => {
+    const refresh = live({ editToken: 'id@2', bio: 'Old', work: 'Writer' });
+    fireEvent.change(screen.getByDisplayValue('Old'), { target: { value: 'Mine' } });
+    refresh({ editToken: 'id@3', bio: 'Old', work: undefined });
+    vi.mocked(ProfileApi.upsertMatching).mockRejectedValueOnce({ code: 'CONFLICT' })
+      .mockResolvedValueOnce({ status: 'ACTIVE', lastEditedAt: 2, editToken: 'id@4' });
+    vi.spyOn(ProfileApi, 'getMine').mockResolvedValueOnce({
+      chat: { userId: 'me' }, matching: { userId: 'me', status: 'ACTIVE', editToken: 'id@3', bio: 'Old' },
+    } as Awaited<ReturnType<typeof ProfileApi.getMine>>);
+    save();
+    await waitFor(() => expect(useAppStore.getState().currentUser?.bio).toBe('Mine'));
+    expect(vi.mocked(ProfileApi.upsertMatching).mock.calls).toEqual([
+      [{ bio: 'Mine', editToken: 'id@2' }], [{ bio: 'Mine', editToken: 'id@3' }],
+    ]);
+  });
+
+  it.each(['first@5', 'other@1'])('B4 discards a delayed receipt after %s arrives', async editToken => {
+    let finish!: (result: Awaited<ReturnType<typeof ProfileApi.upsertMatching>>) => void;
+    vi.mocked(ProfileApi.upsertMatching).mockImplementationOnce(() => new Promise(done => { finish = done; }));
+    const refresh = live({ editToken: 'first@3', bio: 'Old' });
+    fireEvent.change(screen.getByDisplayValue('Old'), { target: { value: 'Mine' } });
+    save();
+    refresh({ editToken, bio: 'Newer' });
+    await act(async () => finish({ status: 'ACTIVE', lastEditedAt: 2, editToken: 'first@4' }));
+    expect(useAppStore.getState().currentUser).toMatchObject({ editToken, bio: 'Newer' });
+  });
+
 });
 
 describe('D2 background owner refresh', () => {
@@ -75,6 +196,19 @@ describe('D2 background owner refresh', () => {
     save();
     await waitFor(() => expect(write()).toEqual({ bio: 'In progress', editToken: 'legacy@3' }));
   });
+});
+
+it('D4 retains gallery approvals across a second optimistic text review', async () => {
+  const pictures = ['media/me/chat/a', 'media/me/matching/b', 'media/me/matching/c'];
+  renderEditor({
+    avatarKey: pictures[0], pictures, moderationStatus: 'PENDING_TEXT', editToken: 'id@1', bio: 'First',
+    fieldModerationStatus: { [pictures[0]]: 'APPROVED' },
+  });
+  fireEvent.change(screen.getByDisplayValue('First'), { target: { value: 'Second' } });
+  save();
+  await waitFor(() => expect(useAppStore.getState().currentUser?.fieldModerationStatus).toMatchObject({
+    [pictures[1]]: 'APPROVED', [pictures[2]]: 'APPROVED',
+  }));
 });
 
 describe('Profile editor places', () => {
