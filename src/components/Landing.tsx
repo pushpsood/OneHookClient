@@ -57,7 +57,7 @@ const heroVideoSource =
 const heroVideoPoster =
   '/media/young-couple-in-love-on-a-romantic-date-2022-03-31-17-43-11-utc-poster.jpg';
 // The phone mock-up and QR code both have a fixed white background.
-const brandMarkImage = brand.light.mark;
+const brandMarkImage = brand.light.compact;
 
 /**
  * The QR code encodes the platform-aware smart link (app.onehook.club), because whoever scans it is on

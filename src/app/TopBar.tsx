@@ -14,6 +14,7 @@ interface TopBarProps {
 }
 
 export function TopBar({ activeTab, onNavigateToDiscovery, paidTierName }: TopBarProps) {
+  const { resolvedTheme } = useTheme();
   // The chat picker and safety controls are portalled in after this header mounts.
   const chat = activeTab === 'MATCHES';
   return (
@@ -28,6 +29,7 @@ export function TopBar({ activeTab, onNavigateToDiscovery, paidTierName }: TopBa
           {...trackProps(UiElement.NAV_HOME_LOGO)}
         >
           <BrandWordmark
+            appearance={resolvedTheme}
             className="text-lg sm:text-2xl font-bold tracking-tight text-text"
             text="OneHook"
           />
