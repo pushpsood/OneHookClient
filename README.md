@@ -20,7 +20,7 @@ Versions are the ranges declared in `package.json`.
 - **`onehook-api-client`**: Smithy-generated REST SDK for the OneHook backend, installed from the
   npm registry (`^2.44.0`, pinned in `package-lock.json`; see "Updating `onehook-api-client`")
 - **`onehook-mr-onehook-client`**: Smithy-generated SDK for Mr OneHook product & connection chat and AI session persistence (`^3.0.0`)
-- **`saha-equation-admin-portal-client`**: Smithy-generated SDK for admin portal feature gateways (moderation evidence and admissions) (`^2.0.2`)
+- **`saha-equation-admin-portal-client`**: Smithy-generated SDK for admin portal feature gateways (moderation evidence and admissions) (`^2.3.0`)
 - **`heic2any`** (`0.0.4`, exact): HEIC/HEIF to JPEG in the browser for Mr OneHook files, loaded on
   demand. Third-party licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 - **Vitest 4**: testing (`fake-indexeddb` for the E2EE key-store tests; `jsdom` and
