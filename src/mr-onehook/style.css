@@ -110,6 +110,7 @@ header {
   line-height: 1;
 }
 .brands img {
+  object-fit: contain;
   width: 1.5em;
   height: 1.5em;
 }

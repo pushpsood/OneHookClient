@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { brand } from '../lib/brand';
 import { Introduction } from '../mr-onehook/Introduction';
 import { ask } from '../mr-onehook/publicChat';
 
@@ -67,6 +68,7 @@ describe('Mr.OneHook introduction', () => {
     expect(header.getAllByRole('link').slice(0, 2)).toEqual([mascot, wordmark]);
     expect(mascot.getAttribute('href')).toBe('/');
     expect(wordmark.textContent).toBe('ONEHOOK.');
+    expect(wordmark.querySelector('img')?.getAttribute('src')).toBe(brand.light.compact);
     expect(wordmark.getAttribute('href')).toBe('https://onehook.club/');
     const footer = within(screen.getByRole('contentinfo'));
     expect(footer.getByRole('link', { name: '© OneHook' }).getAttribute('href')).toBe(
@@ -76,9 +78,9 @@ describe('Mr.OneHook introduction', () => {
 
   it('pairs the two brands and links to the dedicated pricing page', () => {
     render(<Introduction />);
-    expect(
-      screen.getByRole('img', { name: 'OneHook × Mr.OneHook' }).querySelectorAll('img')
-    ).toHaveLength(2);
+    const marks = screen.getByRole('img', { name: 'OneHook × Mr.OneHook' }).querySelectorAll('img');
+    expect(marks).toHaveLength(2);
+    expect(marks[0].getAttribute('src')).toBe(brand.light.compact);
     expect(screen.getByRole('link', { name: 'Pricing' }).getAttribute('href')).toBe('/pricing');
   });
 

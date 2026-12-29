@@ -1,4 +1,4 @@
-/** Compact vectors for UI chrome, original Icon Composer layers for the splash and hero art.
+/** Compact vectors for UI chrome, original Icon Composer layers for the splash and full-screen loaders.
  * Generated alongside iOS and Android by OneHookPlatform/scripts/export-brand.swift. */
 export const brand = {
   light: {

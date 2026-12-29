@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUpRight, Instagram, Play, Plus, X, Youtube } from 'luci
 import { ModalDialog } from '../components/common/ModalDialog';
 import { UiElement } from '../lib/analytics/generated/telemetryCatalog';
 import { trackProps } from '../lib/analytics/uiTracking';
+import { brand } from '../lib/brand';
 import { Chat } from './Chat';
 import { Pricing } from './Pricing';
 
@@ -130,7 +131,7 @@ export function Introduction({ pricing = false }: { pricing?: boolean }) {
             aria-label="OneHook"
             {...trackProps(UiElement.LANDING_HOME_LINK)}
           >
-            <img src="/onehook.webp" width="36" height="36" alt="" />
+            <img src={brand.light.compact} width="36" height="36" alt="" />
             ONEHOOK.
           </a>
         </div>
@@ -234,7 +235,7 @@ export function Introduction({ pricing = false }: { pricing?: boolean }) {
                 </a>
               </div>
               <div className="collaboration" role="img" aria-label="OneHook × Mr.OneHook">
-                <img src="/onehook-mark.webp" width="512" height="512" alt="" loading="lazy" />
+                <img src={brand.light.compact} width="38" height="36" alt="" loading="lazy" />
                 <X aria-hidden strokeWidth={1.3} />
                 <img src="/invitation.webp" width="900" height="900" alt="" loading="lazy" />
                 <span>OneHook</span>

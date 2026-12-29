@@ -14,6 +14,7 @@ assert.ok(html.includes('Ask me to') && html.includes('independent AI companion'
 assert.ok(html.includes('href="/pricing"') && html.includes('OneHook × Mr.OneHook'));
 assert.ok(html.includes('href="/favicon.png"'));
 assert.ok(html.includes('href="/favicon.svg"'));
+assert.ok(html.includes('src="/media/brand/compact.svg"'));
 for (const path of ['pricing', 'pricing/']) {
   const response = await get(new URL(path, origin));
   assert.equal(response.status, 200, path);
@@ -25,13 +26,14 @@ for (const path of ['pricing', 'pricing/']) {
   assert.ok(page.includes('href="https://onehook.club/pricing"'));
   assert.ok(page.includes('href="/favicon.png"'));
   assert.ok(page.includes('href="/favicon.svg"'));
+  assert.ok(page.includes('src="/media/brand/compact.svg"'));
 }
 for (const path of [
   '/favicon.png',
   '/favicon.svg',
   '/favicon.ico',
   '/hello.webp',
-  '/onehook-mark.webp',
+  '/media/brand/compact.svg',
   '/invitation.webp',
   '/inter.woff2',
   ...Array.from(html.matchAll(/(?:href|src)="(\/assets\/[^"]+)"/g), (match) => match[1]),
