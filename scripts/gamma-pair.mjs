@@ -2,7 +2,7 @@
 const issuer = 'https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_7cHT1Kxr6';
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
-/** @param {{ match?: string, target?: string, feedbackOnly?: boolean }} fixture */
+/** @param {{ match?: string, target?: string, feedbackOnly?: boolean, localLifecycle?: boolean, userId?: string }} fixture */
 export function isGammaFixture(claims, fixture, now = Date.now()) {
   const { match, target, feedbackOnly = false } = fixture;
   if (
@@ -15,6 +15,16 @@ export function isGammaFixture(claims, fixture, now = Date.now()) {
 
   const name = claims['cognito:username'];
   if (typeof name !== 'string' || typeof feedbackOnly !== 'boolean') return false;
+
+  // Explicit standalone checkpoint inside Backend's local disposable-pair journey.
+  // The release pair, retained roster and all connected/rating modes remain excluded.
+  if (fixture.localLifecycle !== undefined) {
+    return fixture.localLifecycle === true && match === undefined && !feedbackOnly &&
+      typeof target === 'string' && uuid.test(target) && target !== claims.sub &&
+      typeof fixture.userId === 'string' && uuid.test(fixture.userId) && fixture.userId === claims.sub &&
+      claims.phone_number_verified === true && typeof claims.phone_number === 'string' &&
+      /^\+155501078(?:4[3-9]|[5-7][0-9]|8[0-2])$/.test(claims.phone_number) && /^[0-9a-f]{64}$/.test(name);
+  }
 
   // Connected conversations use verified OneHook Identity members. This range
   // is separate from Backend's roster, deletion, release and local E2E pairs.

@@ -12,9 +12,9 @@ const path = process.env.ONEHOOK_GAMMA_TEST_FILE;
 const file = path && await stat(path);
 assert.ok(file && file.isFile() && file.uid === process.getuid() && (file.mode & 0o077) === 0,
   'Private gamma fixture required');
-const { token, match, target, query, feedbackOnly, expectedDifference, expectPhoto = false } = JSON.parse(await readFile(path, 'utf8'));
+const { token, match, target, query, feedbackOnly, localLifecycle, userId, expectedDifference, expectPhoto = false } = JSON.parse(await readFile(path, 'utf8'));
 const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url'));
-assert.ok(isGammaFixture(claims, { match, target, feedbackOnly }),
+assert.ok(isGammaFixture(claims, { match, target, feedbackOnly, localLifecycle, userId }),
   'Use a fresh Gamma fixture for this mode. Connected tests require a verified Mr OneHook Identity pair.');
 if (target) assert.ok(query);
 if (expectPhoto) assert.ok(target, 'A photo fixture needs a target member');

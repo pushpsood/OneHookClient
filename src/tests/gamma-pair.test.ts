@@ -58,3 +58,17 @@ test('standalone search and feedback keep separate fixture owners', () => {
   assert.equal(isGammaFixture(member, { feedbackOnly: true }, 0), false);
   assert.equal(isGammaFixture(member, { target }, 0), false);
 });
+
+test('a local disposable search checkpoint must belong to the signed-in test member', () => {
+  const userId = '10d572e0-8920-4aa0-8f56-06d3fc54dd2c';
+  const fixture = { userId, target: match, localLifecycle: true };
+  const owner = { ...member, sub: userId, phone_number: '+15550107843' };
+  for (let n = 7800; n < 7900; n++) {
+    assert.equal(isGammaFixture({ ...owner, phone_number: '+1555010' + n }, fixture, 0), n >= 7843 && n <= 7882);
+  }
+  assert.equal(isGammaFixture(owner, { target: match }, 0), false);
+  assert.equal(isGammaFixture(owner, { ...fixture, userId: match }, 0), false);
+  assert.equal(isGammaFixture(owner, { ...fixture, feedbackOnly: true }, 0), false);
+  assert.equal(isGammaFixture(owner, { ...fixture, match }, 0), false);
+  assert.equal(isGammaFixture({ ...owner, phone_number_verified: false }, fixture, 0), false);
+});
