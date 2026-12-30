@@ -4,6 +4,33 @@ import assert from 'node:assert/strict';
 const origin = 'https://mr.onehook.club/';
 const get = (url) => fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(15000) });
 
+async function readFile(url, type) {
+  const result = await get(url);
+  assert.equal(result.status, 200, String(url));
+  assert.match(result.headers.get('content-type') || '', type, String(url));
+  return result.text();
+}
+
+const robots = await readFile(new URL('/robots.txt', origin), /^text\/plain/);
+assert.match(robots, /^Disallow: \/api\/$/m);
+assert.ok(robots.split('\n').includes(`Sitemap: ${origin}sitemap-pages.xml`));
+const xmlType = /^(?:text|application)\/xml\b/;
+const sitemap = await readFile(new URL('/sitemap-pages.xml', origin), xmlType);
+assert.deepEqual([...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]), [
+  origin,
+  origin + 'pricing',
+]);
+assert.equal(await readFile(new URL('/sitemap.xml', origin), xmlType), sitemap);
+
+const site = 'https://onehook.club';
+const jsonType = /^application\/json\b/;
+const association = await readFile(site + '/.well-known/apple-app-site-association', jsonType);
+assert.ok(JSON.parse(association).webcredentials.apps.length);
+assert.equal(await readFile(site + '/apple-app-site-association', jsonType), association);
+const icon = await get(site + '/favicon.ico');
+assert.equal(icon.status, 200);
+await icon.body.cancel();
+
 const root = await get(origin);
 assert.equal(root.status, 200);
 assert.match(root.headers.get('content-type'), /^text\/html/);
@@ -54,4 +81,4 @@ for (const host of ['onehook.club', 'www.onehook.club']) {
     assert.equal(url.href, origin);
   }
 }
-console.log('Mr.OneHook introduction, pricing, assets and redirects passed.');
+console.log('Mr.OneHook pages, sitemaps, assets, Apple association URLs and redirects passed.');

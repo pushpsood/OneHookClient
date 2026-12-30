@@ -206,6 +206,11 @@ function handler(event) {
   }
   var uri = request.uri;
   if (uri === '/' || uri === '') return request;
+  // Both Apple association URLs must serve the same JSON directly, without a redirect.
+  if (uri === '/apple-app-site-association') {
+    request.uri = '/.well-known/apple-app-site-association';
+    return request;
+  }
   // Apple/Android association files (passkeys, universal links) are served verbatim. The AASA file
   // has no extension, so without this it would be rewritten to a missing index.html and 404.
   if (uri.indexOf('/.well-known/') === 0) return request;

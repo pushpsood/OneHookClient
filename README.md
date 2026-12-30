@@ -637,6 +637,9 @@ sitemap. In the browser, `createRoot` replaces the pre-rendered markup.
 
 Use `https://onehook.club/sitemap-pages.xml` in Search Console and `robots.txt`. The build also
 writes the same contents to `/sitemap.xml` for crawlers that still use the original address.
+Mr.OneHook publishes its own [sitemap](https://mr.onehook.club/sitemap-pages.xml) under the
+same Search Console domain property. The introduction and pricing page share a route list with
+the sitemap generator in `scripts/build-mr-onehook.ts`. Its `robots.txt` keeps `/api/` excluded.
 
 ### How the subscription tier is resolved (implemented)
 

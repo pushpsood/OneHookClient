@@ -23,6 +23,9 @@ phases:
         grep -Fxq 'Sitemap: https://onehook.club/sitemap-pages.xml' dist/robots.txt
         test -s dist-infra/mr-onehook/index.html
         test -s dist-infra/mr-onehook/pricing/index.html
+        test -s dist-infra/mr-onehook/sitemap-pages.xml
+        cmp dist-infra/mr-onehook/sitemap-pages.xml dist-infra/mr-onehook/sitemap.xml
+        grep -Fxq 'Sitemap: https://mr.onehook.club/sitemap-pages.xml' dist-infra/mr-onehook/robots.txt
         test -s dist-infra/mr-onehook/favicon.png
         grep -R -F -q 'https://api.gamma.onehook.club' dist
         grep -R -F -q 'https://graphql.api.gamma.onehook.club/graphql' dist
