@@ -1600,7 +1600,7 @@ export function Landing() {
         accent: 'bg-accent/10',
         summary:
           'A small, deliberate set of people who already align with your values. No infinite feed. No fatigue. Just a considered moment of attention.',
-        bullets: ['Verified profiles only', 'Distance-aware matching', 'Shared values & interests'],
+        bullets: ['Your must-haves', 'Distance-aware matching', 'Shared values & interests'],
       },
       {
         id: '02',
@@ -1625,8 +1625,8 @@ export function Landing() {
         alt: 'Get hooked',
         accent: 'bg-accent/20',
         summary:
-          'When you both say yes, the noise disappears. Your discovery queue closes, and the only thing left is the person in front of you.',
-        bullets: ['Single-threaded focus', 'One person, fully', 'Mutual commitment'],
+          'While you’re hooked, Discover goes quiet. Neither of you can send or receive new likes or roses. You have each other’s attention.',
+        bullets: ['One active connection', 'No new likes or roses', 'Time to talk'],
       },
     ],
     []
@@ -2362,9 +2362,9 @@ export function Landing() {
                 </motion.p>
 
                 <p className="mt-8 max-w-xl text-base leading-relaxed text-white/70 md:text-lg">
-                  Dating apps became casinos of human connection: endless swiping, infinite options,
-                  no depth. Everyone&rsquo;s burnt out. OneHook enforces one radical constraint: a
-                  single active connection at a time. When you match, you&rsquo;re locked in.
+                  OneHook gives you one connection at a time. When a mutual like opens a timed
+                  chat, you have 48 hours from matching. You can both commit early. At the deadline,
+                  you only continue if you both opened the chat and both allow automatic commitment.
                 </p>
 
                 <p className="mt-8 text-sm text-white/55">

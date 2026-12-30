@@ -35,6 +35,7 @@ export function blocksMatching(state?: UserStateSnapshot | null, controls?: Matc
       controls.reservedArchiveId ||
       controls.activeMatchId ||
       state?.activeConnections ||
+      state?.hooks?.length ||
       state?.unarchiveReserved ||
       state?.selectionRequired)
   );

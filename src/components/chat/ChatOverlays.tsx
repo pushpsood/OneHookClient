@@ -353,7 +353,7 @@ const CHAT_INTRO_STORIES: readonly ChatStoryCard[] = [
   {
     eyebrow: 'ONE CONNECTION',
     title: 'Real conversations, unhurried',
-    body: 'On OneHook you hold one active hook at a time on Must and Super, so every conversation has space to breathe.',
+    body: 'While hooked, neither of you can send or receive new likes or roses. If a timer appears, you have 48 hours from matching. Open the timer details to see your choices.',
   },
   {
     eyebrow: 'PRIVACY BY DESIGN',

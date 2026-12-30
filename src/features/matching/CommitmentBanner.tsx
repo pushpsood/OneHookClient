@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePageVisible } from '../../hooks/use-page-visible';
+import { timing, pending } from './commitment-guide';
 import { secondsRemaining, useMatching } from './controls';
 
 function countdown(seconds: number) {
@@ -20,10 +21,12 @@ export function CommitmentBanner({
   const { controls, act, refresh, failed } = useMatching();
   const foreground = usePageVisible();
   const commitment = controls?.commitment;
-  const current = commitment?.matchId === matchId && controls?.activeMatchId === matchId;
+  const current =
+    controls?.enabled && commitment?.matchId === matchId && controls.activeMatchId === matchId;
   const waiting = current && commitment?.outcome === 'WAITING';
   const [now, setNow] = useState(Date.now);
-  const [confirm, setConfirm] = useState(false);
+  const [confirmingId, setConfirmingId] = useState<string>();
+  const confirm = confirmingId === matchId;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -71,24 +74,32 @@ export function CommitmentBanner({
   }, [foreground, visible, waiting, commitment?.opened, matchId, act, Boolean(remaining), attempt]);
 
   if (!current || !commitment) return null;
-  if (!waiting)
+  if (!waiting) {
+    const notice =
+      commitment.outcome === 'AUTOMATIC'
+        ? 'You continued together automatically.'
+        : commitment.outcome === 'MUTUAL'
+          ? 'You both committed.'
+          : commitment.outcome === 'EXPIRED'
+            ? 'Time ran out. This match has ended.'
+            : null;
+    if (!notice) return null;
     return (
       <p role="status" className="text-center py-2 text-xs bg-surface text-text-secondary">
-        {commitment.outcome === 'AUTOMATIC'
-          ? 'You continued together automatically.'
-          : 'You both committed.'}
+        {notice}
       </p>
     );
+  }
   async function commit() {
     if (!controls || !secondsRemaining(controls) || busy) return;
-    if (commitment?.peerCommitted && !confirm) {
-      setConfirm(true);
+    if (!confirm) {
+      setConfirmingId(matchId);
       return;
     }
     setBusy(true);
     try {
       await act(matchId, 'COMMIT');
-      setConfirm(false);
+      setConfirmingId(undefined);
     } catch {
       setError(true);
     } finally {
@@ -98,7 +109,7 @@ export function CommitmentBanner({
   return (
     <section
       aria-label="Commitment"
-      className="shrink-0 border-b border-border bg-surface px-4 py-3 text-sm space-y-2"
+      className="shrink-0 max-h-[45dvh] overflow-y-auto border-b border-border bg-surface px-4 py-3 text-sm space-y-2"
     >
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex-1 min-w-40">
@@ -110,7 +121,7 @@ export function CommitmentBanner({
               ? peerName + ' committed to you.'
               : commitment.committed
                 ? 'You committed. Waiting for ' + peerName + '.'
-                : 'Both of you need to open this chat within 48 hours. If either person chose to unmatch at expiry, you must both commit to stay together.'}
+                : 'You have 48 hours from matching. You can both commit early to keep talking.'}
           </p>
         </div>
         {remaining > 0 && !commitment.committed && !error && !failed && !confirm && (
@@ -125,17 +136,28 @@ export function CommitmentBanner({
           </button>
         )}
       </div>
+      {!confirm && remaining > 0 && (
+        <details className="text-xs leading-relaxed text-text-secondary space-y-2">
+          <summary className="cursor-pointer text-ig-blue">How the 48 hours work</summary>
+          <p>{timing}</p>
+          <p>
+            Your private choice in Settings is “
+            {controls.unmatchAtExpiry ? 'Unmatch' : 'Automatically commit'}”.
+          </p>
+          <p>{pending} If the match ends first, pending likes can return.</p>
+        </details>
+      )}
       {confirm && remaining > 0 && !commitment.committed && !failed && !error && (
         <>
           <p className="text-xs">
-            Committing together clears both people’s other sent and received likes and ordinary hook
-            requests. Archives and unarchive requests stay.
+            Your match will see that you committed. If you both commit, you keep talking regardless
+            of your timer settings. {pending}
           </p>
           <div className="flex gap-4 justify-end">
             <button
               type="button"
               disabled={busy}
-              onClick={() => setConfirm(false)}
+              onClick={() => setConfirmingId(undefined)}
               data-track-exempt="disabled: cancel private commitment"
             >
               Cancel

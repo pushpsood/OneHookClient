@@ -27,7 +27,7 @@ import { ToastProvider } from '../components/common/Toast';
 import { usePreferences } from '../hooks/use-api';
 import { notificationEffect } from '../lib/notification-effects';
 import { useAppStore } from '../store/app-store';
-import type { UserPreferences } from '../types';
+import type { UserPreferences, UserStateSnapshot } from '../types';
 
 const waiting = {
   matchId: 'a',
@@ -197,6 +197,35 @@ describe('like-based commitment', () => {
     await waitFor(() => expect(session.act).toHaveBeenCalledWith('a', 'OPEN'));
     expect(session.act).toHaveBeenCalledTimes(1);
   });
+  it('shows the private timer choice and requires confirmation even for the first commitment', () => {
+    const session = context({ unmatchAtExpiry: true });
+    render(
+      <MatchingContext.Provider value={session}>
+        <CommitmentBanner matchId="a" peerName="Priya" visible />
+      </MatchingContext.Provider>
+    );
+    fireEvent.click(screen.getByText('How the 48 hours work'));
+    expect(screen.getByText(/private choice in Settings is “Unmatch”/)).toBeTruthy();
+    expect(screen.getByText(/both opened the chat and both allow it/)).toBeTruthy();
+    fireEvent.click(screen.getByText('Commit'));
+    fireEvent.click(screen.getByText('Cancel'));
+    expect(session.act).not.toHaveBeenCalled();
+  });
+  it.each<[string, string | undefined]>([
+    ['EXPIRED', 'Time ran out. This match has ended.'],
+    ['AUTOMATIC', 'You continued together automatically.'],
+    ['MUTUAL', 'You both committed.'],
+    ['UNKNOWN', undefined],
+  ])('only announces the actual resolution for %s', (outcome, message) => {
+    const session = context({ commitment: { ...waiting, outcome } });
+    render(
+      <MatchingContext.Provider value={session}>
+        <CommitmentBanner matchId="a" peerName="Priya" visible />
+      </MatchingContext.Provider>
+    );
+    expect(screen.queryByRole('status')?.textContent).toBe(message);
+    expect(screen.queryByText('Commit')).toBeNull();
+  });
   it('shows the peer notice and waits for confirmation to commit back', () => {
     const session = context({ commitment: { ...waiting, peerCommitted: true } });
     render(
@@ -207,7 +236,7 @@ describe('like-based commitment', () => {
     expect(screen.getByText('Priya committed to you.')).toBeTruthy();
     fireEvent.click(screen.getByText('Commit back'));
     expect(session.act).not.toHaveBeenCalled();
-    expect(screen.getByText(/other sent and received likes/)).toBeTruthy();
+    expect(screen.getByText(/other pending likes, roses/)).toBeTruthy();
     fireEvent.click(screen.getByText('Confirm commitment'));
     expect(session.act).toHaveBeenCalledWith('a', 'COMMIT');
   });
@@ -276,6 +305,11 @@ describe('reserved connection', () => {
       true
     );
     expect(blocksMatching(null, context({ activeMatchId: undefined }).controls)).toBe(false);
+  });
+  it('hides likes when the hook arrives before the control snapshot', () => {
+    const state = { hooks: [{ matchId: 'new' }] } as UserStateSnapshot;
+    expect(blocksMatching(state, context({ activeMatchId: undefined }).controls)).toBe(true);
+    expect(blocksMatching(state, context({ enabled: false }).controls)).toBe(false);
   });
   it('cancels a destructive action without making a request and rejects stale targets', () => {
     const write = vi.spyOn(sdkClient, 'switchHook');

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useToast } from '../../components/common/Toast';
+import { timing, pending } from './commitment-guide';
 import { useMatching } from './controls';
 
 export function MatchingOptions({ onChanged }: { onChanged: () => Promise<void> | void }) {
@@ -86,10 +87,9 @@ export function MatchingOptions({ onChanged }: { onChanged: () => Promise<void> 
               <option value="unmatch">Unmatch</option>
             </select>
             <p className="text-xs text-text-secondary leading-relaxed">
-              A match from likes ends if either of you hasn’t opened the chat. After both open it,
-              you’ll continue automatically only if you both allow it. You can always commit
-              together before the deadline.
+              {timing} Your latest choice is private and applies to this timer and future timers.
             </p>
+            <p className="text-xs text-text-secondary leading-relaxed">{pending}</p>
             {confirm && (
               <div
                 className="rounded-xl p-3 bg-surface space-y-2"

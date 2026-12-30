@@ -330,7 +330,13 @@ export function HookRequestsSheet({
                     </button>
                   </p>
                 )}
-                {controls?.paused && <p className="text-sm p-3 text-text-secondary">Resume matching in Settings to accept a request.</p>}
+                {controls?.paused ? (
+                  <p className="text-sm p-3 text-text-secondary">Resume matching in Settings to send or accept requests.</p>
+                ) : controls?.reservedArchiveId ? (
+                  <p className="text-sm p-3 text-text-secondary">Your request to reopen a chat reserves your connection. You can still review requests.</p>
+                ) : controls?.activeMatchId ? (
+                  <p className="text-sm p-3 text-text-secondary">You can review requests while hooked. End your hook before sending a new one.</p>
+                ) : null}
                 {loading && incoming.length === 0 && outgoing.length === 0 && heldUnarchiveRequests.length === 0 ? (
                   <div className="py-10 flex justify-center">
                     <LoadingSpinner size="md" />
@@ -342,6 +348,9 @@ export function HookRequestsSheet({
                         <h3 id="requests-sent" className="text-[10px] uppercase tracking-widest font-bold text-text-muted">
                           Last request sent
                         </h3>
+                        <p className="text-xs text-text-secondary">
+                          One outgoing username request at a time. There’s no deadline. This receipt only shows who you contacted and when.
+                        </p>
                         <div className="flex items-center gap-3 p-3 rounded-xl border border-border">
                           <div className="flex-1 min-w-0">
                             <p className="text-sm font-semibold truncate">@{lastSent.toUsername}</p>

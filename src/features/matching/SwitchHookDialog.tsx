@@ -98,8 +98,8 @@ export function SwitchHookDialog({
         ) : (
           <>
             <p className="text-sm text-text-secondary">
-              Accepting clears both people’s other sent and received likes and ordinary hook
-              requests. Unrelated archives and unarchive requests stay.
+              There’s no timer. Accepting immediately clears both people’s other pending likes,
+              roses and ordinary hook requests. Unrelated archives and requests to reopen them stay.
             </p>
             {destructive ? (
               <>

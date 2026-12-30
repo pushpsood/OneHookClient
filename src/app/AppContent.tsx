@@ -673,8 +673,10 @@ export function AppContent() {
                       <button type="button" {...trackProps(UiElement.DISCOVER_RETRY)} className="text-ig-blue" onClick={() => void matchingSession.refresh()}>Try again</button>
                     ) : <>
                       <p className="text-sm text-text-secondary max-w-sm">{controls?.paused
-                        ? 'Resume in Settings when you’re ready for new connections. Your chats and requests are still here.'
-                        : 'Discover and Likes are hidden while your connection is occupied. You can still review hook requests.'}</p>
+                        ? 'Resume in Settings when you’re ready. Likes, requests and chats stay. Timers keep running.'
+                        : controls?.reservedArchiveId || userState?.unarchiveReserved
+                          ? 'Your request to reopen a chat reserves your connection. Discover and Likes are hidden until they answer or you withdraw.'
+                          : 'While hooked, you’re hidden in Discover. You can’t send or receive likes or roses. You can still review hook requests.'}</p>
                       {controls?.paused && <button type="button" data-track-exempt="disabled: private matching settings" className="text-ig-blue" onClick={() => setAppState('SETTINGS')}>Open Settings</button>}
                       <button type="button" data-track-exempt="disabled: private requests" className="text-ig-blue" onClick={openRequests}>Hook requests</button>
                       <button type="button" {...trackProps(UiElement.NAV_TAB_SELECT, { value: APP_TAB_SCREEN.MATCHES })} onClick={() => setAppState('MATCHES')}>Go to chats</button>
@@ -852,7 +854,7 @@ export function AppContent() {
                       ? 'Your unarchive request reserves your connection slot while we wait for their answer. Discovery is paused so your focus stays clear.'
                       : capacity > 1
                         ? `You have ${capacity} hooks, the most your plan allows. Discovery is paused until one of them ends, and nobody sees you in theirs.`
-                        : 'OneHook is about one connection at a time. Discovery is paused so you can focus on the person you’re already getting to know.'}
+                        : 'Discovery is paused while you’re hooked. Neither of you can send or receive new likes or roses.'}
                   </p>
                 </div>
                 {waitingToUnarchive ? (

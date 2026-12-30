@@ -72,8 +72,8 @@ export function buildHookFormingPrompt(
     return {
       title: like ? (kind === 'firstLike' ? 'Send this like?' : 'Like back?') : partnerName ? `Connect with ${partnerName}?` : 'Form a new hook?',
       message: like
-        ? 'If you match, you have 48 hours to commit. Discover and Likes will be hidden. Pending likes and ordinary hook requests stay until you commit together or continue automatically.'
-        : 'Connecting clears both people’s other sent and received likes and ordinary hook requests. Unrelated archives and unarchive requests stay.',
+        ? 'If a mutual like starts a 48-hour timer, other pending likes, roses and ordinary hook requests wait until commitment. Without a timer, they clear on matching. While hooked, neither of you can send or receive likes or roses.'
+        : 'There’s no timer. Accepting clears both people’s other pending likes, roses and ordinary hook requests immediately. Unrelated archives and requests to reopen them stay.',
       requiresArchiveOrDeleteChoice: false,
       canArchiveCurrent: false,
     };
