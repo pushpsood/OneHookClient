@@ -5,7 +5,6 @@ import React, {
   useEffect,
   useState,
   useRef,
-  type ReactNode,
 } from 'react';
 import { subscriptionTierDisplayName } from 'onehook-api-client/membership';
 import {
@@ -70,7 +69,7 @@ import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { ProfilePhoto } from '../../components/common/ProfileMedia';
 import { ownerModeration } from '../../lib/profile-model';
 import { useVoiceSource } from '../../utils/media-url';
-import { ModerationBadge } from '../../components/ui/ModerationBadge';
+import { FieldStatus } from '../../components/profile/FieldStatus';
 import { AudioRecorder } from '../../components/profile/AudioRecorder';
 import { ProfileWorkspace } from './ProfileWorkspace';
 import type { DiscoveryProfileData } from '../discovery/DiscoveryCard';
@@ -763,6 +762,17 @@ export function ProfileView({
     hometown: trimmedHometown,
     currentLocation: trimmedLocation,
   };
+  // A verdict applies to the saved value only, never to an empty field or a new draft.
+  const textStatus = (key: keyof typeof textValues) =>
+    textValues[key] && textValues[key] === user[key]?.trim()
+      ? fieldStatus[key] ?? (user.moderationStatus === 'APPROVED' ? 'APPROVED' : undefined)
+      : undefined;
+  const promptStatus = (prompt: (typeof promptsList)[number]) => {
+    const saved = user.prompts?.findIndex(item => item.promptId === prompt.promptId) ?? -1;
+    if (saved < 0 || user.prompts?.[saved].answer.trim() !== prompt.answer.trim()) return undefined;
+    return fieldStatus['prompt:' + prompt.promptId] ?? fieldStatus['prompt:' + saved] ??
+      (user.moderationStatus === 'APPROVED' ? 'APPROVED' : undefined);
+  };
   for (const [field, value] of Object.entries(textValues)) {
     const key = field as keyof typeof textValues;
     if (value !== (base[key] ?? '').trim()) profilePayload[key] = value;
@@ -1030,9 +1040,9 @@ export function ProfileView({
 
       <div className="profile-matching mt-6 space-y-5 text-text">
         <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-3">
             <h2 className="text-xl font-bold tracking-tight">Matching profile</h2>
-            <ModerationBadge status={effectiveModerationStatus} rejectionLabel="Needs changes" showLabel />
+            <FieldStatus status={effectiveModerationStatus} rejectionLabel="Needs changes" />
           </div>
           <nav className="profile-shortcuts" aria-label="Edit matching profile">
             {[
@@ -1181,22 +1191,22 @@ export function ProfileView({
                     </button>
                   )}
                 </div>
-                <div className="min-h-11 flex flex-col items-center justify-center text-xs">
+                <div className="flex min-h-11 items-center gap-1 px-2 text-xs">
                   {canUsePhoto(user, photo) ? (
-                    <button type="button" data-primary-photo onClick={() => void setPrimaryPhoto(photo)}
-                      disabled={photoBusy} aria-label={`Set photo ${index + 1} as profile picture`}
-                      {...trackProps(UiElement.PROFILE_EDIT_PHOTO_SET_PRIMARY)}
-                      className="min-h-11 w-full px-1 flex flex-col items-center justify-center bg-surface-hover text-accent font-semibold disabled:opacity-50 cursor-pointer">
-                      {changingPicture === photo ? 'Updating…' : 'Set as main'}
-                      <span className="text-[10px] text-emerald-500">Approved</span>
-                    </button>
+                    <>
+                      <button type="button" data-primary-photo onClick={() => void setPrimaryPhoto(photo)}
+                        disabled={photoBusy} aria-label={`Set photo ${index + 1} as profile picture`}
+                        {...trackProps(UiElement.PROFILE_EDIT_PHOTO_SET_PRIMARY)}
+                        className="min-h-11 text-left text-accent font-semibold hover:underline disabled:opacity-50 cursor-pointer">
+                        {changingPicture === photo ? 'Updating…' : 'Set as main'}
+                      </button>
+                      <FieldStatus status="APPROVED" />
+                    </>
                   ) : (
                     <>
-                      {photo === user.avatarKey && <span className="font-semibold text-accent">Main photo</span>}
-                      {(photo === user.avatarKey || !rejectedPicture(fieldStatus[photo])) && (
-                        <ModerationBadge status={photo === user.avatarKey ? avatarVerdict(user) : fieldStatus[photo]}
-                          rejectionLabel="Not approved" showLabel />
-                      )}
+                      <span className="font-semibold text-accent">{photo === user.avatarKey ? 'Main photo' : `Photo ${index + 1}`}</span>
+                      <FieldStatus status={photo === user.avatarKey ? avatarVerdict(user) : fieldStatus[photo]}
+                        rejectionLabel="Not approved" />
                     </>
                   )}
                 </div>
@@ -1220,12 +1230,18 @@ export function ProfileView({
           </div>
         </section>
 
-        <div className="profile-stories grid gap-5 items-start">
+        <div className="grid grid-cols-1 gap-5">
           <section ref={voiceSection} tabIndex={-1} className="min-w-0 bg-surface-card border border-border rounded-2xl p-4 sm:p-5 space-y-4">
-            <h3 className="text-sm font-bold text-text flex items-center gap-2">
-              <span className="rounded-full p-2 bg-accent/10 text-accent"><AudioLines className="size-4" aria-hidden /></span>
-              Voice prompt
-            </h3>
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-bold text-text flex items-center gap-2">
+                <span className="rounded-full p-2 bg-accent/10 text-accent"><AudioLines className="size-4" aria-hidden /></span>
+                Voice prompt
+              </h3>
+              {audioPromptKey && !uploadingAudio && !showAudioRecorder && (
+                <FieldStatus status={fieldStatus[audioPromptKey] ?? fieldStatus.audioPrompt ??
+                  (effectiveModerationStatus === 'APPROVED' ? 'APPROVED' : undefined)} />
+              )}
+            </div>
             {!audioPromptKey && !showAudioRecorder && !uploadingAudio && (
               <>
                 <div aria-hidden className="profile-wave">
@@ -1273,19 +1289,8 @@ export function ProfileView({
                   </button>
                   <div className="flex-1 min-w-0 space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-accent flex items-center gap-1.5">
-                        <Volume2 className="w-3.5 h-3.5" /> {voice.failed ? "Voice note unavailable" : "Voice Note"}
-                        <ModerationBadge
-                          status={
-                            uploadingAudio
-                              ? 'PENDING'
-                              : (audioPromptKey ? fieldStatus[audioPromptKey] : undefined) ||
-                                fieldStatus.audioPrompt ||
-                                (user.audioPrompt ? fieldStatus[user.audioPrompt] : undefined) ||
-                                (effectiveModerationStatus === 'APPROVED' ? 'APPROVED' : undefined)
-                          }
-                          showLabel
-                        />
+                      <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-semibold text-accent">
+                        <Volume2 className="size-3.5 shrink-0" /> {voice.failed ? "Voice note unavailable" : "Voice Note"}
                       </span>
                       <span className="text-[11px] font-mono text-text-muted">
                         {formatSavedTime(playbackProgress)} / {formatSavedTime(audioDuration)}
@@ -1343,20 +1348,15 @@ export function ProfileView({
             </div>
             {promptsList.length > 0 && (
               <div className="space-y-2.5">
-                {promptsList.map((p, index) => (
+                {promptsList.map(p => (
                   <div
                     key={p.promptId}
                     className="p-3 rounded-xl border border-border bg-surface flex items-start justify-between gap-2"
                   >
                     <div className="min-w-0 flex-1 space-y-1 [overflow-wrap:anywhere]">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[11px] font-bold text-accent">
-                          {promptTitle(p.promptId)}
-                        </span>
-                        <ModerationBadge
-                          status={fieldStatus['prompt:' + p.promptId] || fieldStatus['prompt:' + index]}
-                          showLabel
-                        />
+                      <div className="flex items-center gap-2">
+                        <span className="min-w-0 text-xs font-semibold text-accent">{promptTitle(p.promptId)}</span>
+                        <FieldStatus status={promptStatus(p)} />
                       </div>
                       <textarea
                         aria-label={`Edit answer to ${promptTitle(p.promptId)}`}
@@ -1523,7 +1523,7 @@ export function ProfileView({
 
               <Field
                 label="Bio / Story"
-                badge={<ModerationBadge status={fieldStatus.bio || (user.moderationStatus === 'APPROVED' ? 'APPROVED' : undefined)} showLabel />}
+                status={textStatus('bio')}
               >
                 <textarea
                   ref={bioField}
@@ -1537,7 +1537,7 @@ export function ProfileView({
               <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-4">
                 <Field
                   label="Work / Job"
-                  badge={<ModerationBadge status={fieldStatus.work || (user.moderationStatus === 'APPROVED' ? 'APPROVED' : undefined)} showLabel />}
+                  status={textStatus('work')}
                 >
                   <input
                     value={basic.work}
@@ -1548,7 +1548,7 @@ export function ProfileView({
                 </Field>
                 <Field
                   label="Education"
-                  badge={<ModerationBadge status={fieldStatus.education || (user.moderationStatus === 'APPROVED' ? 'APPROVED' : undefined)} showLabel />}
+                  status={textStatus('education')}
                 >
                   <input
                     value={basic.education}
@@ -1567,9 +1567,7 @@ export function ProfileView({
                       label={key === 'hometown' ? 'Hometown' : 'Current Location'}
                       value={basic[key]}
                       element={UiElement.PROFILE_EDIT_CHOICE_SELECT}
-                      badge={basic[key] && basic[key] === user[key] && (
-                        <ModerationBadge status={fieldStatus[key] || (user.moderationStatus === 'APPROVED' ? 'APPROVED' : undefined)} showLabel />
-                      )}
+                      badge={<FieldStatus status={textStatus(key)} />}
                       onSelect={async ({ placeId }) => {
                         setResolvingCities(count => count + 1);
                         try {
@@ -1925,14 +1923,15 @@ function MatchingStatusCard({
   );
 }
 
-function Field({ label, badge, children }: { label: string; badge?: ReactNode; children: ReactNode }) {
+function Field({ label, status, children }: { label: string; status?: string; children: React.ReactElement<{ id?: string }> }) {
+  const id = React.useId();
   return (
-    <label className="block space-y-1.5 min-w-0">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-text-secondary">{label}</span>
-        {badge}
+    <div className="space-y-1.5 min-w-0">
+      <div className="flex min-h-7 items-center gap-2">
+        <label htmlFor={id} className="text-xs font-semibold text-text-secondary">{label}</label>
+        <FieldStatus status={status} />
       </div>
-      {children}
-    </label>
+      {React.cloneElement(children, { id })}
+    </div>
   );
 }

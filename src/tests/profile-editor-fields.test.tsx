@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { DiscoveryCard } from '../features/discovery/DiscoveryCard';
+import { FieldStatus } from '../components/profile/FieldStatus';
 import { DiscoveryPreviewCard } from '../components/profile/DiscoveryPreviewCard';
 import { IdentityApi } from '../api/identity';
 import { ProfileApi } from '../api/profile';
@@ -461,7 +462,79 @@ describe('Profile editor places', () => {
   });
 });
 
+describe('Profile field review status', () => {
+  it('reveals the compact status on hover, click and focus, then expands when space returns', () => {
+    let measure!: () => void;
+    let available = 56;
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { measure = callback; }
+      observe(el: HTMLElement) {
+        el.getBoundingClientRect = () => ({ width: el.id ? 92 : available }) as DOMRect;
+      }
+      disconnect() {}
+    });
+    render(<FieldStatus status="APPROVED" />);
+    const tick = screen.getByRole('button', { name: 'Approved' });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    fireEvent.mouseEnter(tick);
+    expect(screen.getByRole('tooltip').textContent).toBe('Approved');
+    fireEvent.mouseLeave(tick);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    fireEvent.click(tick);
+    expect(screen.getByRole('tooltip').textContent).toBe('Approved');
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    fireEvent.focus(tick);
+    expect(screen.getByRole('tooltip').textContent).toBe('Approved');
+    fireEvent.keyDown(tick, { key: 'Escape' });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    available = 92;
+    act(() => measure());
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getByText('Approved')).toBeTruthy();
+  });
+
+  it('associates each saved verdict with its own field and hides stale badges on edit', () => {
+    renderEditor({
+      bio: 'Weekend hikes', work: 'Architect', education: '', moderationStatus: 'APPROVED',
+      fieldModerationStatus: { bio: 'APPROVED', work: 'PENDING', displayName: 'APPROVED', currentLocation: 'REJECTED' },
+    });
+    const heading = (text: string) => within(screen.getByText(text).parentElement!);
+    expect(heading('Work / Job').getByText('Under review')).toBeTruthy();
+    expect(heading('Current Location').getByText('Flagged')).toBeTruthy();
+    expect(heading('Education').queryByText('Approved')).toBeNull();
+    expect(heading('Bio / Story').getByText('Approved')).toBeTruthy();
+    expect(heading('Display Name *').getByText('Approved')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Bio / Story'), { target: { value: 'A different story' } });
+    fireEvent.change(screen.getByLabelText('Display Name *'), { target: { value: 'Lina' } });
+    expect(heading('Bio / Story').queryByText('Approved')).toBeNull();
+    expect(heading('Display Name *').queryByText('Approved')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Bio / Story'), { target: { value: 'Weekend hikes' } });
+    expect(heading('Bio / Story').getByText('Approved')).toBeTruthy();
+  });
+
+  it('keeps the saved prompt verdict with the answer when another prompt is removed', () => {
+    renderEditor({
+      prompts: [{ promptId: 'A', answer: 'A walk' }, { promptId: 'B', answer: 'A swim' }],
+      fieldModerationStatus: { 'prompt:0': 'REJECTED', 'prompt:1': 'APPROVED' },
+    });
+    fireEvent.click(screen.getAllByTitle('Remove prompt')[0]);
+    const answer = screen.getByDisplayValue('A swim');
+    expect(within(answer.parentElement!).getByText('Approved')).toBeTruthy();
+    fireEvent.change(answer, { target: { value: 'A climb' } });
+    expect(within(answer.parentElement!).queryByText('Approved')).toBeNull();
+  });
+});
+
 describe('Profile prompts', () => {
+  it('gives the voice and written prompt cards separate rows in a single column', () => {
+    renderEditor();
+    const voice = screen.getByRole('heading', { name: 'Voice prompt' }).closest('section')!;
+    const written = screen.getByRole('heading', { name: 'Written Prompts' }).closest('section')!;
+    expect(voice.nextElementSibling).toBe(written);
+    expect(voice.parentElement?.classList.contains('grid-cols-1')).toBe(true);
+  });
+
   it('keeps existing answers, excludes their preset aliases, and stops at five', async () => {
     const legacy = { promptId: 'Typical Sunday looks like...', answer: 'x'.repeat(400) };
     renderEditor({ prompts: [legacy] });

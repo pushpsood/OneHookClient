@@ -71,9 +71,9 @@ export function CitySearch({ id, label, value, onSelect, onClear, badge, element
 
   return (
     <div className="relative min-w-0 space-y-1.5">
-      <div className="flex flex-wrap items-center justify-between gap-1.5">
+      <div className="flex min-h-7 items-center justify-between gap-1.5">
         <label htmlFor={id} className="text-xs font-semibold text-text-secondary">{label}</label>
-        {badge}
+        {draft === null && badge}
       </div>
       <div className="flex items-center rounded-xl bg-surface border border-border focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/10">
         <Search className="w-4 h-4 ml-3 shrink-0 text-accent" aria-hidden />

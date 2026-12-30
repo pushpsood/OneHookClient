@@ -75,6 +75,13 @@ describe('Responsive & cross-viewport layout invariants', () => {
     );
   });
 
+  it('clips the chat profile artwork at the rounded cover', () => {
+    const css = readProjectFile('src/features/profile/profile.css');
+    const cover = css.match(/\.profile-cover\s*\{([^}]*)\}/)?.[1];
+    expect(cover).toContain('border-radius:');
+    expect(cover).toContain('overflow: clip');
+  });
+
   it('TopBar reserves a separate row for chat controls on small screens', () => {
     const { container } = render(
       <TopBar

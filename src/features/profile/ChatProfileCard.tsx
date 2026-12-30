@@ -12,7 +12,7 @@ import { useAppStore } from '../../store/app-store';
 import { useToast } from '../../components/common/Toast';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { MediaImage } from '../../components/common/MediaImage';
-import { ModerationBadge } from '../../components/ui/ModerationBadge';
+import { FieldStatus } from '../../components/profile/FieldStatus';
 import { DateOfBirthField, LockedDateOfBirth } from '../../components/onboarding/DateOfBirthField';
 import { DOB_LOCKED_HINT, DOB_PROVISIONAL_HINT, ageOn, validateDob } from '../../utils/dob';
 import { Screen, UiElement, trackProps } from '../../lib/analytics/analytics';
@@ -193,6 +193,12 @@ export function ChatProfileCard({ user, edits = {}, onEdit, onSaved, onChoosePho
         <p className="text-xs text-text-secondary leading-relaxed">
           Your name, age and photo are visible to people you’re hooked with and people whose requests you can still accept.
         </p>
+        {verdict && (
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold text-text-secondary">Profile photo</span>
+            <FieldStatus status={verdict} />
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-2 empty:hidden">
           {onChoosePhoto && (
             <button type="button" disabled={busy || uploading} onClick={onChoosePhoto}
@@ -212,7 +218,6 @@ export function ChatProfileCard({ user, edits = {}, onEdit, onSaved, onChoosePho
               <Trash2 className={ICON_SECTION.section.actionIcon} aria-hidden="true" /> Remove photo
             </button>
           )}
-          <ModerationBadge status={verdict} showLabel className="text-[10px]" />
           {rejectedPicture(verdict) && (
             <p className="w-full text-xs text-text-secondary">
               Only you can see this picture. {onChoosePhoto ? 'Choose an approved photo below or upload a replacement.' : 'Upload another photo to replace it.'}
@@ -228,7 +233,7 @@ export function ChatProfileCard({ user, edits = {}, onEdit, onSaved, onChoosePho
             <ChevronDown className="ml-auto size-4 group-open:rotate-180" aria-hidden />
           </summary>
           <div className="space-y-4 pt-3">
-            <Field label="Display Name *" htmlFor="chat-display-name" badge={<ModerationBadge status={fieldStatus.displayName} showLabel />}>
+            <Field label="Display Name *" htmlFor="chat-display-name" badge={<FieldStatus status={draft.nameChanged ? undefined : fieldStatus.displayName} />}>
               <input
                 id="chat-display-name"
                 placeholder="Your first name"
@@ -280,7 +285,7 @@ function Field({
 }) {
   return (
     <div className="block space-y-2">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-2">
         <label htmlFor={htmlFor} className="text-xs font-semibold text-text-secondary">
           {label}
         </label>
