@@ -15,7 +15,7 @@ export function DiscoveryPreviewCard({ profile }: { profile: DiscoveryProfileDat
   const [confirmation, setConfirmation] = useState('');
   return (
     <div className={discoveryCardColumn}>
-      <p className="px-4 pb-3 text-xs leading-relaxed text-text-secondary">
+      <p className="px-4 pb-3 text-balance text-xs leading-relaxed text-text-secondary">
         Try a like here. Nothing is sent. Distance and roses are examples.
       </p>
       <DiscoveryCard

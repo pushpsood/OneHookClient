@@ -7,6 +7,7 @@ import React, {
   useEffect,
   useRef,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, CheckCircle, AlertCircle, Info } from 'lucide-react';
 import { UiElement, trackProps, hostScreen } from '../../lib/analytics/analytics';
@@ -26,7 +27,16 @@ interface ToastContextType {
 
 const ToastContext = createContext<ToastContextType | undefined>(undefined);
 
+// A full-screen dialog can host the same notifications, including in-flight saves.
+const ToastOutletContext = createContext<React.RefCallback<HTMLDivElement> | null>(null);
+
+export function ToastOutlet() {
+  const outlet = useContext(ToastOutletContext);
+  return <div ref={outlet} />;
+}
+
 export function ToastProvider({ children }: { children: ReactNode }) {
+  const [outlet, setOutlet] = useState<HTMLDivElement | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const timers = useRef<Record<string, number>>({});
 
@@ -58,9 +68,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  return (
-    <ToastContext.Provider value={{ showToast }}>
-      {children}
+  const stack = (
       <div data-toast-stack="" className="fixed bottom-20 left-4 right-4 sm:left-auto sm:bottom-8 sm:right-8 space-y-3 pointer-events-none" style={{ zIndex: 100 }}>
         <AnimatePresence>
           {toasts.map((toast) => (
@@ -93,6 +101,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           ))}
         </AnimatePresence>
       </div>
+  );
+
+  return (
+    <ToastContext.Provider value={{ showToast }}>
+      <ToastOutletContext.Provider value={setOutlet}>{children}</ToastOutletContext.Provider>
+      {outlet ? createPortal(stack, outlet) : stack}
     </ToastContext.Provider>
   );
 }

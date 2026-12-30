@@ -30,7 +30,26 @@
 }
 .profile-layout[data-expanded="true"] .profile-column { grid-column-end: 2; }
 .profile-editor, .profile-preview { scrollbar-width: thin; scrollbar-color: var(--color-border) transparent; }
-.profile-preview { grid-area: 2 / 2; overscroll-behavior: contain; }
+.profile-preview { overscroll-behavior: contain; }
+.profile-layout > .profile-preview { grid-area: 2 / 2; }
+
+dialog.profile-fullscreen:not([open]) { display: none; }
+dialog.profile-fullscreen {
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.profile-fullscreen .profile-save {
+  width: 100%;
+  max-width: 500px;
+  margin-inline: auto;
+  padding-inline: clamp(12px, 4vw, 16px);
+}
 
 .profile-cover {
   position: relative;

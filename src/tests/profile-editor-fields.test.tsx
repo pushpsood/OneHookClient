@@ -576,12 +576,12 @@ describe('Discovery draft preview', () => {
     const resize = measureWorkspace();
     renderEditor({ prompts: [{ promptId: 'typical_sunday', answer: 'Books' }] });
     const preview = () => screen.queryByRole('complementary', { name: 'Feed preview' });
-    const toggle = () => screen.queryByRole('button', { name: /preview/i });
+    const toggle = () => screen.getByRole('button', { name: 'Preview' });
     resize(800);
     expect(preview()).toBeNull();
-    expect(toggle()).toBeNull();
+    expect(toggle().getAttribute('aria-haspopup')).toBe('dialog');
     resize(1300, 220);
-    expect(toggle()).toBeNull();
+    expect(toggle().getAttribute('aria-haspopup')).toBe('dialog');
     resize();
     expect(preview()).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Prompts 1 of/ }));
@@ -593,7 +593,8 @@ describe('Discovery draft preview', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Hide preview' }));
     expect(preview()).toBeNull();
     resize(600);
-    expect(toggle()).toBeNull();
+    fireEvent.click(toggle());
+    fireEvent.click(screen.getByRole('button', { name: 'Back to profile' }));
     resize();
     expect(preview()).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Show feed preview' }));
@@ -604,6 +605,73 @@ describe('Discovery draft preview', () => {
     expect(ProfileApi.upsertMatching).not.toHaveBeenCalled();
     save();
     expect(write()?.prompts).toEqual([{ promptId: 'typical_sunday', answer: 'Books and coffee' }]);
+  });
+
+  it('keeps the editor mounted and restores the exact field and scroll offset after a full-screen preview', () => {
+    const resize = measureWorkspace();
+    renderEditor({ prompts: [{ promptId: 'typical_sunday', answer: 'Books' }] });
+    resize(390);
+    const editor = screen.getByRole('region', { name: 'Profile editor' });
+    const input = screen.getByLabelText(/Edit answer to Typical Sunday/);
+    fireEvent.change(input, { target: { value: 'Coffee and a long walk' } });
+    editor.scrollTop = 510;
+    const open = screen.getByRole('button', { name: 'Preview' });
+    fireEvent.click(open);
+    const preview = within(screen.getByRole('dialog', { name: 'Feed preview' }));
+    expect(preview.getByRole('article').textContent).toContain('Coffee and a long walk');
+    expect(preview.getByRole('button', { name: 'Save Changes' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Save Changes' })).toHaveLength(1);
+    editor.scrollTop = 470; // The browser may clamp the offset when the footer moves.
+    fireEvent.click(preview.getByRole('button', { name: 'Back to profile' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(open);
+    expect(editor.scrollTop).toBe(510);
+    expect(screen.getByDisplayValue('Coffee and a long walk')).toBe(input);
+    expect(ProfileApi.upsertMatching).not.toHaveBeenCalled();
+    fireEvent.click(open);
+    resize(944, 320);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('complementary', { name: 'Feed preview' }).textContent).toContain('Coffee and a long walk');
+    resize(943, 320);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Preview' })).toBeTruthy();
+  });
+
+  it('saves both current drafts from the preview and keeps failures and retries inside it', async () => {
+    const chat = vi.spyOn(ProfileApi, 'upsertChat').mockResolvedValue({ status: 'OK' } as never);
+    vi.mocked(ProfileApi.upsertMatching).mockRejectedValueOnce(new Error('offline'));
+    renderEditor({ chatEditToken: 'chat@1', editToken: 'draft@1' });
+    fireEvent.change(screen.getByPlaceholderText('Your first name'), { target: { value: 'Maya' } });
+    fireEvent.change(screen.getByPlaceholderText(/Share a hobby/), { target: { value: 'Weekend hikes' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    const dialog = screen.getByRole('dialog', { name: 'Feed preview' });
+    const preview = within(dialog);
+    expect(preview.getByRole('article').textContent).toContain('Maya');
+    expect(preview.getByRole('article').textContent).toContain('Weekend hikes');
+    const button = preview.getByRole('button', { name: 'Save Changes', description: /Chat and matching profiles/ });
+    fireEvent.click(button);
+    expect(button.getAttribute('aria-busy')).toBe('true');
+    await preview.findByText(/Profile save failed/);
+    expect(chat).not.toHaveBeenCalled();
+    fireEvent.click(preview.getByRole('button', { name: 'Save Changes' }));
+    await preview.findByText('Profile updated successfully!');
+    expect(write()).toEqual({ editToken: 'draft@1', bio: 'Weekend hikes' });
+    expect(chat).toHaveBeenCalledExactlyOnceWith({ editToken: 'chat@1', displayName: 'Maya' });
+    expect(screen.queryByRole('button', { name: 'Save Changes' })).toBeNull();
+    fireEvent(dialog, new Event('cancel', { cancelable: true }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('keeps photo zoom inside the full-screen preview and does not offer to save an unchanged draft', async () => {
+    renderEditor({ photos: ['https://example.com/main.jpg'] });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    const dialog = screen.getByRole('dialog', { name: 'Feed preview' });
+    expect(within(dialog).queryByRole('button', { name: 'Save Changes' })).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: /photo 1 full screen/ }));
+    const viewer = within(dialog).getByRole('dialog', { name: "Ava's photos" });
+    fireEvent.keyDown(viewer, { key: 'Escape' });
+    expect(document.body.contains(viewer)).toBe(false);
+    expect(document.body.contains(dialog)).toBe(true);
   });
 
   it('never offers a feed preview on a chat-only profile', () => {

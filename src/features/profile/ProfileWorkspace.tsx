@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Eye, PanelRightClose, PanelRightOpen } from 'lucide-react';
+import { ChevronLeft, Eye, PanelRightClose, PanelRightOpen } from 'lucide-react';
+import { ModalDialog } from '../../components/common/ModalDialog';
+import { ToastOutlet } from '../../components/common/Toast';
 import { DiscoveryPreviewCard } from '../../components/profile/DiscoveryPreviewCard';
 import type { DiscoveryProfileData } from '../discovery/DiscoveryCard';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
@@ -17,8 +19,12 @@ export function ProfileWorkspace({ children, preview, footer, saving }: {
   saving?: boolean;
 }) {
   const workspace = useRef<HTMLDivElement>(null);
+  const editor = useRef<HTMLDivElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
   const [fits, setFits] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [previewOwner, setPreviewOwner] = useState<string | null>(null);
+  const savedScroll = useRef<{ owner: string; top: number } | null>(null);
   const available = Boolean(preview);
   useLayoutEffect(() => {
     const node = workspace.current;
@@ -30,31 +36,53 @@ export function ProfileWorkspace({ children, preview, footer, saving }: {
     return () => observer.disconnect();
   }, [available]);
 
-  const canPreview = available && fits;
-  const expanded = canPreview && !collapsed;
+  const expanded = available && fits && !collapsed;
+  const fullScreen = !fits && previewOwner !== null && previewOwner === preview?.id;
+  useLayoutEffect(() => {
+    if (fullScreen || savedScroll.current === null) return;
+    // The shared footer just returned to the editor. Restore after its height is accounted for,
+    // including when the editor was scrolled to the very last field before previewing.
+    if (editor.current && savedScroll.current.owner === preview?.id) {
+      if (fits) setCollapsed(false);
+      editor.current.scrollTop = savedScroll.current.top;
+      toggle.current?.focus({ preventScroll: true });
+    }
+    savedScroll.current = null;
+    setPreviewOwner(null);
+  }, [fits, fullScreen, preview?.id]);
+
   return (
     <div ref={workspace} className="profile-workspace h-full min-w-0">
       <div className="profile-layout" data-expanded={expanded} style={{ columnGap }}>
         <h1 className="profile-heading flex items-center text-2xl font-bold tracking-tight">My profile</h1>
-        {canPreview && (
+        {preview && (
           <div className="profile-toggle flex items-center justify-between gap-3">
             {expanded && <h2 id="feed-preview-title" className="flex items-center gap-2 font-semibold">
               <Eye className="size-5" aria-hidden /> Feed preview
             </h2>}
-            <button type="button" aria-expanded={expanded} aria-controls={expanded ? 'profile-preview' : undefined}
-              onClick={() => setCollapsed(!collapsed)}
+            <button ref={toggle} type="button" aria-expanded={fits ? expanded : undefined}
+              aria-haspopup={fits ? undefined : 'dialog'} aria-controls={expanded ? 'profile-preview' : undefined}
+              onClick={() => {
+                if (fits) {
+                  setCollapsed(!collapsed);
+                } else {
+                  savedScroll.current = { owner: preview.id, top: editor.current?.scrollTop ?? 0 };
+                  setPreviewOwner(preview.id);
+                }
+              }}
               {...trackProps(UiElement.PROFILE_PREVIEW_OPEN, expanded ? { action: 'dismiss' } : {})}
               className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border bg-surface-card px-3 text-sm font-semibold hover:bg-surface-hover">
-              {expanded ? <>Hide preview <PanelRightClose className="size-4" aria-hidden /></>
+              {!fits ? <><Eye className="size-4" aria-hidden /> Preview</>
+                : expanded ? <>Hide preview <PanelRightClose className="size-4" aria-hidden /></>
                 : <>Show feed preview <PanelRightOpen className="size-4" aria-hidden /></>}
             </button>
           </div>
         )}
         <div className="profile-column min-w-0 min-h-0 flex flex-col">
-          <div className="profile-editor flex-1 min-h-0 overflow-y-auto" role="region" inert={saving} aria-label="Profile editor">
+          <div ref={editor} className="profile-editor flex-1 min-h-0 overflow-y-auto" role="region" inert={saving} aria-label="Profile editor">
             {children}
           </div>
-          {footer}
+          {!fullScreen && footer}
         </div>
         {expanded && preview && (
           <aside key={preview.id} id="profile-preview" className="profile-preview min-w-0 overflow-y-auto" aria-labelledby="feed-preview-title">
@@ -62,6 +90,24 @@ export function ProfileWorkspace({ children, preview, footer, saving }: {
           </aside>
         )}
       </div>
+      {fullScreen && preview && (
+        <ModalDialog open labelledBy="feed-preview-title" dismissOnBackdrop={false}
+          onClose={() => setPreviewOwner(null)} className="profile-fullscreen">
+          <div className="relative flex shrink-0 items-center justify-center border-b border-border px-20">
+            <button type="button" aria-label="Back to profile" onClick={() => setPreviewOwner(null)}
+              {...trackProps(UiElement.PROFILE_PREVIEW_OPEN, { action: 'dismiss' })}
+              className="absolute left-1 flex min-h-11 items-center gap-0.5 rounded-xl pl-1 pr-2 text-sm font-medium hover:bg-surface-hover">
+              <ChevronLeft className="size-5" aria-hidden /> Back
+            </button>
+            <h2 id="feed-preview-title" className="py-3 text-center font-semibold">Feed preview</h2>
+          </div>
+          <div className="profile-preview min-h-0 flex-1 overflow-y-auto pt-3" role="region" aria-label="Profile card">
+            <DiscoveryPreviewCard profile={preview} />
+          </div>
+          {footer}
+          <ToastOutlet />
+        </ModalDialog>
+      )}
     </div>
   );
 }

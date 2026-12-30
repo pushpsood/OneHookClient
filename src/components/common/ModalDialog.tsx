@@ -4,7 +4,10 @@
  *  - Light-dismisses on `closedby="any"` or explicit pointerdown/pointerup outside dialog bounds.
  *  - Stops background page scroll via CSS `overscroll-behavior: contain` on `dialog:modal` & `::backdrop`.
  */
-import { useEffect, useRef, type ReactNode } from 'react';
+import { createContext, useEffect, useRef, type ReactNode, type RefObject } from 'react';
+
+// Children that portal into document.body would sit behind a native modal and become inert.
+export const DialogHost = createContext<RefObject<HTMLDialogElement | null> | null>(null);
 
 export interface ModalDialogProps {
   open: boolean;
@@ -104,7 +107,7 @@ export function ModalDialog({
       data-track-exempt="backdrop: native dialog element light-dismisses via pointer-outside check; explicit close buttons are tracked."
       className={`oh-modal m-auto p-0 bg-surface-card text-text border border-border rounded-2xl shadow-2xl w-[calc(100%-2rem)] max-h-[90dvh] overflow-hidden flex flex-col ${className}`}
     >
-      {children}
+      <DialogHost.Provider value={ref}>{children}</DialogHost.Provider>
     </dialog>
   );
 }

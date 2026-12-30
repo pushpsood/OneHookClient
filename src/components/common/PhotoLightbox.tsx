@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
+import { DialogHost } from './ModalDialog';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { ProfilePhoto, ProfileVideo } from './ProfileMedia';
 import type { PhotoStats } from '../../api/analytics';
@@ -34,6 +35,7 @@ export interface PhotoLightboxProps {
  * server counts each viewer once per photo and ignores the owner's own views.
  */
 export function PhotoLightbox({ photos, startIndex, onClose, ownerName, styleFor, profileMedia, ownerStats, trackContext, viewedUserId }: PhotoLightboxProps) {
+  const dialog = useContext(DialogHost);
   const touch = useRef<{ x: number; y: number } | null>(null);
   const [index, setIndex] = useState(() => Math.min(Math.max(startIndex, 0), Math.max(photos.length - 1, 0)));
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -57,8 +59,11 @@ export function PhotoLightbox({ photos, startIndex, onClose, ownerName, styleFor
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-      else if (e.key === 'ArrowRight') go(1);
+      if (e.key === 'Escape') {
+        // Closing a photo must not also cancel its parent dialog.
+        e.preventDefault();
+        onClose();
+      } else if (e.key === 'ArrowRight') go(1);
       else if (e.key === 'ArrowLeft') go(-1);
     };
     window.addEventListener('keydown', onKey);
@@ -154,7 +159,7 @@ export function PhotoLightbox({ photos, startIndex, onClose, ownerName, styleFor
         {full.actual === 'FULL' && <span className="ml-2 text-xs">Full size with Infinity</span>}
       </p>
     </div>,
-    document.body
+    dialog?.current ?? document.body
   );
 }
 
