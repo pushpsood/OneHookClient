@@ -229,7 +229,15 @@ try {
         assert.equal(await page.getByText('This profile is no longer available.').count(), 0);
         const dialog = page.getByRole('dialog');
         assert.doesNotMatch(await dialog.innerText(), /\bDiscover\b|Like photo|To like, comment|\bPass\b/i);
-        await dialog.locator('img[src^="blob:"], img[src^="https://"]').first().evaluate(img => img.decode());
+        // A later gallery photo can finish first. Wait for the primary photo itself.
+        const firstPhoto = expectPhoto
+          ? dialog.getByRole('button', { name: /'s photo 1 full screen$/ })
+          : dialog;
+        const rendered = firstPhoto.locator('img[src^="blob:"], img[src^="https://"]').first();
+        assert.ok(await rendered.evaluate(async img => {
+          await img.decode();
+          return img.naturalWidth > 50 && img.naturalHeight > 0;
+        }), 'Expected a decoded profile photo');
         await capture('preview');
         assert.ok(await dialog.evaluate(el => {
           const scroller = [...el.querySelectorAll('*')].find(node =>
