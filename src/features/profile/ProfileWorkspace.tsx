@@ -10,10 +10,9 @@ const editorWidth = 560;
 const previewWidth = 360;
 const columnGap = 24;
 
-export function ProfileWorkspace({ children, preview, tierLabel, footer, saving }: {
+export function ProfileWorkspace({ children, preview, footer, saving }: {
   children: ReactNode;
   preview?: DiscoveryProfileData;
-  tierLabel?: string;
   footer?: ReactNode;
   saving?: boolean;
 }) {
@@ -36,10 +35,7 @@ export function ProfileWorkspace({ children, preview, tierLabel, footer, saving 
   return (
     <div ref={workspace} className="profile-workspace h-full min-w-0">
       <div className="profile-layout" data-expanded={expanded} style={{ columnGap }}>
-        <div className="profile-heading flex flex-wrap items-center gap-3">
-          <h1 className="text-2xl font-bold tracking-tight">My profile</h1>
-          {tierLabel && <span className="profile-tier rounded-full px-2.5 py-1 text-xs font-semibold">{tierLabel}</span>}
-        </div>
+        <h1 className="profile-heading flex items-center text-2xl font-bold tracking-tight">My profile</h1>
         {canPreview && (
           <div className="profile-toggle flex items-center justify-between gap-3">
             {expanded && <h2 id="feed-preview-title" className="flex items-center gap-2 font-semibold">

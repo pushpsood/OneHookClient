@@ -171,9 +171,6 @@ export function ProfileView({
     }
   });
   const [enableMessage, setEnableMessage] = useState<string | null>(null);
-  const tierLabel = userState?.subscriptionTier
-    ? subscriptionTierDisplayName(userState.subscriptionTier)
-    : undefined;
   const tier = userState?.subscriptionTier ?? user.subscriptionTier ?? SubscriptionTier.MUST;
   const interestLimit = tier === SubscriptionTier.INFINITY ? 15 : tier === SubscriptionTier.SUPER ? 6 : 3;
   const { showToast } = useToast();
@@ -981,7 +978,7 @@ export function ProfileView({
   );
 
   return (
-    <ProfileWorkspace tierLabel={tierLabel} preview={showEditor ? previewProfileData : undefined}
+    <ProfileWorkspace preview={showEditor ? previewProfileData : undefined}
       saving={savingProfile} footer={saveBar}>
       {dialog}
       <ChatProfileCard user={user} onSaved={onSaved} busy={photoBusy} onBusy={setChatBusy}

@@ -277,6 +277,7 @@ describe('Full AppContent E2E flows', () => {
       fireEvent.click(profileNavButtons[0]);
     });
     await waitFor(() => expect(screen.getByText('Your chat profile')).toBeTruthy());
+    expect(screen.getByText(/^Infinity$/i).closest('header')).toBeTruthy();
     expect(screen.queryByRole('tablist', { name: 'Profile sections' })).toBeNull();
     expect(screen.queryByText('Invite a friend')).toBeNull();
     expect(screen.queryByText('How OneHook works')).toBeNull();

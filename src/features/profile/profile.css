@@ -19,7 +19,6 @@
 }
 
 .profile-heading, .profile-toggle { padding-block: clamp(10px, 2vh, 22px); }
-.profile-tier { color: var(--profile-ink); background: var(--profile-wash); }
 .profile-toggle { padding-inline: 16px; }
 .profile-layout[data-expanded="false"] .profile-toggle { padding: 0; }
 
