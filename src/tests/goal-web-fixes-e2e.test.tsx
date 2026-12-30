@@ -472,6 +472,50 @@ describe('E2E Verification of all 4 user goals', () => {
     expect(activity).toHaveBeenCalledOnce();
   });
 
+  it('keeps a reserved connection distinct from a current hook in both tabs', async () => {
+    const state = makeState({ subscriptionTier: SubscriptionTier.INFINITY, unarchiveReserved: true });
+    const controls = { enabled: true, reservedArchiveId: 'archive-1', serverTime: 10, paused: false, unmatchAtExpiry: false };
+    vi.spyOn(sdkClient, 'getMatchingControls').mockResolvedValue(controls as never);
+    vi.spyOn(sdkClient, 'updateMatchingControls').mockResolvedValue(controls as never);
+    vi.spyOn(StateApi, 'getUserState').mockResolvedValue(state);
+    useAppStore.setState({ userState: state, currentUser: makeUser() });
+    render(wrap(<AppContent />));
+    await screen.findByText('Waiting to unarchive');
+    const mobile = within(screen.getByRole('navigation', { name: 'Mobile Navigation' }));
+    fireEvent.click(mobile.getByRole('button', { name: 'Likes' }));
+    expect(screen.getByText('Waiting to unarchive')).toBeTruthy();
+    expect(screen.queryByText('You are hooked')).toBeNull();
+    expect(screen.queryByLabelText('Sort likes')).toBeNull();
+  });
+
+  it.each([true, false])('locks Discover and Likes for a hook (matching controls enabled: %s)', async (enabled) => {
+    const state = makeState({
+      subscriptionTier: SubscriptionTier.INFINITY, state: UserState.HOOKED,
+      hooks: [{ matchId: 'match-1', peerId: 'peer-1', origin: HookOrigin.DISCOVERY, hookedAt: 1_700_000_000, suspended: false }],
+      activeConnections: 1, discoveryPaused: !enabled,
+    });
+    if (enabled) {
+      const controls = { enabled, activeMatchId: 'match-1', serverTime: 10, paused: false, unmatchAtExpiry: false };
+      vi.spyOn(sdkClient, 'getMatchingControls').mockResolvedValue(controls as never);
+      vi.spyOn(sdkClient, 'updateMatchingControls').mockResolvedValue(controls as never);
+    }
+    vi.spyOn(StateApi, 'getUserState').mockResolvedValue(state);
+    useAppStore.setState({ userState: state, currentUser: makeUser() });
+    render(wrap(<AppContent />));
+    const title = await screen.findByRole('heading', { name: 'You are hooked' });
+    expect(title.parentElement?.querySelector('.lucide-lock')).toBeTruthy();
+    expect(screen.getByText(/Discovery is paused while you’re hooked/)).toBeTruthy();
+    expect(MatchingApi.discover).not.toHaveBeenCalled();
+    const mobile = within(screen.getByRole('navigation', { name: 'Mobile Navigation' }));
+    fireEvent.click(mobile.getByRole('button', { name: 'Likes' }));
+    expect(await screen.findByText(/Likes are hidden while you’re hooked/)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'You are hooked' }).parentElement?.querySelector('.lucide-lock')).toBeTruthy();
+    expect(screen.queryByLabelText('Sort likes')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Hook requests' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Go to Chat' }));
+    expect(await screen.findByPlaceholderText('Encrypted message')).toBeTruthy();
+  });
+
   it.each([SubscriptionTier.MUST, SubscriptionTier.SUPER])('offers Pro instead of the Infinity preview when hooked on %s', async (subscriptionTier) => {
     const state = makeState({
       subscriptionTier,
@@ -486,7 +530,7 @@ describe('E2E Verification of all 4 user goals', () => {
     useAppStore.setState({ userState: state, currentUser: makeUser() });
     render(wrap(<AppContent />));
     fireEvent.click((await screen.findAllByRole('button', { name: 'Discover' }))[0]);
-    const dialog = within(await screen.findByRole('dialog', { name: 'You’re Hooked' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'You are hooked' }));
     expect(screen.queryByTestId('discovery-sneak-peek')).toBeNull();
     expect(dialog.getByRole('button', { name: 'How Mr.OneHook works' })).toBeTruthy();
     expect(dialog.getByRole('button', { name: 'How OneHook chat works' })).toBeTruthy();
@@ -516,7 +560,7 @@ describe('E2E Verification of all 4 user goals', () => {
     useMrOneHookProStore.setState({ status: { ...useMrOneHookProStore.getState().status!, plan: MrOneHookPlan.PRO, source: 'MEMBERSHIP' } });
     render(wrap(<AppContent />));
 
-    const hooked = within(await screen.findByRole('dialog', { name: 'You’re Hooked' }));
+    const hooked = within(await screen.findByRole('dialog', { name: 'You are hooked' }));
     expect(hooked.queryByText('Get Mr OneHook Pro')).toBeNull();
     fireEvent.click(hooked.getByRole('button', { name: 'How Mr.OneHook works' }));
     const assistant = within(await screen.findByRole('dialog', { name: 'Meet Mr.OneHook' }));
@@ -532,7 +576,7 @@ describe('E2E Verification of all 4 user goals', () => {
 
     act(() => useMrOneHookProStore.setState({ availability: 'off', status: null }));
     fireEvent.click(screen.getAllByRole('button', { name: 'Discover' })[0]);
-    const back = within(await screen.findByRole('dialog', { name: 'You’re Hooked' }));
+    const back = within(await screen.findByRole('dialog', { name: 'You are hooked' }));
     expect(back.getByRole('button', { name: 'How Mr.OneHook works' })).toBeTruthy();
     fireEvent.click(back.getByRole('button', { name: 'How OneHook chat works' }));
     const chat = within(await screen.findByRole('dialog', { name: 'Real conversations, unhurried' }));

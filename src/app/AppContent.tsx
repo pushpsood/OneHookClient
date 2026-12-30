@@ -3,7 +3,8 @@ import { PreferencesApi } from '../api/preferences';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { Lock, MessageCircle, Sparkles } from 'lucide-react';
+import { DiscoveryChatButton, HookedState, HookedTitle } from './HookedState';
+import { MessageCircle, Sparkles } from 'lucide-react';
 import { UserState } from '../types';
 import { isPaidSubscriptionTier, subscriptionTierDisplayName } from 'onehook-api-client/membership';
 import { MrOneHookPlan } from 'onehook-mr-onehook-client';
@@ -90,19 +91,6 @@ const tabAnimation = {
   transition: { duration: 0.15 },
 };
 
-function DiscoveryChatButton({ onClick }: { onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      {...trackProps(UiElement.NAV_HOOKED_GO_TO_CHAT)}
-      className="w-full py-3 bg-accent text-bg text-sm font-semibold rounded-lg hover:opacity-90 transition-opacity cursor-pointer"
-    >
-      Go to Chat
-    </button>
-  );
-}
-
 function HookedActions({ userId, onOpenChat, onOpenMrOneHook }: {
   userId: string;
   onOpenChat: () => void;
@@ -163,7 +151,12 @@ export function AppContent() {
   const matchingOn = isMatchingOn(userState);
   const matchingSession = useMatchingSession(userState);
   const { controls, checking, failed } = matchingSession;
-  const blocked = checking || failed || blocksMatching(userState, controls);
+  // Older sessions also report a full connection slot via discoveryPaused.
+  const likesPaused = appState === 'LIKES' && matchingOn && Boolean(userState?.discoveryPaused);
+  const blocked = checking || failed || blocksMatching(userState, controls) || likesPaused;
+  const matchingTab = appState === 'DISCOVERY' || appState === 'LIKES';
+  const hooked = matchingTab && blocked && !checking && !failed && !controls?.paused &&
+    !controls?.reservedArchiveId && !userState?.unarchiveReserved && !userState?.selectionRequired;
   const canUseDiscovery = !blocked && matchingOn && hasDiscoveryAccess(userState);
   const requestedScreen = appState === 'DISCOVERY' && canUseDiscovery ? 'DISCOVERY'
     : appState === 'LIKES' && matchingOn && !blocked ? 'LIKES' : undefined;
@@ -406,12 +399,11 @@ export function AppContent() {
     Boolean(userState?.discoveryPaused) &&
     (!waitingToUnarchive || canUseDiscovery);
 
-  // The "one connection at a time" exclusivity overlay was shown — differentiator research signal.
   useEffect(() => {
-    if (discoveryPaused && appState === 'DISCOVERY') {
+    if (hooked || (discoveryPaused && appState === 'DISCOVERY')) {
       trackHookedStateView(HookedStateAction.SHOWN);
     }
-  }, [discoveryPaused, appState]);
+  }, [hooked, discoveryPaused, appState]);
 
   // Only State saying ONBOARDING sends the member to the wizard. A failed profile read shows the retry
   // screen below: the onboarding guard would send a member past onboarding straight back here
@@ -579,7 +571,8 @@ export function AppContent() {
   const openHookedChat = () => {
     trackHookedStateView(HookedStateAction.GO_TO_CHAT);
     setOpenMrOneHookTrigger(0);
-    if (userState?.hooks?.length) setActiveMatchId(userState.hooks[0].matchId);
+    const matchId = controls?.activeMatchId ?? userState?.hooks?.[0]?.matchId;
+    if (matchId) setActiveMatchId(matchId);
     setAppState('MATCHES');
   };
 
@@ -663,20 +656,18 @@ export function AppContent() {
 
             {/* Active Screen View */}
             <main className="flex-1 overflow-hidden min-h-0 bg-bg">
-                {blocked && (appState === 'DISCOVERY' || appState === 'LIKES') && (
+                {hooked && <HookedState likes={appState === 'LIKES'} onOpenChat={openHookedChat} onOpenRequests={openRequests} />}
+                {blocked && matchingTab && !hooked && (
                   <motion.div key="matching-blocked" {...tabAnimation} className="flex h-full flex-col items-center justify-center gap-4 px-6 text-center">
                     <h2 className="text-lg font-semibold" role="status">
-                      {checking ? 'Checking matching…' : failed ? 'Couldn’t refresh matching' : controls?.paused ? 'Matching is paused' :
-                        controls?.reservedArchiveId || userState?.unarchiveReserved ? 'Waiting to unarchive' : 'One connection at a time'}
+                      {checking ? 'Checking matching…' : failed ? 'Couldn’t refresh matching' : controls?.paused ? 'Matching is paused' : 'Waiting to unarchive'}
                     </h2>
                     {!checking && (failed ? (
                       <button type="button" {...trackProps(UiElement.DISCOVER_RETRY)} className="text-ig-blue" onClick={() => void matchingSession.refresh()}>Try again</button>
                     ) : <>
                       <p className="text-sm text-text-secondary max-w-sm">{controls?.paused
                         ? 'Resume in Settings when you’re ready. Likes, requests and chats stay. Timers keep running.'
-                        : controls?.reservedArchiveId || userState?.unarchiveReserved
-                          ? 'Your request to reopen a chat reserves your connection. Discover and Likes are hidden until they answer or you withdraw.'
-                          : 'While hooked, you’re hidden in Discover. You can’t send or receive likes or roses. You can still review hook requests.'}</p>
+                        : 'Your request to reopen a chat reserves your connection. Discover and Likes are hidden until they answer or you withdraw.'}</p>
                       {controls?.paused && <button type="button" data-track-exempt="disabled: private matching settings" className="text-ig-blue" onClick={() => setAppState('SETTINGS')}>Open Settings</button>}
                       <button type="button" data-track-exempt="disabled: private requests" className="text-ig-blue" onClick={openRequests}>Hook requests</button>
                       <button type="button" {...trackProps(UiElement.NAV_TAB_SELECT, { value: APP_TAB_SCREEN.MATCHES })} onClick={() => setAppState('MATCHES')}>Go to chats</button>
@@ -837,14 +828,7 @@ export function AppContent() {
             >
               <div className={`m-auto grid w-full max-w-sm items-center gap-6 text-center ${waitingToUnarchive ? '' : 'landscape:min-[560px]:max-w-3xl landscape:min-[560px]:grid-cols-2 landscape:min-[560px]:gap-10'}`}>
                 <div className="space-y-3">
-                  <div className="flex flex-col items-center gap-5">
-                    <div className="flex size-16 items-center justify-center rounded-full border-2 border-accent">
-                      <Lock className="size-6" aria-hidden="true" />
-                    </div>
-                    <h2 id="discovery-paused-title" className="text-xl font-semibold text-text">
-                      {waitingToUnarchive ? 'Waiting to Unarchive' : 'You\u2019re Hooked'}
-                    </h2>
-                  </div>
+                  <HookedTitle waiting={waitingToUnarchive} />
                   <p className="text-sm text-text-secondary leading-relaxed">
                     {waitingToUnarchive
                       ? 'Your unarchive request reserves your connection slot while we wait for their answer. Discovery is paused so your focus stays clear.'
