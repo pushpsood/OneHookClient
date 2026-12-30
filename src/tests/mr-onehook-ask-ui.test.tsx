@@ -331,6 +331,23 @@ describe('the match chat: select mode', () => {
     expect(bar().textContent).toContain('Select messages, or up to 3 photos or files');
   });
 
+  it('keeps the selector next to each bubble and restores the draft on cancel', () => {
+    renderMatch();
+    const draft = screen.getByRole('textbox', { name: 'Message' });
+    fireEvent.change(draft, { target: { value: 'Unsent draft' } });
+    fireEvent.click(entry());
+    expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull();
+    for (const [label, mine] of [[/Hi Riya/, true], [/Dinner at 8/, false], [/ticket\.pdf/, false]] as const) {
+      const toggle = checkbox(label);
+      expect(toggle.previousElementSibling?.textContent).toMatch(label);
+      expect(toggle.parentElement?.classList.contains('flex-row-reverse')).toBe(mine);
+    }
+    fireEvent.click(checkbox(/Hi Riya/));
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('textbox', { name: 'Message' })).toHaveProperty('value', 'Unsent draft');
+    expect(fake.send).not.toHaveBeenCalled();
+  });
+
   it('a message and a file toggle with chat.select_toggle (selected / deselected)', () => {
     renderMatch();
     fireEvent.click(entry());
@@ -543,9 +560,11 @@ describe('the confirmation', () => {
     fireEvent.click(askButton());
 
     const confirm = dialog();
-    expect(within(confirm).getByRole('heading').textContent).toBe('Ask Mr OneHook about these 3 messages and 1 file?');
+    expect(within(confirm).getByRole('heading').textContent).toBe('Ask Mr OneHook about these 2 messages and 1 file?');
     const items = within(confirm).getByTestId('ask-mr-onehook-confirm-items').querySelectorAll('li');
-    expect([...items].map((li) => li.querySelector('p')!.textContent)).toEqual([
+    expect(confirm.textContent).toContain('only these 2 messages and 1 file from your chat');
+    expect(items).toHaveLength(3);
+    expect([...items].flatMap((li) => [...li.querySelectorAll('p')].map((p) => p.textContent))).toEqual([
       'Hi Riya!',
       'Dinner at 8 on Friday?',
       '[File: ticket.pdf]',

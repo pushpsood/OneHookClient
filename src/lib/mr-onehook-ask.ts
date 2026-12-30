@@ -416,13 +416,18 @@ export function askCountPhrase(messages: number, files: number): string {
   return parts.join(' and ');
 }
 
-/** The confirmation's title. */
+// A file and its description come from one selected bubble. Description-only
+// attachments still count as text when the file itself cannot be shared.
+export function askConfirmSubject(share: Pick<AskShare, 'excerpts' | 'files'>): string {
+  const fileIds = new Set(share.files.map((file) => file.messageId));
+  const messages = share.excerpts.filter((excerpt) => !fileIds.has(excerpt.messageId)).length;
+  const files = share.files.length;
+  if (messages + files === 1) return files ? 'this file' : 'this message';
+  return `these ${askCountPhrase(messages, files)}`;
+}
+
 export function askConfirmTitle(share: Pick<AskShare, 'excerpts' | 'files'>): string {
-  const m = share.excerpts.length;
-  const f = share.files.length;
-  if (f === 0) return m === 1 ? 'Ask Mr OneHook about this message?' : `Ask Mr OneHook about these ${m} messages?`;
-  if (m === 0 && f === 1) return 'Ask Mr OneHook about this file?';
-  return `Ask Mr OneHook about these ${askCountPhrase(m, f)}?`;
+  return `Ask Mr OneHook about ${askConfirmSubject(share)}?`;
 }
 
 /** The share with only the member's own messages and files (the partner restricts Mr OneHook). */

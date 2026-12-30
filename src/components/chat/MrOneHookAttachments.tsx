@@ -12,7 +12,7 @@ import type {
   PendingAttachment,
 } from '../../lib/mr-onehook-attachments';
 import { isHeicFile, prepareAttachmentFiles } from '../../lib/heic-to-jpeg';
-import { askConfirmTitle, askCountPhrase, askExcerptOnlyNotes, type AskShare } from '../../lib/mr-onehook-ask';
+import { askConfirmSubject, askConfirmTitle, askExcerptOnlyNotes, type AskShare } from '../../lib/mr-onehook-ask';
 import type { SelectedExcerpt } from '../../lib/mr-onehook-excerpts';
 import { trackProps, trackUi, UiElement } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
@@ -251,7 +251,7 @@ export function AskMrOneHookButton({
       {...(proRequired
         ? trackProps(UiElement.CHAT_MR_ONEHOOK_GET_PRO, { value: 'ask_from_chat' })
         : trackProps(UiElement.CHAT_SELECT_ASK_MR_ONEHOOK))}
-      className="px-3 py-1.5 rounded-lg bg-accent text-bg text-xs font-semibold hover:opacity-90 disabled:opacity-40 cursor-pointer"
+      className="min-h-10 px-4 rounded-xl bg-accent text-bg text-xs font-semibold hover:opacity-90 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
     >
       {proRequired ? 'Get Mr OneHook Pro' : busy ? 'Preparing…' : 'Ask Mr OneHook'}
     </button>
@@ -285,13 +285,20 @@ export function AskMrOneHookConfirm({
   maxFiles: number;
 }) {
   const who = (speaker: ExcerptSpeaker) => (speaker === 'self' ? 'You' : matchName);
-  const total = share.excerpts.length + share.files.length;
-  const what =
-    total === 1
-      ? share.excerpts.length === 1
-        ? 'this message'
-        : 'this file'
-      : `these ${askCountPhrase(share.excerpts.length, share.files.length)}`;
+  // Keep the full description and the file together, including captions.
+  // Files can also be shared on their own when chat history is unavailable.
+  const files = new Map(share.files.map((file) => [file.messageId, file]));
+  const items = share.excerpts.map((excerpt, index) => {
+    const file = files.get(excerpt.messageId);
+    files.delete(excerpt.messageId);
+    return { ...excerpt, shortened: share.shortened.includes(index), file };
+  });
+  for (const file of files.values()) {
+    items.push({
+      messageId: file.messageId, speaker: file.sender, sentAt: new Date(file.timestamp).toISOString(),
+      text: '', shortened: false, file,
+    });
+  }
   const notes = askExcerptOnlyNotes(share, maxFiles);
   return (
     <div
@@ -301,7 +308,7 @@ export function AskMrOneHookConfirm({
       aria-labelledby="ask-mr-onehook-confirm-title"
       data-testid="ask-mr-onehook-confirm"
     >
-      <div className="w-full max-w-md max-h-[90dvh] flex flex-col overflow-hidden rounded-2xl border border-accent/40 bg-surface-card shadow-xl">
+      <div className="w-full min-w-0 max-w-md max-h-full flex flex-col overflow-hidden [overflow-wrap:anywhere] rounded-2xl border border-accent/40 bg-surface-card shadow-xl">
         <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-3">
         <div className="flex items-center gap-2">
           <Sparkles className="w-4 h-4 text-accent shrink-0" aria-hidden="true" />
@@ -310,7 +317,7 @@ export function AskMrOneHookConfirm({
           </h2>
         </div>
         <p className="text-[11px] text-text-muted leading-relaxed">
-          Mr OneHook will see only {what} from your chat with {matchName}, with the question you ask
+          Mr OneHook will see only {askConfirmSubject(share)} from your chat with {matchName}, with the question you ask
           next. {share.files.length > 0
             ? 'Files are decrypted on this device, read for that question only and then deleted.'
             : 'They are sent only for that question and are never stored by OneHook.'}
@@ -323,8 +330,8 @@ export function AskMrOneHookConfirm({
         {notes.length > 0 && (
           <div className="space-y-1.5" data-testid="ask-mr-onehook-confirm-notes">
             {notes.map((note) => (
-              <div key={note.reason} className="flex items-start gap-2 text-[11px] text-text-muted leading-relaxed">
-                <p className="flex-1">{note.text}</p>
+              <div key={note.reason} className="flex flex-wrap items-start gap-2 text-[11px] text-text-muted leading-relaxed">
+                <p className="min-w-0 flex-[1_1_10rem]">{note.text}</p>
                 {note.reason === 'needs_pro' && (
                   <button
                     type="button"
@@ -339,39 +346,34 @@ export function AskMrOneHookConfirm({
             ))}
           </div>
         )}
-        <ul className="space-y-2 max-h-72 overflow-y-auto" data-testid="ask-mr-onehook-confirm-items">
-          {share.excerpts.map((excerpt, i) => (
-            <li key={`m-${excerpt.sentAt}-${i}`} className="rounded-xl bg-surface border border-border/60 p-3 text-xs">
-              <div className="flex items-center justify-between mb-1 text-[9px] uppercase tracking-widest opacity-50">
-                <span>{who(excerpt.speaker)}</span>
-                <span>{new Date(excerpt.sentAt).toLocaleString()}</span>
+        <ul className="space-y-2" data-testid="ask-mr-onehook-confirm-items">
+          {items.map(({ messageId, speaker, sentAt, text, shortened, file }) => (
+            <li key={messageId} className="rounded-xl bg-surface border border-border/60 p-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 mb-1 text-[9px] uppercase tracking-widest opacity-50">
+                <span>{who(speaker)}</span>
+                <span>{new Date(sentAt).toLocaleString()}</span>
               </div>
-              <p className="text-text leading-relaxed break-words whitespace-pre-wrap">
-                {excerpt.text}
-                {share.shortened.includes(i) ? '…' : ''}
-              </p>
-            </li>
-          ))}
-          {share.files.map((file) => (
-            <li key={`f-${file.messageId}`} className="rounded-xl bg-surface border border-border/60 p-3 text-xs">
-              <div className="flex items-center justify-between mb-1 text-[9px] uppercase tracking-widest opacity-50">
-                <span>{who(file.sender)}</span>
-                <span>{new Date(file.timestamp).toLocaleString()}</span>
-              </div>
-              <p className="flex items-center gap-1.5 text-text">
-                <FileText className="w-3.5 h-3.5 shrink-0 opacity-60" aria-hidden="true" />
-                <span className="truncate">{file.envelope.name || `${file.envelope.kind}`}</span>
-              </p>
+              {text && (
+                <p className="text-text leading-relaxed whitespace-pre-wrap">
+                  {text}{shortened ? '…' : ''}
+                </p>
+              )}
+              {file && (
+                <p className="flex items-start gap-1.5 text-text mt-1">
+                  <FileText className="w-3.5 h-3.5 shrink-0 opacity-60" aria-hidden="true" />
+                  <span className="min-w-0">{file.envelope.name || file.envelope.kind}</span>
+                </p>
+              )}
             </li>
           ))}
         </ul>
         </div>
-        <div className="flex flex-wrap items-center gap-3 px-5 py-3.5 border-t border-border/60 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 px-3 sm:px-5 py-3 border-t border-border/60 shrink-0">
           <button
             type="button"
             onClick={onCancel}
             {...trackProps(UiElement.CHAT_SELECT_CANCEL)}
-            className="flex-1 min-w-[7rem] py-2 border border-border text-xs font-semibold rounded-xl hover:bg-surface-hover transition-colors text-text cursor-pointer"
+            className="flex-1 min-w-[min(100%,7rem)] min-h-10 py-2 border border-border text-xs font-semibold rounded-xl hover:bg-surface-hover transition-colors text-text cursor-pointer"
           >
             Don&rsquo;t share
           </button>
@@ -379,7 +381,7 @@ export function AskMrOneHookConfirm({
             type="button"
             onClick={onConfirm}
             {...trackProps(UiElement.CHAT_MR_ONEHOOK_CONTEXT_SHARE)}
-            className="flex-1 min-w-[7rem] py-2 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity cursor-pointer"
+            className="flex-1 min-w-[min(100%,7rem)] min-h-10 py-2 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity cursor-pointer"
           >
             Share &amp; ask
           </button>
@@ -414,7 +416,7 @@ export function AskRestrictedByPartner({
       aria-labelledby="ask-mr-onehook-restricted-title"
       data-testid="ask-mr-onehook-restricted"
     >
-      <div className="w-full max-w-md rounded-2xl border border-accent/40 bg-surface-card p-5 space-y-3 shadow-xl">
+      <div className="w-full min-w-0 max-w-md max-h-full overflow-y-auto rounded-2xl border border-accent/40 bg-surface-card p-5 space-y-3 shadow-xl [overflow-wrap:anywhere]">
         <h2 id="ask-mr-onehook-restricted-title" className="text-sm font-semibold text-text">
           {hasOwn ? 'Share only your messages?' : 'These messages can’t be shared'}
         </h2>

@@ -395,6 +395,8 @@ describe('what is sent', () => {
     const f = { messageId: 'f', envelope: envelope(), sender: 'self' as const, timestamp: T0 };
     expect(askConfirmTitle({ excerpts: [e], files: [] })).toBe('Ask Mr OneHook about this message?');
     expect(askConfirmTitle({ excerpts: [e, e], files: [] })).toBe('Ask Mr OneHook about these 2 messages?');
+    const description = { ...e, messageId: f.messageId, text: '[File: ticket.pdf]' };
+    expect(askConfirmTitle({ excerpts: [description], files: [f] })).toBe('Ask Mr OneHook about this file?');
     expect(askConfirmTitle({ excerpts: [], files: [f] })).toBe('Ask Mr OneHook about this file?');
     expect(askConfirmTitle({ excerpts: [e, e], files: [f] })).toBe('Ask Mr OneHook about these 2 messages and 1 file?');
     expect(askCountPhrase(0, 2)).toBe('2 files');

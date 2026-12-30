@@ -1141,8 +1141,10 @@ export function Composer({
   sendEnabled,
   sendUpsell,
   compact,
+  hidden,
 }: {
   compact?: boolean;
+  hidden?: boolean;
   value: string;
   onChange: (v: string) => void;
   onSend: () => void;
@@ -1167,7 +1169,7 @@ export function Composer({
   const canSend = sendEnabled ?? (!disabled && !readOnlyReason && Boolean(value.trim()));
   return (
     // data-call-widget-floor: a minimized call widget stays above the composer (InCallScreen).
-    <div className={'border-t border-border bg-surface-card shrink-0 ' + (compact ? 'px-3 md:px-5 py-1.5' : 'px-[max(0.75rem,calc((100%-60rem)/2))] py-2.5 sm:py-3')} data-call-widget-floor="">
+    <div hidden={hidden} className={'border-t border-border bg-surface-card shrink-0 ' + (compact ? 'px-3 md:px-5 py-1.5' : 'px-[max(0.75rem,calc((100%-60rem)/2))] py-2.5 sm:py-3')} data-call-widget-floor="">
       {above}
       <div className={compact ? 'flex flex-nowrap items-center gap-1' : 'flex flex-wrap items-end gap-1 sm:gap-2'}>
         {leading && <div className="flex min-h-[calc(1.5rem+20px)] items-center gap-1 shrink-0 max-w-full">{leading}</div>}
@@ -2142,6 +2144,7 @@ export function MatchConversation({
     (event: DragEvent<HTMLDivElement>) => {
       event.preventDefault();
       setDragActive(false);
+      if (askMode) return;
       const file = event.dataTransfer.files?.[0];
       if (!file) return;
       const kind: AttachmentKind = file.type.startsWith('image/')
@@ -2153,7 +2156,7 @@ export function MatchConversation({
             : 'file';
       void handlePickFile(file, kind);
     },
-    [handlePickFile]
+    [askMode, handlePickFile]
   );
 
   const statusIcon = (message: ChatMessageDTO) => {
@@ -2503,7 +2506,7 @@ export function MatchConversation({
         className="flex-1 relative min-h-0"
         onDragOver={(e) => {
           e.preventDefault();
-          setDragActive(true);
+          if (!askMode) setDragActive(true);
         }}
         onDragLeave={(e) => {
           e.preventDefault();
@@ -2592,6 +2595,8 @@ export function MatchConversation({
               const expiringSec = getSentDisappearingSeconds(m.messageId);
               const isStarred = starredIds.has(m.messageId);
               const showUnreadDivider = initialUnreadId && initialUnreadId === m.messageId;
+              const candidate = askMode ? candidates.get(m.messageId) : undefined;
+              const selected = Boolean(candidate && askSelected.includes(m.messageId));
               const isSearchHit = highlightedId === m.messageId || activeSearchHit === m.messageId;
 
               const cornerClass = mine
@@ -2628,35 +2633,15 @@ export function MatchConversation({
                       e.preventDefault();
                       setMenuMessageId((prev) => (prev === m.messageId ? null : m.messageId));
                     }}
-                    className={`group/msg relative max-w-full sm:max-w-[calc(61.8%+4rem)] ${mine ? 'ml-auto' : ''} ${
-                      askMode && candidates.has(m.messageId) ? (mine ? 'pl-8' : 'pr-8') : ''
-                    }`}
+                    className={`group/msg relative max-w-full sm:max-w-[calc(61.8%+4rem)] ${mine ? 'ml-auto' : ''}`}
                   >
-                    {askMode && candidates.has(m.messageId) && (
-                      <button
-                        type="button"
-                        role="checkbox"
-                        aria-checked={askSelected.includes(m.messageId)}
-                        aria-label={askCheckboxLabel(candidates.get(m.messageId)!)}
-                        onClick={() => toggleAskSelected(m.messageId)}
-                        {...trackProps(UiElement.CHAT_SELECT_TOGGLE, {
-                          value: askSelected.includes(m.messageId) ? 'deselected' : 'selected',
-                        })}
-                        className={`absolute top-2 z-10 w-6 h-6 rounded-full border-2 flex items-center justify-center cursor-pointer ${
-                          mine ? 'left-0' : 'right-0'
-                        } ${askSelected.includes(m.messageId) ? 'bg-accent border-accent text-bg' : 'bg-surface border-border'}`}
-                      >
-                        {askSelected.includes(m.messageId) && <Check className="w-3.5 h-3.5" />}
-                      </button>
-                    )}
-
                     <span className="sr-only">{mine ? 'You' : peerName}</span>
                     <div className={`flex items-center gap-1.5 ${mine ? 'flex-row-reverse' : 'flex-row'}`}>
                       <div
                         className={`min-w-0 max-w-full px-3.5 py-2 ${cornerClass} ${fontSizeOption.textClass} ${
                           isSearchHit
                             ? 'ring-2 ring-amber-400'
-                            : askMode && askSelected.includes(m.messageId)
+                            : selected
                               ? 'ring-2 ring-accent ring-offset-2 ring-offset-bg'
                               : ''
                         } ${
@@ -2706,6 +2691,31 @@ export function MatchConversation({
                           canSaveMedia={PartnerRestrictionGate.canSaveMedia(mine, restrictions)}
                         />
                       </div>
+
+                      {candidate && (
+                        <button
+                          type="button"
+                          role="checkbox"
+                          aria-checked={selected}
+                          aria-label={askCheckboxLabel(candidate)}
+                          onClick={() => toggleAskSelected(m.messageId)}
+                          {...trackProps(UiElement.CHAT_SELECT_TOGGLE, {
+                            value: selected ? 'deselected' : 'selected',
+                          })}
+                          className="group/check grid size-11 shrink-0 place-items-center rounded-full cursor-pointer focus-visible:outline-2 focus-visible:outline-accent"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`grid size-6 place-items-center rounded-full border-2 transition-colors ${
+                              selected
+                                ? 'bg-accent border-accent text-bg'
+                                : 'bg-surface-card border-text-secondary/60 group-hover/check:border-accent'
+                            }`}
+                          >
+                            {selected && <Check className="size-3.5" strokeWidth={3} />}
+                          </span>
+                        </button>
+                      )}
 
                       {/* Accessible keyboard / hover message actions trigger */}
                       {!askMode && !m.undecryptable && (
@@ -2968,7 +2978,7 @@ export function MatchConversation({
         </div>
 
         {/* Floating Jump-to-latest pill with filled accent unread badge (feat/ui-round4 parity) */}
-        {awayFromBottom && (
+        {awayFromBottom && !askMode && (
           <button
             type="button"
             onClick={() => {
@@ -2993,11 +3003,12 @@ export function MatchConversation({
 
       {askMode && (
         <div
-          className="shrink-0 px-4 py-3 border-t border-accent/40 bg-accent/5 flex items-center gap-3 flex-wrap"
+          className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-t border-border bg-surface-card px-[max(0.75rem,calc((100%-60rem)/2))] py-2.5 [@media(max-height:500px)]:py-1.5"
+          data-call-widget-floor=""
           data-testid="ask-mr-onehook-bar"
         >
-          <div className="flex-1 min-w-0 text-xs text-text">
-            <p className="font-semibold">
+          <div className="min-w-0 flex-[1_1_19rem] text-xs text-text [overflow-wrap:anywhere]">
+            <p className="font-semibold" aria-live="polite">
               {askSelected.length > 0
                 ? `${askCountPhrase(askTotals.messages, askTotals.files) || `${askSelected.length}`} selected`
                 : historyAllowed
@@ -3017,20 +3028,22 @@ export function MatchConversation({
                     : 'Mr OneHook reads them for one answer. They are not kept.')}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={exitAskMode}
-            {...trackProps(UiElement.CHAT_SELECT_CANCEL)}
-            className="px-3 py-1.5 rounded-lg border border-border text-xs font-semibold text-text cursor-pointer"
-          >
-            Cancel
-          </button>
-          <AskMrOneHookButton
-            proRequired={askProRequired}
-            selectedCount={askSelected.length}
-            busy={asking}
-            onClick={askMrOneHook}
-          />
+          <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={exitAskMode}
+              {...trackProps(UiElement.CHAT_SELECT_CANCEL)}
+              className="min-h-10 px-4 rounded-xl border border-border text-xs font-semibold text-text hover:bg-surface-hover cursor-pointer"
+            >
+              Cancel
+            </button>
+            <AskMrOneHookButton
+              proRequired={askProRequired}
+              selectedCount={askSelected.length}
+              busy={asking}
+              onClick={askMrOneHook}
+            />
+          </div>
         </div>
       )}
       {askConfirm && (
@@ -3062,7 +3075,9 @@ export function MatchConversation({
         />
       )}
 
+      {/* Keep an unsent draft mounted while the selection bar takes the composer's place. */}
       <Composer
+        hidden={askMode}
         value={input}
         onChange={handleInputChange}
         onSend={handleSend}
