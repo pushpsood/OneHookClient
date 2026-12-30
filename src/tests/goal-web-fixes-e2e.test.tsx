@@ -505,15 +505,54 @@ describe('E2E Verification of all 4 user goals', () => {
     const title = await screen.findByRole('heading', { name: 'You are hooked' });
     expect(title.parentElement?.querySelector('.lucide-lock')).toBeTruthy();
     expect(screen.getByText(/Discovery is paused while you’re hooked/)).toBeTruthy();
+    expect(screen.queryByText('Hook requests')).toBeNull();
+    expect(screen.queryByText('Get Mr OneHook Pro')).toBeNull();
+    expect(screen.getByRole('button', { name: 'How Mr.OneHook works' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'How OneHook chat works' })).toBeTruthy();
     expect(MatchingApi.discover).not.toHaveBeenCalled();
     const mobile = within(screen.getByRole('navigation', { name: 'Mobile Navigation' }));
     fireEvent.click(mobile.getByRole('button', { name: 'Likes' }));
     expect(await screen.findByText(/Likes are hidden while you’re hooked/)).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'You are hooked' }).parentElement?.querySelector('.lucide-lock')).toBeTruthy();
     expect(screen.queryByLabelText('Sort likes')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Hook requests' })).toBeTruthy();
+    expect(screen.queryByText('Hook requests')).toBeNull();
+    expect(screen.queryByText('Get Mr OneHook Pro')).toBeNull();
+    expect(screen.getByRole('button', { name: 'How Mr.OneHook works' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'How OneHook chat works' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Go to Chat' }));
     expect(await screen.findByPlaceholderText('Encrypted message')).toBeTruthy();
+  });
+
+  it('shows the same tours and eligible Pro offer on both hooked tabs with matching controls', async () => {
+    const state = makeState({
+      subscriptionTier: SubscriptionTier.SUPER, state: UserState.HOOKED,
+      hooks: [{ matchId: 'match-1', peerId: 'peer-1', origin: HookOrigin.DISCOVERY, hookedAt: 1_700_000_000, suspended: false }],
+      activeConnections: 1, discoveryPaused: true,
+    });
+    const controls = { enabled: true, activeMatchId: 'match-1', serverTime: 10, paused: false, unmatchAtExpiry: false };
+    vi.spyOn(sdkClient, 'getMatchingControls').mockResolvedValue(controls as never);
+    vi.spyOn(sdkClient, 'updateMatchingControls').mockResolvedValue(controls as never);
+    vi.spyOn(StateApi, 'getUserState').mockResolvedValue(state);
+    const free = useMrOneHookProStore.getState().status!;
+    vi.spyOn(mrOneHookClient, 'getMrOneHookPro').mockResolvedValue({ ...free, $metadata: {} } as never);
+    useAppStore.setState({ userState: state, currentUser: makeUser() });
+    render(wrap(<AppContent />));
+    const mobile = within(await screen.findByRole('navigation', { name: 'Mobile Navigation' }));
+    for (const tab of ['Discover', 'Likes']) {
+      fireEvent.click(mobile.getByRole('button', { name: tab }));
+      const panel = within(await screen.findByRole('region', { name: 'You are hooked' }));
+      expect(panel.queryByText('Hook requests')).toBeNull();
+      expect(panel.getByRole('button', { name: 'Get Mr OneHook Pro' })).toBeTruthy();
+      expect(panel.getByRole('button', { name: 'Go to Chat' })).toBeTruthy();
+      const assistant = tab === 'Discover';
+      fireEvent.click(panel.getByRole('button', { name: assistant ? 'How Mr.OneHook works' : 'How OneHook chat works' }));
+      const tour = within(await screen.findByRole('dialog', { name: assistant ? 'Meet Mr.OneHook' : 'Real conversations, unhurried' }));
+      fireEvent.click(tour.getByLabelText('Close walkthrough'));
+    }
+    act(() => useMrOneHookProStore.setState({ status: { ...free, plan: MrOneHookPlan.PRO, source: 'SUBSCRIPTION' } }));
+    expect(screen.queryByText('Get Mr OneHook Pro')).toBeNull();
+    expect(screen.getByRole('button', { name: 'How Mr.OneHook works' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'How OneHook chat works' })).toBeTruthy();
   });
 
   it.each([SubscriptionTier.MUST, SubscriptionTier.SUPER])('offers Pro instead of the Infinity preview when hooked on %s', async (subscriptionTier) => {

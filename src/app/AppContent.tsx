@@ -3,13 +3,10 @@ import { PreferencesApi } from '../api/preferences';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { DiscoveryChatButton, HookedState, HookedTitle } from './HookedState';
-import { MessageCircle, Sparkles } from 'lucide-react';
+import { DiscoveryChatButton, HookedActions, HookedState, HookedTitle } from './HookedState';
 import { UserState } from '../types';
 import { isPaidSubscriptionTier, subscriptionTierDisplayName } from 'onehook-api-client/membership';
-import { MrOneHookPlan } from 'onehook-mr-onehook-client';
 import { isPaidTier, useAppStore } from '../store/app-store';
-import { openMrOneHookPro, useMrOneHookPro } from '../store/mr-onehook-pro-store';
 import { clearChatActivity, useChatActivityStore } from '../store/archive-store';
 import { confirmIntroduction } from '../lib/confirm-introduction';
 import {
@@ -50,7 +47,6 @@ import { SettingsView } from '../features/settings/SettingsView';
 import { MATCHING_INTRO_COPY, MatchingIntroView } from '../features/matching/MatchingIntroView';
 import { ResearchConsentAsk } from '../features/research/ResearchConsentAsk';
 import { KeyRecoveryResponder } from '../components/chat/KeyRecoveryResponder';
-import { ChatIntroStoriesDialog } from '../components/chat/ChatOverlays';
 import { MrOneHookProSheet } from '../components/chat/MrOneHookProSheet';
 import { useHistoryUnlock } from '../hooks/use-history-unlock';
 import { DeviceRevokedError, onDeviceRevoked } from '../lib/chat-encryption';
@@ -90,56 +86,6 @@ const tabAnimation = {
   animate: { opacity: 1 },
   transition: { duration: 0.15 },
 };
-
-function HookedActions({ userId, onOpenChat, onOpenMrOneHook }: {
-  userId: string;
-  onOpenChat: () => void;
-  onOpenMrOneHook: () => void;
-}) {
-  const pro = useMrOneHookPro(userId);
-  const showUpgrade = pro.proVisible && pro.plan === MrOneHookPlan.FREE;
-  const [tour, setTour] = useState<'chat' | 'mrOneHook' | null>(null);
-  const tourStyle = 'flex w-full min-h-11 items-center justify-center gap-2 rounded-lg border border-border text-sm font-medium hover:bg-accent/5 cursor-pointer';
-  return (
-    <div className="flex flex-col gap-3">
-      <DiscoveryChatButton onClick={onOpenChat} />
-      {showUpgrade && (
-        <button
-          type="button"
-          onClick={openMrOneHookPro}
-          {...trackProps(UiElement.DISCOVER_UPGRADE_OPEN)}
-          className="w-full py-3 bg-[#e0559a] dark:bg-[#ff8fc7] text-[#1a0a12] text-sm font-semibold rounded-lg hover:brightness-95 transition cursor-pointer"
-        >
-          Get Mr OneHook Pro
-        </button>
-      )}
-      <button
-        type="button"
-        onClick={() => setTour('mrOneHook')}
-        data-track-exempt="disabled: pending telemetry web parity enablement for profile.mr_onehook_tour_open"
-        className={tourStyle}
-      >
-        <Sparkles className="size-4" aria-hidden="true" /> How Mr.OneHook works
-      </button>
-      <button
-        type="button"
-        onClick={() => setTour('chat')}
-        data-track-exempt="disabled: pending telemetry web parity enablement for profile.chat_tour_open"
-        className={tourStyle}
-      >
-        <MessageCircle className="size-4" aria-hidden="true" /> How OneHook chat works
-      </button>
-      {tour && (
-        <ChatIntroStoriesDialog
-          open
-          topic={tour}
-          onClose={() => setTour(null)}
-          onOpenChat={tour === 'mrOneHook' ? onOpenMrOneHook : onOpenChat}
-        />
-      )}
-    </div>
-  );
-}
 
 export function AppContent() {
   const navigate = useNavigate();
@@ -656,7 +602,10 @@ export function AppContent() {
 
             {/* Active Screen View */}
             <main className="flex-1 overflow-hidden min-h-0 bg-bg">
-                {hooked && <HookedState likes={appState === 'LIKES'} onOpenChat={openHookedChat} onOpenRequests={openRequests} />}
+                {hooked && (
+                  <HookedState likes={appState === 'LIKES'} userId={currentUser.id}
+                    onOpenChat={openHookedChat} onOpenMrOneHook={openMrOneHookChat} />
+                )}
                 {blocked && matchingTab && !hooked && (
                   <motion.div key="matching-blocked" {...tabAnimation} className="flex h-full flex-col items-center justify-center gap-4 px-6 text-center">
                     <h2 className="text-lg font-semibold" role="status">
