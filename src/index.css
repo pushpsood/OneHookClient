@@ -108,9 +108,10 @@
   --animate-oh-flip: oh-flip 1.8s ease-in-out infinite;
 }
 
+/* Safari exposes the page canvas behind its toolbars when the keyboard opens. */
 html {
   min-height: 100%;
-  background: #fdfdfd;
+  background-color: var(--color-bg);
   color-scheme: light;
   scroll-behavior: smooth;
 }
@@ -128,7 +129,7 @@ body {
   min-height: 100vh;
   min-height: 100dvh;
   margin: 0;
-  background-color: #fdfdfd;
+  background-color: var(--color-bg);
   color: #1a1a1a;
   @apply font-sans antialiased selection:bg-accent selection:text-white;
 }
@@ -167,14 +168,10 @@ body {
   @apply w-full rounded border border-border bg-white px-4 py-3 text-sm outline-none transition-all focus:outline-none focus:ring-2 focus:ring-accent;
 }
 
-/* iOS Safari zooms into any focused form field whose text is under 16px. The viewport used to block
- * that with maximum-scale=1, which also disabled pinch-zoom for everyone (an accessibility failure).
- * Instead, keep form text at 16px or more on phone-sized screens. Deliberately outside @layer so it
- * wins over text-xs / text-sm utilities on inputs. */
-@media (max-width: 767px) {
-  input:not([type='checkbox']):not([type='radio']):not([type='range']),
-  select,
-  textarea {
+/* Safari zooms fields below 16px and can stay zoomed after dismissal. Cover landscape
+ * and tablets too. The selector must beat .field-input and .career-input before focus. */
+@media (max-width: 767px), (any-pointer: coarse) {
+  :is(input, select, textarea):not([type='checkbox'], [type='radio'], [type='range'], [type='file']) {
     font-size: max(16px, 1em);
   }
 }

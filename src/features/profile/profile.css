@@ -1,15 +1,15 @@
 .profile-workspace {
   padding-inline: clamp(12px, 2vw, 28px);
+  padding-top: clamp(4px, 1.5dvh, 16px);
   --profile-ink: color-mix(in srgb, var(--color-text) 38%, #7473e4);
   --profile-wash: color-mix(in srgb, #8983e5 9%, var(--color-surface-card));
 }
 
 .profile-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   max-width: 840px;
-  height: 100%;
   margin-inline: auto;
 }
 
@@ -18,20 +18,13 @@
   grid-template-columns: minmax(0, 1fr) clamp(360px, 38%, 500px);
 }
 
-.profile-heading, .profile-toggle { padding-block: clamp(10px, 2vh, 22px); }
-.profile-toggle { padding-inline: 16px; }
-.profile-layout[data-expanded="false"] .profile-toggle { padding: 0; }
-
-.profile-column { grid-area: 2 / 1 / 3 / -1; }
 .profile-editor {
   scroll-padding-block: 14px;
-  container: editor / inline-size;
+  container: editor / size;
   padding: 2px 3px 16px;
 }
-.profile-layout[data-expanded="true"] .profile-column { grid-column-end: 2; }
 .profile-editor, .profile-preview { scrollbar-width: thin; scrollbar-color: var(--color-border) transparent; }
 .profile-preview { overscroll-behavior: contain; }
-.profile-layout > .profile-preview { grid-area: 2 / 2; }
 
 dialog.profile-fullscreen:not([open]) { display: none; }
 dialog.profile-fullscreen {
@@ -209,9 +202,22 @@ dialog.profile-fullscreen {
 
 /* Keep the active field and save action reachable above the navigation in landscape. */
 @media (max-height: 440px) {
-  .profile-heading, .profile-toggle { padding-block: 4px; }
   .profile-save { padding-block: 4px; }
   .profile-save button { min-height: 46px; padding-block: 4px; }
+}
+
+/* On a landscape phone the keyboard can leave less than 280px for the entire app. */
+@media (max-height: 280px) and (any-pointer: coarse) {
+  .app-container:has(.profile-editor :is(input, textarea, select):focus, .profile-save:focus-within) {
+    & main + nav, & > [data-call-widget-floor] { display: none; }
+  }
+}
+@container editor (max-height: 112px) {
+  .profile-editor textarea.field-input {
+    min-height: 0;
+    max-height: max(40px, 100cqh - 8px);
+    padding-block: 6px;
+  }
 }
 
 /* The shared toast stack otherwise covers the save action and media progress. */

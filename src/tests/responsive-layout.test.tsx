@@ -82,6 +82,17 @@ describe('Responsive & cross-viewport layout invariants', () => {
     expect(cover).toContain('overflow: clip');
   });
 
+  it('uses the app canvas behind mobile browser bars and protects touch fields from focus zoom', () => {
+    const css = readProjectFile('src/index.css');
+    for (const tag of ['html', 'body']) {
+      const rule = css.match(new RegExp('^' + tag + '\\s*\\{([^}]*)\\}', 'm'))?.[1];
+      expect(rule).toContain('background-color: var(--color-bg)');
+    }
+    const touchRule = css.match(/@media [^{]*\(any-pointer: coarse\)\s*\{([^}]+)/)?.[1];
+    expect(touchRule).toContain(':is(input, select, textarea):not(');
+    expect(touchRule).toContain('font-size: max(16px, 1em)');
+  });
+
   it('TopBar reserves a separate row for chat controls on small screens', () => {
     const { container } = render(
       <TopBar

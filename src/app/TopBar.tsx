@@ -15,21 +15,24 @@ interface TopBarProps {
 
 export function TopBar({ activeTab, onNavigateToDiscovery, paidTierName }: TopBarProps) {
   const { resolvedTheme } = useTheme();
-  // The chat picker and safety controls are portalled in after this header mounts.
+  // Each view mounts its controls into the shared header slot.
   const chat = activeTab === 'MATCHES';
   const settings = activeTab === 'SETTINGS';
+  const profile = activeTab === 'PROFILE';
   const compactBrand = chat ? '@max-[39rem]/shell:hidden short-rail:hidden' : '';
   const slotLayout = settings
     ? 'order-last @min-[30rem]:order-first @min-[30rem]:flex-1'
     : chat
       ? 'flex min-w-0 flex-1 items-center justify-center @min-[66rem]/shell:flex-none short-rail:flex-none short-rail:max-w-[43%]'
-      : 'relative flex-1 min-w-0 flex items-center justify-center lg:flex-none lg:absolute lg:left-[calc(50%+2.75rem)] lg:-translate-x-1/2 lg:max-w-[55%]';
+      : profile
+        ? '@container/preview flex min-w-11 flex-1 items-center justify-end'
+        : 'relative flex-1 min-w-0 flex items-center justify-center lg:flex-none lg:absolute lg:left-[calc(50%+2.75rem)] lg:-translate-x-1/2 lg:max-w-[55%]';
   return (
     <header className="@container/shell relative z-40 bg-surface-card border-b border-border shrink-0 select-none">
       <div
         className={`relative flex items-center justify-between sm:px-6 short-rail:px-3 ${
           chat ? 'flex-wrap gap-x-1 px-2 sm:gap-x-3 short-rail:gap-x-1' : 'gap-x-2 px-3'
-        }`}
+        } ${profile ? '@max-[23rem]/shell:gap-x-1 @max-[23rem]/shell:px-2' : ''}`}
       >
         <button
           type="button"

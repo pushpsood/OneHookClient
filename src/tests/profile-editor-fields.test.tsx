@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { TopBar } from '../app/TopBar';
 import { DiscoveryCard } from '../features/discovery/DiscoveryCard';
 import { FieldStatus } from '../components/profile/FieldStatus';
 import { DiscoveryPreviewCard } from '../components/profile/DiscoveryPreviewCard';
@@ -682,11 +683,46 @@ describe('Discovery draft preview', () => {
     return (width = 1200, height = 760) => act(() => resize(width, height));
   }
 
+  it('keeps the active field above the save bar when the keyboard shrinks the editor', () => {
+    let resize!: () => void;
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(node: Element) {
+        if (node.classList.contains('profile-editor')) {
+          resize = () => this.callback([], this as unknown as ResizeObserver);
+        }
+      }
+      disconnect() {}
+    });
+    renderEditor();
+    const editor = screen.getByRole('region', { name: 'Profile editor' });
+    const bio = screen.getByPlaceholderText(/Share a hobby/);
+    let height = 520;
+    vi.spyOn(editor, 'clientHeight', 'get').mockImplementation(() => height);
+    vi.spyOn(editor, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 60, 340, height));
+    vi.spyOn(bio, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 380 - editor.scrollTop, 320, 96));
+    bio.focus();
+    resize();
+    height = 160;
+    resize();
+    expect(bio.getBoundingClientRect().top).toBeGreaterThanOrEqual(60);
+    expect(bio.getBoundingClientRect().bottom).toBeLessThanOrEqual(220);
+    const top = editor.scrollTop;
+    height = 520;
+    resize();
+    expect(editor.scrollTop).toBe(top);
+    expect(document.activeElement).toBe(bio);
+  });
+
   it('shows a side preview only when it fits and retains edits and the collapse choice on resize', () => {
     const resize = measureWorkspace();
+    render(<TopBar activeTab="PROFILE" onNavigateToDiscovery={() => {}} />);
+    const header = within(screen.getByRole('banner'));
     renderEditor({ prompts: [{ promptId: 'typical_sunday', answer: 'Books' }] });
     const preview = () => screen.queryByRole('complementary', { name: 'Feed preview' });
-    const toggle = () => screen.getByRole('button', { name: 'Preview' });
+    const toggle = () => header.getByRole('button', { name: 'Preview' });
+    expect(screen.getByRole('heading', { name: 'My profile' }).classList.contains('sr-only')).toBe(true);
+    expect(screen.getAllByRole('button', { name: 'Preview' })).toHaveLength(1);
     resize(800);
     expect(preview()).toBeNull();
     expect(toggle().getAttribute('aria-haspopup')).toBe('dialog');
@@ -700,14 +736,14 @@ describe('Discovery draft preview', () => {
     fireEvent.change(answer, { target: { value: 'Books and coffee' } });
     expect(preview()?.textContent).toContain('Books and coffee');
     expect(screen.getByText('Unsaved changes')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Hide preview' }));
+    fireEvent.click(header.getByRole('button', { name: 'Hide preview' }));
     expect(preview()).toBeNull();
     resize(600);
     fireEvent.click(toggle());
     fireEvent.click(screen.getByRole('button', { name: 'Back to profile' }));
     resize();
     expect(preview()).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Show feed preview' }));
+    fireEvent.click(header.getByRole('button', { name: 'Show feed preview' }));
     expect(preview()?.textContent).toContain('Books and coffee');
     resize(600);
     expect(preview()).toBeNull();
@@ -719,13 +755,14 @@ describe('Discovery draft preview', () => {
 
   it('keeps the editor mounted and restores the exact field and scroll offset after a full-screen preview', () => {
     const resize = measureWorkspace();
+    render(<TopBar activeTab="PROFILE" onNavigateToDiscovery={() => {}} />);
     renderEditor({ prompts: [{ promptId: 'typical_sunday', answer: 'Books' }] });
     resize(390);
     const editor = screen.getByRole('region', { name: 'Profile editor' });
     const input = screen.getByLabelText(/Edit answer to Typical Sunday/);
     fireEvent.change(input, { target: { value: 'Coffee and a long walk' } });
     editor.scrollTop = 510;
-    const open = screen.getByRole('button', { name: 'Preview' });
+    const open = within(screen.getByRole('banner')).getByRole('button', { name: 'Preview' });
     fireEvent.click(open);
     const preview = within(screen.getByRole('dialog', { name: 'Feed preview' }));
     expect(preview.getByRole('article').textContent).toContain('Coffee and a long walk');

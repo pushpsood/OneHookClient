@@ -56,7 +56,7 @@ export function NavigationItems({
         aria-description={count > 0 ? `${count} ${description}` : undefined}
         aria-current={active ? 'page' : undefined}
         title={label}
-        className={`group flex flex-1 md:flex-none flex-col items-center justify-center min-w-0 px-1 py-1.5 md:py-2 short-rail:h-[min(2.75rem,calc((100dvh-7rem)/6))] short-rail:py-0 gap-0.5 md:gap-1 rounded-xl cursor-pointer transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
+        className={`group flex flex-1 md:flex-none flex-col items-center justify-center min-w-0 px-1 py-1.5 md:py-2 short-rail:h-[clamp(2.25rem,calc((100dvh-7rem)/6),2.75rem)] short-rail:py-0 gap-0.5 md:gap-1 rounded-xl cursor-pointer transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
           active
             ? 'text-tab-active font-bold'
             : 'text-neutral-600 dark:text-neutral-400 hover:text-text font-medium'
