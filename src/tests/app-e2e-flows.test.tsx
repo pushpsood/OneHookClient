@@ -306,7 +306,15 @@ describe('Full AppContent E2E flows', () => {
       fireEvent.click(screen.getAllByRole('button', { name: 'Settings' })[0]);
     });
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy());
-    // Default tab: General
+    const sections = screen.getByRole('tablist', { name: 'Settings sections' });
+    const picker = screen.getByRole('combobox', { name: 'Settings section' });
+    expect(sections.closest('header')).toBeTruthy();
+    expect(picker.closest('header')).toBe(sections.closest('header'));
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'General' }), { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Mr.OneHook' }));
+    expect(picker).toHaveProperty('value', 'mr_onehook');
+    fireEvent.change(picker, { target: { value: 'general' } });
+    expect(screen.getByRole('tab', { name: 'General' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByText('Invite a friend')).toBeTruthy();
     expect(screen.getByText('How OneHook works')).toBeTruthy();
     expect(screen.queryByText('Your Wallet')).toBeNull();

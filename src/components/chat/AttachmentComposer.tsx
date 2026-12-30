@@ -62,6 +62,7 @@ export function AttachmentComposer({ disabled, onPickFile, onVoiceNote, onPickLo
           disabled={disabled}
           aria-haspopup="menu"
           aria-expanded={menuOpen}
+          title="Add an attachment"
           aria-label="Add an attachment"
           {...trackProps(UiElement.CHAT_ATTACH_BUTTON)}
           className="w-8 h-8 flex items-center justify-center rounded-lg text-accent hover:opacity-60 transition-opacity disabled:opacity-30 cursor-pointer"
@@ -375,6 +376,7 @@ function VoiceRecorderButton({
         type="button"
         onClick={() => void start()}
         disabled={disabled}
+        title="Record a voice note"
         aria-label="Record a voice note"
         {...trackProps(UiElement.CHAT_VOICE_RECORD_START)}
         className="w-8 h-8 flex items-center justify-center rounded-lg text-accent hover:opacity-60 transition-opacity disabled:opacity-30 cursor-pointer"

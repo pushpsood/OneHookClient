@@ -114,9 +114,9 @@ export function useChatWallpaper(): [ChatWallpaper, (id: string) => void] {
 export type ChatFontSize = 'compact' | 'default' | 'large';
 
 export const CHAT_FONT_SIZES: ReadonlyArray<{ id: ChatFontSize; label: string; textClass: string }> = [
-  { id: 'compact', label: 'Small', textClass: 'text-xs leading-relaxed' },
-  { id: 'default', label: 'Default', textClass: 'text-sm leading-relaxed' },
-  { id: 'large', label: 'Large', textClass: 'text-base leading-relaxed' },
+  { id: 'compact', label: 'Small', textClass: 'text-sm leading-[1.618]' },
+  { id: 'default', label: 'Default', textClass: 'text-base leading-[1.618]' },
+  { id: 'large', label: 'Large', textClass: 'text-lg leading-[1.618]' },
 ];
 
 const FONT_SIZE_KEY = 'onehook.chat.fontSize';

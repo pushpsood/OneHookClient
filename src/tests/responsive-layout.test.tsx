@@ -6,6 +6,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MotionGlobalConfig } from 'motion/react';
 import { MemoryRouter } from 'react-router-dom';
+import { SiteFooter } from '../components/common/SiteFooter';
 import { TopBar } from '../app/TopBar';
 import { BottomTabBar } from '../app/BottomTabBar';
 import { ToastProvider, useToast } from '../components/common/Toast';
@@ -87,10 +88,23 @@ describe('Responsive & cross-viewport layout invariants', () => {
     expect(centerSlot).not.toBeNull();
     expect(centerSlot?.className).toContain('flex-1');
     expect(centerSlot?.className).toContain('min-w-0');
-    expect(centerSlot?.className).toContain('lg:absolute');
-
-    expect(centerSlot?.className).toContain('max-md:basis-full');
+    const tools = container.querySelector('header #topbar-chat-tools');
+    expect(tools?.className).toContain('basis-full');
+    expect(tools?.className).toContain('flex-1');
     expect(screen.getByText('Pro Tier')).toBeTruthy();
+  });
+
+  it('keeps attribution on sign-in and only the short copyright and legal links in the app', () => {
+    const footer = (inApp: boolean) => (
+      <MemoryRouter><SiteFooter compact inApp={inApp} /></MemoryRouter>
+    );
+    const { rerender, container } = render(footer(true));
+    expect(container.textContent).toContain('© 2026 OneHook.');
+    expect(container.textContent).not.toMatch(/All rights reserved|Saha Equation/);
+    expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual(['Privacy', 'Terms', 'Contact']);
+    rerender(footer(false));
+    expect(container.textContent).toContain('All rights reserved.');
+    expect(screen.getByRole('link', { name: 'Saha Equation Technologies' })).toBeTruthy();
   });
 
   it('BottomTabBar supports maximum tab density cleanly at 320px width with compact cells and anchored badges', () => {

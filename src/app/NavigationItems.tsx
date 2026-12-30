@@ -34,6 +34,7 @@ export function NavigationItems({
   return tabs.map((tab) => {
     const { label, Icon } = destinations[tab];
     const active = tab === activeTab;
+    const solid = active && (tab === 'MATCHES' || tab === 'LIKES');
     const count = tab === 'MATCHES' ? unreadCount : tab === 'LIKES' ? likesCount : 0;
     const description =
       tab === 'MATCHES'
@@ -55,36 +56,41 @@ export function NavigationItems({
         aria-description={count > 0 ? `${count} ${description}` : undefined}
         aria-current={active ? 'page' : undefined}
         title={label}
-        className={`group flex flex-1 md:flex-none flex-col items-center justify-center min-w-0 px-1 py-1.5 md:py-2.5 gap-0.5 md:gap-1 rounded-xl cursor-pointer transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
+        className={`group flex flex-1 md:flex-none flex-col items-center justify-center min-w-0 px-1 py-1.5 md:py-2 short-rail:h-[min(2.75rem,calc((100dvh-7rem)/6))] short-rail:py-0 gap-0.5 md:gap-1 rounded-xl cursor-pointer transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
           active
-            ? 'text-text font-semibold'
+            ? 'text-tab-active font-bold'
             : 'text-neutral-600 dark:text-neutral-400 hover:text-text font-medium'
         }`}
       >
-        <span
-          className={`relative flex items-center justify-center h-8 w-12 rounded-full transition-colors ${active ? 'bg-accent text-bg' : 'group-hover:bg-surface-hover'}`}
-        >
-          {tab === 'PROFILE' && userPhoto ? (
-            <MediaImage src={userPhoto} alt="" className="size-6 rounded-full object-cover" />
-          ) : (
-            <Icon
-              aria-hidden="true"
-              className={ICON_SECTION.nav.icon}
-              strokeWidth={
-                active ? ICON_SECTION.nav.activeStrokeWidth : ICON_SECTION.nav.inactiveStrokeWidth
-              }
-            />
-          )}
+        <span className="relative flex size-8 items-center justify-center">
+          <span className="motion-safe:transition-transform motion-safe:group-hover:scale-110 motion-safe:group-active:scale-95">
+            {tab === 'PROFILE' && userPhoto ? (
+              <MediaImage
+                src={userPhoto}
+                alt=""
+                className={`rounded-full object-cover ${active ? 'size-7' : 'size-6'}`}
+              />
+            ) : (
+              <Icon
+                aria-hidden="true"
+                className={ICON_SECTION.nav.icon}
+                fill={solid ? 'currentColor' : 'none'}
+                strokeWidth={
+                  active ? ICON_SECTION.nav.activeStrokeWidth : ICON_SECTION.nav.inactiveStrokeWidth
+                }
+              />
+            )}
+          </span>
           {count > 0 && (
             <span
               aria-hidden="true"
-              className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full ring-2 ring-surface-card bg-rose-600 text-white text-[10px] font-bold leading-4 tabular-nums"
+              className="absolute -top-0.5 -right-1 min-w-4 h-4 px-1 rounded-full ring-2 ring-surface-card bg-rose-600 text-white text-[10px] font-bold leading-4 tabular-nums"
             >
               {count > 99 ? '99+' : count}
             </span>
           )}
         </span>
-        <span className="text-[10px] min-[360px]:text-[11px] leading-3.5 tracking-tight">
+        <span className="short-rail:sr-only text-[10px] min-[360px]:text-[11px] leading-3.5 tracking-tight">
           {label}
         </span>
       </button>

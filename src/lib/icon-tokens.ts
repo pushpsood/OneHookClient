@@ -19,7 +19,7 @@ export const ICON_SECTION = {
   nav: {
     icon: 'w-6 h-6 shrink-0',
     inactiveStrokeWidth: 1.75,
-    activeStrokeWidth: 2.25,
+    activeStrokeWidth: 2.75,
   },
   /** Secondary toolbars (Chat sub-header toolbar & call buttons, Discovery/Likes bars, Mr.OneHook bar). */
   toolbar: {

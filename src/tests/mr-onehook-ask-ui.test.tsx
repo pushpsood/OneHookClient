@@ -30,6 +30,7 @@ import { CertifyMessagesBadRequestError, ForbiddenError, type CertifyMessagesReq
 import { fakeFranking } from './support/franking';
 import { CANT_BE_VERIFIED_COPY } from '../lib/message-certify';
 import { MatchConversation, MrOneHookChatBody, type AskHandoff } from '../features/chat/ChatView';
+import { TopBar } from '../app/TopBar';
 import { ToastProvider } from '../components/common/Toast';
 import {
   MESSAGE_CERTIFICATE_INVALID_COPY,
@@ -59,6 +60,7 @@ import type { PendingAttachment } from '../lib/mr-onehook-attachments';
 const fake = vi.hoisted(() => ({
   messages: [] as unknown[],
   resolveBlob: vi.fn(),
+  send: vi.fn(async () => undefined),
   /** What `useLiveLocations` reports (replaced per test; stable between renders). */
   live: { sessions: {} } as { sessions: Record<string, unknown>; loadedAt?: number },
 }));
@@ -93,7 +95,7 @@ vi.mock('../hooks/use-api', async (importOriginal) => {
   const stable = {
     loading: false,
     error: null,
-    sendMessage: async () => undefined,
+    sendMessage: fake.send,
     sendAttachment: async () => undefined,
     retryAttachment: async () => undefined,
     attachmentTransfers: {},
@@ -239,6 +241,7 @@ beforeAll(() => {
 beforeEach(() => {
   window.localStorage?.clear();
   resetMessageHistoryPolicy();
+  fake.send.mockClear();
   fake.messages = conversation();
   fake.live = { sessions: {} };
   fake.resolveBlob.mockReset();
@@ -273,6 +276,22 @@ afterEach(() => {
 });
 
 
+it('moves the timer to the header and applies it to a message without sending on Shift+Enter', async () => {
+  render(<TopBar activeTab="MATCHES" onNavigateToDiscovery={() => {}} />);
+  renderMatch();
+  const timer = screen.getByRole('combobox', { name: 'Disappearing messages timer' });
+  expect(timer.closest('#topbar-chat-tools')).toBeTruthy();
+  expect(timer).toHaveProperty('value', '0');
+  fireEvent.change(timer, { target: { value: '86400' } });
+  const message = screen.getByRole('textbox', { name: 'Message' });
+  fireEvent.change(message, { target: { value: 'Saturday?' } });
+  fireEvent.keyDown(message, { key: 'Enter', shiftKey: true });
+  fireEvent.keyDown(message, { key: 'Enter', isComposing: true });
+  expect(fake.send).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.keyDown(message, { key: 'Enter' }); });
+  expect(fake.send).toHaveBeenCalledWith('Saturday?', { expireSeconds: 86400 });
+});
+
 describe('a conversation Chat says has ended (403 CONVERSATION_ENDED, lib/chat-refusals.ts)', () => {
   afterEach(() => useAppStore.setState({ endedMatchIds: new Set() }));
 
@@ -282,6 +301,7 @@ describe('a conversation Chat says has ended (403 CONVERSATION_ENDED, lib/chat-r
     cleanup();
     useAppStore.getState().markConversationEnded(MATCH);
     renderMatch();
+    expect(screen.queryByLabelText('Disappearing messages timer')).toBeNull();
     expect(screen.getAllByText(HOOK_COPY.endedBody, { exact: false }).length).toBeGreaterThan(0);
   });
 });

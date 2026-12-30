@@ -317,8 +317,8 @@ describe('Icon size and thickness consistency per UI section', () => {
       expect(spec.fill).toBe('none');
     }
 
-    // Active nav icon uses 2.25 stroke; inactive nav & logout use 1.75
-    expect(parseSvgSpec(primaryIcons[0]).stroke).toBe('2.25');
+    // Active nav icon uses 2.75 stroke; inactive nav & logout use 1.75
+    expect(parseSvgSpec(primaryIcons[0]).stroke).toBe('2.75');
     for (const inactiveSvg of primaryIcons.slice(1)) {
       expect(parseSvgSpec(inactiveSvg).stroke).toBe('1.75');
     }
@@ -358,7 +358,9 @@ describe('Icon size and thickness consistency per UI section', () => {
     }
 
     const activeMessagesBtn = screen.getByRole('button', { name: 'Messages' });
-    expect(parseSvgSpec(activeMessagesBtn.querySelector('svg')!).stroke).toBe('2.25');
+    expect(parseSvgSpec(activeMessagesBtn.querySelector('svg')!).stroke).toBe('2.75');
+    expect(activeMessagesBtn.querySelector('svg')?.getAttribute('fill')).toBe('currentColor');
+    expect(activeMessagesBtn.querySelector('.bg-accent')).toBeNull();
     for (const label of ['Discover', 'Settings']) {
       const btn = screen.getByRole('button', { name: label });
       expect(parseSvgSpec(btn.querySelector('svg')!).stroke).toBe('1.75');

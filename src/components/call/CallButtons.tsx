@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Lock, Phone, Video } from 'lucide-react';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
 import { callButtonLabel, handleCallTap } from '../../lib/call-eligibility';
@@ -13,7 +13,7 @@ import { ICON_SECTION } from '../../lib/icon-tokens';
  *    VISIBLE and remain real, deliberate controls: a tap still emits `chat.call` / `chat.video_call`
  *    (telemetry fires through the delegated tracker, which ignores only truly `disabled` controls),
  *    but instead of starting a call it reveals the explanation. A lock badge, a tooltip, and an
- *    inline helper line (announced via `role="status"`) explain WHY, and the `aria-label` carries the
+ *    on-demand hint (announced via `role="status"`) explain WHY, and the `aria-label` carries the
  *    reason, e.g. "Voice call, locked. Calling unlocks once you have both sent a message".
  *
  * Locked is NOT implemented with `disabled`: a disabled control would be dropped by the telemetry
@@ -34,9 +34,13 @@ export function CallButtons({
   lockMessage?: string;
   peerName: string;
 }) {
-  // Tap-to-explain: revealed when a locked button is pressed. Also rendered inline so the reason is
-  // discoverable without a tap (tooltip + helper text), but the tap announces it via the live region.
+  // Keep the reason accessible without making a locked call stretch the entire toolbar.
   const [explain, setExplain] = useState(false);
+  useEffect(() => {
+    if (!explain) return;
+    const timeout = window.setTimeout(() => setExplain(false), 5000);
+    return () => window.clearTimeout(timeout);
+  }, [explain]);
 
   const audioLabel = callButtonLabel('audio', peerName, locked, lockMessage);
   const videoLabel = callButtonLabel('video', peerName, locked, lockMessage);
@@ -49,7 +53,7 @@ export function CallButtons({
     handleCallTap({ locked, start, explain: () => setExplain(true) });
 
   return (
-    <div className="flex flex-col items-end gap-1">
+    <div className="relative flex flex-col items-end gap-1">
       <div className="flex items-center gap-1">
         <button
           type="button"
@@ -89,9 +93,9 @@ export function CallButtons({
       {locked && (
         <p
           role="status"
-          className={`text-[10px] leading-tight max-w-[min(200px,calc(100vw-3rem))] text-right ${
-            explain ? 'text-accent' : 'text-text-muted'
-          }`}
+          className={explain
+            ? 'absolute right-0 top-full z-10 mt-2 w-56 rounded-xl border border-border bg-surface-card p-3 text-xs leading-relaxed text-text shadow-lg'
+            : 'sr-only'}
         >
           {lockMessage}
         </p>

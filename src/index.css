@@ -9,6 +9,13 @@
   }
 }
 
+/* Keep the full navigation rail reachable in a phone's landscape viewport. */
+@custom-variant short-rail {
+  @media (min-width: 48rem) and (max-height: 35rem) {
+    @slot;
+  }
+}
+
 /* Original theme for all non-app routes (Landing, Login, Careers, Legal, Onboarding) */
 :root {
   --color-bg: #fdfdfd;

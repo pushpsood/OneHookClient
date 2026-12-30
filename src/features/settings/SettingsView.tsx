@@ -4,7 +4,8 @@ import { config } from '../../utils/env.config';
 import { MOST_POPULAR_TIER } from '../../config/membership.config';
 import { useActivatingMembershipPoll, useMrOneHookPro } from '../../store/mr-onehook-pro-store';
 import { buildProScreenModel } from '../../lib/mr-onehook-pro';
-import { motion } from 'motion/react';
+import { HeaderSlot } from '../../app/HeaderSlot';
+import { HeaderSelect } from '../../components/common/HeaderSelect';
 import { SlidersHorizontal, UserCog, Sparkles, LogOut, ShieldBan, HelpCircle, Lock } from 'lucide-react';
 import type { UserProfile } from '../../types';
 import { isPaidTier, useAppStore } from '../../store/app-store';
@@ -66,10 +67,71 @@ const SETTINGS_TABS: ReadonlyArray<{
   { id: 'mr_onehook', label: 'Mr.OneHook', icon: Sparkles },
 ];
 
-/**
- * Settings surface with a top section selector separating General, Account, and Mr.OneHook so each
- * category can be viewed on its own without a long vertical stack.
- */
+function SettingsNavigation({
+  active,
+  onChange,
+}: {
+  active: SettingsSectionId;
+  onChange: (section: SettingsSectionId) => void;
+}) {
+  const current = SETTINGS_TABS.find((tab) => tab.id === active)!;
+  return (
+    <HeaderSlot id="topbar-center-slot">
+      <div
+        role="tablist"
+        aria-label="Settings sections"
+        className="hidden @min-[30rem]:flex items-center justify-center gap-5"
+      >
+        {SETTINGS_TABS.map(({ id, label, icon: Icon }, index) => (
+          <button
+            key={id}
+            id={`settings-tab-${id}`}
+            type="button"
+            role="tab"
+            tabIndex={active === id ? 0 : -1}
+            aria-selected={active === id}
+            aria-controls={`settings-panel-${id}`}
+            onClick={() => onChange(id)}
+            onKeyDown={(event) => {
+              const count = SETTINGS_TABS.length;
+              const target: Record<string, number> = {
+                ArrowRight: (index + 1) % count,
+                ArrowLeft: (index + count - 1) % count,
+                Home: 0,
+                End: count - 1,
+              };
+              if (!(event.key in target)) return;
+              event.preventDefault();
+              const next = SETTINGS_TABS[target[event.key]].id;
+              onChange(next);
+              document.getElementById(`settings-tab-${next}`)?.focus();
+            }}
+            data-track-exempt="disabled: local client settings section selector tab (no web catalog element)"
+            className="flex h-14 cursor-pointer items-center gap-1.5 border-b-2 border-transparent px-1 pt-0.5 text-sm font-medium text-text-secondary transition-colors hover:text-text focus-visible:outline-offset-[-4px] aria-selected:border-accent aria-selected:font-semibold aria-selected:text-text"
+          >
+            <Icon className={ICON_SECTION.section.actionIcon} aria-hidden="true" />
+            {label}
+          </button>
+        ))}
+      </div>
+      <HeaderSelect
+        label="Settings section"
+        className="@min-[30rem]:hidden text-sm font-semibold text-text"
+        value={active}
+        onChange={(value) => onChange(value as SettingsSectionId)}
+        display={
+          <>
+            <current.icon className="size-4 @min-[11rem]:hidden @min-[13rem]:block" />
+            <span className="hidden @min-[11rem]:inline">{current.label}</span>
+          </>
+        }
+      >
+        {SETTINGS_TABS.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+      </HeaderSelect>
+    </HeaderSlot>
+  );
+}
+
 export function SettingsView({
   user,
   onUpgrade,
@@ -120,45 +182,9 @@ export function SettingsView({
     : undefined;
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="max-w-4xl mx-auto space-y-6 pb-20"
-    >
-      <header className="space-y-4">
-        <h1 className="text-2xl font-semibold tracking-tight text-text">Settings</h1>
-
-        <div
-          role="tablist"
-          aria-label="Settings sections"
-          className="grid grid-cols-2 min-[560px]:grid-cols-4 gap-1.5 p-1.5 rounded-2xl bg-surface-card border border-border"
-        >
-          {SETTINGS_TABS.map((tab) => {
-            const Icon = tab.icon;
-            const selected = activeSection === tab.id;
-            return (
-              <button
-                key={tab.id}
-                id={`settings-tab-${tab.id}`}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                aria-controls={`settings-panel-${tab.id}`}
-                onClick={() => setActiveSection(tab.id)}
-                data-track-exempt="disabled: local client settings section selector tab (no web catalog element)"
-                className={`flex items-center justify-center gap-1.5 min-h-11 px-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer min-w-0 ${
-                  selected
-                    ? 'bg-accent text-bg shadow-sm'
-                    : 'text-text-secondary hover:text-text hover:bg-surface-hover'
-                }`}
-              >
-                <Icon className={`${ICON_SECTION.section.actionIcon} shrink-0`} aria-hidden="true" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </header>
+    <div className="flex h-full min-h-0 flex-col">
+      <h1 className="sr-only">Settings</h1>
+      <SettingsNavigation active={activeSection} onChange={setActiveSection} />
 
       {/* ── General ─────────────────────────────────────────────── */}
       {activeSection === 'general' && (
@@ -184,7 +210,7 @@ export function SettingsView({
           />
           <InviteFriendCard userId={user.id} inviterName={user.displayName || user.name || ''} />
           <div className="bg-surface-card border border-border rounded-2xl p-4 sm:p-6 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-start gap-3 min-w-0 flex-1">
+            <div className="flex items-start gap-3 min-w-[min(100%,9rem)] flex-1">
               <HelpCircle className={`${ICON_SECTION.section.rowIcon} text-accent mt-0.5 shrink-0`} aria-hidden="true" />
               <div className="min-w-0">
                 <div className="text-sm font-medium text-text">How OneHook works</div>
@@ -275,7 +301,7 @@ export function SettingsView({
 
         {/* Safety & Blocked Accounts */}
         <div className="bg-surface-card border border-border p-4 sm:p-6 rounded-2xl flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-start gap-3 min-w-0 flex-1">
+          <div className="flex items-start gap-3 min-w-[min(100%,9rem)] flex-1">
             <ShieldBan className={`${ICON_SECTION.section.rowIcon} text-text-secondary mt-0.5 shrink-0`} />
             <div className="min-w-0">
               <div className="text-sm font-medium text-text">Blocked accounts</div>
@@ -344,7 +370,7 @@ export function SettingsView({
           />
         </SettingsSection>
       )}
-    </motion.div>
+    </div>
   );
 }
 
@@ -364,17 +390,17 @@ function SettingsSection({
   children: ReactNode;
 }) {
   return (
-    <section id={panelId} role="tabpanel" aria-labelledby={labelledBy} className="space-y-4">
-      <div className="flex items-center gap-3 px-1">
-        <span className="w-8 h-8 rounded-xl bg-surface border border-border flex items-center justify-center text-accent shrink-0">
+    <section id={panelId} role="tabpanel" aria-labelledby={labelledBy} className="min-h-0 flex-1 overflow-y-auto">
+      <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-5 sm:px-8 sm:py-7">
+        <span className="flex items-center justify-center text-accent shrink-0">
           {icon}
         </span>
         <div className="min-w-0">
-          <h2 className="text-[11px] uppercase tracking-[0.3em] font-black text-accent">{title}</h2>
-          {description && <p className="mt-0.5 text-xs text-text-secondary">{description}</p>}
+          <h2 className="text-xl font-semibold tracking-tight text-text">{title}</h2>
+          {description && <p className="mt-0.5 text-sm text-text-secondary">{description}</p>}
         </div>
       </div>
-      <div className="space-y-6">{children}</div>
+      <div className="mx-auto max-w-3xl space-y-4 px-4 pb-8 sm:px-8">{children}</div>
     </section>
   );
 }

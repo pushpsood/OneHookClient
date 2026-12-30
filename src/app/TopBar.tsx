@@ -17,12 +17,23 @@ export function TopBar({ activeTab, onNavigateToDiscovery, paidTierName }: TopBa
   const { resolvedTheme } = useTheme();
   // The chat picker and safety controls are portalled in after this header mounts.
   const chat = activeTab === 'MATCHES';
+  const settings = activeTab === 'SETTINGS';
+  const compactBrand = chat ? '@max-[39rem]/shell:hidden short-rail:hidden' : '';
+  const slotLayout = settings
+    ? 'order-last @min-[30rem]:order-first @min-[30rem]:flex-1'
+    : chat
+      ? 'flex min-w-0 flex-1 items-center justify-center @min-[66rem]/shell:flex-none short-rail:flex-none short-rail:max-w-[43%]'
+      : 'relative flex-1 min-w-0 flex items-center justify-center lg:flex-none lg:absolute lg:left-[calc(50%+2.75rem)] lg:-translate-x-1/2 lg:max-w-[55%]';
   return (
-    <header className="relative z-40 bg-surface-card border-b border-border shrink-0 select-none">
-      <div className="relative flex flex-wrap md:flex-nowrap items-center justify-between gap-x-2 px-3 sm:px-6">
+    <header className="@container/shell relative z-40 bg-surface-card border-b border-border shrink-0 select-none">
+      <div
+        className={`relative flex items-center justify-between sm:px-6 short-rail:px-3 ${
+          chat ? 'flex-wrap gap-x-1 px-2 sm:gap-x-3 short-rail:gap-x-1' : 'gap-x-2 px-3'
+        }`}
+      >
         <button
           type="button"
-          className="flex h-14 items-center gap-2 cursor-pointer hover:opacity-80 transition-opacity"
+          className="flex h-14 min-w-[32px] items-center justify-center gap-2 cursor-pointer hover:opacity-80 transition-opacity"
           onClick={onNavigateToDiscovery}
           title="OneHook Home"
           aria-label="OneHook Home"
@@ -31,27 +42,39 @@ export function TopBar({ activeTab, onNavigateToDiscovery, paidTierName }: TopBa
           <BrandWordmark
             appearance={resolvedTheme}
             className="text-lg sm:text-2xl font-bold tracking-tight text-text"
+            textClassName={compactBrand}
             text="OneHook"
           />
           {paidTierName && (
-            <span className="text-[9px] px-1.5 py-1 bg-accent text-bg rounded-full tracking-widest font-bold leading-none uppercase">
+            <span
+              className={`${settings ? '@max-[24rem]/shell:hidden' : '@max-[19rem]/shell:hidden'} text-[9px] px-1.5 py-1 bg-accent text-bg rounded-full tracking-widest font-bold leading-none uppercase ${compactBrand}`}
+            >
               {paidTierName}
             </span>
           )}
         </button>
         <div
-          id="topbar-center-slot"
-          className={`relative flex-1 min-w-0 flex items-center justify-center lg:flex-none lg:absolute lg:left-[calc(50%+2.75rem)] lg:-translate-x-1/2 lg:max-w-[55%] ${
-            chat ? 'max-md:order-last max-md:basis-full max-md:pb-2 max-md:empty:hidden' : ''
-          }`}
-        />
-        <AppearanceMenu />
+          className={
+            settings
+              ? '@container relative flex min-w-0 flex-1 self-stretch items-center justify-end gap-1'
+              : 'contents'
+          }
+        >
+          <div id="topbar-center-slot" className={slotLayout} />
+          {chat && (
+            <div
+              id="topbar-chat-tools"
+              className="order-last basis-full empty:hidden min-w-0 @min-[66rem]/shell:order-none @min-[66rem]/shell:basis-auto @min-[66rem]/shell:flex-1 short-rail:order-none short-rail:basis-auto short-rail:flex-1"
+            />
+          )}
+          <AppearanceMenu alignToHeader={settings} />
+        </div>
       </div>
     </header>
   );
 }
 
-function AppearanceMenu() {
+function AppearanceMenu({ alignToHeader }: { alignToHeader: boolean }) {
   const { theme, setTheme } = useTheme();
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
@@ -76,7 +99,7 @@ function AppearanceMenu() {
 
   return (
     <div
-      className="relative"
+      className={alignToHeader ? 'shrink-0' : 'relative shrink-0'}
       ref={container}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);

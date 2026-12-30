@@ -52,12 +52,12 @@ export function CallHistoryItem({ call, currentUserId }: { key?: string; call: C
   return (
     <div className="flex justify-center" role="listitem">
       <div
-        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface border border-border/60 text-xs text-text-muted"
+        className="inline-flex items-center gap-2 py-1 text-xs text-text-secondary"
         aria-label={`${mine ? 'Outgoing' : 'Incoming'} ${text} at ${when}`}
       >
         <Icon className={`w-3.5 h-3.5 ${danger ? 'text-red-500' : ''}`} aria-hidden="true" />
         <span className={danger ? 'text-red-500' : ''}>{text}</span>
-        <span className="opacity-50">· {when}</span>
+        <span className="tabular-nums">· {when}</span>
       </div>
     </div>
   );
