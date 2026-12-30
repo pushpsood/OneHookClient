@@ -20,11 +20,12 @@ import { RecoveryHandler } from './recovery-handler';
 import { chatbotUrl, portalModerationBaseUrl } from '../utils/env.config';
 
 /** The member's Cognito ID token, or null when signed out. */
-export async function fetchIdToken(): Promise<string | null> {
+export async function fetchIdToken(expectedOwner?: string): Promise<string | null> {
   if (typeof window === 'undefined') return null;
   try {
     const { fetchAuthSession } = await import('aws-amplify/auth');
     const session = await fetchAuthSession();
+    if (expectedOwner && session.tokens?.idToken?.payload.sub !== expectedOwner) return null;
     return session.tokens?.idToken?.toString() || null;
   } catch {
     return null;
@@ -194,4 +195,16 @@ export async function submitChatFeedback(feedbackToken: string, helpful: boolean
   const result = await response.json();
   if (result.accepted !== true) throw new Error('Feedback unavailable');
   return parseReplyRating(result.rating) ?? { helpful, hasDetail: !!detail };
+}
+
+// Independent of chat turns and quota. Never send a queued receipt under a different login.
+export async function submitRecommendationEvents(owner: string, events: string[]): Promise<boolean> {
+  const token = await fetchIdToken(owner);
+  if (!token) return false;
+  const response = await fetch(`${chatbotUrl}/api/member/product-connection-chat/recommendation-events`, {
+    method: 'POST', redirect: 'error', cache: 'no-store', keepalive: true, signal: AbortSignal.timeout(10000),
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ events }),
+  });
+  return response.ok && (await response.json())?.acknowledged === true;
 }

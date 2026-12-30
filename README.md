@@ -514,10 +514,13 @@ conversation or request profiles from Matching. Only the backend searches for ca
 - A thumbnail can load with the viewer-bound pass. Selecting a card fetches the matching
   profile and opens the existing `DiscoveryCard` in a read-only, scrollable dialog over chat.
   Closing it returns to the same thread. **Skip** records feedback without a swipe.
-- [Member chat](src/lib/mr-onehook.ts) queues up to 15 deduplicated receipt events. Opening a
-  profile records `open`. A preview still visible after ten seconds records `dwell`. A dismissal
-  through **Skip** records `skip`. The next personal text turn carries `recommendationEvents`.
-  File uploads, match-scoped turns and context retries omit them. Reply ratings are separate.
+- The [member queue](src/lib/recommendation-outbox.ts) saves an opaque receipt, action, member
+  and timestamp in local storage. Opening a profile records `open`, viewing it for ten seconds
+  records `dwell`, and **Skip** records `skip`. It sends batches of up to 15 immediately to
+  `POST /api/member/product-connection-chat/recommendation-events`. Only the same login can
+  retry after a reload. Disabled storage limits retries to the current page. Entries expire
+  after ten minutes and the server checks receipt age independently. A copy on the next
+  personal text turn cannot double count the reaction. Reply ratings are separate.
 
 **Gamma check.** Use a disposable member with matching enabled and an eligible candidate.
 Open a card, scroll, close it, skip a card and ask “Show just one”. Verify that the browser

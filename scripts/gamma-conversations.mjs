@@ -62,9 +62,9 @@ const server = await createServer({
     load(id) { if (id === '/journey.jsx') return app; },
     transform(source, id) {
       if (id.endsWith('/src/api/external-sdk-clients.ts') || id.endsWith('/src/api/sdk-client.ts')) return source
-        .replace("const session = await fetchAuthSession();", "const session = {tokens:{idToken:window.fixture.token}};")
+        .replace("const session = await fetchAuthSession();", "const session = {tokens:{idToken:{payload:{sub:window.fixture.userId},toString:()=>window.fixture.token}}};")
         .replace('absolute(chatbotUrl)', 'window.location.origin')
-        .replace('${chatbotUrl}/api/member/', '${window.location.origin}/api/member/');
+        .replaceAll('${chatbotUrl}/api/member/', '${window.location.origin}/api/member/');
     },
   }],
 });
@@ -87,6 +87,21 @@ try {
       url.hostname.endsWith('.s3.ap-south-1.amazonaws.com') && url.pathname.startsWith('/media/' + target + '/') &&
       url.searchParams.has('X-Amz-Signature') && !req.headers().authorization;
     return url.origin === origin || photo ? route.continue() : route.abort();
+  });
+  const receipts = [];
+  let lostSkipAck = false;
+  await page.route(origin + '/api/member/product-connection-chat/recommendation-events', async route => {
+    const events = route.request().postDataJSON().events;
+    const response = await route.fetch({ maxRedirects: 0 });
+    if (response.ok()) {
+      const { acknowledged, applied } = await response.json();
+      if (acknowledged) receipts.push({ events, applied });
+      if (acknowledged && !lostSkipAck && events.some(event => event.endsWith('.skip'))) {
+        lostSkipAck = true; // Commit at Gamma, drop the reply and require a safe retry.
+        return route.abort('failed');
+      }
+    }
+    await route.fulfill({ response });
   });
   await page.addInitScript(fixture => { if (location.origin === fixture.origin) window.fixture = fixture; },
     { token, match, userId: claims.sub, origin, target });
@@ -223,6 +238,15 @@ try {
         const skipped = article.getByRole('button', { name: 'Skipped', exact: true });
         await skipped.waitFor();
         assert.ok(await skipped.isDisabled());
+        await page.waitForFunction(() =>
+          !Object.keys(localStorage).some(key => key.startsWith('onehook.mrOneHook.receipt.')));
+        assert.ok(lostSkipAck);
+        const applied = action => receipts.filter(batch => batch.events.includes(card.receipt + '.' + action))
+          .map(batch => batch.applied);
+        assert.deepEqual(applied('open'), [1]);
+        assert.deepEqual(applied('dwell'), [1]);
+        assert.deepEqual(applied('skip'), [1, 0]);
+        console.log('Standalone open, dwell and Skip applied before next turn. Lost Skip acknowledgement retried once without double scoring.');
         const feedback = await send('Not my type');
         assert.ok(!feedback.nextStep?.profiles);
         assert.ok(await skipped.isDisabled(), 'Skip must remain disabled after feedback');

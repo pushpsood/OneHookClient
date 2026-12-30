@@ -45,6 +45,7 @@ import {
   type ChatAttachmentRef,
   type ProductConnectionChatCommandOutput,
 } from 'onehook-mr-onehook-client';
+import { recommendationOutbox } from './recommendation-outbox';
 import { fetchIdToken, mrOneHookClient, sdkFailure, withoutMetadata } from '../api/external-sdk-clients';
 import {
   ATTACHMENTS_ONLY_TURN_TEXT,
@@ -427,8 +428,10 @@ export function useMrOneHookChat(options: UseMrOneHookChatOptions): UseMrOneHook
   const cardEvents = useRef(new Set<string>());
   useEffect(() => { cardEvents.current.clear(); }, [userId, key]);
   const noteCard = useCallback((receipt: string, action: 'open' | 'dwell' | 'skip') => {
-    cardEvents.current = new Set([...cardEvents.current, receipt + '.' + action].slice(-15));
-  }, []);
+    const event = receipt + '.' + action;
+    recommendationOutbox.record(userId, event);
+    cardEvents.current = new Set([...cardEvents.current, event].slice(-15));
+  }, [userId]);
   const sessionRevision = useRef(0);
   const hydratedKeyRef = useRef<string | undefined>(undefined);
   const replacingRef = useRef(false);

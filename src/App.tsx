@@ -1,3 +1,4 @@
+import { resumeRecommendations } from './lib/recommendation-outbox';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BrowserRouter as Router, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAppStore } from './store/app-store';
@@ -169,6 +170,8 @@ function ScrollToTop() {
 }
 
 export default function App() {
+  const owner = useAppStore((state) => state.isAuthenticated ? state.currentUser?.id : undefined);
+  useEffect(() => resumeRecommendations(owner), [owner]);
   const setAuthenticated = useAppStore((state) => state.setAuthenticated);
   const [isInitializing, setIsInitializing] = useState(true);
   useRememberedAccountSync();
