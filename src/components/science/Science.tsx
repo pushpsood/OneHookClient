@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { motion, useScroll, useSpring } from 'motion/react';
-import { STORY_PAGE_TITLES, SiteHeader } from '../common/SiteHeader';
+import { SiteHeader } from '../common/SiteHeader';
 import { SiteFooter } from '../common/SiteFooter';
 import { Seo } from '../common/Seo';
 import { ROUTE_SEO } from '../../config/seo-routes';
@@ -78,7 +78,7 @@ export function Science() {
     <div className="min-h-screen" style={{ background: BRAND.paper }}>
       <Seo {...ROUTE_SEO['/science']} path="/science" />
       <ProgressBar />
-      <SiteHeader pageTitle="Science" fitTitles={STORY_PAGE_TITLES} />
+      <SiteHeader pageTitle="Science" />
 
       <main className="science-story">
         <ScienceHero

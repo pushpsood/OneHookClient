@@ -438,7 +438,7 @@ body {
   outline-offset: -3px;
 }
 .oh-product-header {
-  height: 68px;
+  min-height: 68px;
   padding-inline: 24px;
 }
 @media (max-width: 639px) {
@@ -463,6 +463,15 @@ body {
   }
   .oh-product-header .oh-product-menu .oh-chrome-seg {
     padding-inline: clamp(7px, 2.4vw, 12px);
+  }
+}
+
+@media (max-width: 319px) {
+  .oh-product-header {
+    padding-inline: 2px;
+  }
+  .oh-product-header .oh-product-menu .oh-chrome-seg {
+    padding-inline: 3px;
   }
 }
 

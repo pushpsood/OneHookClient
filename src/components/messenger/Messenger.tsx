@@ -34,7 +34,7 @@ import {
   CheckCheck,
   MessageCircleMore,
 } from 'lucide-react';
-import { STORY_PAGE_TITLES, SiteHeader } from '../common/SiteHeader';
+import { SiteHeader } from '../common/SiteHeader';
 import { SiteFooter } from '../common/SiteFooter';
 import { Seo } from '../common/Seo';
 import { ROUTE_SEO } from '../../config/seo-routes';
@@ -3060,7 +3060,7 @@ export function Messenger() {
     <div className={`min-h-screen bg-[#FAFAF8] text-text ${lite ? 'oh-lite' : ''}`}>
       <Seo {...ROUTE_SEO['/messenger']} path="/messenger" />
       <ProgressBar background={`linear-gradient(90deg, ${PINK}, #1F3A6B 50%, ${PINK})`} />
-      <SiteHeader pageTitle="Messenger" fitTitles={STORY_PAGE_TITLES} />
+      <SiteHeader pageTitle="Messenger" />
 
       <main>
         <h1 className="sr-only">OneHook Messenger — the new-age, end-to-end encrypted messenger, free forever</h1>

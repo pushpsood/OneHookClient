@@ -88,7 +88,9 @@ footer,
 header {
   position: sticky;
   top: 0;
-  height: var(--nav);
+  min-height: var(--nav);
+  column-gap: 8px;
+  flex-wrap: wrap;
   justify-content: space-between;
   padding-inline: var(--gutter);
   background: rgb(253 252 252 / 90%);
@@ -959,6 +961,11 @@ body:has(dialog[open]) {
   }
   .page-link {
     font-size: 13px;
+  }
+}
+@media (max-width: 319px) {
+  header {
+    padding-inline: 6px;
   }
 }
 @media (max-width: 359px) {

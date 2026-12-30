@@ -34,6 +34,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { PHONE_OWNER, PHONE_PROFILE, PHONE_THREAD } from './common/phone-demo';
 import { MrOneHookLink, ProductMenu } from './common/ProductMenu';
 import { brand } from '../lib/brand';
+import { useHeaderFit } from './common/useHeaderFit';
 import { PublicHeaderWordmark } from './common/BrandWordmark';
 import { Seo } from './common/Seo';
 import { ROUTE_SEO } from '../config/seo-routes';
@@ -1550,8 +1551,8 @@ export function Landing() {
     };
   }, [exploreOpen]);
   // 0: everything inline · 1: the four section links folded into Explore · 2: everything in Explore
-  const [navLevel, setNavLevel] = useState<0 | 1 | 2>(0);
-  const navRowRef = useRef<HTMLDivElement>(null);
+  const [navLevel, setNavLevel] = useState<0 | 1 | 2>(2);
+  const { rowRef: navRowRef, brandRef, middleRef, actionsRef, compact } = useHeaderFit();
   const navLinksRef = useRef<HTMLDivElement>(null);
   const measureFullRef = useRef<HTMLDivElement>(null);
   const measureSectionsRef = useRef<HTMLDivElement>(null);
@@ -1675,6 +1676,7 @@ export function Landing() {
     const ro = new ResizeObserver(check);
     ro.observe(box);
     ro.observe(full);
+    ro.observe(sections);
     window.addEventListener('resize', check);
     return () => {
       ro.disconnect();
@@ -1699,6 +1701,7 @@ export function Landing() {
   // The underline is a real 2px bar (::after) faded in/out, not text-decoration: WebKit/Safari can
   // fail to repaint a removed text-decoration while other properties transition, which left the
   // previous item looking underlined there.
+  const mobileActionPadding = 'px-2 max-[384px]:px-1.5 max-[320px]:px-1';
   const deskNav = (id: string) =>
     `relative text-xs font-bold uppercase tracking-[0.2em] whitespace-nowrap transition-opacity after:pointer-events-none after:absolute after:inset-x-0 after:-bottom-[7px] after:h-[2px] after:rounded-full after:bg-accent after:transition-opacity after:content-[''] ${
       activeSection === id
@@ -1809,14 +1812,18 @@ export function Landing() {
 
       {/* Navigation */}
       <nav className="fixed top-0 left-0 right-0 z-50 bg-white/80 backdrop-blur-md border-b border-border">
-        <div ref={navRowRef} className="relative w-full min-h-16 sm:min-h-[72px] px-3 sm:px-6 py-3 sm:py-4 flex items-center justify-between gap-2 sm:gap-4">
-          <PublicHeaderWordmark textClassName="hidden md:inline" />
+        <div ref={navRowRef} className="relative w-full min-h-16 sm:min-h-[72px] px-2 max-[320px]:px-1 sm:px-4 md:px-6 py-3 sm:py-4 flex max-md:flex-wrap items-center justify-between gap-2 md:gap-4">
+          <div ref={brandRef} aria-hidden="true" className="invisible absolute left-0 top-0 w-max pointer-events-none">
+            <PublicHeaderWordmark />
+          </div>
+          <PublicHeaderWordmark textClassName={compact ? 'sr-only' : ''} />
           {/* Primary nav — centred between the logo and the actions (in-flow, so it can never
               overlap the side buttons) */}
           <div ref={navLinksRef} className="relative hidden md:flex min-w-0 flex-1 items-center justify-center gap-4 2xl:gap-7">
             {/* Invisible measuring copies (no handlers): their natural widths decide how much of the nav
                 fits — level 0 everything inline, level 1 sections in Explore, level 2 all in Explore. */}
             <div aria-hidden="true" className="pointer-events-none invisible absolute left-0 top-0 flex flex-col">
+              <div ref={middleRef} className="inline-flex w-max items-center gap-1 text-xs font-bold uppercase tracking-[0.2em]">Explore<ChevronDown className="h-3.5 w-3.5" /></div>
               <div ref={measureFullRef} className="flex w-max items-center gap-4 whitespace-nowrap 2xl:gap-7">
                 <ProductMenu measure />
                 <span className="h-4 w-px" />
@@ -1933,12 +1940,12 @@ export function Landing() {
               </>
             )}
           </div>
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+          <div ref={actionsRef} className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1 sm:gap-2.5">
             <div className="relative md:hidden">
               <button
                 onClick={() => setIsMobileNavOpen((prev) => !prev)}
                 {...trackProps(UiElement.LANDING_MOBILE_MENU_TOGGLE, { value: isMobileNavOpen ? 'closed' : 'open' })}
-                className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-2 border border-border text-[10px] font-black uppercase tracking-[0.12em] sm:tracking-[0.2em]"
+                className={`inline-flex items-center gap-1 ${mobileActionPadding} sm:px-3 py-2 border border-border text-[10px] font-black uppercase tracking-[0.12em] sm:tracking-[0.2em]`}
                 aria-expanded={isMobileNavOpen}
                 aria-label="Toggle navigation menu"
               >
@@ -1949,7 +1956,7 @@ export function Landing() {
               </button>
 
               {isMobileNavOpen && (
-                <div className="absolute right-0 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 mt-2 w-48 max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-5.5rem)] overflow-y-auto border border-border bg-white shadow-lg">
+                <div className="absolute left-0 sm:left-1/2 sm:-translate-x-1/2 mt-2 w-48 max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-5.5rem)] overflow-y-auto border border-border bg-white shadow-lg">
                   {/* same order as the full desktop header */}
                   <Link to="/science" {...trackProps(UiElement.LANDING_NAV_LINK, { value: 'science' })} className={mobNav('science', false)}>
                     <span className="flex flex-col leading-none"><span className="text-[8px] font-semibold tracking-[0.2em] opacity-60">Dating</span><span className="mt-1">Science</span></span>
@@ -2005,7 +2012,7 @@ export function Landing() {
             <button
               onClick={() => navigate(isAuthenticated ? '/app' : '/login')}
               {...trackProps(UiElement.LANDING_LOGIN)}
-              className="md:hidden px-2.5 sm:px-6 py-2 bg-accent text-white text-[10px] sm:text-xs font-bold uppercase tracking-[0.12em] sm:tracking-[0.3em] hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
+              className={`md:hidden ${mobileActionPadding} sm:px-6 py-2 bg-accent text-white text-[10px] sm:text-xs font-bold uppercase tracking-[0.12em] sm:tracking-[0.3em] hover:opacity-90 transition-opacity whitespace-nowrap shrink-0`}
             >
               {isAuthenticated ? 'Dashboard' : 'Sign in'}
             </button>
@@ -2013,14 +2020,14 @@ export function Landing() {
             {isAuthenticated ? (
               <button
                 onClick={handleLogout} {...trackProps(UiElement.SETTINGS_SIGN_OUT)}
-                className="px-2.5 sm:px-6 py-2 bg-accent text-white text-[10px] sm:text-xs font-bold uppercase tracking-[0.12em] sm:tracking-[0.3em] hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
+                className={`${mobileActionPadding} sm:px-6 py-2 bg-accent text-white text-[10px] sm:text-xs font-bold uppercase tracking-[0.12em] sm:tracking-[0.3em] hover:opacity-90 transition-opacity whitespace-nowrap shrink-0`}
               >
                 Logout
               </button>
             ) : (
               <button
                 onClick={goRedeemInvite} {...trackProps(UiElement.LANDING_GET_STARTED)}
-                className="px-2.5 sm:px-6 py-2 bg-accent text-white text-[10px] sm:text-xs font-bold uppercase tracking-[0.12em] sm:tracking-[0.3em] hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
+                className={`${mobileActionPadding} sm:px-6 py-2 bg-accent text-white text-[10px] sm:text-xs font-bold uppercase tracking-[0.12em] sm:tracking-[0.3em] hover:opacity-90 transition-opacity whitespace-nowrap shrink-0`}
               >
                 <span className="sm:hidden">Sign up</span>
                 <span className="hidden sm:inline">Redeem Invite</span>

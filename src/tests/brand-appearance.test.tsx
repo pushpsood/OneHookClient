@@ -16,7 +16,7 @@ afterEach(() => {
 
 it('sizes the public heart with the wordmark even when the name is hidden', () => {
   const { container, rerender } = render(<PublicHeaderWordmark />);
-  for (const textClassName of ['', 'hidden md:inline', 'sr-only']) {
+  for (const textClassName of ['', 'sr-only']) {
     rerender(<PublicHeaderWordmark textClassName={textClassName} />);
     const heart = container.querySelector('img')!;
     expect(heart.classList.contains('h-[1em]')).toBe(true);

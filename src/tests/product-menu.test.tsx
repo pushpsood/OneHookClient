@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProductMenu } from '../components/common/ProductMenu';
+import { useHeaderFit } from '../components/common/useHeaderFit';
 import { SiteHeader } from '../components/common/SiteHeader';
 
 beforeEach(() => {
@@ -17,6 +18,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -65,4 +67,49 @@ describe('OneHook product navigation', () => {
     );
     expect(screen.queryByRole('navigation', { name: 'OneHook products' })).toBeNull();
   });
+});
+
+it('uses the actual remaining width for the name, including gaps, padding and changing labels', () => {
+  let measure: () => void;
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(check: () => void) {
+        measure = check;
+      }
+      observe() {}
+      disconnect() {}
+    }
+  );
+  function Header() {
+    const { rowRef, middleRef, actionsRef, brandRef, compact } = useHeaderFit();
+    return (
+      <div ref={rowRef} style={{ paddingLeft: 10, paddingRight: 10, columnGap: 8 }}>
+        <div ref={brandRef} />
+        <div ref={middleRef} />
+        <div ref={actionsRef} />
+        <span>{compact ? 'Heart' : 'Heart and name'}</span>
+      </div>
+    );
+  }
+  const { container } = render(<Header />);
+  const [row, brand, middle, actions] = container.querySelectorAll('div');
+  const width = (element: HTMLElement, value: number) =>
+    vi.spyOn(element, 'getBoundingClientRect').mockReturnValue({ width: value } as DOMRect);
+  width(row, 476);
+  width(brand, 120);
+  width(middle, 140);
+  width(actions, 180);
+  act(() => measure());
+  expect(screen.getByText('Heart and name')).toBeTruthy();
+  width(actions, 180.5);
+  act(() => measure());
+  expect(screen.getByText('Heart')).toBeTruthy();
+  width(middle, 0);
+  width(row, 329);
+  fireEvent(window, new Event('resize'));
+  expect(screen.getByText('Heart and name')).toBeTruthy();
+  width(brand, 123);
+  act(() => measure());
+  expect(screen.getByText('Heart')).toBeTruthy();
 });

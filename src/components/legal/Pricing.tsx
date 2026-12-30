@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowDown, ArrowRight, ArrowUpRight, Check, Minus } from 'lucide-react';
 import { SubscriptionTier } from 'onehook-api-client';
-import { SiteHeader, STORY_PAGE_TITLES } from '../common/SiteHeader';
+import { SiteHeader } from '../common/SiteHeader';
 import { SiteFooter } from '../common/SiteFooter';
 import { GetAppLink } from '../common/GetAppLink';
 import { Seo } from '../common/Seo';
@@ -234,7 +234,7 @@ export function Pricing() {
   return (
     <div className="min-h-screen bg-white">
       <Seo {...ROUTE_SEO['/pricing']} path="/pricing" />
-      <SiteHeader pageTitle="Pricing" fitTitles={STORY_PAGE_TITLES} />
+      <SiteHeader pageTitle="Pricing" />
       <main className="pricing-page">
         <div className="pricing-overview" {...hideMrOneHook}>
           <Ribbon />
