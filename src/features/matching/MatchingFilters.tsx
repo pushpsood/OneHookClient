@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import type { UserPreferences } from '../../types';
 import {
-  GENDER_OPTIONS,
   RELATIONSHIP_OPTIONS,
   WANTS_KIDS_OPTIONS,
   FAMILY_PLANS_OPTIONS,
@@ -144,7 +143,7 @@ export function MatchingFilters({
   const hard = count + (paid ? explicit.filter(([key]) => p[key]).length : 0);
   const total = hard + answered.length - count;
   const renderMulti = (
-    key: 'interestedInGenders' | 'starSigns' | 'preferredLanguages' | 'interests',
+    key: 'starSigns' | 'preferredLanguages' | 'interests',
     options: readonly { value: string; label: string }[]
   ) => {
     const values = p[key] ?? [];
@@ -163,8 +162,7 @@ export function MatchingFilters({
               className="rounded-full border border-border px-3 py-2 text-xs aria-pressed:bg-accent aria-pressed:text-bg"
               onClick={() => {
                 const next = toggle(values, value);
-                if (key === 'interestedInGenders') onChange({ ...p, interestedInGenders: next });
-                else onChange(changeFilter(p, key, { [key]: next.length ? next : undefined }));
+                onChange(changeFilter(p, key, { [key]: next.length ? next : undefined }));
               }}
               data-track-exempt="disabled: private preference"
             >
@@ -176,14 +174,6 @@ export function MatchingFilters({
   };
   return (
     <section aria-label="Matching filters" className="space-y-4 text-sm">
-      <fieldset className="space-y-2">
-        <legend className="font-semibold">Interested in</legend>
-        {renderMulti('interestedInGenders', GENDER_OPTIONS)}
-        <p className="text-xs text-text-secondary">
-          Age, selected genders and distance always apply. Both people must meet each other’s
-          requirements.
-        </p>
-      </fieldset>
       <div className="space-y-1">
         <div className="flex flex-wrap gap-2 justify-between">
           <h4 className="font-semibold">

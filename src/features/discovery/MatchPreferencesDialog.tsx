@@ -3,6 +3,8 @@ import { MatchingFilters } from '../matching/MatchingFilters';
 import { errorStatus } from '../../lib/api-errors';
 import type { UserPreferences } from '../../types';
 import React, { useEffect, useState } from 'react';
+import * as Slider from '@radix-ui/react-slider';
+import { MIN_AGE, MAX_AGE } from '../../utils/dob';
 import { SlidersHorizontal, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { isPaidSubscriptionTier, subscriptionTierDisplayName as tierName } from 'onehook-api-client/membership';
@@ -65,14 +67,18 @@ export function MatchPreferencesDialog({
     setGenders(prefs?.interestedInGenders ?? []);
   }, [prefs?.interestedInGenders]);
 
+  // PreferenceEntitlementPolicy allows equal endpoints. Preserve incomplete typed edits
+  // for validation, without passing an invalid range to the slider.
+  const nextMinAge = Number(minAge);
+  const nextMaxAge = Number(maxAge);
+  const validAges = Number.isInteger(nextMinAge) && Number.isInteger(nextMaxAge) &&
+    nextMinAge >= MIN_AGE && nextMaxAge <= MAX_AGE && nextMinAge <= nextMaxAge;
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!ready || saving) return;
-    const nextMinAge = Number(minAge);
-    const nextMaxAge = Number(maxAge);
-    if (!Number.isInteger(nextMinAge) || !Number.isInteger(nextMaxAge) ||
-        nextMinAge < 18 || nextMaxAge > 120 || nextMinAge > nextMaxAge) {
-      showToast('Enter ages from 18 to 120 in ascending order.', 'error');
+    if (!validAges) {
+      showToast(`Enter ages from ${MIN_AGE} to ${MAX_AGE} in ascending order.`, 'error');
       return;
     }
     if (!prefs || (controls && draft?.preferenceVersion === undefined)) return;
@@ -165,17 +171,31 @@ export function MatchPreferencesDialog({
                       </button>
                     )}
                   </fieldset>
-                  <fieldset className="grid grid-cols-2 gap-3">
-                    <legend className="text-sm font-semibold mb-2">Age range</legend>
+                  <fieldset className="grid min-w-0 grid-cols-2 gap-x-3">
+                    <legend className="text-sm font-semibold">Age range</legend>
+                    <Slider.Root
+                      className="relative col-span-2 flex h-11 w-full touch-none select-none items-center cursor-pointer"
+                      min={MIN_AGE} max={MAX_AGE} step={1} minStepsBetweenThumbs={0}
+                      value={validAges ? [nextMinAge, nextMaxAge] : [prefs.minAge!, prefs.maxAge!]}
+                      onValueChange={([min, max]) => { setMinAge(String(min)); setMaxAge(String(max)); }}
+                    >
+                      <Slider.Track className="relative h-1.5 grow rounded-full bg-border">
+                        <Slider.Range className="absolute h-full rounded-full bg-accent" />
+                      </Slider.Track>
+                      {['Minimum age', 'Maximum age'].map(label => (
+                        <Slider.Thumb key={label} aria-label={label}
+                          className="block size-5 rounded-full border-[3px] border-accent bg-surface-card shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" />
+                      ))}
+                    </Slider.Root>
                     <label className="block space-y-1.5">
                       <span className="text-[11px] font-semibold text-text-secondary block">Min age</span>
-                      <input type="number" required min={18} max={120} value={minAge}
-                        onChange={(e) => setMinAge(e.target.value)} className="field-input" />
+                      <input type="number" required min={MIN_AGE} max={MAX_AGE} value={minAge}
+                        onChange={(e) => setMinAge(e.target.value)} className="field-input rounded-xl tabular-nums" />
                     </label>
                     <label className="block space-y-1.5">
                       <span className="text-[11px] font-semibold text-text-secondary block">Max age</span>
-                      <input type="number" required min={18} max={120} value={maxAge}
-                        onChange={(e) => setMaxAge(e.target.value)} className="field-input" />
+                      <input type="number" required min={MIN_AGE} max={MAX_AGE} value={maxAge}
+                        onChange={(e) => setMaxAge(e.target.value)} className="field-input rounded-xl tabular-nums" />
                     </label>
                   </fieldset>
 
@@ -194,6 +214,9 @@ export function MatchPreferencesDialog({
                       })}
                     </div>
                     {genders.length === 0 && <p className="text-xs text-text-secondary">No gender filter applied.</p>}
+                    {controls && <p className="text-xs text-text-secondary">
+                      Age, selected genders and distance always apply. Both people must meet each other’s requirements.
+                    </p>}
                   </fieldset>
 
                   {controls && draft && <MatchingFilters prefs={draft} paid={paid} onChange={setDraft} />}
