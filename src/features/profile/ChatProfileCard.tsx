@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
-import { Camera, Trash2, MessageCircle, Pencil } from 'lucide-react';
+import { Camera, Trash2, MessageCircle, Pencil, BadgeCheck, ChevronDown } from 'lucide-react';
 import type { UserProfile } from '../../types';
 import { IdentityApi } from '../../api/identity';
 import { passkeysFollowUsername } from '../../lib/remember-signed-in-account';
@@ -133,8 +133,9 @@ export function ChatProfileCard({ user, onSaved, onChoosePhoto, busy, onBusy }: 
     }
   };
 
+  const name = user.displayName || user.name;
   return (
-    <section className="space-y-6" aria-labelledby="chat-profile-title">
+    <section className="profile-identity rounded-3xl border border-border bg-surface-card" aria-labelledby="chat-profile-title">
       <input
         type="file"
         ref={fileInputRef}
@@ -143,42 +144,44 @@ export function ChatProfileCard({ user, onSaved, onChoosePhoto, busy, onBusy }: 
         className="hidden"
         aria-label="Choose a profile photo"
       />
-      <div>
-        <h2 id="chat-profile-title" className="text-[10px] uppercase tracking-[0.3em] font-black text-accent flex items-center gap-2">
-          <MessageCircle className={ICON_SECTION.section.headingIcon} aria-hidden="true" /> Your chat profile
-        </h2>
-        <p className="mt-1 text-xs opacity-60 leading-relaxed">
-          Your name, age and photo. Only the people you are hooked with see it, and people whose
-          request you can still accept.
-        </p>
-      </div>
-
       {dialog}
-      <div className="flex items-center gap-5">
-        <span className="relative w-20 h-20 rounded-full overflow-hidden border-2 border-border bg-surface shrink-0">
-          {user.avatarKey ? (
-            <MediaImage src={user.avatarKey} alt="Your profile photo" className="w-full h-full object-cover" />
-          ) : (
-            <span className="w-full h-full flex items-center justify-center text-text-muted">
-              <Camera className="w-7 h-7" aria-hidden="true" />
-            </span>
-          )}
-          {uploading && (
-            <span className="absolute inset-0 bg-black/75 flex items-center justify-center">
-              <LoadingSpinner surface="dark" />
-            </span>
-          )}
-        </span>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={busy || uploading || saving}
-            {...trackProps(UiElement.PROFILE_EDIT_PHOTO_ADD, { context: Screen.PROFILE_EDIT })}
-            className="py-1.5 px-4 bg-accent text-bg text-xs font-semibold rounded-lg hover:opacity-90 transition-opacity disabled:opacity-40 cursor-pointer"
-          >
-            {user.avatarKey ? 'Change photo' : 'Add photo'}
-          </button>
+      <div className="profile-cover">
+        <svg className="profile-orbit" aria-hidden="true" viewBox="0 0 360 180" fill="none">
+          <g stroke="currentColor" strokeWidth="1">
+            <ellipse cx="216" cy="100" rx="211" ry="63" transform="rotate(-27 216 100)" opacity=".5" />
+            <ellipse cx="226" cy="90" rx="145" ry="80" transform="rotate(32 226 90)" opacity=".4" />
+            <path d="M16 178C85 189 142 127 179 99S239 50 251 72C263 34 308 45 292 77C284 94 255 110 248 118C235 110 205 94 207 72C210 49 237 46 251 72" strokeWidth="1.6" />
+          </g>
+          <g fill="currentColor"><circle cx="101" cy="163" r="3"/><circle cx="287" cy="143" r="3"/>
+            <path d="M165 48q0 11 10 11q-10 0-10 11q0-11-10-11q10 0 10-11M309 90q0 7 7 7q-7 0-7 7q0-7-7-7q7 0 7-7"/>
+          </g>
+        </svg>
+        <button type="button" className="profile-avatar" disabled={busy || uploading || saving}
+          aria-label={user.avatarKey ? 'Change photo' : 'Add photo'}
+          title={user.avatarKey ? 'Change photo' : 'Add photo'}
+          onClick={() => fileInputRef.current?.click()}
+          {...trackProps(UiElement.PROFILE_EDIT_PHOTO_ADD, { context: Screen.PROFILE_EDIT })}>
+          {user.avatarKey
+            ? <MediaImage src={user.avatarKey} alt="Your profile photo" className="size-full rounded-full object-cover" />
+            : <span className="text-3xl font-semibold" aria-hidden>{name?.trim().slice(0, 1).toUpperCase() || <Camera />}</span>}
+          <span className="profile-camera">{uploading ? <LoadingSpinner /> : <Camera className="size-4" aria-hidden />}</span>
+        </button>
+        <div className="min-w-0 relative [overflow-wrap:anywhere]">
+          <h2 id="chat-profile-title" className="text-[11px] uppercase tracking-[0.15em] font-semibold text-indigo-100 flex items-center gap-2">
+            <MessageCircle className={ICON_SECTION.section.headingIcon} aria-hidden="true" /> Your chat profile
+          </h2>
+          <div className="profile-name">
+            {name || 'Add your name'}{user.age != null && <span className="font-normal">, {user.age}</span>}
+            {user.verified && <BadgeCheck className="ml-2 inline-block size-5 fill-blue-500 align-baseline" aria-label="Verified" />}
+          </div>
+          <UsernameEditor key={user.id} userId={user.id} />
+        </div>
+      </div>
+      <div className="profile-card-body">
+        <p className="text-xs text-text-secondary leading-relaxed">
+          Your name, age and photo are visible to people you’re hooked with and people whose requests you can still accept.
+        </p>
+        <div className="flex flex-wrap items-center gap-2 empty:hidden">
           {onChoosePhoto && (
             <button type="button" disabled={busy || uploading || saving} onClick={onChoosePhoto}
               {...trackProps(UiElement.PROFILE_EDIT_PHOTO_SET_PRIMARY)}
@@ -194,7 +197,7 @@ export function ChatProfileCard({ user, onSaved, onChoosePhoto, busy, onBusy }: 
               {...trackProps(UiElement.PROFILE_EDIT_PHOTO_REMOVE, { context: Screen.PROFILE_EDIT })}
               className="py-1.5 px-3 border border-border text-xs font-semibold rounded-lg hover:bg-surface-hover transition-colors flex items-center gap-1.5 cursor-pointer"
             >
-              <Trash2 className={ICON_SECTION.section.actionIcon} aria-hidden="true" /> Remove
+              <Trash2 className={ICON_SECTION.section.actionIcon} aria-hidden="true" /> Remove photo
             </button>
           )}
           <ModerationBadge status={verdict} showLabel className="text-[10px]" />
@@ -204,51 +207,60 @@ export function ChatProfileCard({ user, onSaved, onChoosePhoto, busy, onBusy }: 
             </p>
           )}
         </div>
+        <details className="group" open={!name || !user.matchingStatus || dobIsProvisional}>
+          <summary className="flex flex-wrap min-h-11 cursor-pointer items-center gap-2 text-sm font-semibold"
+            {...trackProps(UiElement.PROFILE_EDIT_OPEN)}>
+            <Pencil className="size-4" aria-hidden /> Edit chat details
+            {(displayName !== (name || '') || (dobIsProvisional && realDob)) &&
+              <span className="text-xs text-text-secondary group-open:hidden">Unsaved</span>}
+            <ChevronDown className="ml-auto size-4 group-open:rotate-180" aria-hidden />
+          </summary>
+          <div className="space-y-4 pt-3">
+            <Field label="Display Name *" htmlFor="chat-display-name" badge={<ModerationBadge status={fieldStatus.displayName} showLabel />}>
+              <input
+                id="chat-display-name"
+                placeholder="Your first name"
+                value={displayName}
+                maxLength={100}
+                onChange={(e) => setDisplayName(e.target.value)}
+                className="field-input rounded-xl focus:placeholder-transparent"
+              />
+            </Field>
+
+            {lockedDob ? (
+              <Field label="Date of birth">
+                <LockedDateOfBirth isoDate={lockedDob} hint={DOB_LOCKED_HINT} />
+              </Field>
+            ) : dobIsProvisional ? (
+              <div className="space-y-2">
+                <p className="text-sm font-bold">{DOB_PROVISIONAL_HINT}</p>
+                <DateOfBirthField
+                  value={realDob}
+                  onChange={setRealDob}
+                  confirmed={realDobConfirmed}
+                  onConfirmedChange={setRealDobConfirmed}
+                />
+              </div>
+            ) : null}
+
+            <Field label="Age">
+              <div className="field-input rounded-xl opacity-80" aria-readonly>
+                {displayAge ?? '—'}
+              </div>
+            </Field>
+
+            <button
+              type="button"
+              onClick={() => void save()}
+              disabled={busy || uploading || saving}
+              {...trackProps(UiElement.PROFILE_EDIT_SAVE, { context: Screen.PROFILE_EDIT })}
+              className="w-full py-3 rounded-xl bg-accent text-bg text-sm font-semibold hover:opacity-90 transition-opacity disabled:opacity-40 cursor-pointer"
+            >
+              {saving ? 'Saving…' : 'Save chat profile'}
+            </button>
+          </div>
+        </details>
       </div>
-
-      <UsernameEditor key={user.id} userId={user.id} />
-      <Field label="Display Name *" htmlFor="chat-display-name" badge={<ModerationBadge status={fieldStatus.displayName} showLabel />}>
-        <input
-          id="chat-display-name"
-          placeholder="Your first name"
-          value={displayName}
-          maxLength={100}
-          onChange={(e) => setDisplayName(e.target.value)}
-          className="field-input rounded-xl focus:placeholder-transparent"
-        />
-      </Field>
-
-      {lockedDob ? (
-        <Field label="Date of birth">
-          <LockedDateOfBirth isoDate={lockedDob} hint={DOB_LOCKED_HINT} />
-        </Field>
-      ) : dobIsProvisional ? (
-        <div className="space-y-2">
-          <p className="text-sm font-bold">{DOB_PROVISIONAL_HINT}</p>
-          <DateOfBirthField
-            value={realDob}
-            onChange={setRealDob}
-            confirmed={realDobConfirmed}
-            onConfirmedChange={setRealDobConfirmed}
-          />
-        </div>
-      ) : null}
-
-      <Field label="Age">
-        <div className="field-input opacity-80" aria-readonly>
-          {displayAge ?? '—'}
-        </div>
-      </Field>
-
-      <button
-        type="button"
-        onClick={() => void save()}
-        disabled={busy || uploading || saving}
-        {...trackProps(UiElement.PROFILE_EDIT_SAVE, { context: Screen.PROFILE_EDIT })}
-        className="w-full py-3 bg-accent text-bg text-xs font-black uppercase tracking-[0.3em] hover:opacity-90 transition-opacity disabled:opacity-40 cursor-pointer"
-      >
-        {saving ? 'Saving…' : 'Save chat profile'}
-      </button>
     </section>
   );
 }
@@ -267,7 +279,7 @@ function Field({
   return (
     <div className="block space-y-2">
       <div className="flex items-center justify-between">
-        <label htmlFor={htmlFor} className="text-[9px] uppercase tracking-[0.25em] font-black opacity-40">
+        <label htmlFor={htmlFor} className="text-xs font-semibold text-text-secondary">
           {label}
         </label>
         {badge}
@@ -338,17 +350,16 @@ function UsernameEditor({ userId }: { userId: string; key?: string }) {
   };
 
   if (!editing) return (
-    <button type="button" className="inline-flex gap-2 items-center text-accent text-sm font-semibold"
+    <button type="button" className="inline-flex gap-2 items-center text-indigo-100 text-sm hover:text-white min-h-9 max-w-full"
       {...trackProps(UiElement.PROFILE_EDIT_OPEN)} aria-label="Edit username"
       onClick={() => { setError(''); setChecked(''); setInput(current); setEditing(true); }}>
-      <span className="text-text-secondary">Username</span>
       <span>{current ? '@' + current : 'Choose a username'}</span>
-      {justSaved && <span role="status" className="text-emerald-700">Saved</span>}
+      {justSaved && <span role="status" className="text-emerald-200">Saved</span>}
       <Pencil className="size-4" aria-hidden />
     </button>
   );
   return (
-    <div className="space-y-2">
+    <div className="space-y-2 p-3 mt-2 bg-surface-card text-text rounded-xl">
       <label htmlFor="profile-username" className="text-sm font-medium">Username</label>
       <input id="profile-username" autoComplete="username" autoCapitalize="none" spellCheck={false}
         value={input} className="field-input rounded-xl" placeholder="your.username" disabled={busy}
@@ -360,7 +371,7 @@ function UsernameEditor({ userId }: { userId: string; key?: string }) {
         Saves immediately. Your old username and QR code will stop working for hook requests.
         You can change your username once every 24 hours.
       </p>
-      <div className="flex gap-4 text-sm">
+      <div className="flex flex-wrap gap-4 text-sm">
         <button type="button" disabled={busy || Boolean(formatError) || normalizeUsername(current) === next} onClick={() => void save()}
           className={`font-semibold disabled:opacity-50 ${available ? 'text-emerald-700' : 'text-accent'}`}
           {...(available ? trackProps(UiElement.PROFILE_EDIT_SAVE, { action: 'submit' }) : trackProps(UiElement.PROFILE_EDIT_CHOICE_SELECT))}>

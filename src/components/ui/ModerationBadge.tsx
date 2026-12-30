@@ -29,6 +29,7 @@ export const ModerationBadge: React.FC<ModerationBadgeProps> = ({
   if (normalized === 'APPROVED') {
     return (
       <span
+        data-moderation={normalized}
         className={`inline-flex items-center gap-1 text-emerald-400 bg-emerald-950/60 border border-emerald-500/30 rounded-full px-2 py-0.5 text-xs font-medium backdrop-blur-sm shadow-sm transition-all duration-200 hover:border-emerald-500/60 ${className}`}
         title="Approved: Screened & safe"
       >
@@ -41,6 +42,7 @@ export const ModerationBadge: React.FC<ModerationBadgeProps> = ({
   if (normalized === 'PENDING' || normalized.includes('PENDING')) {
     return (
       <span
+        data-moderation={normalized}
         className={`inline-flex items-center gap-1 text-amber-300 bg-amber-950/60 border border-amber-500/30 rounded-full px-2 py-0.5 text-xs font-medium backdrop-blur-sm shadow-sm animate-pulse transition-all duration-200 hover:border-amber-500/60 ${className}`}
         title="Pending: Screening for toxicity and safety"
       >
@@ -56,6 +58,7 @@ export const ModerationBadge: React.FC<ModerationBadgeProps> = ({
   if (normalized === 'AI_GENERATED_IMAGE') {
     return (
       <span
+        data-moderation={normalized}
         className={`inline-flex items-center gap-1 text-violet-300 bg-violet-950/60 border border-violet-500/30 rounded-full px-2 py-0.5 text-xs font-medium backdrop-blur-sm shadow-sm transition-all duration-200 hover:border-violet-500/60 ${className}`}
         title="Rejected: AI-generated images are not allowed — please upload a real photo"
       >
@@ -68,6 +71,7 @@ export const ModerationBadge: React.FC<ModerationBadgeProps> = ({
   if (normalized === 'REJECTED') {
     return (
       <span
+        data-moderation={normalized}
         className={`inline-flex items-center gap-1 text-rose-400 bg-rose-950/60 border border-rose-500/30 rounded-full px-2 py-0.5 text-xs font-medium backdrop-blur-sm shadow-sm transition-all duration-200 hover:border-rose-500/60 ${className}`}
         title="Rejected: Content violates community guidelines"
       >

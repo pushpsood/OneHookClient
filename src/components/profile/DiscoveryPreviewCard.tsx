@@ -10,18 +10,18 @@ import { discoveryDistanceLabel } from '../../features/discovery/discovery-dista
 const distanceKm = 3;
 const rosesRemaining = 1;
 
-export function DiscoveryPreviewCard({ profile, expanded = false }: { profile: DiscoveryProfileData; expanded?: boolean }) {
+export function DiscoveryPreviewCard({ profile }: { profile: DiscoveryProfileData }) {
   const [target, setTarget] = useState<LikeTarget | null>(null);
   const [confirmation, setConfirmation] = useState('');
   return (
     <div className={discoveryCardColumn}>
-      <p className="px-4 py-2 text-xs text-text-secondary">
-        Distance and roses are examples. {expanded && 'Try a heart to preview a like. Nothing is sent.'}
+      <p className="px-4 pb-3 text-xs leading-relaxed text-text-secondary">
+        Try a like here. Nothing is sent. Distance and roses are examples.
       </p>
       <DiscoveryCard
         isPreview
-        onPreviewComment={expanded ? item => { setConfirmation(''); setTarget(item); } : undefined}
-        allowPhotoZoom={expanded}
+        onPreviewComment={item => { setConfirmation(''); setTarget(item); }}
+        allowPhotoZoom
         candidate={{ ...profile, distanceKm, location: discoveryDistanceLabel(distanceKm) }}
         rosesRemaining={rosesRemaining}
       />

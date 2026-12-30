@@ -2,16 +2,13 @@ import { GENDER_OPTIONS, RELATIONSHIP_OPTIONS, WANTS_KIDS_OPTIONS, FAMILY_PLANS_
 import { MatchPreferencesDialog } from '../discovery/MatchPreferencesDialog';
 import { useMatching } from '../matching/controls';
 import React, {
-  useCallback,
   useEffect,
   useState,
   useRef,
   type ReactNode,
 } from 'react';
 import { subscriptionTierDisplayName } from 'onehook-api-client/membership';
-import { motion } from 'motion/react';
 import {
-  CheckCircle2,
   Plus,
   Trash2,
   Image as ImageIcon,
@@ -20,14 +17,11 @@ import {
   Play,
   Pause,
   Mic,
-  Briefcase,
-  GraduationCap,
   MapPin,
   Sparkles,
   AudioLines,
   MessageSquareText,
   Check,
-  Eye,
   Heart,
   User,
 } from 'lucide-react';
@@ -78,8 +72,7 @@ import { ownerModeration } from '../../lib/profile-model';
 import { useVoiceSource } from '../../utils/media-url';
 import { ModerationBadge } from '../../components/ui/ModerationBadge';
 import { AudioRecorder } from '../../components/profile/AudioRecorder';
-import { ProfilePreviewModal } from '../../components/profile/ProfilePreviewModal';
-import { ProfilePreviewHoverCard } from '../../components/profile/ProfilePreviewHoverCard';
+import { ProfileWorkspace } from './ProfileWorkspace';
 import type { DiscoveryProfileData } from '../discovery/DiscoveryCard';
 import { PhotoStatsBadge, useMyPhotoStats } from '../../components/profile/PhotoStatsBadge';
 import { usePhotoLightbox } from '../../components/common/PhotoLightbox';
@@ -180,7 +173,7 @@ export function ProfileView({
   const [enableMessage, setEnableMessage] = useState<string | null>(null);
   const tierLabel = userState?.subscriptionTier
     ? subscriptionTierDisplayName(userState.subscriptionTier)
-    : '—';
+    : undefined;
   const tier = userState?.subscriptionTier ?? user.subscriptionTier ?? SubscriptionTier.MUST;
   const interestLimit = tier === SubscriptionTier.INFINITY ? 15 : tier === SubscriptionTier.SUPER ? 6 : 3;
   const { showToast } = useToast();
@@ -190,6 +183,10 @@ export function ProfileView({
   // No trackContext: the owner's own full-screen opens are not counted.
   const photoStats = useMyPhotoStats(user.pictures);
 
+  const bioField = useRef<HTMLTextAreaElement>(null);
+  const voiceSection = useRef<HTMLElement>(null);
+  const promptsSection = useRef<HTMLElement>(null);
+  const interestsSection = useRef<HTMLDivElement>(null);
   const photosSection = useRef<HTMLElement>(null);
   const [changingPicture, setChangingPicture] = useState<string | null>(null);
   const [unconfirmedOrder, setUnconfirmedOrder] = useState<UserProfile>();
@@ -204,10 +201,7 @@ export function ProfileView({
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [uploadingAudio, setUploadingAudio] = useState(false);
   const [showAudioRecorder, setShowAudioRecorder] = useState(false);
-  const [showFullPreview, setShowFullPreview] = useState(false);
-  const closePreview = useCallback(() => setShowFullPreview(false), []);
-  const [isHoveringAvatar, setIsHoveringAvatar] = useState(false);
-  const hoverTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
 
   // The server mirrors the chat avatar at index zero. All photo actions persist immediately.
   const photos = gallery(user);
@@ -276,6 +270,15 @@ export function ProfileView({
     fromApiBirthTimePlace(user.birthTimePlace)
   );
 
+  const draftBase = detailBase.current;
+  const hasEdits = resolvingCities > 0 || resolvingBirthplace || selectedPrompt !== undefined
+    || newPromptAnswer.length > 0 || JSON.stringify([
+      basic, gender, interestedInGenders, promptsList, optional, selectedInterests, selectedLanguages, birthTimePlace,
+    ]) !== JSON.stringify([
+      basicFields(draftBase), draftBase.gender ?? '', draftBase.interestedIn ?? [], draftBase.prompts ?? [],
+      optionalFields(draftBase), interestLabels(draftBase), draftBase.languages ?? [], fromApiBirthTimePlace(draftBase.birthTimePlace),
+    ]);
+
   useEffect(() => {
     if (!user) return;
     const previous = previousUser.current;
@@ -285,14 +288,7 @@ export function ProfileView({
     const base = detailBase.current;
     // A clean editor adopts the whole snapshot, including its write condition. A dirty editor
     // retains the base it was edited against, even across an apparent ID-only repair.
-    const dirty = () => resolvingCities > 0 || resolvingBirthplace || selectedPrompt !== undefined
-      || newPromptAnswer.length > 0 || JSON.stringify([
-      basic, gender, interestedInGenders, promptsList, optional, selectedInterests, selectedLanguages, birthTimePlace,
-    ]) !== JSON.stringify([
-      basicFields(base), base.gender ?? '', base.interestedIn ?? [], base.prompts ?? [],
-      optionalFields(base), interestLabels(base), base.languages ?? [], fromApiBirthTimePlace(base.birthTimePlace),
-    ]);
-    if (continuing && (base.editToken === user.editToken || dirty())) {
+    if (continuing && (base.editToken === user.editToken || hasEdits)) {
       // Only a local create receipt may advance an unsaved form from "new" to a draft.
       if (!base.matchingStatus && user.matchingStatus) setReviewCreation(true);
       // Reconcile moderation removals without discarding unsaved edits to other fields.
@@ -330,7 +326,6 @@ export function ProfileView({
     if (!continuing && previous?.id === user.id && previous.matchingStatus) {
       setBuilding(false);
       setShowAudioRecorder(false);
-      setShowFullPreview(false);
     }
     detailBase.current = user;
     setAudioPreviewUrl('');
@@ -866,8 +861,6 @@ export function ProfileView({
     }
   };
 
-  const primaryPhoto = photos[0];
-
   const previewPhotos = photos.filter((key) => !rejectedPicture(
     key === user.avatarKey ? avatarVerdict(user) : fieldStatus[key]
   ));
@@ -910,23 +903,32 @@ export function ProfileView({
     starSign: optional.starSign,
   };
 
+  const saveBar = showEditor && (
+    <div className={`profile-save flex items-center justify-end gap-3 px-1 py-3 ${hasEdits ? 'border-t border-border bg-bg' : ''}`}>
+      {hasEdits && <span role="status" className="mr-auto text-xs font-medium text-text-secondary">Unsaved changes</span>}
+      <button
+        onClick={handleSaveMatchingDetails}
+        disabled={reviewCreation || unavailablePrompt || photoBusy || resolvingCities > 0 || resolvingBirthplace || showAudioRecorder}
+        {...trackProps(UiElement.PROFILE_EDIT_SAVE)}
+        className="shrink-0 px-5 py-3 bg-accent text-bg text-sm font-semibold rounded-xl hover:opacity-90 shadow-sm transition-all disabled:opacity-40 cursor-pointer"
+      >
+        {savingProfile ? 'Saving Changes…' : 'Save Changes'}
+      </button>
+    </div>
+  );
+
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="max-w-4xl mx-auto space-y-6 pb-20"
-    >
-      <div className="bg-surface-card text-text rounded-2xl">
-        {dialog}
-        <ChatProfileCard user={user} onSaved={onSaved} busy={photoBusy} onBusy={setChatBusy}
-          onChoosePhoto={showEditor && hasApproved ? () => {
-            photosSection.current?.scrollIntoView?.({ block: 'start' });
-            photosSection.current?.querySelector<HTMLButtonElement>('[data-primary-photo]')?.focus({ preventScroll: true });
-          } : undefined} />
-      </div>
+    <ProfileWorkspace tierLabel={tierLabel} preview={showEditor ? previewProfileData : undefined}
+      footer={hasEdits && saveBar}>
+      {dialog}
+      <ChatProfileCard user={user} onSaved={onSaved} busy={photoBusy} onBusy={setChatBusy}
+        onChoosePhoto={showEditor && hasApproved ? () => {
+          photosSection.current?.scrollIntoView?.({ block: 'start' });
+          photosSection.current?.querySelector<HTMLButtonElement>('[data-primary-photo]')?.focus({ preventScroll: true });
+        } : undefined} />
 
       {(discoveryEligible || hasMatchingProfile) && (
-        <div ref={matchingSectionRef} className="scroll-mt-4 empty:hidden">
+        <div ref={matchingSectionRef} className="mt-5 scroll-mt-4 empty:hidden">
           <MatchingStatusCard
             matchingStatus={userState?.matching.status}
             hasMatchingProfile={hasMatchingProfile}
@@ -954,113 +956,31 @@ export function ProfileView({
         className="hidden"
       />
 
-      <div className="space-y-6 text-text">
-        {/* Matching showcase summary card */}
-        <section className="bg-surface-card border border-border rounded-2xl p-6 sm:p-8 space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-5">
-            <div
-              className="relative self-center sm:self-start shrink-0"
-              onMouseEnter={() => {
-                if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
-                hoverTimeoutRef.current = setTimeout(() => {
-                  setIsHoveringAvatar(true);
-                }, 250);
-              }}
-              onMouseLeave={() => {
-                if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
-                hoverTimeoutRef.current = setTimeout(() => {
-                  setIsHoveringAvatar(false);
-                }, 300);
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  setIsHoveringAvatar(false);
-                  setShowFullPreview(true);
-                }}
-                {...trackProps(UiElement.PROFILE_PREVIEW_OPEN)}
-                className="relative w-20 h-20 rounded-full overflow-hidden border-2 border-border hover:border-accent bg-surface cursor-pointer transition-all"
-                title="Preview how your profile appears"
-              >
-                {primaryPhoto ? (
-                  <span className="flex items-center w-full h-full">
-                    <ProfilePhoto src={primaryPhoto} transform={user.pictureTransforms?.[primaryPhoto]}
-                      alt={user.displayName ?? 'Main photo'} />
-                  </span>
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center text-text-muted">
-                    <ImageIcon className="w-8 h-8" />
-                  </div>
-                )}
-              </button>
-
-              <ProfilePreviewHoverCard
-                isVisible={isHoveringAvatar && !showFullPreview}
-                profileData={previewProfileData}
-                onClickFullPreview={() => {
-                  setIsHoveringAvatar(false);
-                  setShowFullPreview(true);
-                }}
-              />
-            </div>
-
-            <div className="flex-1 min-w-0 text-center sm:text-left space-y-2">
-              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                <h2 className="text-lg font-bold text-text">
-                  {user.displayName || 'Anonymous'}, {displayAge ?? '—'}
-                </h2>
-                {user.verified && (
-                  <CheckCircle2 className="w-4 h-4 text-ig-blue fill-ig-blue shrink-0" />
-                )}
-                <span className="px-2.5 py-0.5 bg-surface border border-border rounded-full text-[11px] font-semibold text-text-secondary">
-                  {tierLabel}
-                </span>
-                <ModerationBadge
-                  status={effectiveModerationStatus}
-                  rejectionLabel="Needs changes"
-                  showLabel
-                  className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full"
-                />
-              </div>
-
-              {(basic.work || basic.education || basic.hometown) && (
-                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-3 text-xs text-text-secondary">
-                  {basic.work && (
-                    <span className="flex items-center gap-1">
-                      <Briefcase className={ICON_SECTION.section.actionIcon} /> {basic.work}
-                    </span>
-                  )}
-                  {basic.education && (
-                    <span className="flex items-center gap-1">
-                      <GraduationCap className={ICON_SECTION.section.actionIcon} /> {basic.education}
-                    </span>
-                  )}
-                  {basic.hometown && (
-                    <span className="flex items-center gap-1">
-                      <MapPin className={ICON_SECTION.section.actionIcon} /> {basic.hometown}
-                    </span>
-                  )}
-                </div>
-              )}
-
-              {basic.bio && (
-                <p className="text-xs text-text-secondary leading-relaxed line-clamp-2">
-                  {basic.bio}
-                </p>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setShowFullPreview(true)}
-              {...trackProps(UiElement.PROFILE_PREVIEW_OPEN)}
-              className="self-center sm:self-start shrink-0 px-4 py-2 bg-surface hover:bg-surface-hover border border-border text-xs font-semibold rounded-xl transition-colors flex items-center gap-2 cursor-pointer text-text"
-            >
-              <Eye className={ICON_SECTION.section.rowIcon} /> Preview Profile
-            </button>
+      <div className="profile-matching mt-6 space-y-5 text-text">
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="text-xl font-bold tracking-tight">Matching profile</h2>
+            <ModerationBadge status={effectiveModerationStatus} rejectionLabel="Needs changes" showLabel />
           </div>
-        </section>
+          <nav className="profile-shortcuts" aria-label="Edit matching profile">
+            {[
+              { label: 'Bio', value: basic.bio.trim() ? 'Edit bio' : 'Add a bio', icon: User, ref: bioField },
+              { label: 'Voice', value: audioPromptKey ? 'Recorded' : 'Record', icon: AudioLines, ref: voiceSection },
+              { label: 'Prompts', value: promptsToSave.length ? `${promptsToSave.length} of ${MAX_PROMPTS} answered` : 'Add an answer', icon: MessageSquareText, ref: promptsSection },
+              { label: 'Interests', value: selectedInterests.length ? `${selectedInterests.length} selected` : 'Choose interests', icon: Sparkles, ref: interestsSection },
+            ].map(({ label, value, icon: Icon, ref }) => (
+              <button key={label} type="button" {...trackProps(UiElement.PROFILE_EDIT_OPEN)}
+                onClick={() => {
+                  ref.current?.focus({ preventScroll: true });
+                  ref.current?.scrollIntoView?.({ block: 'start' });
+                }}>
+                <Icon className="size-5" aria-hidden />
+                <span className="font-semibold text-sm">{label}</span>
+                <span className="text-xs text-text-secondary">{value}</span>
+              </button>
+            ))}
+          </nav>
+        </div>
 
         {/* Photos Card */}
         <section ref={photosSection} className="scroll-mt-4 bg-surface-card border border-border rounded-2xl p-4 sm:p-6 space-y-4">
@@ -1109,7 +1029,10 @@ export function ProfileView({
               Your profile needs three approved photos to appear in Discover.
             </p>
           )}
-          <div className="grid grid-cols-2 min-[420px]:grid-cols-3 gap-2">
+          <p className="text-sm text-text-secondary">
+            {photos.length > 1 ? 'Drag photos to reorder them. Pick an approved photo as your main one.' : 'Start with a clear portrait, then add moments that feel like you.'}
+          </p>
+          <div className="profile-photos grid gap-3">
             {photos.map((photo, index) => (
               <div
                 key={photo}
@@ -1214,23 +1137,29 @@ export function ProfileView({
                   disabled={photoBusy}
                   aria-label={'Add photo, slot ' + (photos.length + i + 1)}
                   {...trackProps(UiElement.PROFILE_EDIT_PHOTO_ADD)}
-                  className="flex flex-col items-center justify-center min-w-0 rounded-xl border border-dashed border-border text-text-muted hover:bg-surface-hover disabled:opacity-40 cursor-pointer">
-                  <span className="aspect-square w-full flex items-center justify-center"><Plus className="size-6" /></span>
-                  <span className="min-h-11" aria-hidden />
+                  className="profile-add-photo flex flex-col items-center justify-center min-w-0 rounded-xl border border-dashed disabled:opacity-40 cursor-pointer">
+                  <Plus className="size-8 rounded-full p-1.5" aria-hidden />
+                  <span className="font-semibold text-xs px-1">
+                    {['A portrait', 'A favourite place', 'A hobby', 'A day out', 'A candid moment', 'A little surprise'][photos.length + i]}
+                  </span>
                 </button>
               );
             })}
           </div>
         </section>
 
-        <div className="grid gap-5 md:grid-cols-2 items-start">
-          <section className="min-w-0 bg-surface-card border border-border rounded-2xl p-4 sm:p-5 space-y-4">
+        <div className="profile-stories grid gap-5 items-start">
+          <section ref={voiceSection} tabIndex={-1} className="min-w-0 bg-surface-card border border-border rounded-2xl p-4 sm:p-5 space-y-4">
             <h3 className="text-sm font-bold text-text flex items-center gap-2">
               <span className="rounded-full p-2 bg-accent/10 text-accent"><AudioLines className="size-4" aria-hidden /></span>
               Voice prompt
             </h3>
             {!audioPromptKey && !showAudioRecorder && !uploadingAudio && (
               <>
+                <div aria-hidden className="profile-wave">
+                  {[8,14,10,19,35,21,12,25,43,49,31,18,8,15,22,13,28,36,16,10,17,31,44,28,39,23,15,11,25,17,9,14,8].map((height, i) =>
+                    <span key={i} style={{ height }} />)}
+                </div>
                 <p className="text-sm text-text-secondary">Tell a story or share a favourite memory in 30 seconds.</p>
                 <button
                   type="button"
@@ -1258,7 +1187,7 @@ export function ProfileView({
             )}
 
             {audioPromptKey && !uploadingAudio && !showAudioRecorder && (
-              <div className="p-3.5 sm:p-4 rounded-xl border border-border bg-surface flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 sm:gap-4">
+              <div className="p-3.5 rounded-xl border border-border bg-surface flex flex-wrap items-center justify-between gap-3 sm:gap-4">
                 <div className="flex items-center gap-3 sm:gap-4 flex-1 min-w-0">
                   <button
                     type="button"
@@ -1332,7 +1261,7 @@ export function ProfileView({
             )}
           </section>
 
-          <section className="min-w-0 bg-surface-card border border-border rounded-2xl p-4 sm:p-5 space-y-4">
+          <section ref={promptsSection} tabIndex={-1} className="min-w-0 bg-surface-card border border-border rounded-2xl p-4 sm:p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-text flex items-center gap-2">
                 <span className="rounded-full p-2 bg-accent/10 text-accent"><MessageSquareText className="size-4" aria-hidden /></span>
@@ -1347,7 +1276,7 @@ export function ProfileView({
                     key={p.promptId}
                     className="p-3 rounded-xl border border-border bg-surface flex items-start justify-between gap-2"
                   >
-                    <div className="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+                    <div className="min-w-0 flex-1 space-y-1 [overflow-wrap:anywhere]">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-[11px] font-bold text-accent">
                           {promptTitle(p.promptId)}
@@ -1357,9 +1286,18 @@ export function ProfileView({
                           showLabel
                         />
                       </div>
-                      <p className="text-sm text-text leading-relaxed whitespace-pre-wrap">
-                        {p.answer}
-                      </p>
+                      <textarea
+                        aria-label={`Edit answer to ${promptTitle(p.promptId)}`}
+                        className="field-input rounded-lg resize-y"
+                        maxLength={ANSWER_LIMIT}
+                        rows={3}
+                        value={p.answer}
+                        disabled={savingProfile}
+                        onChange={e => {
+                          const answer = e.target.value;
+                          setPromptsList(list => list.map(item => item.promptId === p.promptId ? { ...item, answer } : item));
+                        }}
+                      />
                     </div>
                     <button
                       type="button"
@@ -1427,9 +1365,8 @@ export function ProfileView({
           </section>
         </div>
 
-        <section className="bg-surface-card border border-border rounded-2xl p-4 sm:p-6 space-y-8">
-          <div className="grid lg:grid-cols-2 gap-8">
-            <section className="space-y-5 min-w-0">
+        <div className="profile-basics grid gap-5">
+            <section className="space-y-5 min-w-0 rounded-2xl bg-surface-card border border-border p-4 sm:p-5">
               <div>
                 <h3 className="text-sm font-bold text-text flex items-center gap-2">
                   <User className={`${ICON_SECTION.section.headingIcon} text-accent`} aria-hidden="true" />
@@ -1469,6 +1406,7 @@ export function ProfileView({
                     <button
                       key={g.value}
                       type="button"
+                      aria-pressed={gender === g.value}
                       onClick={() => setGender(g.value)}
                       {...trackProps(UiElement.PROFILE_EDIT_CHOICE_SELECT)}
                       className={`flex-1 min-w-[5.5rem] whitespace-nowrap py-2 px-3 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${
@@ -1494,6 +1432,7 @@ export function ProfileView({
                       <button
                         key={g.value}
                         type="button"
+                        aria-pressed={active}
                         onClick={() => toggleInterestedIn(g.value)}
                         {...trackProps(UiElement.PROFILE_EDIT_CHOICE_SELECT)}
                         className={`flex-1 min-w-[5.5rem] whitespace-nowrap py-2 px-3 text-xs font-semibold rounded-xl border transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
@@ -1515,6 +1454,7 @@ export function ProfileView({
                 badge={<ModerationBadge status={fieldStatus.bio || (user.moderationStatus === 'APPROVED' ? 'APPROVED' : undefined)} showLabel />}
               >
                 <textarea
+                  ref={bioField}
                   value={basic.bio}
                   onChange={(e) => setBasic((prev) => ({ ...prev, bio: e.target.value }))}
                   placeholder="Share a hobby, a weekend ritual or something you’re looking forward to."
@@ -1578,7 +1518,7 @@ export function ProfileView({
               </div>
             </section>
 
-            <section className="space-y-5 min-w-0">
+            <section className="space-y-5 min-w-0 rounded-2xl bg-surface-card border border-border p-4 sm:p-5">
               <div>
                 <h3 className="text-sm font-bold text-text flex items-center gap-2">
                   <Sparkles className={`${ICON_SECTION.section.headingIcon} text-accent`} aria-hidden="true" />
@@ -1706,7 +1646,7 @@ export function ProfileView({
             </div>
 
             <div className="space-y-2">
-              <label className="text-[9px] uppercase tracking-[0.25em] font-black opacity-40 block">
+              <label className="text-xs font-semibold text-text-secondary block">
                 Languages You Speak ({selectedLanguages.length} selected)
               </label>
               <div className="flex flex-wrap gap-2">
@@ -1716,9 +1656,10 @@ export function ProfileView({
                     <button
                       key={lang.value}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => toggleLanguage(lang.value)}
                       {...trackProps(UiElement.PROFILE_EDIT_CHOICE_SELECT)}
-                      className={`py-1.5 px-3 text-[10px] font-bold rounded-full border transition-all ${
+                      className={`min-h-9 py-1.5 px-3 text-xs font-semibold rounded-full border transition-all ${
                         active
                           ? 'bg-accent text-bg border-accent shadow-sm'
                           : 'border-border bg-surface text-text-secondary hover:border-accent/40 hover:text-text hover:bg-surface-hover'
@@ -1731,8 +1672,8 @@ export function ProfileView({
               </div>
             </div>
 
-            <div className="space-y-2">
-              <label className="text-[9px] uppercase tracking-[0.25em] font-black opacity-40 block">
+            <div ref={interestsSection} tabIndex={-1} className="space-y-2">
+              <label className="text-xs font-semibold text-text-secondary block">
                 Interests & Passions ({selectedInterests.length} selected, plan limit {interestLimit})
               </label>
               <div className="flex flex-wrap gap-2">
@@ -1742,9 +1683,10 @@ export function ProfileView({
                     <button
                       key={interest}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => toggleInterest(interest)}
                       {...trackProps(UiElement.PROFILE_EDIT_CHOICE_SELECT)}
-                      className={`py-1.5 px-3 text-[10px] font-bold rounded-full border transition-all ${
+                      className={`min-h-9 py-1.5 px-3 text-xs font-semibold rounded-full border transition-all ${
                         active
                           ? 'bg-accent text-bg border-accent shadow-sm'
                           : 'border-border bg-surface text-text-secondary hover:border-accent/40 hover:text-text hover:bg-surface-hover'
@@ -1758,9 +1700,8 @@ export function ProfileView({
             </div>
           </section>
         </div>
-        </section>
 
-        <section className="bg-surface-card border border-border rounded-2xl p-6 space-y-3" aria-labelledby="birth-time-place-title">
+        <section className="bg-surface-card border border-border rounded-2xl p-4 sm:p-6 space-y-3" aria-labelledby="birth-time-place-title">
           <h3
             id="birth-time-place-title"
             className="text-sm font-bold text-text flex items-center gap-2"
@@ -1783,26 +1724,11 @@ export function ProfileView({
               setCurrentUser({ ...user });
             }}>Discard my changes and review</button>
         </p>}
-        <div className="flex justify-end pt-1">
-          <button
-            onClick={handleSaveMatchingDetails}
-            disabled={reviewCreation || unavailablePrompt || photoBusy || resolvingCities > 0 || resolvingBirthplace || showAudioRecorder}
-            {...trackProps(UiElement.PROFILE_EDIT_SAVE)}
-            className="w-full sm:w-auto px-8 py-3 bg-accent text-bg text-sm font-semibold rounded-xl hover:opacity-90 shadow-sm transition-all disabled:opacity-40 cursor-pointer"
-          >
-            {savingProfile ? 'Saving Changes…' : 'Save Changes'}
-          </button>
-        </div>
       </div>
-
-      <ProfilePreviewModal
-        isOpen={showFullPreview}
-        onClose={closePreview}
-        profileData={previewProfileData}
-      />
       </>
       )}
-    </motion.div>
+      {!hasEdits && saveBar}
+    </ProfileWorkspace>
   );
 }
 

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { DiscoveryCard } from '../features/discovery/DiscoveryCard';
+import { DiscoveryPreviewCard } from '../components/profile/DiscoveryPreviewCard';
 import { IdentityApi } from '../api/identity';
 import { ProfileApi } from '../api/profile';
 import { sdkClient } from '../api/sdk-client';
@@ -387,7 +388,64 @@ describe('Discovery draft preview', () => {
     put.mockRestore();
   });
 
+  function measureWorkspace() {
+    let resize: (width: number, height: number) => void;
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(node: Element) {
+        if (!node.classList.contains('profile-workspace')) return;
+        resize = (width, height) => this.callback(
+          [{ target: node, contentRect: { width, height } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+      }
+      disconnect() {}
+    });
+    return (width = 1200, height = 760) => act(() => resize(width, height));
+  }
+
+  it('shows a side preview only when it fits and retains edits and the collapse choice on resize', () => {
+    const resize = measureWorkspace();
+    renderEditor({ prompts: [{ promptId: 'typical_sunday', answer: 'Books' }] });
+    const preview = () => screen.queryByRole('complementary', { name: 'Feed preview' });
+    const toggle = () => screen.queryByRole('button', { name: /preview/i });
+    resize(800);
+    expect(preview()).toBeNull();
+    expect(toggle()).toBeNull();
+    resize(1300, 220);
+    expect(toggle()).toBeNull();
+    resize();
+    expect(preview()).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Prompts 1 of/ }));
+    expect(document.activeElement?.textContent).toContain('Written Prompts');
+    const answer = screen.getByLabelText(/Edit answer to Typical Sunday/);
+    fireEvent.change(answer, { target: { value: 'Books and coffee' } });
+    expect(preview()?.textContent).toContain('Books and coffee');
+    expect(screen.getByText('Unsaved changes')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide preview' }));
+    expect(preview()).toBeNull();
+    resize(600);
+    expect(toggle()).toBeNull();
+    resize();
+    expect(preview()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show feed preview' }));
+    expect(preview()?.textContent).toContain('Books and coffee');
+    resize(600);
+    expect(preview()).toBeNull();
+    expect(screen.getByDisplayValue('Books and coffee')).toBe(answer);
+    expect(ProfileApi.upsertMatching).not.toHaveBeenCalled();
+    save();
+    expect(write()?.prompts).toEqual([{ promptId: 'typical_sunday', answer: 'Books and coffee' }]);
+  });
+
+  it('never offers a feed preview on a chat-only profile', () => {
+    renderEditor({ matchingStatus: undefined });
+    expect(screen.getByText('Your chat profile')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /preview/i })).toBeNull();
+    expect(screen.queryByRole('complementary', { name: 'Feed preview' })).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Edit matching profile' })).toBeNull();
+  });
+
   it('previews likes locally on a staged card and preserves the photo crop and viewer', async () => {
+    const resize = measureWorkspace();
     const photos = ['https://example.com/old.jpg', 'https://example.com/main.jpg'];
     renderEditor({
       photos, pictures: photos, avatarKey: photos[0], height: 181,
@@ -396,9 +454,9 @@ describe('Discovery draft preview', () => {
     });
     fireEvent.change(screen.getByPlaceholderText('e.g. Architect'), { target: { value: '  Designer ' } });
     fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'A walk along the coast.' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Preview Profile' }));
-    const modal = screen.getByRole('dialog', { name: 'Draft preview' });
-    const article = within(modal).getByRole('article');
+    resize();
+    const panel = screen.getByRole('complementary', { name: 'Feed preview' });
+    const article = within(panel).getByRole('article');
     const card = within(article);
     expect(card.getAllByText('3.0 km away')).toHaveLength(2);
     expect(article.textContent).toContain('Designer');
@@ -412,7 +470,7 @@ describe('Discovery draft preview', () => {
     const like = screen.getByRole('dialog', { name: /Comment on Ava's work/ });
     fireEvent.click(within(like).getByRole('button', { name: 'Preview like' }));
     await screen.findByText('Like previewed. Nothing was sent.');
-    expect(document.body.contains(modal)).toBe(true);
+    expect(document.body.contains(panel)).toBe(true);
     const img = card.getByAltText('Ava') as HTMLImageElement;
     expect(img.src).toBe(photos[1]);
     Object.defineProperties(img, { naturalWidth: { value: 600 }, naturalHeight: { value: 800 } });
@@ -423,18 +481,19 @@ describe('Discovery draft preview', () => {
     const viewer = screen.getByRole('dialog', { name: "Ava's photos" });
     fireEvent.keyDown(viewer, { key: 'Escape' });
     await waitFor(() => expect(document.body.contains(viewer)).toBe(false));
-    expect(document.body.contains(modal)).toBe(true);
-    fireEvent.keyDown(window, { key: 'Escape' });
-    await waitFor(() => expect(document.body.contains(modal)).toBe(false));
+    expect(document.body.contains(panel)).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Hide preview' }));
+    await waitFor(() => expect(document.body.contains(panel)).toBe(false));
     expect(ProfileApi.upsertMatching).not.toHaveBeenCalled();
   });
 
   it('never invents an age, lifestyle, preferences or interests for a sparse profile', async () => {
+    const resize = measureWorkspace();
     renderEditor({ age: undefined });
-    fireEvent.click(screen.getByRole('button', { name: 'Preview Profile' }));
+    resize();
     const card = screen.getByRole('article');
     expect(card.textContent).not.toMatch(/25|Monogamous|Travel|Fitness|Coffee|Lifestyle|Spiritual|English/i);
-    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.click(screen.getByRole('button', { name: 'Hide preview' }));
     await waitFor(() => expect(document.body.contains(card)).toBe(false));
     fireEvent.click(screen.getByRole('button', { name: 'Clear hometown' }));
     save();
@@ -443,6 +502,27 @@ describe('Discovery draft preview', () => {
       'drinkingStatus', 'religion', 'starSign', 'languages', 'interests'] as const) {
       expect(write()?.[key]).toBeUndefined();
     }
+  });
+
+  it('renders the same details and actions as Discover for the same illustrative viewer', () => {
+    const profile = {
+      id: 'me', displayName: 'Ava', age: 31, bio: 'Hello', interests: ['HIKING'],
+      work: 'Designer', prompts: [{ promptId: 'typical_sunday', answer: 'A long walk' }],
+    };
+    const { rerender } = render(
+      <DiscoveryCard candidate={{ ...profile, distanceKm: 3 }} rosesRemaining={1}
+        onRose={vi.fn()} onPass={vi.fn()} onComment={vi.fn()} />
+    );
+    const readCard = () => {
+      const card = screen.getByRole('article');
+      return {
+        text: card.textContent,
+        controls: within(card).getAllByRole('button').map(b => b.getAttribute('aria-label') || b.textContent),
+      };
+    };
+    const live = readCard();
+    rerender(<DiscoveryPreviewCard profile={profile} />);
+    expect(readCard()).toEqual(live);
   });
 
   it('matches the real deck controls and text without invoking any matching callbacks', () => {
