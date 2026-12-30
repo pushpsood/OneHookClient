@@ -169,7 +169,7 @@ export function MrOneHookConfirm({
   onConfirm: () => void;
   onCancel: () => void;
   /**
-   * "Get Mr OneHook Pro" next to Replace for a Free member at the saved-chat cap (tracked as
+   * "Get Mr OneHook Pro" above Cancel and Replace for a Free member at the saved-chat cap (tracked as
    * `chat.mr_onehook_get_pro` = `session_cap`).
    */
   extra?: { label: string; onClick: () => void };
@@ -202,35 +202,33 @@ export function MrOneHookConfirm({
           {title}
         </h2>
         <p className="text-xs text-text-secondary leading-relaxed">{body}</p>
-        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+        <div className="grid grid-cols-2 auto-rows-fr gap-2 pt-1">
           {extra && (
             <button
               type="button"
               onClick={extra.onClick}
               {...trackProps(UiElement.CHAT_MR_ONEHOOK_GET_PRO, { value: 'session_cap' })}
-              className="min-h-10 px-3 py-1.5 rounded-xl border border-accent/50 text-accent text-xs font-semibold cursor-pointer mr-auto max-[400px]:w-full"
+              className="col-span-2 min-h-11 px-3 py-1.5 rounded-xl border border-accent/50 text-accent text-xs font-semibold cursor-pointer"
             >
               {extra.label}
             </button>
           )}
-          <div className="flex max-w-full flex-wrap justify-end gap-2">
-            <button
-              type="button"
-              onClick={onCancel}
-              {...trackProps(element, cancelOptions)}
-              className="min-h-10 px-3 py-1.5 rounded-xl border border-border text-xs font-semibold cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={onConfirm}
-              {...trackProps(element, confirmOptions)}
-              className="min-h-10 px-3 py-1.5 rounded-xl bg-ig-blue text-white text-xs font-semibold cursor-pointer"
-            >
-              {confirmLabel}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onCancel}
+            {...trackProps(element, cancelOptions)}
+            className="min-h-11 px-3 py-1.5 rounded-xl border border-border text-xs font-semibold cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            {...trackProps(element, confirmOptions)}
+            className="min-h-11 px-3 py-1.5 rounded-xl bg-ig-blue text-white text-xs font-semibold cursor-pointer"
+          >
+            {confirmLabel}
+          </button>
         </div>
       </div>
     </div>
