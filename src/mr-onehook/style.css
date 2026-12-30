@@ -114,6 +114,16 @@ header {
   width: 1.5em;
   height: 1.5em;
 }
+/* Match the public header heart while keeping the Mr.OneHook mascot at its own size. */
+.wordmark img {
+  width: auto;
+  height: 1.25rem;
+}
+@media (min-width: 40rem) {
+  .wordmark img {
+    height: 1.5rem;
+  }
+}
 .brands svg {
   width: 0.85em;
   height: 0.85em;

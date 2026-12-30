@@ -34,7 +34,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { PHONE_OWNER, PHONE_PROFILE, PHONE_THREAD } from './common/phone-demo';
 import { MrOneHookLink, ProductMenu } from './common/ProductMenu';
 import { brand } from '../lib/brand';
-import { BrandWordmark } from './common/BrandWordmark';
+import { PublicHeaderWordmark } from './common/BrandWordmark';
 import { Seo } from './common/Seo';
 import { ROUTE_SEO } from '../config/seo-routes';
 import { AppleIcon, AndroidIcon } from './common/BrandIcons';
@@ -1809,12 +1809,8 @@ export function Landing() {
 
       {/* Navigation */}
       <nav className="fixed top-0 left-0 right-0 z-50 bg-white/80 backdrop-blur-md border-b border-border">
-        <div ref={navRowRef} className="relative w-full px-3 sm:px-6 py-3 sm:py-4 flex items-center justify-between gap-2 sm:gap-4">
-          <BrandWordmark
-            className="font-bold tracking-tighter uppercase shrink-0"
-            imageClassName="h-9 w-auto sm:h-10"
-            textClassName="hidden md:inline text-xl lg:text-2xl"
-          />
+        <div ref={navRowRef} className="relative w-full min-h-16 sm:min-h-[72px] px-3 sm:px-6 py-3 sm:py-4 flex items-center justify-between gap-2 sm:gap-4">
+          <PublicHeaderWordmark textClassName="hidden md:inline" />
           {/* Primary nav — centred between the logo and the actions (in-flow, so it can never
               overlap the side buttons) */}
           <div ref={navLinksRef} className="relative hidden md:flex min-w-0 flex-1 items-center justify-center gap-4 2xl:gap-7">

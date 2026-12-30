@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import { TopBar } from '../app/TopBar';
-import { BrandWordmark } from '../components/common/BrandWordmark';
+import { BrandWordmark, PublicHeaderWordmark } from '../components/common/BrandWordmark';
 import { LoadingSpinner } from '../components/common/LoadingSpinner';
 import { brand } from '../lib/brand';
 import { setAppTheme } from '../lib/theme';
@@ -12,6 +12,18 @@ afterEach(() => {
   cleanup();
   setAppTheme('system');
   document.head.querySelectorAll('link[data-brand-icon]').forEach((link) => link.remove());
+});
+
+it('sizes the public heart with the wordmark even when the name is hidden', () => {
+  const { container, rerender } = render(<PublicHeaderWordmark />);
+  for (const textClassName of ['', 'hidden md:inline', 'sr-only']) {
+    rerender(<PublicHeaderWordmark textClassName={textClassName} />);
+    const heart = container.querySelector('img')!;
+    expect(heart.classList.contains('h-[1em]')).toBe(true);
+    expect(heart.parentElement?.classList.contains('text-xl')).toBe(true);
+    expect(heart.parentElement?.classList.contains('sm:text-2xl')).toBe(true);
+    expect(screen.getByText('ONEHOOK.').className).toBe(textClassName);
+  }
 });
 
 it('switches the chat vector with the theme while public wordmarks stay on white', () => {

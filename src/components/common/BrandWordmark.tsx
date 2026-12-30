@@ -7,7 +7,6 @@ interface BrandWordmarkProps {
   text?: string;
   className?: string;
   textClassName?: string;
-  imageClassName?: string;
 }
 
 export function BrandWordmark({
@@ -15,7 +14,6 @@ export function BrandWordmark({
   text = 'ONEHOOK.',
   className = '',
   textClassName = '',
-  imageClassName = '',
 }: BrandWordmarkProps) {
   return (
     <div className={`inline-flex items-center gap-2 align-middle ${className}`.trim()}>
@@ -23,10 +21,20 @@ export function BrandWordmark({
         src={brand[appearance].compact}
         alt=""
         aria-hidden="true"
-        className={`w-auto shrink-0 object-contain ${imageClassName || 'h-[1em]'}`.trim()}
+        className="h-[1em] w-auto shrink-0 object-contain"
       />
       <span className={textClassName}>{text}</span>
     </div>
+  );
+}
+
+/** Keep the heart at the wordmark's type size even when the name is hidden. */
+export function PublicHeaderWordmark({ textClassName }: { textClassName?: string }) {
+  return (
+    <BrandWordmark
+      className="shrink-0 text-xl sm:text-2xl font-bold tracking-tighter uppercase whitespace-nowrap"
+      textClassName={textClassName}
+    />
   );
 }
 

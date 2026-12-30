@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Smartphone, X } from 'lucide-react';
 import { ProductMenu } from './ProductMenu';
-import { BrandWordmark } from './BrandWordmark';
+import { PublicHeaderWordmark } from './BrandWordmark';
 import { GetAppLink } from './GetAppLink';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
@@ -92,7 +92,7 @@ export function SiteHeader({
       <div ref={rowRef} className={`relative max-w-7xl mx-auto flex items-center justify-between ${products ? 'oh-product-header' : 'px-6 py-4'}`}>
         {/* invisible measuring copy of the full wordmark (same classes) */}
         <div ref={measureRef} aria-hidden="true" className="pointer-events-none invisible absolute left-0 top-0 w-max">
-          <BrandWordmark className="text-xl sm:text-2xl font-bold tracking-tighter uppercase whitespace-nowrap" />
+          <PublicHeaderWordmark />
         </div>
         {pageTitle && (
           <div ref={measureTitleRef} aria-hidden="true" className="pointer-events-none invisible absolute left-0 top-0 w-max whitespace-nowrap text-xs sm:text-sm font-black uppercase tracking-[0.2em]">
@@ -111,10 +111,7 @@ export function SiteHeader({
             {...trackProps(UiElement.LANDING_HOME_LINK)}
             className={`flex shrink-0 items-center leading-none hover:opacity-80 transition-opacity ${products ? 'max-sm:w-9 max-sm:justify-center' : ''}`}
           >
-            <BrandWordmark
-              className="text-xl sm:text-2xl font-bold tracking-tighter uppercase whitespace-nowrap"
-              textClassName={compact ? 'sr-only' : ''}
-            />
+            <PublicHeaderWordmark textClassName={compact ? 'sr-only' : ''} />
           </button>
           {/* compact: the title sits left-aligned beside the logo */}
           {pageTitle && !products && compact && (
