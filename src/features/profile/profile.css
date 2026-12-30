@@ -165,6 +165,15 @@ dialog.profile-fullscreen {
 .profile-shortcuts button:hover { border-color: var(--tone); }
 .profile-shortcuts svg { margin-bottom: 6px; color: color-mix(in srgb, var(--tone) 64%, var(--color-text)); }
 .profile-photos { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* Position a compact verdict over its own tile, clear of the delete action and clipped edges. */
+.profile-photos [data-photo-slot] { container: photo-slot / inline-size; }
+.profile-photo-actions:not(:has(> button:last-child)) { padding-right: 8px; }
+@container photo-slot (max-width: 152px) {
+  .profile-photo-actions { padding-left: 5px; gap: 1px; }
+  .profile-photo-actions [data-primary-photo] { font-size: 11px; line-height: 1.3; text-wrap: balance; }
+}
+.profile-photo-actions > span:has(> .profile-status-toggle) { position: static; }
+.profile-photo-actions [role="tooltip"] { right: 4px; }
 .profile-add-photo {
   min-height: clamp(120px, 24cqw, 170px);
   gap: 10px;

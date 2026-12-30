@@ -9,7 +9,6 @@ import React, {
 import { subscriptionTierDisplayName } from 'onehook-api-client/membership';
 import {
   Plus,
-  Trash2,
   Image as ImageIcon,
   GripVertical,
   Volume2,
@@ -69,6 +68,7 @@ import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { ProfilePhoto } from '../../components/common/ProfileMedia';
 import { ownerModeration } from '../../lib/profile-model';
 import { useVoiceSource } from '../../utils/media-url';
+import { ProfileRemoveButton } from '../../components/profile/ProfileRemoveButton';
 import { FieldStatus } from '../../components/profile/FieldStatus';
 import { AudioRecorder } from '../../components/profile/AudioRecorder';
 import { ProfileWorkspace } from './ProfileWorkspace';
@@ -1182,16 +1182,8 @@ export function ProfileView({
                       <GripVertical className="size-5" />
                     </button>
                   )}
-                  {canDeletePhoto(user, photo) && (
-                    <button type="button" onClick={() => void handleRemovePhoto(index)}
-                      disabled={photoBusy} aria-label={`Remove photo ${index + 1}`}
-                      {...trackProps(UiElement.PROFILE_EDIT_PHOTO_REMOVE)}
-                      className="absolute top-1 right-1 p-3 rounded-xl bg-black/70 hover:bg-red-600 text-white cursor-pointer">
-                      <Trash2 className={ICON_SECTION.section.rowIcon} />
-                    </button>
-                  )}
                 </div>
-                <div className="flex min-h-11 items-center gap-1 px-2 text-xs">
+                <div className="profile-photo-actions relative flex min-h-11 items-center gap-1 pl-2 text-xs">
                   {canUsePhoto(user, photo) ? (
                     <>
                       <button type="button" data-primary-photo onClick={() => void setPrimaryPhoto(photo)}
@@ -1208,6 +1200,10 @@ export function ProfileView({
                       <FieldStatus status={photo === user.avatarKey ? avatarVerdict(user) : fieldStatus[photo]}
                         rejectionLabel="Not approved" />
                     </>
+                  )}
+                  {canDeletePhoto(user, photo) && (
+                    <ProfileRemoveButton label={`Remove photo ${index + 1}`} disabled={photoBusy}
+                      element={UiElement.PROFILE_EDIT_PHOTO_REMOVE} onRemove={() => void handleRemovePhoto(index)} />
                   )}
                 </div>
               </div>
@@ -1238,8 +1234,12 @@ export function ProfileView({
                 Voice prompt
               </h3>
               {audioPromptKey && !uploadingAudio && !showAudioRecorder && (
-                <FieldStatus status={fieldStatus[audioPromptKey] ?? fieldStatus.audioPrompt ??
-                  (effectiveModerationStatus === 'APPROVED' ? 'APPROVED' : undefined)} />
+                <>
+                  <FieldStatus status={fieldStatus[audioPromptKey] ?? fieldStatus.audioPrompt ??
+                    (effectiveModerationStatus === 'APPROVED' ? 'APPROVED' : undefined)} />
+                  <ProfileRemoveButton label="Remove Voice Note" disabled={photoBusy}
+                    element={UiElement.PROFILE_EDIT_VOICE_REMOVE} onRemove={handleRemoveAudio} />
+                </>
               )}
             </div>
             {!audioPromptKey && !showAudioRecorder && !uploadingAudio && (
@@ -1275,45 +1275,33 @@ export function ProfileView({
             )}
 
             {audioPromptKey && !uploadingAudio && !showAudioRecorder && (
-              <div className="p-3.5 rounded-xl border border-border bg-surface flex flex-wrap items-center justify-between gap-3 sm:gap-4">
-                <div className="flex items-center gap-3 sm:gap-4 flex-1 min-w-0">
-                  <button
-                    type="button"
-                    aria-label={isPlayingAudio ? "Pause voice prompt" : "Play voice prompt"}
-                    disabled={!voice.src || voice.failed}
-                    onClick={togglePlayAudio}
-                    {...trackProps(UiElement.PROFILE_VOICE_PLAY, { value: isPlayingAudio ? 'pause' : 'play' })}
-                    className="w-10 h-10 rounded-full bg-accent text-bg flex items-center justify-center shadow hover:bg-accent/90 shrink-0 cursor-pointer"
-                  >
-                    {isPlayingAudio ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-1" />}
-                  </button>
-                  <div className="flex-1 min-w-0 space-y-1.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-semibold text-accent">
-                        <Volume2 className="size-3.5 shrink-0" /> {voice.failed ? "Voice note unavailable" : "Voice Note"}
-                      </span>
-                      <span className="text-[11px] font-mono text-text-muted">
-                        {formatSavedTime(playbackProgress)} / {formatSavedTime(audioDuration)}
-                      </span>
-                    </div>
-                    <div className="h-1.5 w-full bg-border rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-accent transition-all duration-100 ease-linear"
-                        style={{ width: `${audioDuration > 0 ? (playbackProgress / audioDuration) * 100 : 0}%` }}
-                      />
-                    </div>
-                  </div>
-                </div>
+              <div className="flex w-full min-w-0 items-center gap-3 rounded-xl border border-border bg-surface p-3.5 sm:gap-4">
                 <button
                   type="button"
-                  disabled={photoBusy}
-                  onClick={handleRemoveAudio}
-                  {...trackProps(UiElement.PROFILE_EDIT_VOICE_REMOVE)}
-                  className="text-text-muted hover:text-red-600 p-2 rounded-lg hover:bg-surface-hover shrink-0 cursor-pointer"
-                  title="Remove Voice Note"
+                  aria-label={isPlayingAudio ? "Pause voice prompt" : "Play voice prompt"}
+                  disabled={!voice.src || voice.failed}
+                  onClick={togglePlayAudio}
+                  {...trackProps(UiElement.PROFILE_VOICE_PLAY, { value: isPlayingAudio ? 'pause' : 'play' })}
+                  className="w-10 h-10 rounded-full bg-accent text-bg flex items-center justify-center shadow hover:bg-accent/90 shrink-0 cursor-pointer"
                 >
-                  <Trash2 className={ICON_SECTION.section.rowIcon} />
+                  {isPlayingAudio ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-1" />}
                 </button>
+                <div className="flex-1 min-w-0 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-semibold text-accent">
+                      <Volume2 className="size-3.5 shrink-0" /> {voice.failed ? "Voice note unavailable" : "Voice Note"}
+                    </span>
+                    <span className="text-[11px] font-mono text-text-muted">
+                      {formatSavedTime(playbackProgress)} / {formatSavedTime(audioDuration)}
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full bg-border rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-accent transition-all duration-100 ease-linear"
+                      style={{ width: `${audioDuration > 0 ? (playbackProgress / audioDuration) * 100 : 0}%` }}
+                    />
+                  </div>
+                </div>
                 <audio
                   ref={audioRef}
                   src={voice.src}
@@ -1349,38 +1337,26 @@ export function ProfileView({
             {promptsList.length > 0 && (
               <div className="space-y-2.5">
                 {promptsList.map(p => (
-                  <div
-                    key={p.promptId}
-                    className="p-3 rounded-xl border border-border bg-surface flex items-start justify-between gap-2"
-                  >
-                    <div className="min-w-0 flex-1 space-y-1 [overflow-wrap:anywhere]">
-                      <div className="flex items-center gap-2">
-                        <span className="min-w-0 text-xs font-semibold text-accent">{promptTitle(p.promptId)}</span>
-                        <FieldStatus status={promptStatus(p)} />
-                      </div>
-                      <textarea
-                        aria-label={`Edit answer to ${promptTitle(p.promptId)}`}
-                        className="field-input rounded-lg resize-y"
-                        maxLength={ANSWER_LIMIT}
-                        rows={3}
-                        value={p.answer}
-                        disabled={savingProfile}
-                        onChange={e => {
-                          const answer = e.target.value;
-                          setPromptsList(list => list.map(item => item.promptId === p.promptId ? { ...item, answer } : item));
-                        }}
-                      />
+                  <div key={p.promptId} className="min-w-0 rounded-xl border border-border bg-surface p-3">
+                    <div className="-mt-2 flex items-center gap-2">
+                      <span className="min-w-0 text-xs font-semibold text-accent [overflow-wrap:anywhere]">{promptTitle(p.promptId)}</span>
+                      <FieldStatus status={promptStatus(p)} />
+                      <ProfileRemoveButton label={`Remove prompt: ${promptTitle(p.promptId)}`} title="Remove prompt"
+                        disabled={savingProfile} element={UiElement.PROFILE_EDIT_PROMPT_REMOVE}
+                        onRemove={() => removePrompt(p.promptId)} />
                     </div>
-                    <button
-                      type="button"
+                    <textarea
+                      aria-label={`Edit answer to ${promptTitle(p.promptId)}`}
+                      className="field-input block w-full resize-y rounded-lg"
+                      maxLength={ANSWER_LIMIT}
+                      rows={3}
+                      value={p.answer}
                       disabled={savingProfile}
-                      onClick={() => removePrompt(p.promptId)}
-                      {...trackProps(UiElement.PROFILE_EDIT_PROMPT_REMOVE)}
-                      className="text-text-muted hover:text-red-600 size-11 grid place-items-center shrink-0 rounded-lg hover:bg-surface-hover transition-colors cursor-pointer"
-                      title="Remove prompt"
-                    >
-                      <Trash2 className={ICON_SECTION.section.rowIcon} />
-                    </button>
+                      onChange={e => {
+                        const answer = e.target.value;
+                        setPromptsList(list => list.map(item => item.promptId === p.promptId ? { ...item, answer } : item));
+                      }}
+                    />
                   </div>
                 ))}
               </div>

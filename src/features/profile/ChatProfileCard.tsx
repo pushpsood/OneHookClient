@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
-import { Camera, Trash2, MessageCircle, Pencil, BadgeCheck, ChevronDown } from 'lucide-react';
+import { Camera, MessageCircle, Pencil, BadgeCheck, ChevronDown } from 'lucide-react';
 import type { UserProfile } from '../../types';
 import { IdentityApi } from '../../api/identity';
 import { passkeysFollowUsername } from '../../lib/remember-signed-in-account';
@@ -12,6 +12,7 @@ import { useAppStore } from '../../store/app-store';
 import { useToast } from '../../components/common/Toast';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { MediaImage } from '../../components/common/MediaImage';
+import { ProfileRemoveButton } from '../../components/profile/ProfileRemoveButton';
 import { FieldStatus } from '../../components/profile/FieldStatus';
 import { DateOfBirthField, LockedDateOfBirth } from '../../components/onboarding/DateOfBirthField';
 import { DOB_LOCKED_HINT, DOB_PROVISIONAL_HINT, ageOn, validateDob } from '../../utils/dob';
@@ -83,6 +84,7 @@ export function ChatProfileCard({ user, edits = {}, onEdit, onSaved, onChoosePho
 }) {
   const { confirm, dialog } = usePictureConfirmation(user.id);
   const verdict = avatarVerdict(user);
+  const canRemoveAvatar = Boolean(user.avatarKey && !user.matchingStatus);
   const { setCurrentUser } = useAppStore();
   const { showToast } = useToast();
   const fieldStatus = user.fieldModerationStatus || {};
@@ -193,10 +195,15 @@ export function ChatProfileCard({ user, edits = {}, onEdit, onSaved, onChoosePho
         <p className="text-xs text-text-secondary leading-relaxed">
           Your name, age and photo are visible to people you’re hooked with and people whose requests you can still accept.
         </p>
-        {verdict && (
+        {(verdict || canRemoveAvatar) && (
           <div className="flex items-center gap-2">
             <span className="text-xs font-semibold text-text-secondary">Profile photo</span>
             <FieldStatus status={verdict} />
+            {canRemoveAvatar && (
+              <ProfileRemoveButton label="Remove photo" disabled={busy || uploading}
+                element={UiElement.PROFILE_EDIT_PHOTO_REMOVE} context={Screen.PROFILE_EDIT}
+                onRemove={() => void removeAvatar()} />
+            )}
           </div>
         )}
         <div className="flex flex-wrap items-center gap-2 empty:hidden">
@@ -205,17 +212,6 @@ export function ChatProfileCard({ user, edits = {}, onEdit, onSaved, onChoosePho
               {...trackProps(UiElement.PROFILE_EDIT_PHOTO_SET_PRIMARY)}
               className="py-2 px-3 border border-border rounded-lg text-xs font-semibold cursor-pointer">
               Choose approved photo
-            </button>
-          )}
-          {user.avatarKey && !user.matchingStatus && (
-            <button
-              type="button"
-              onClick={() => void removeAvatar()}
-              disabled={busy || uploading}
-              {...trackProps(UiElement.PROFILE_EDIT_PHOTO_REMOVE, { context: Screen.PROFILE_EDIT })}
-              className="py-1.5 px-3 border border-border text-xs font-semibold rounded-lg hover:bg-surface-hover transition-colors flex items-center gap-1.5 cursor-pointer"
-            >
-              <Trash2 className={ICON_SECTION.section.actionIcon} aria-hidden="true" /> Remove photo
             </button>
           )}
           {rejectedPicture(verdict) && (

@@ -71,9 +71,21 @@ export function CitySearch({ id, label, value, onSelect, onClear, badge, element
 
   return (
     <div className="relative min-w-0 space-y-1.5">
-      <div className="flex min-h-7 items-center justify-between gap-1.5">
+      <div className="flex min-h-11 items-center gap-1.5">
         <label htmlFor={id} className="text-xs font-semibold text-text-secondary">{label}</label>
         {draft === null && badge}
+        {value && (
+          <button
+            type="button"
+            aria-label={'Clear ' + label.toLowerCase()}
+            {...trackProps(element)}
+            className="ml-auto w-11 h-11 shrink-0 rounded-xl text-text-secondary grid place-items-center hover:bg-surface-hover"
+            disabled={resolving}
+            onClick={() => { edit(null); onClear(); }}
+          >
+            <X className="w-4 h-4" aria-hidden />
+          </button>
+        )}
       </div>
       <div className="flex items-center rounded-xl bg-surface border border-border focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/10">
         <Search className="w-4 h-4 ml-3 shrink-0 text-accent" aria-hidden />
@@ -110,18 +122,6 @@ export function CitySearch({ id, label, value, onSelect, onClear, badge, element
             }
           }}
         />
-        {value && (
-          <button
-            type="button"
-            aria-label={'Clear ' + label.toLowerCase()}
-            {...trackProps(element)}
-            className="w-11 h-11 shrink-0 rounded-xl text-text-secondary grid place-items-center hover:bg-surface-hover"
-            disabled={resolving}
-            onClick={() => { edit(null); onClear(); }}
-          >
-            <X className="w-4 h-4" aria-hidden />
-          </button>
-        )}
       </div>
       {results.length > 0 && (
         <div id={listId} role="listbox" aria-label={label}

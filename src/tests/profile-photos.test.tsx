@@ -614,6 +614,20 @@ describe('Gallery replacement', () => {
     expect(ProfileApi.upsertChat).not.toHaveBeenCalled();
   });
 
+  it('keeps the delete action beside the photo verdict and outside the photo viewer', () => {
+    // Four approved photos leave the required three after removal.
+    const user = toUserProfile(profile('APPROVED'));
+    user.fieldModerationStatus = { ...user.fieldModerationStatus, [other]: 'APPROVED' };
+    useAppStore.setState({ currentUser: user });
+    const view = render(<MemoryRouter><ToastProvider><ProfileView user={user} /></ToastProvider></MemoryRouter>);
+    const remove = view.getByLabelText('Remove photo 2');
+    const row = view.getByLabelText('Set photo 2 as profile picture').parentElement!;
+    expect(row.lastElementChild).toBe(remove);
+    expect(remove.previousElementSibling?.textContent).toContain('Approved');
+    expect(view.getByLabelText('View photo 2 full screen').parentElement!.contains(remove)).toBe(false);
+    expect(view.queryByLabelText('Remove photo 1')).toBeNull();
+  });
+
   it('reorders gallery slots from the handle and saves the exact order', async () => {
     const user = toUserProfile(profile('APPROVED'));
     useAppStore.setState({ currentUser: user });

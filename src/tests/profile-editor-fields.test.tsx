@@ -527,6 +527,43 @@ describe('Profile field review status', () => {
 });
 
 describe('Profile prompts', () => {
+  it('keeps removal beside each verdict and leaves the whole next row for the answer or player', () => {
+    renderEditor({
+      audioPrompt: 'data:audio/wav;base64,AA==',
+      prompts: [{ promptId: 'typical_sunday', answer: 'Cycling' }, { promptId: 'dating_me', answer: 'Picnics' }],
+      fieldModerationStatus: { audioPrompt: 'APPROVED', 'prompt:0': 'APPROVED', 'prompt:1': 'PENDING' },
+    });
+    const answer = screen.getByDisplayValue('Cycling');
+    const heading = answer.previousElementSibling as HTMLElement;
+    expect(within(heading).getByText('Approved')).toBeTruthy();
+    const remove = within(heading).getByRole('button', { name: /Remove prompt.*Typical Sunday/ });
+    expect(heading.lastElementChild).toBe(remove);
+    expect(answer.classList.contains('w-full')).toBe(true);
+    const voice = screen.getByRole('heading', { name: 'Voice prompt' }).parentElement!;
+    expect(within(voice).getByText('Approved')).toBeTruthy();
+    expect(voice.lastElementChild).toBe(screen.getByTitle('Remove Voice Note'));
+    expect(voice.nextElementSibling?.contains(screen.getByLabelText('Play voice prompt'))).toBe(true);
+    fireEvent.change(answer, { target: { value: 'Walking' } });
+    expect(within(heading).queryByText('Approved')).toBeNull();
+    expect(heading.lastElementChild).toBe(remove);
+    fireEvent.click(remove);
+    expect(screen.queryByDisplayValue('Walking')).toBeNull();
+    expect(screen.getByDisplayValue('Picnics')).toBeTruthy();
+    expect(screen.getByTitle('Remove Voice Note')).toBeTruthy();
+  });
+
+  it('keeps the clear actions next to labels and independent of other saved values', () => {
+    renderEditor({ fieldModerationStatus: { hometown: 'APPROVED' } });
+    for (const label of ['Hometown', 'Current Location', 'Birth time', 'Birthplace']) {
+      const header = screen.getByText(label).parentElement!;
+      expect(header.lastElementChild).toBe(screen.getByRole('button', { name: 'Clear ' + label.toLowerCase() }));
+      expect(header.nextElementSibling?.contains(screen.getByLabelText(label))).toBe(true);
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Clear birth time' }));
+    expect((screen.getByLabelText('Birth time') as HTMLInputElement).value).toBe('');
+    expect(city('Birthplace').value).toBe('Ludhiana');
+  });
+
   it('gives the voice and written prompt cards separate rows in a single column', () => {
     renderEditor();
     const voice = screen.getByRole('heading', { name: 'Voice prompt' }).closest('section')!;

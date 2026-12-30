@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { Clock } from 'lucide-react';
+import { Clock, X } from 'lucide-react';
 import type { BirthTimePlace as ApiBirthTimePlace } from 'onehook-api-client';
 import { ProfileApi } from '../../api/profile';
 import { CitySearch } from '../profile/CitySearch';
@@ -120,38 +120,36 @@ export function BirthTimePlaceFields({ value, onChange, onResolving, surface = '
       </div>
 
       <div className="grid gap-4 grid-cols-1 sm:grid-cols-[minmax(9rem,2fr)_minmax(0,3fr)] items-start">
-        <div className="min-w-0 space-y-2">
-          <label
-            className="text-xs font-semibold text-text-secondary flex items-center gap-2"
-            htmlFor="birth-time"
-          >
-            <Clock className="w-3 h-3" aria-hidden /> Birth time
-          </label>
-          <div className="flex flex-wrap gap-2 items-center">
-            <input
-              id="birth-time"
-              type="time"
-              value={value.time ?? ''}
-              onChange={(e) =>
-                onChange({
-                  ...value,
-                  time: e.target.value || undefined,
-                  timeZone: value.timeZone ?? defaultZone,
-                })
-              }
-              className="field-input rounded-xl flex-1 min-w-0"
-            />
+        <div className="min-w-0 space-y-1.5">
+          <div className="flex min-h-11 items-center justify-between gap-1.5">
+            <label className="flex items-center gap-2 text-xs font-semibold text-text-secondary" htmlFor="birth-time">
+              <Clock className="size-3" aria-hidden /> Birth time
+            </label>
             {value.time && (
               <button
                 type="button"
-                className="text-xs underline shrink-0 py-1 px-2"
+                aria-label="Clear birth time"
+                className="grid size-11 shrink-0 place-items-center rounded-xl text-text-secondary hover:bg-surface-hover"
                 {...trackProps(element)}
                 onClick={() => onChange({ ...value, time: undefined })}
               >
-                Clear
+                <X className="size-4" aria-hidden />
               </button>
             )}
           </div>
+          <input
+            id="birth-time"
+            type="time"
+            value={value.time ?? ''}
+            onChange={(e) =>
+              onChange({
+                ...value,
+                time: e.target.value || undefined,
+                timeZone: value.timeZone ?? defaultZone,
+              })
+            }
+            className="field-input rounded-xl block w-full min-w-0"
+          />
         </div>
 
         <div className="space-y-2">
