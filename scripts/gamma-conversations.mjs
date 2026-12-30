@@ -12,11 +12,12 @@ const path = process.env.ONEHOOK_GAMMA_TEST_FILE;
 const file = path && await stat(path);
 assert.ok(file && file.isFile() && file.uid === process.getuid() && (file.mode & 0o077) === 0,
   'Private gamma fixture required');
-const { token, match, target, query, feedbackOnly, expectedDifference } = JSON.parse(await readFile(path, 'utf8'));
+const { token, match, target, query, feedbackOnly, expectedDifference, expectPhoto = false } = JSON.parse(await readFile(path, 'utf8'));
 const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url'));
 assert.ok(isGammaFixture(claims, { match, target, feedbackOnly }),
   'Use a fresh Gamma fixture for this mode. Connected tests require a verified Mr OneHook Identity pair.');
 if (target) assert.ok(query);
+if (expectPhoto) assert.ok(target, 'A photo fixture needs a target member');
 const screenshot = process.env.ONEHOOK_GAMMA_CAPTURE_DIR;
 if (screenshot) assert.ok(target && ((await stat(screenshot)).mode & 0o077) === 0);
 
@@ -76,7 +77,8 @@ try {
   const capture = async name => {
     if (screenshot) await page.screenshot({path: screenshot + '/web-' + name + '.png'});
   };
-  const reactions = new Set();
+  // Keep duplicates so two deliveries of the same skip fail this journey.
+  const reactions = [];
   page.setDefaultTimeout(25000);
   await page.route('**/*', route => {
     const req = route.request();
@@ -92,7 +94,7 @@ try {
   page.on('request', request => {
     const path = new URL(request.url()).pathname;
     if (path.endsWith('/product-connection-chat') && request.method() === 'POST') {
-      for (const event of request.postDataJSON()?.recommendationEvents || []) reactions.add(event);
+      for (const event of request.postDataJSON()?.recommendationEvents || []) reactions.push(event);
     }
     if (path.startsWith('/matching/')) matchingReads++;
     if (/^\/profile\/[^/]+\/matching$/.test(path)) profileReads++;
@@ -162,21 +164,42 @@ try {
         assert.equal(profileReads, 0);
         await page.getByRole('region', { name: 'Suggested matches' }).waitFor();
         assert.doesNotMatch(await page.locator('body').innerText(), /\bdiscover\b/i);
+        const article = page.getByRole('region', { name: 'Suggested matches' })
+          .getByRole('article').nth(cards.indexOf(card));
         if (expectedDifference) {
           assert.equal(card.difference, expectedDifference);
-          const article = page.getByRole('region', { name: 'Suggested matches' })
-            .getByRole('article').nth(cards.indexOf(card));
           await article.getByText(expectedDifference, { exact: true }).waitFor({ state: 'visible' });
           assert.equal(cards.filter(item => item.difference).length, 1);
           console.log('Verified one labeled exception', expectedDifference);
         }
+        // Set expectPhoto on a seeded member to catch a missing key as well as a broken image.
+        if (expectPhoto) assert.ok(card.photoKey, 'Expected a recommendation photo');
+        const profileButton = article.getByRole('button', { name: /^View profile for / });
+        const opener = card.photoKey ? profileButton.locator('img') : profileButton;
+        if (card.photoKey) {
+          assert.ok(card.photoKey.startsWith('media/' + target + '/'));
+          await opener.waitFor({ state: 'visible' });
+          assert.ok(await opener.evaluate(async img => {
+            await img.decode();
+            const photo = img.getBoundingClientRect();
+            const name = img.closest('button').querySelector('strong').getBoundingClientRect();
+            return img.naturalWidth > 50 && photo.width > 0 && photo.right <= name.left &&
+              photo.top < name.bottom && name.top < photo.bottom;
+          }), 'The thumbnail should render to the left of the member name');
+        }
+        assert.equal(profileReads, 0, 'Rendering cards must not open a profile');
+        assert.equal(reactions.length, 0);
         await capture('chat');
         const started = performance.now();
         const [response] = await Promise.all([
           page.waitForResponse(res => new URL(res.url()).pathname === '/profile/' + target + '/matching'),
-          page.getByRole('button', { name: /^View profile for / }).nth(cards.indexOf(card)).click(),
+          opener.click(),
         ]);
         assert.equal(response.status(), 200);
+        if (card.photoKey) {
+          const profile = await response.json();
+          assert.ok(profile.pictures?.[0] === card.photoKey, 'Thumbnail must match the first profile picture');
+        }
         await page.getByRole('dialog').getByText(card.displayName, { exact: false }).first().waitFor();
         console.log('Chrome click to authorized profile', Math.round(performance.now()-started), 'ms');
         await page.getByText('Opening profile…').waitFor({ state: 'hidden' });
@@ -196,11 +219,16 @@ try {
         }));
         await page.waitForTimeout(10500);
         await button('Close profile').click();
-        await button('Skip').nth(cards.indexOf(card)).click();
-        await button('Skipped').waitFor();
+        await article.getByRole('button', { name: 'Skip', exact: true }).click();
+        const skipped = article.getByRole('button', { name: 'Skipped', exact: true });
+        await skipped.waitFor();
+        assert.ok(await skipped.isDisabled());
         const feedback = await send('Not my type');
         assert.ok(!feedback.nextStep?.profiles);
-        assert.ok(['open', 'dwell', 'skip'].every(action => reactions.has(card.receipt + '.' + action)));
+        assert.ok(await skipped.isDisabled(), 'Skip must remain disabled after feedback');
+        const actions = reactions.filter(event => event.startsWith(card.receipt + '.'))
+          .map(event => event.slice(card.receipt.length + 1));
+        assert.deepEqual(actions, ['open', 'dwell', 'skip']);
         assert.equal(profileReads, 1);
         assert.doesNotMatch(await page.locator('body').innerText(), /\bdiscover\b/i);
         await capture('feedback');
