@@ -6,7 +6,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { createServer } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 import { chromium } from 'playwright-core';
-import { isGammaFixture } from './gamma-pair.mjs';
+import { isGammaFixture, isGammaPhoto } from './gamma-pair.mjs';
 
 const path = process.env.ONEHOOK_GAMMA_TEST_FILE;
 const file = path && await stat(path);
@@ -80,13 +80,21 @@ try {
   // Keep duplicates so two deliveries of the same skip fail this journey.
   const reactions = [];
   page.setDefaultTimeout(25000);
+  const photoLinks = new Set();
   await page.route('**/*', route => {
     const req = route.request();
     const url = new URL(req.url());
-    const photo = target && req.method() === 'GET' && url.protocol === 'https:' &&
-      url.hostname.endsWith('.s3.ap-south-1.amazonaws.com') && url.pathname.startsWith('/media/' + target + '/') &&
-      url.searchParams.has('X-Amz-Signature') && !req.headers().authorization;
+    const photo = req.method() === 'GET' && photoLinks.has(url.href) && !req.headers().authorization;
     return url.origin === origin || photo ? route.continue() : route.abort();
+  });
+  if (target) await page.route(url => url.origin === origin && url.pathname === '/profile/media/download-url', async route => {
+    const key = new URL(route.request().url()).searchParams.get('key');
+    const response = await route.fetch({ maxRedirects: 0 });
+    if (response.ok()) {
+      const { downloadUrl } = await response.json();
+      if (isGammaPhoto(key, target, downloadUrl)) photoLinks.add(new URL(downloadUrl).href);
+    } else console.log('Gamma photo link HTTP', response.status());
+    await route.fulfill({ response });
   });
   const receipts = [];
   let lostSkipAck = false;
