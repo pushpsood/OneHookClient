@@ -79,7 +79,7 @@ export function MrOneHookAttachButton({
         {...trackProps(UiElement.CHAT_MR_ONEHOOK_ATTACH_OPEN)}
         aria-label={converting ? 'Preparing photos' : 'Attach files for Mr OneHook'}
         aria-busy={converting || undefined}
-        className="shrink-0 mr-2 w-8 h-8 rounded-full flex items-center justify-center text-text/60 hover:text-text hover:bg-surface-hover disabled:opacity-30 cursor-pointer"
+        className="shrink-0 size-11 rounded-full flex items-center justify-center text-text/60 hover:text-text hover:bg-surface-hover disabled:opacity-30 cursor-pointer"
       >
         {converting ? (
           <Loader2 className={`${ICON_SECTION.composer.triggerIcon} animate-spin`} aria-hidden="true" />
@@ -145,7 +145,7 @@ export function PendingAttachmentChips({
           <li
             key={item.localId}
             data-status={item.status}
-            className={`flex items-center gap-1.5 max-w-full rounded-full border px-2.5 py-1 text-[11px] ${
+            className={`flex min-w-0 items-center gap-1.5 max-w-full rounded-2xl border pl-2.5 pr-1 py-1 text-xs ${
               item.status === 'failed'
                 ? 'border-orange-500/40 bg-orange-500/10'
                 : 'border-border bg-surface'
@@ -163,14 +163,16 @@ export function PendingAttachmentChips({
             {s.icon === 'none' && (
               <FileText className="w-3 h-3 shrink-0 opacity-60" aria-hidden="true" />
             )}
-            <span className="truncate max-w-[10rem] font-semibold text-text">{item.name}</span>
-            <span className="truncate text-text-secondary">{s.label}</span>
+            <div className="min-w-0 flex flex-wrap items-baseline gap-x-2">
+              <span className="truncate max-w-[min(100%,12rem)] font-semibold text-text" title={item.name}>{item.name}</span>
+              <span className="text-text-secondary [overflow-wrap:anywhere]">{s.label}</span>
+            </div>
             <button
               type="button"
               onClick={() => onRemove(item.localId)}
               {...trackProps(UiElement.CHAT_MR_ONEHOOK_ATTACHMENT_REMOVE)}
               aria-label={`Remove ${item.name}`}
-              className="w-6 h-6 shrink-0 rounded-full flex items-center justify-center text-text/50 hover:text-text cursor-pointer"
+              className="size-8 shrink-0 rounded-full flex items-center justify-center text-text/50 hover:text-text cursor-pointer"
             >
               <X className="w-3 h-3" />
             </button>
@@ -201,7 +203,7 @@ export function SentAttachmentChips({
   return (
     <ul className="flex flex-wrap gap-1.5 mt-2" data-testid="mr-onehook-sent-attachments">
       {refs.map((ref, i) => (
-        <li key={`${ref.attachmentId ?? ref.name}-${i}`}>
+        <li className="min-w-0 max-w-full" key={`${ref.attachmentId ?? ref.name}-${i}`}>
           {ref.attachmentId ? (
             <button
               type="button"
@@ -455,23 +457,31 @@ export function AskRestrictedByPartner({
  */
 export function AskingAboutBar({
   excerpts,
+  descriptionIds = [],
   matchName,
   onRemove,
 }: {
   excerpts: SelectedExcerpt[];
+  descriptionIds?: readonly string[];
   matchName?: string;
   onRemove: () => void;
 }) {
   if (excerpts.length === 0) return null;
-  const title =
-    excerpts.length === 1
+  const descriptions = excerpts.filter((item) => descriptionIds.includes(item.messageId)).length;
+  const messages = excerpts.length - descriptions;
+  const title = descriptions
+    ? 'Asking about ' + [
+        messages && `${messages} message${messages === 1 ? '' : 's'}`,
+        `${descriptions} file description${descriptions === 1 ? '' : 's'}`,
+      ].filter(Boolean).join(' and ')
+    : excerpts.length === 1
       ? excerpts[0].speaker === 'self'
         ? 'Asking about your message'
         : `Asking about ${matchName ?? 'your match'}’s message`
       : `Asking about ${excerpts.length} messages`;
   return (
     <div
-      className="flex items-start gap-2 mb-2 rounded-xl border border-accent/40 bg-accent/5 px-3 py-2 text-xs"
+      className="flex items-center gap-2 mb-2 rounded-xl border border-accent/40 bg-accent/5 px-3 py-2 text-xs [overflow-wrap:anywhere]"
       data-testid="mr-onehook-asking-about"
     >
       <div className="flex-1 min-w-0">
@@ -482,8 +492,8 @@ export function AskingAboutBar({
         type="button"
         onClick={onRemove}
         {...trackProps(UiElement.CHAT_MR_ONEHOOK_CONTEXT_SHARE, { action: 'dismiss' })}
-        aria-label={excerpts.length === 1 ? 'Remove the shared message' : 'Remove the shared messages'}
-        className="w-7 h-7 shrink-0 rounded-full flex items-center justify-center text-text/50 hover:text-text cursor-pointer"
+        aria-label={descriptions ? 'Remove shared text and file descriptions' : excerpts.length === 1 ? 'Remove the shared message' : 'Remove the shared messages'}
+        className="size-8 shrink-0 rounded-full flex items-center justify-center text-text/50 hover:text-text cursor-pointer"
       >
         <X className={ICON_SECTION.composer.inlineActionIcon} />
       </button>

@@ -1,3 +1,4 @@
+import { useChatLog } from '../../components/chat/useChatLog';
 import { CommitmentBanner } from '../matching/CommitmentBanner';
 import { blocksMatching, useMatching } from '../matching/controls';
 import { MrOneHookFeedback } from './MrOneHookFeedback';
@@ -1169,24 +1170,32 @@ export function Composer({
   const canSend = sendEnabled ?? (!disabled && !readOnlyReason && Boolean(value.trim()));
   return (
     // data-call-widget-floor: a minimized call widget stays above the composer (InCallScreen).
-    <div hidden={hidden} className={'border-t border-border bg-surface-card shrink-0 ' + (compact ? 'px-3 md:px-5 py-1.5' : 'px-[max(0.75rem,calc((100%-60rem)/2))] py-2.5 sm:py-3')} data-call-widget-floor="">
-      {above}
-      <div className={compact ? 'flex flex-nowrap items-center gap-1' : 'flex flex-wrap items-end gap-1 sm:gap-2'}>
-        {leading && <div className="flex min-h-[calc(1.5rem+20px)] items-center gap-1 shrink-0 max-w-full">{leading}</div>}
-        <div className={compact
-          ? 'flex flex-1 items-center gap-2 border-b border-border focus-within:border-accent transition-colors min-w-0'
-          : 'flex min-w-[min(100%,160px)] flex-1 items-end gap-1 rounded-[1.375rem] border border-border/70 bg-surface pl-4 pr-1 transition-colors focus-within:border-accent/60'}>
-          {compact ? (
-            <input
-              value={value}
-              onChange={(event) => onChange(event.target.value)}
-              onKeyDown={(event) => event.key === 'Enter' && !event.nativeEvent.isComposing && onSend()}
-              type="text"
-              aria-label="Message"
-              placeholder={placeholder}
-              className="flex-1 min-w-0 w-full py-2.5 sm:py-3 px-0 outline-none text-sm bg-transparent placeholder:text-text-muted text-text"
-            />
-          ) : (
+    <div
+      hidden={hidden}
+      className={`shrink-0 border-t border-border bg-surface-card px-[max(0.75rem,calc((100%-60rem)/2))] ${
+        compact ? 'flex max-h-[48%] flex-col py-1.5' : 'py-2.5 sm:py-3'
+      }`}
+      data-call-widget-floor=""
+    >
+      {compact ? <div className="min-h-0 overflow-y-auto overscroll-contain">{above}</div> : above}
+      {compact && readOnlyReason ? (
+        <div className="flex flex-wrap items-center gap-2 py-1">
+          <p role="status" className="flex-[1_1_12rem] text-sm text-text-secondary">{readOnlyReason}</p>
+          {sendUpsell && (
+            <button
+              type="button"
+              onClick={onSend}
+              {...trackProps(UiElement.CHAT_MR_ONEHOOK_GET_PRO, { value: sendUpsell })}
+              className="ml-auto min-h-10 rounded-xl bg-accent text-bg px-4 text-xs font-semibold cursor-pointer"
+            >
+              {sendLabel}
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="flex shrink-0 flex-wrap items-end gap-1 sm:gap-2">
+          {leading && <div className="flex min-h-[calc(1.5rem+20px)] items-center gap-1 shrink-0 max-w-full">{leading}</div>}
+          <div className={`flex min-w-[min(100%,160px)] flex-1 items-end gap-1 rounded-[1.375rem] border border-border/70 bg-surface pl-4 pr-1 transition-colors focus-within:border-accent/60 ${sendLabel ? 'flex-wrap' : ''}`}>
             <textarea
               rows={1}
               value={readOnlyReason ? '' : value}
@@ -1199,29 +1208,29 @@ export function Composer({
               disabled={Boolean(readOnlyReason)}
               aria-label={readOnlyReason ?? 'Message'}
               placeholder={readOnlyReason || placeholder || 'Encrypted message'}
-              className="min-h-[calc(1.5rem+18px)] max-h-[min(10rem,25dvh)] min-w-0 flex-1 resize-none placeholder:truncate bg-transparent py-[9px] text-base leading-6 text-text outline-none placeholder:text-text-secondary disabled:cursor-not-allowed [field-sizing:content]"
+              className={`min-h-[calc(1.5rem+18px)] max-h-[min(10rem,25dvh)] flex-1 resize-none placeholder:truncate bg-transparent py-[9px] text-base leading-6 text-text outline-none placeholder:text-text-secondary disabled:cursor-not-allowed [field-sizing:content] ${sendLabel ? 'min-w-[min(100%,8rem)]' : 'min-w-0'}`}
             />
-          )}
-          <button
-            onClick={onSend}
-            disabled={!canSend}
-            {...(sendUpsell
-              ? trackProps(UiElement.CHAT_MR_ONEHOOK_GET_PRO, { value: sendUpsell })
-              : trackProps(UiElement.CHAT_SEND_BUTTON))}
-            title={sendLabel ?? 'Send'}
-            className={compact || sendLabel
-              ? 'shrink-0 py-2 text-xs font-semibold text-ig-blue hover:opacity-80 transition-opacity disabled:opacity-30 flex items-center gap-1 cursor-pointer whitespace-nowrap'
-              : 'my-1 flex size-[calc(1.5rem+10px)] shrink-0 items-center justify-center rounded-full bg-[#305dcc] text-white transition-colors hover:bg-[#214bb3] disabled:bg-border/60 disabled:text-text-secondary enabled:cursor-pointer'}
-          >
-            {compact || sendLabel ? (sendLabel ?? 'Send') : (
-              <>
-                <ArrowUp className="size-5 stroke-[2.25]" aria-hidden="true" />
-                <span className="sr-only">Send</span>
-              </>
-            )}
-          </button>
+            <button
+              onClick={onSend}
+              disabled={!canSend}
+              {...(sendUpsell
+                ? trackProps(UiElement.CHAT_MR_ONEHOOK_GET_PRO, { value: sendUpsell })
+                : trackProps(UiElement.CHAT_SEND_BUTTON))}
+              title={sendLabel ?? 'Send'}
+              className={sendLabel
+                ? 'ml-auto min-h-10 max-w-full px-2 text-xs font-semibold text-ig-blue hover:opacity-80 disabled:opacity-50 cursor-pointer'
+                : 'my-1 flex size-[calc(1.5rem+10px)] shrink-0 items-center justify-center rounded-full bg-[#305dcc] text-white transition-colors hover:bg-[#214bb3] disabled:bg-border/60 disabled:text-text-secondary enabled:cursor-pointer'}
+            >
+              {sendLabel ?? (
+                <>
+                  <ArrowUp className="size-5 stroke-[2.25]" aria-hidden="true" />
+                  <span className="sr-only">Send</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
-      </div>
+      )}
       {footerRight && (
         <div className="mt-2 flex items-center justify-end text-[10px] text-text-muted font-mono">
           <span>{footerRight}</span>
@@ -3295,20 +3304,6 @@ export function MrOneHookConversation({
 
   return (
     <>
-      {pro.proVisible && (
-        <div className="shrink-0 px-4 md:px-6 py-1.5 border-b border-border/60 bg-surface-card/60 flex items-center justify-end">
-          <button
-            type="button"
-            onClick={openMrOneHookPro}
-            {...trackProps(UiElement.CHAT_MR_ONEHOOK_GET_PRO, { value: 'header' })}
-            className="flex items-center gap-1 px-3 py-1.5 rounded-full border border-accent/40 text-xs font-semibold text-accent hover:bg-accent/5 cursor-pointer"
-          >
-            <Sparkles className={ICON_SECTION.toolbar.pillIcon} aria-hidden="true" />
-            {pro.plan === MrOneHookPlan.PRO ? 'Mr OneHook Pro' : 'Get Mr OneHook Pro'}
-          </button>
-        </div>
-      )}
-
       {scope.type === 'match' && activeMatch ? (
         <MrOneHookMatchScope
           key={activeMatch.matchId}
@@ -3518,7 +3513,7 @@ export function MrOneHookChatBody({
   const { messages, loading, pendingReview, availability, send, confirmReview, cancelReview } = chat;
   const [input, setInput] = useState('');
   const [composerNotice, setComposerNotice] = useState<string | null>(null);
-  const endRef = useRef<HTMLDivElement>(null);
+  const conversationLog = useChatLog(messages, loading, Boolean(pendingReview));
   // Terminal availability (not entitled / signed out / not configured): block input entirely. The
   // reason is already surfaced as an assistant bubble by the hook, so the composer just locks.
   const unavailable = availability !== 'AVAILABLE';
@@ -3535,10 +3530,13 @@ export function MrOneHookChatBody({
   const { adopt } = attachments;
   const adoptedHandoff = useRef<AskHandoff | undefined>(undefined);
   const [askExcerpts, setAskExcerpts] = useState<SelectedExcerpt[]>([]);
+  // Removing a file leaves its separately confirmed description in the shared text.
+  const [descriptionIds, setDescriptionIds] = useState<string[]>([]);
   // Chat's certificates of those messages: what actually goes with the question.
   const [askContext, setAskContext] = useState<ConfirmedMessages | undefined>(undefined);
   const clearAsk = () => {
     setAskExcerpts([]);
+    setDescriptionIds([]);
     setAskContext(undefined);
   };
   useEffect(() => {
@@ -3548,6 +3546,7 @@ export function MrOneHookChatBody({
     if (handoff.items.length > 0) adopt(handoff.items);
     if (scopeType === 'connection' && handoff.context) {
       setAskExcerpts(handoff.excerpts);
+      setDescriptionIds(handoff.items.flatMap((item) => item.origin?.messageId ?? []));
       setAskContext(handoff.context);
     }
     onHandoffTaken?.();
@@ -3561,13 +3560,17 @@ export function MrOneHookChatBody({
     return () => window.clearTimeout(id);
   }, [evictionNotice, dismissEvictionNotice]);
 
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, loading, pendingReview]);
-
   const action = composerAction(pro.plan, attachments.items, input);
   // Out of today's free messages: the composer offers Pro instead of sending.
   const limitUpsell = availability === 'LIMIT_REACHED' && pro.proVisible;
+  const availabilityNotice = !unavailable
+    ? undefined
+    : availability === 'LIMIT_REACHED'
+      ? 'Today’s free messages are used up. Come back tomorrow.'
+      : availability === 'NOT_AUTHENTICATED'
+        ? 'Sign in again to chat with Mr.OneHook.'
+        : 'Mr.OneHook is temporarily unavailable.';
+  const planLabel = isPro ? 'Mr OneHook Pro' : 'Get Mr OneHook Pro';
   const idle = !input && !loading && !pendingReview && !unavailable && !limitUpsell && !askContext && !attachments.items.length;
 
   const handleSend = async () => {
@@ -3623,11 +3626,11 @@ export function MrOneHookChatBody({
 
   return (
     <>
-      <div className="flex-1 relative min-h-0">
+      <div className="relative flex flex-1 flex-col min-h-0 min-w-0">
         <ChatBackdrop wallpaper={wallpaper} />
-        {/* The chat tabs float at the top of the conversation, on the wallpaper (not part of the header). */}
-        <div className="absolute top-0 inset-x-0 z-10 px-4 md:px-6 py-1.5 pointer-events-none">
-          <div className="pointer-events-auto max-w-3xl mx-auto space-y-2">
+        {/* Reserve the actual height of the controls, including a replacement notice. */}
+        <div className="relative shrink-0 px-[max(0.75rem,calc((100%-60rem)/2))] py-1.5 space-y-2">
+          <div className="@container flex min-w-0 items-center gap-2">
             <MrOneHookTabs
               tabs={tabs}
               activeId={chat.currentSessionId}
@@ -3638,25 +3641,39 @@ export function MrOneHookChatBody({
               }
               onAdd={addChat}
             />
-            {evictionNotice && (
-              <div
-                role="status"
-                className="mx-auto max-w-full w-fit flex items-center gap-2 rounded-full bg-surface/95 border border-border px-3 py-1 text-xs text-text shadow-sm"
-                data-testid="mr-onehook-eviction-notice"
+            {pro.proVisible && !limitUpsell && action !== 'GET_PRO' && (
+              <button
+                type="button"
+                aria-label={planLabel}
+                title={planLabel}
+                onClick={openMrOneHookPro}
+                {...trackProps(UiElement.CHAT_MR_ONEHOOK_GET_PRO, { value: 'header' })}
+                className="flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-full border border-accent/30 bg-surface/90 px-2 @min-[19rem]:px-3 text-xs font-semibold text-accent hover:bg-surface cursor-pointer"
               >
-                <span className="min-w-0 truncate">{evictionNotice}</span>
-                <button
-                  type="button"
-                  onClick={dismissEvictionNotice}
-                  {...trackProps(UiElement.CHAT_MR_ONEHOOK_SESSION_LIMIT, { action: 'dismiss' })}
-                  aria-label="Dismiss"
-                  className="w-6 h-6 shrink-0 flex items-center justify-center text-text/50 hover:text-text cursor-pointer"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              </div>
+                <Sparkles className={ICON_SECTION.toolbar.pillIcon} aria-hidden="true" />
+                <span className="hidden @min-[36rem]:inline">{planLabel}</span>
+                <span className="hidden @min-[19rem]:inline @min-[36rem]:hidden">{isPro ? 'Pro' : 'Get Pro'}</span>
+              </button>
             )}
           </div>
+          {evictionNotice && (
+            <div
+              role="status"
+              className="mx-auto max-w-full w-fit flex items-center gap-2 rounded-full bg-surface/95 border border-border px-3 py-1 text-xs text-text shadow-sm"
+              data-testid="mr-onehook-eviction-notice"
+            >
+              <span className="min-w-0 [overflow-wrap:anywhere]">{evictionNotice}</span>
+              <button
+                type="button"
+                onClick={dismissEvictionNotice}
+                {...trackProps(UiElement.CHAT_MR_ONEHOOK_SESSION_LIMIT, { action: 'dismiss' })}
+                aria-label="Dismiss"
+                className="w-6 h-6 shrink-0 flex items-center justify-center text-text/50 hover:text-text cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          )}
         </div>
         {confirm?.kind === 'replace' && (
           <MrOneHookConfirm
@@ -3708,7 +3725,12 @@ export function MrOneHookChatBody({
             }}
           />
         )}
-        <div className="relative h-full px-4 sm:px-6 md:px-8 pb-3 pt-16 space-y-4 overflow-y-auto min-h-0">
+        <div
+          ref={conversationLog}
+          role="log"
+          aria-label="Mr OneHook conversation"
+          className="relative flex-1 min-h-0 overflow-y-auto overscroll-contain px-[max(0.75rem,calc((100%-60rem)/2))] py-3 space-y-4 [overflow-wrap:anywhere]"
+        >
           {messages.length === 0 && !loading ? (
             <div className="flex flex-col items-center justify-center min-h-full py-4 text-center space-y-4">
               <div className="max-w-xs space-y-2">
@@ -3723,18 +3745,18 @@ export function MrOneHookChatBody({
             </div>
           ) : (
             messages.map((m: MrOneHookMessage, i) => (
-              <div key={m.feedbackToken ?? i} className={`max-w-md ${m.role === 'user' ? 'ml-auto' : ''}`}>
+              <div key={m.feedbackToken ?? i} className={`max-w-xl ${m.role === 'user' ? 'ml-auto' : ''}`}>
                 <div
-                  className={`text-[9px] uppercase tracking-widest opacity-40 mb-1 ${
+                  className={`text-[10px] font-medium uppercase tracking-widest text-text-secondary mb-1 ${
                     m.role === 'user' ? 'text-right' : ''
                   }`}
                 >
                   {m.role === 'user' ? 'You' : 'Mr.OneHook'}
                 </div>
                 <div
-                  className={`px-4 py-2.5 rounded-2xl text-sm leading-relaxed break-words [overflow-wrap:anywhere] ${
+                  className={`w-fit max-w-full px-3.5 py-2 rounded-2xl text-base leading-relaxed [overflow-wrap:anywhere] ${
                     m.role === 'user'
-                      ? 'bg-ig-blue text-white shadow-sm rounded-br-sm'
+                      ? 'ml-auto bg-[#305dcc] text-white rounded-br-sm'
                       : m.isError
                         ? 'bg-orange-500/10 text-orange-600 dark:text-orange-400 border border-orange-500/20 rounded-bl-sm'
                         : 'bg-surface text-text border border-border/60 rounded-bl-sm'
@@ -3766,20 +3788,9 @@ export function MrOneHookChatBody({
             ))
           )}
 
-          {/* Inline excerpt review — explicit consent before any match message leaves the device. */}
-          {pendingReview && (
-            <ExcerptReviewPanel
-              review={pendingReview}
-              matchName={matchName}
-              onConfirm={() => void confirmReview({ ownOnly: pendingReview.restricted })}
-              onCancel={cancelReview}
-              disabled={loading}
-            />
-          )}
-
           {loading && (
-            <div className="max-w-md">
-              <div className="text-[9px] uppercase tracking-widest opacity-40 mb-1">Mr.OneHook</div>
+            <div className="max-w-xl">
+              <div className="text-[10px] font-medium uppercase tracking-widest text-text-secondary mb-1">Mr.OneHook</div>
               <div className="p-4 rounded-2xl bg-surface text-text border border-border/60 inline-flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-accent/50 animate-bounce [animation-delay:-0.2s]" />
                 <span className="w-1.5 h-1.5 rounded-full bg-accent/50 animate-bounce [animation-delay:-0.1s]" />
@@ -3787,12 +3798,22 @@ export function MrOneHookChatBody({
               </div>
             </div>
           )}
-          <div ref={endRef} />
         </div>
       </div>
 
+      {/* Keep the consent controls reachable without a second composer below them. */}
+      {pendingReview && (
+        <ExcerptReviewPanel
+          review={pendingReview}
+          matchName={matchName}
+          onConfirm={() => void confirmReview({ ownOnly: pendingReview.restricted })}
+          onCancel={cancelReview}
+          disabled={loading}
+        />
+      )}
       <Composer
         compact
+        hidden={Boolean(pendingReview)}
         value={input}
         onChange={setInput}
         onSend={() => void handleSend()}
@@ -3800,7 +3821,7 @@ export function MrOneHookChatBody({
         above={
           <>
             {idle && <SuggestedReplies personal={scopeType === 'product'} last={messages.at(-1)} send={text => void send(text)} />}
-            <AskingAboutBar excerpts={askExcerpts} matchName={matchName} onRemove={clearAsk} />
+            <AskingAboutBar excerpts={askExcerpts} descriptionIds={descriptionIds} matchName={matchName} onRemove={clearAsk} />
             <PendingAttachmentChips items={attachments.items} onRemove={attachments.remove} />
             {composerNotice && (
               <p role="status" className="pb-2 text-[11px] text-orange-600 dark:text-orange-400">
@@ -3809,7 +3830,7 @@ export function MrOneHookChatBody({
             )}
           </>
         }
-        leading={<div key={scopeType + (chat.currentSessionId ?? '')} className="flex items-center">
+        leading={(idle || (pro.proVisible && !unavailable)) && <div key={scopeType + (chat.currentSessionId ?? '')} className="flex items-center">
           {idle && <MrOneHookActions personal={scopeType === 'product'} send={text => void send(text)} />}
           {pro.proVisible && !unavailable ? (
             <MrOneHookAttachButton
@@ -3827,25 +3848,18 @@ export function MrOneHookChatBody({
           (limitUpsell || action === 'GET_PRO' ||
             (action === 'SEND' && !loading && pendingReview === null && !unavailable))
         }
+        readOnlyReason={availabilityNotice}
         placeholder={
-          unavailable
-            ? availability === 'LIMIT_REACHED'
-              ? 'Today’s free messages are used up. Get Mr OneHook Pro or come back tomorrow.'
-              : availability === 'NOT_AUTHENTICATED'
-                ? 'Sign in again to chat with Mr.OneHook.'
-                : 'Mr.OneHook is temporarily unavailable.'
-            : pendingReview
-              ? 'Review the excerpts above first…'
-              : askExcerpts.length > 0
-                ? askExcerpts.length === 1
-                  ? 'Ask about this message…'
-                  : 'Ask about these messages…'
-                : scopeType === 'connection' && attachments.items.length > 0
+          descriptionIds.length > 0
+            ? 'Ask about your selection…'
+            : askExcerpts.length > 0
+              ? askExcerpts.length === 1 ? 'Ask about this message…' : 'Ask about these messages…'
+              : scopeType === 'connection' && attachments.items.length > 0
                 ? `Ask about these files and ${matchName ?? 'your match'}…`
                 : 'Ask Mr.OneHook…'
         }
         footerRight={
-          typeof chat.remainingMessages === 'number'
+          !unavailable && typeof chat.remainingMessages === 'number'
             ? `${chat.remainingMessages} free message${chat.remainingMessages === 1 ? '' : 's'} left today`
             : undefined
         }
@@ -3875,45 +3889,51 @@ function ExcerptReviewPanel({
   // After RESTRICTED_BY_PARTNER only the member's own messages can go.
   const shown = review.restricted ? review.excerpts.filter((e) => e.speaker === 'self') : review.excerpts;
   return (
-    <div className="max-w-md rounded-2xl border border-accent/40 bg-accent/5 p-4 space-y-3">
-      <div className="flex items-center gap-2">
-        <Sparkles className="w-4 h-4 text-accent shrink-0" />
-        <p className="text-xs font-semibold text-text">
+    <section
+      aria-label="Review messages for Mr OneHook"
+      data-call-widget-floor=""
+      className="flex max-h-[65%] shrink-0 flex-col border-t border-border bg-surface-card px-[max(0.75rem,calc((100%-60rem)/2))] [overflow-wrap:anywhere]"
+    >
+      <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain py-3">
+        <div className="flex items-center gap-2">
+          <Sparkles className="w-4 h-4 text-accent shrink-0" />
+          <p className="text-xs font-semibold text-text">
+            {review.restricted
+              ? shown.length > 0
+                ? `Share only your ${shown.length === 1 ? 'message' : `${shown.length} messages`} with Mr.OneHook?`
+                : 'Nothing can be shared with Mr.OneHook'
+              : `Share ${shown.length === 1 ? 'this message' : `these ${shown.length} messages`}${
+                  matchName ? ` from your chat with ${matchName}` : ''
+                } with Mr.OneHook?`}
+          </p>
+        </div>
+        <p className="text-[11px] text-text-muted leading-relaxed">
           {review.restricted
-            ? shown.length > 0
-              ? `Share only your ${shown.length === 1 ? 'message' : `${shown.length} messages`} with Mr.OneHook?`
-              : 'Nothing can be shared with Mr.OneHook'
-            : `Share these ${review.excerpts.length} message${review.excerpts.length === 1 ? '' : 's'}${
-                matchName ? ` with ${matchName}'s chat` : ''
-              } with Mr.OneHook?`}
+            ? PartnerRestrictionGate.mrOneHookNotice(matchName || 'Your match')
+            : 'Only the messages below are shared, just for this answer. OneHook verifies them first. They’re never stored or logged.'}
         </p>
+        <ul className="space-y-2">
+          {shown.map((excerpt, i) => (
+            <li
+              key={`${excerpt.sentAt}-${i}`}
+              className="rounded-xl bg-surface border border-border/60 p-3 text-xs"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-x-2 mb-1 text-[10px] uppercase tracking-widest text-text-secondary">
+                <span>{excerpt.speaker === 'self' ? 'You' : matchName || 'Match'}</span>
+                <span>{new Date(excerpt.sentAt).toLocaleString()}</span>
+              </div>
+              <p className="text-text leading-relaxed break-words">{excerpt.text}</p>
+            </li>
+          ))}
+        </ul>
       </div>
-      <p className="text-[11px] text-text-muted leading-relaxed">
-        {review.restricted
-          ? PartnerRestrictionGate.mrOneHookNotice(matchName || 'Your match')
-          : 'Only the messages below are shared, just for this answer. OneHook verifies them first. They’re never stored or logged.'}
-      </p>
-      <ul className="space-y-2 max-h-56 overflow-y-auto">
-        {shown.map((excerpt, i) => (
-          <li
-            key={`${excerpt.sentAt}-${i}`}
-            className="rounded-xl bg-surface border border-border/60 p-3 text-xs"
-          >
-            <div className="flex items-center justify-between mb-1 text-[9px] uppercase tracking-widest opacity-50">
-              <span>{excerpt.speaker === 'self' ? 'You' : matchName || 'Match'}</span>
-              <span>{new Date(excerpt.sentAt).toLocaleString()}</span>
-            </div>
-            <p className="text-text leading-relaxed break-words">{excerpt.text}</p>
-          </li>
-        ))}
-      </ul>
-      <div className="flex items-center gap-3 pt-1">
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border py-2">
         <button
           type="button"
           onClick={onCancel}
           disabled={disabled}
           {...trackProps(UiElement.CHAT_MR_ONEHOOK_CONTEXT_SHARE, { action: 'dismiss' })}
-          className="flex-1 py-2 border border-border text-xs font-semibold rounded-xl hover:bg-surface-hover transition-colors text-text disabled:opacity-40 cursor-pointer"
+          className="flex-1 sm:flex-none min-h-10 px-2 sm:px-4 py-2 border border-border text-xs font-semibold rounded-xl hover:bg-surface-hover transition-colors text-text disabled:opacity-40 cursor-pointer"
         >
           Don&rsquo;t share
         </button>
@@ -3922,13 +3942,13 @@ function ExcerptReviewPanel({
           onClick={onConfirm}
           disabled={disabled}
           {...trackProps(UiElement.CHAT_MR_ONEHOOK_CONTEXT_SHARE)}
-          className="flex-1 py-2 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity disabled:opacity-40 cursor-pointer"
+          className="flex-1 sm:flex-none min-h-10 px-2 sm:px-4 py-2 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity disabled:opacity-40 cursor-pointer"
           hidden={review.restricted && shown.length === 0}
         >
           {review.restricted ? 'Share only mine' : 'Share & continue'}
         </button>
       </div>
-    </div>
+    </section>
   );
 }
 

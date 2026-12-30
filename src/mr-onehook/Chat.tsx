@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import type { PublicChatMessage } from 'onehook-mr-onehook-client';
+import { useChatLog } from '../components/chat/useChatLog';
 import { ModalDialog } from '../components/common/ModalDialog';
 import { UiElement } from '../lib/analytics/generated/telemetryCatalog';
 import { trackProps } from '../lib/analytics/uiTracking';
@@ -73,13 +74,8 @@ export function Chat() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const request = useRef<AbortController | null>(null);
-  const history = useRef<HTMLDivElement>(null);
+  const history = useChatLog(messages, busy, Boolean(error));
   const opener = useRef<HTMLElement | null>(null);
-
-  useEffect(() => {
-    const log = history.current;
-    if (log) log.scrollTop = log.scrollHeight;
-  }, [messages, error]);
 
   useEffect(() => () => request.current?.abort(), []);
 

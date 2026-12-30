@@ -1,6 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Plus, X } from 'lucide-react';
-import { trackProps, UiElement, type UiElementId, type UiTrackOptions } from '../../lib/analytics/analytics';
+import {
+  trackProps,
+  UiElement,
+  type UiElementId,
+  type UiTrackOptions,
+} from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
 
 export interface MrOneHookTab {
@@ -10,9 +15,9 @@ export interface MrOneHookTab {
 }
 
 /**
- * Mr. OneHook chats as calm, full-width tabs that float at the top of the chat (not part of the header).
+ * Saved chats share a row with the new-chat button. Shorten labels within the available strip.
  *
- * A soft track holds the chats in equal widths; the active chat is a raised pill that eases in. Only the
+ * The tabs give each label equal room and reserve extra space for the active delete button. Only the
  * active saved chat shows its delete control, so the row stays quiet. A round + ends the row. Every plan
  * saves chats (Free 1, Pro 3); at the cap, + replaces the least recent one. Motion is skipped with
  * reduced motion.
@@ -45,12 +50,38 @@ export function MrOneHookTabs({
     return () => cancelAnimationFrame(id);
   }, [newTabKey]);
 
+  // Scroll only the tab strip. Switching chats must not move the conversation or page.
+  const strip = useRef<HTMLDivElement>(null);
+  const selected = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const row = strip.current;
+    const tab = selected.current;
+    if (!row || !tab) return;
+    const reveal = () => {
+      const left = tab.offsetLeft - 4;
+      const right = tab.offsetLeft + tab.offsetWidth + 4;
+      if (left < row.scrollLeft) row.scrollLeft = left;
+      else if (right > row.scrollLeft + row.clientWidth) row.scrollLeft = right - row.clientWidth;
+    };
+    reveal();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(row);
+    observer.observe(tab);
+    return () => observer.disconnect();
+  }, [activeId, tabs.length, newTabKey]);
+
   const track =
     'rounded-full bg-surface/90 backdrop-blur-sm border border-border shadow-[0_2px_8px_rgba(0,0,0,0.08)]';
 
   return (
-    <div className="flex items-center gap-2 w-full" data-testid="mr-onehook-tabs" role="tablist" aria-label="Mr. OneHook chats">
-      <div className={`flex-1 flex items-center p-1 h-11 min-w-0 overflow-x-auto no-scrollbar ${track}`}>
+    <div className="flex min-w-0 flex-1 items-center gap-2" data-testid="mr-onehook-tabs">
+      <div
+        ref={strip}
+        role="tablist"
+        aria-label="Mr. OneHook chats"
+        className={`relative flex-1 flex items-center p-1 h-11 min-w-0 overflow-x-auto no-scrollbar ${track}`}
+      >
         {tabs.map((tab) => {
           const active = tab.sessionId === activeId || (!tab.sessionId && !activeId);
           const leaving = tab.sessionId !== undefined && tab.sessionId === leavingId;
@@ -58,8 +89,10 @@ export function MrOneHookTabs({
           return (
             <div
               key={tab.sessionId ?? 'new'}
-              className={`relative flex-1 min-w-[5.25rem] sm:min-w-0 h-full flex items-center justify-center rounded-full
-                transition-all duration-300 ease-out motion-reduce:transition-none
+              ref={active ? selected : undefined}
+              className={`h-full flex items-center justify-center rounded-full
+                ${active && !isNew ? 'flex-[1_0_2rem] min-w-16' : isNew ? 'flex-1 min-w-12' : 'flex-1 min-w-8'}
+                transition-[opacity,transform,background-color] duration-300 ease-out motion-reduce:transition-none
                 ${active ? 'bg-white dark:bg-[#343436] shadow-[0_2px_6px_rgba(0,0,0,0.10)]' : ''}
                 ${leaving ? 'scale-90 opacity-0' : ''}
                 ${isNew && !newShown ? 'scale-90 opacity-0' : ''}`}
@@ -72,12 +105,23 @@ export function MrOneHookTabs({
                   if (tab.sessionId && !active) onSelect(tab.sessionId);
                 }}
                 {...trackProps(UiElement.CHAT_MR_ONEHOOK_SESSION_RESUME)}
-                className={`w-full h-full px-3 flex items-center justify-center gap-1.5 truncate text-sm cursor-pointer rounded-full
-                  ${active ? 'font-semibold text-text' : 'text-text/55 hover:text-text/80'}
-                  ${active && tab.sessionId ? 'pr-7' : ''}`}
+                className={`@container/tab min-w-0 flex-1 h-full flex items-center justify-center text-sm cursor-pointer rounded-full
+                  ${active ? 'font-semibold text-text' : 'text-text-secondary hover:text-text'}`}
+                title={tab.title}
                 aria-label={tab.title}
               >
-                <span className="truncate">{tab.title}</span>
+                <span className="truncate">
+                  {isNew ? (
+                    <>
+                      New<span className="hidden @min-[5rem]/tab:inline"> chat</span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="hidden @min-[3.25rem]/tab:inline">Chat </span>
+                      {tab.title.replace(/^Chat /, '')}
+                    </>
+                  )}
+                </span>
               </button>
               {active && tab.sessionId && (
                 <button
@@ -85,7 +129,7 @@ export function MrOneHookTabs({
                   onClick={() => onDelete(tab.sessionId!)}
                   {...trackProps(UiElement.CHAT_MR_ONEHOOK_SESSION_DELETE, { action: 'tap' })}
                   aria-label={`Delete ${tab.title}`}
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full flex items-center justify-center text-text/40 hover:text-text/70 hover:bg-black/5 cursor-pointer"
+                  className="shrink-0 size-8 rounded-full flex items-center justify-center text-text-secondary hover:text-text hover:bg-black/5 cursor-pointer"
                 >
                   <X className={ICON_SECTION.section.badgeIcon} />
                 </button>
@@ -150,39 +194,43 @@ export function MrOneHookConfirm({
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="mr-onehook-confirm-title"
-        className="w-full max-w-sm rounded-2xl bg-surface border border-border p-5 space-y-3 text-text shadow-xl"
+        className="w-full min-w-0 max-w-sm max-h-full overflow-y-auto overscroll-contain [overflow-wrap:anywhere] rounded-2xl bg-surface border border-border p-4 sm:p-5 space-y-3 text-text shadow-xl"
         onClick={(e) => e.stopPropagation()}
         data-track-exempt="backdrop: only stops clicks inside the dialog from closing it"
       >
-        <h2 id="mr-onehook-confirm-title" className="text-sm font-black">{title}</h2>
+        <h2 id="mr-onehook-confirm-title" className="text-sm font-black">
+          {title}
+        </h2>
         <p className="text-xs text-text-secondary leading-relaxed">{body}</p>
-        <div className="flex justify-end gap-2 pt-1 flex-wrap">
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
           {extra && (
             <button
               type="button"
               onClick={extra.onClick}
               {...trackProps(UiElement.CHAT_MR_ONEHOOK_GET_PRO, { value: 'session_cap' })}
-              className="px-3 py-1.5 rounded-lg border border-accent/50 text-accent text-xs font-semibold cursor-pointer mr-auto"
+              className="min-h-10 px-3 py-1.5 rounded-xl border border-accent/50 text-accent text-xs font-semibold cursor-pointer mr-auto max-[400px]:w-full"
             >
               {extra.label}
             </button>
           )}
-          <button
-            type="button"
-            onClick={onCancel}
-            {...trackProps(element, cancelOptions)}
-            className="px-3 py-1.5 rounded-lg border border-border text-xs font-semibold cursor-pointer"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            {...trackProps(element, confirmOptions)}
-            className="px-3 py-1.5 rounded-lg bg-ig-blue text-white text-xs font-semibold cursor-pointer"
-          >
-            {confirmLabel}
-          </button>
+          <div className="flex max-w-full flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              onClick={onCancel}
+              {...trackProps(element, cancelOptions)}
+              className="min-h-10 px-3 py-1.5 rounded-xl border border-border text-xs font-semibold cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={onConfirm}
+              {...trackProps(element, confirmOptions)}
+              className="min-h-10 px-3 py-1.5 rounded-xl bg-ig-blue text-white text-xs font-semibold cursor-pointer"
+            >
+              {confirmLabel}
+            </button>
+          </div>
         </div>
       </div>
     </div>

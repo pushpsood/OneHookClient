@@ -909,6 +909,20 @@ describe('the Mr OneHook chat: the confirmed messages go with the next question'
     expect('ephemeralMessageContext' in (chatSpy.mock.calls[1][0] as object)).toBe(false);
   });
 
+  it('distinguishes a file description from messages even after the upload is removed', async () => {
+    const file = { ...READY_FILE, origin: { ...READY_FILE.origin!, messageId: 'ticket' } };
+    const description = { ...EXCERPTS[1], messageId: 'ticket', text: '[File: ticket.pdf]' };
+    renderMrOneHook({ items: [file], excerpts: [...EXCERPTS, description], context: context() });
+    const about = await screen.findByTestId('mr-onehook-asking-about');
+    expect(about.textContent).toContain('2 messages and 1 file description');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove ticket.pdf' }));
+    expect(screen.queryByTestId('mr-onehook-attachment-chips')).toBeNull();
+    expect(about.textContent).toContain('[File: ticket.pdf]');
+    fireEvent.click(within(about).getByRole('button', { name: /Remove shared text/ }));
+    expect(screen.queryByTestId('mr-onehook-asking-about')).toBeNull();
+    expect(chatSpy).not.toHaveBeenCalled();
+  });
+
   it('Pro: messages and files together send ephemeralMessageContext and attachmentIds', async () => {
     renderMrOneHook({ items: [READY_FILE], excerpts: EXCERPTS, context: context() }, PRO);
     await screen.findByTestId('mr-onehook-asking-about');
@@ -1223,6 +1237,7 @@ describe('the Mr OneHook chat: match-chat files are bound in the turn (attachmen
     await screen.findByTestId('mr-onehook-attachment-chips');
     await ask('What time is the flight?');
     await screen.findByText('Sounds like a yes to Friday.');
+    expect(field()).toBeTruthy();
     expect(certify).toHaveBeenCalledTimes(2);
     expect(chatSpy).toHaveBeenCalledTimes(2);
     expect((chatSpy.mock.calls[0][0] as { attachmentCertificates: string[] }).attachmentCertificates).toEqual([`${certFor(['ticket'])}1`]);
@@ -1329,12 +1344,14 @@ describe('the server-requested context (contextRequest) is answered with certifi
     await ask('When is dinner?');
     expect(await screen.findByText('Dinner at 8 on Friday?')).toBeTruthy();
     expect(certify).not.toHaveBeenCalled();
+    expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull();
     const approve = screen.getByRole('button', { name: 'Share & continue' });
     expect(uiInteractionFromTarget(approve)).toEqual({ elementId: 'chat.mr_onehook_context_share', action: 'submit' });
     await act(async () => {
       fireEvent.click(approve);
     });
     await screen.findByText('Sounds like a yes to Friday.');
+    expect(field()).toBeTruthy();
     expect(certify).toHaveBeenCalledWith(['hi', 'reply']);
     expect(chatSpy.mock.calls[1][0]).toMatchObject({
       message: 'When is dinner?',

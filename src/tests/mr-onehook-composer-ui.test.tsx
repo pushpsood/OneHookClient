@@ -13,7 +13,7 @@
  *     including the Mr OneHook chat header's Pro button and Settings' "Get / Manage Mr OneHook Pro".
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AttachmentKind, AttachmentStatus, MrOneHookPlan } from 'onehook-mr-onehook-client';
 import { ProfileApi } from '../api/profile';
 import { mrOneHookClient } from '../api/external-sdk-clients';
@@ -169,6 +169,36 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it('keeps the latest reply in view on resize unless the reader has scrolled up', () => {
+  const resize = new Map<Element, () => void>();
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(private check: () => void) {}
+    observe(node: Element) { resize.set(node, this.check); }
+    disconnect() {}
+  });
+  try {
+    renderComposer();
+    const log = screen.getByRole('log', { name: 'Mr OneHook conversation' });
+    let height = 420;
+    Object.defineProperties(log, {
+      clientHeight: { get: () => height },
+      scrollHeight: { value: 900 },
+    });
+    const reflow = resize.get(log)!;
+    reflow();
+    log.scrollTop = 480;
+    height = 260;
+    reflow();
+    expect(log.scrollTop).toBeGreaterThanOrEqual(640);
+    log.scrollTop = 80;
+    height = 340;
+    reflow();
+    expect(log.scrollTop).toBe(80);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 describe('Pro: attach, remove and send files', () => {
   it('the paperclip opens the picker and reports chat.mr_onehook_attach_open', () => {
     renderComposer();
@@ -198,6 +228,19 @@ describe('Pro: attach, remove and send files', () => {
     expect(screen.queryByTestId('mr-onehook-attachment-chips')).toBeNull();
     // Nothing left to send.
     expect(sendButton().disabled).toBe(true);
+  });
+
+  it('keeps a multiline draft until Enter, including while composing text', async () => {
+    renderComposer();
+    const field = screen.getByRole('textbox', { name: 'Message' });
+    expect(field.tagName).toBe('TEXTAREA');
+    fireEvent.change(field, { target: { value: 'Hi!\nCan we plan a walk?' } });
+    fireEvent.keyDown(field, { key: 'Enter', shiftKey: true });
+    fireEvent.keyDown(field, { key: 'Enter', isComposing: true });
+    expect(chatSpy).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.keyDown(field, { key: 'Enter' }); });
+    expect(chatSpy).toHaveBeenCalledTimes(1);
+    expect(chatSpy.mock.calls[0][0]).toMatchObject({ message: 'Hi!\nCan we plan a walk?' });
   });
 
   it('with no files and no text, Send stays disabled', () => {
@@ -594,7 +637,8 @@ describe('Mr OneHook shortcuts', () => {
     fireEvent.click(compare);
     expect(screen.getByText('OneHook Plans')).toBeTruthy();
     fireEvent.click(screen.getByLabelText('Close membership comparison'));
-    fireEvent.click(screen.getByRole('button', { name: 'Mr OneHook Pro' }));
+    const options = screen.getByRole('group', { name: 'OneHook plan options' });
+    fireEvent.click(within(options).getByRole('button', { name: 'Mr OneHook Pro' }));
     expect(openMrOneHookPro).toHaveBeenCalledTimes(1);
     expect(chatSpy).toHaveBeenCalledTimes(1);
   });
