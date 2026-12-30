@@ -176,8 +176,8 @@
 /* Keep the active field and save action reachable above the navigation in landscape. */
 @media (max-height: 440px) {
   .profile-heading, .profile-toggle { padding-block: 4px; }
-  .profile-save { gap: 4px; padding-block: 4px; }
-  .profile-save button { min-height: 40px; padding-block: 8px; }
+  .profile-save { padding-block: 4px; }
+  .profile-save button { min-height: 46px; padding-block: 4px; }
 }
 
 /* The shared toast stack otherwise covers the save action and media progress. */

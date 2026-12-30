@@ -954,26 +954,34 @@ export function ProfileView({
   const sectionLabel = chat.dirty && matchingPending ? 'Chat and matching profiles'
     : chat.dirty ? 'Chat profile' : 'Matching profile';
   const saveBar = (pending || savingProfile || autoSaving) && (
-    <div className="profile-save shrink-0 flex flex-col gap-2 border-t border-border bg-bg px-1 py-2.5">
-      {autoSaving && (
+    <div className="profile-save shrink-0 border-t border-border bg-bg px-1 py-2">
+      {pending || savingProfile ? (
+        <button type="button" onClick={() => void saveChanges()} disabled={blocked}
+          aria-busy={savingProfile || Boolean(autoSaving)}
+          aria-labelledby="profile-save-label"
+          aria-describedby={savingProfile ? undefined : 'profile-save-details'}
+          {...trackProps(UiElement.PROFILE_EDIT_SAVE)}
+          className="flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-accent px-2 py-2 text-sm font-semibold text-bg transition-opacity enabled:hover:opacity-90 disabled:opacity-50 disabled:aria-busy:opacity-100">
+          {(savingProfile || autoSaving) && <LoadingSpinner size="sm" surface="inverse" />}
+          <span className="flex min-w-0 flex-col items-center gap-0.5">
+            <span id="profile-save-label">{savingProfile ? savingLabel : 'Save Changes'}</span>
+            {!savingProfile && (
+              <span id="profile-save-details" role="status"
+                className="text-[11px] leading-4 font-normal text-bg/80 min-[360px]:text-xs">
+                {autoSaving ?? <>
+                  <span>{creatingDraft ? 'New draft' : 'Unsaved changes'}</span>
+                  <span aria-hidden="true"> · </span>
+                  <span>{sectionLabel}</span>
+                </>}
+              </span>
+            )}
+          </span>
+        </button>
+      ) : (
         <div role="status" className="flex min-h-6 items-center justify-center gap-2 text-sm font-medium">
           <LoadingSpinner size="sm" /> {autoSaving}
         </div>
       )}
-      {(pending || savingProfile) && <>
-        {!savingProfile && !autoSaving && (
-          <div role="status" className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
-            <span className="font-semibold">{creatingDraft ? 'New draft' : 'Unsaved changes'}</span>
-            <span className="text-text-secondary">{sectionLabel}</span>
-          </div>
-        )}
-        <button type="button" onClick={() => void saveChanges()} disabled={blocked}
-          aria-busy={savingProfile}
-          {...trackProps(UiElement.PROFILE_EDIT_SAVE)}
-          className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-accent px-3 py-3 text-sm font-semibold text-bg transition-opacity enabled:hover:opacity-90 disabled:opacity-50 disabled:aria-busy:opacity-100">
-          {savingProfile ? <><LoadingSpinner size="sm" surface="inverse" />{savingLabel}</> : 'Save Changes'}
-        </button>
-      </>}
     </div>
   );
 

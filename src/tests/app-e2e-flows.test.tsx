@@ -285,7 +285,7 @@ describe('Full AppContent E2E flows', () => {
 
     // Flipping Enable matching without a draft opens the matching profile builder.
     fireEvent.click(screen.getByRole('switch', { name: /Enable matching/i }));
-    const saveBtn = screen.getByRole('button', { name: 'Save Changes' });
+    const saveBtn = screen.getByRole('button', { name: 'Save Changes', description: /New draft.*Matching profile/ });
 
     // Save the draft matching profile through the real form action -> refetches profile as DRAFT.
     await act(async () => {

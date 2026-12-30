@@ -64,18 +64,20 @@ describe('one profile save action', () => {
     return { chat, refresh };
   }
 
-  it('only offers a save for real changes and removes it on undo', () => {
+  it('describes the changed sections inside the save button and removes it on undo', () => {
     start();
     expect(saveButton()).toBeNull();
     set(name(), '  Ava ');
     set(bio(), '  ');
     expect(saveButton()).toBeNull();
     set(name(), 'Isha');
-    expect(screen.getByText('Chat profile')).toBeTruthy();
+    const button = screen.getByRole('button', { name: 'Save Changes', description: /Unsaved changes.*Chat profile/ });
+    expect(within(button).getByText('Unsaved changes')).toBeTruthy();
+    expect(within(button).getByText('Chat profile')).toBeTruthy();
     set(bio(), 'Hiking');
-    expect(screen.getByText('Chat and matching profiles')).toBeTruthy();
+    expect(within(button).getByText('Chat and matching profiles')).toBeTruthy();
     set(name(), 'Ava');
-    expect(saveButton()).toBeTruthy();
+    expect(within(button).getByText('Matching profile')).toBeTruthy();
     set(bio(), '');
     expect(saveButton()).toBeNull();
   });
@@ -204,7 +206,7 @@ describe('one profile save action', () => {
     chat.mockImplementationOnce(() => new Promise(done => { finish = () => done({ status: 'OK' } as never); }));
     set(name(), 'Ava M');
     fireEvent.click(screen.getByRole('button', { name: 'Remove photo' }));
-    expect(screen.getByText('Saving photo changes…')).toBeTruthy();
+    expect(screen.getByText('Saving photo changes…').closest('button')).toBe(saveButton());
     expect(saveButton()?.disabled).toBe(true);
     expect(chat).toHaveBeenCalledWith({ editToken: 'chat@2', clearAvatar: true });
     await act(async () => finish());
