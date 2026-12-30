@@ -173,3 +173,28 @@
   .profile-photos { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .profile-cover:has(#profile-username) > div { grid-column: 1 / -1; }
 }
+
+/* Keep the active field and save action reachable above the navigation in landscape. */
+@media (max-height: 440px) {
+  .profile-heading, .profile-toggle { padding-block: 4px; }
+  .profile-save { gap: 4px; padding-block: 4px; }
+  .profile-save button { min-height: 40px; padding-block: 8px; }
+}
+
+/* The shared toast stack otherwise covers the save action and media progress. */
+body:has(.profile-workspace) [data-toast-stack] {
+  top: 64px;
+  bottom: auto;
+  max-height: min(42dvh, max(56px, 100dvh - 248px));
+  overflow-y: auto;
+}
+@media (max-width: 639px) {
+  body:has(.profile-workspace) [data-toast-stack] { inset-inline: 8px; }
+}
+body:has(.profile-workspace) [data-toast-stack] > [role="status"] {
+  color: var(--color-text);
+  background: var(--color-surface-card);
+  border-radius: 12px;
+  padding: 14px;
+}
+body:has(.profile-workspace) [data-toast-stack] button { color: var(--color-text-secondary); }

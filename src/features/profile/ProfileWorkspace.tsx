@@ -10,11 +10,12 @@ const editorWidth = 560;
 const previewWidth = 360;
 const columnGap = 24;
 
-export function ProfileWorkspace({ children, preview, tierLabel, footer }: {
+export function ProfileWorkspace({ children, preview, tierLabel, footer, saving }: {
   children: ReactNode;
   preview?: DiscoveryProfileData;
   tierLabel?: string;
   footer?: ReactNode;
+  saving?: boolean;
 }) {
   const workspace = useRef<HTMLDivElement>(null);
   const [fits, setFits] = useState(false);
@@ -54,7 +55,7 @@ export function ProfileWorkspace({ children, preview, tierLabel, footer }: {
           </div>
         )}
         <div className="profile-column min-w-0 min-h-0 flex flex-col">
-          <div className="profile-editor flex-1 min-h-0 overflow-y-auto" role="region" aria-label="Profile editor">
+          <div className="profile-editor flex-1 min-h-0 overflow-y-auto" role="region" inert={saving} aria-label="Profile editor">
             {children}
           </div>
           {footer}

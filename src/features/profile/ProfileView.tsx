@@ -29,7 +29,7 @@ import { SubscriptionTier, type UserProfile } from '../../types';
 import { ProfileApi } from '../../api/profile';
 import { matchingSetupFields } from './matching-setup';
 import { CitySearch } from '../../components/profile/CitySearch';
-import { ChatProfileCard } from './ChatProfileCard';
+import { ChatProfileCard, chatDetails, saveChatDetails, type ChatEdits } from './ChatProfileCard';
 import { toUserProfile } from '../../lib/profile-model';
 import {
   approvedPhotos,
@@ -197,11 +197,15 @@ export function ProfileView({
   const replaceRejected = rejectedSlot(user) >= 0;
   const [resolvingCities, setResolvingCities] = useState(0);
   const [resolvingBirthplace, setResolvingBirthplace] = useState(false);
-  const [savingProfile, setSavingProfile] = useState(false);
+  const [saving, setSaving] = useState<'chat' | 'matching' | null>(null);
+  const savingProfile = saving !== null;
+  const [chatDraft, setChatDraft] = useState<{ id: string; edits: ChatEdits }>();
+  const chatEdits = chatDraft?.id === user.id ? chatDraft.edits : {};
+  const chat = chatDetails(user, chatEdits);
+  useEffect(() => setChatDraft(undefined), [user.id]);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [uploadingAudio, setUploadingAudio] = useState(false);
   const [showAudioRecorder, setShowAudioRecorder] = useState(false);
-
 
   // The server mirrors the chat avatar at index zero. All photo actions persist immediately.
   const photos = gallery(user);
@@ -259,7 +263,7 @@ export function ProfileView({
   const [basic, setBasic] = useState(() => basicFields(user));
 
   // Age comes from the chat profile's birth date (edited in ChatProfileCard).
-  const displayAge = user.age;
+  const displayAge = chat.age;
 
   const [optional, setOptional] = useState(() => optionalFields(user));
   const [selectedInterests, setSelectedInterests] = useState(() => interestLabels(user));
@@ -270,13 +274,13 @@ export function ProfileView({
     fromApiBirthTimePlace(user.birthTimePlace)
   );
 
-  const draftBase = detailBase.current;
+  const base = detailBase.current;
   const hasEdits = resolvingCities > 0 || resolvingBirthplace || selectedPrompt !== undefined
     || newPromptAnswer.length > 0 || JSON.stringify([
       basic, gender, interestedInGenders, promptsList, optional, selectedInterests, selectedLanguages, birthTimePlace,
     ]) !== JSON.stringify([
-      basicFields(draftBase), draftBase.gender ?? '', draftBase.interestedIn ?? [], draftBase.prompts ?? [],
-      optionalFields(draftBase), interestLabels(draftBase), draftBase.languages ?? [], fromApiBirthTimePlace(draftBase.birthTimePlace),
+      basicFields(base), base.gender ?? '', base.interestedIn ?? [], base.prompts ?? [],
+      optionalFields(base), interestLabels(base), base.languages ?? [], fromApiBirthTimePlace(base.birthTimePlace),
     ]);
 
   useEffect(() => {
@@ -285,7 +289,6 @@ export function ProfileView({
     previousUser.current = user;
     const continuing = previous?.id === user.id &&
       (sameDraft(previous, user) || possibleIdentityRepair(previous, user) || !previous.matchingStatus);
-    const base = detailBase.current;
     // A clean editor adopts the whole snapshot, including its write condition. A dirty editor
     // retains the base it was edited against, even across an apparent ID-only repair.
     if (continuing && (base.editToken === user.editToken || hasEdits)) {
@@ -740,124 +743,171 @@ export function ProfileView({
   );
   const finalLanguages = selectedLanguages.map((l) => l.toUpperCase().replace(/[\s&-]+/g, '_'));
 
-  const handleSaveMatchingDetails = async () => {
-    if (savingProfile || resolvingCities > 0 || resolvingBirthplace || showAudioRecorder) return;
-    if (reviewCreation || unavailablePrompt) return;
-    if (promptsToSave.some(prompt => !prompt.answer?.trim())) {
-      showToast('Answer the prompt or remove it before saving.', 'error');
+  // The footer reflects the same normalized patch that will actually be sent.
+  const baseInterests = [...new Set(base.interests ?? [])];
+  const height = numberOrUndefined(basic.height);
+  const invalidHeight = Boolean(basic.height.trim() && height === undefined);
+  const trimmedBio = basic.bio.trim();
+  const trimmedWork = basic.work.trim();
+  const trimmedEducation = basic.education.trim();
+  const trimmedHometown = basic.hometown.trim();
+  const trimmedLocation = basic.currentLocation.trim();
+
+  // Sent only when it changed (omitted keeps what is stored); it replaces the stored value whole,
+  // and `{}` clears it.
+  const birthTimePlaceEdit = birthTimePlaceUpdate(birthTimePlace, base.birthTimePlace);
+  const profilePayload: Parameters<typeof ProfileApi.upsertMatching>[0] = { ...birthTimePlaceEdit };
+  // Compare against the original editor snapshot, even after a background profile refresh.
+  // Gallery and voice changes already have their own writes.
+  const textValues = {
+    bio: trimmedBio,
+    work: trimmedWork,
+    education: trimmedEducation,
+    hometown: trimmedHometown,
+    currentLocation: trimmedLocation,
+  };
+  for (const [field, value] of Object.entries(textValues)) {
+    const key = field as keyof typeof textValues;
+    if (value !== (base[key] ?? '').trim()) profilePayload[key] = value;
+  }
+  if (gender && gender !== base.gender) profilePayload.gender = gender;
+  if (height !== base.height) profilePayload.height = height ?? 0;
+  const selectors = {
+    relationshipType: optional.relationshipType,
+    wantsKids: optional.wantsKids,
+    familyPlans: optional.familyPlans,
+    smokingStatus: optional.smoking,
+    drinkingStatus: optional.drinking,
+    religion: optional.religion,
+    starSign: optional.starSign,
+  };
+  for (const [field, value] of Object.entries(selectors)) {
+    const key = field as keyof typeof selectors;
+    if (value !== (base[key] ?? '')) profilePayload[key] = value;
+  }
+  if (JSON.stringify(interestedInGenders) !== JSON.stringify(base.interestedIn ?? [])) {
+    Object.assign(
+      profilePayload,
+      interestedInGenders.length ? matchingSetupFields(interestedInGenders) : { interestedIn: [] }
+    );
+  }
+  const lists = { interests: finalInterests, languages: finalLanguages };
+  for (const [field, value] of Object.entries(lists)) {
+    const key = field as keyof typeof lists;
+    const initial = key === 'interests' ? baseInterests : base[key] ?? [];
+    if (JSON.stringify(value) !== JSON.stringify(initial)) profilePayload[key] = value;
+  }
+  if (JSON.stringify(promptsToSave) !== JSON.stringify(base.prompts ?? [])) profilePayload.prompts = promptsToSave;
+
+  // A member who opens the builder can explicitly create the first draft even if
+  // it is blank. Saving chat details alone must never create a matching profile.
+  const creatingDraft = showEditor && !user.matchingStatus && !chat.dirty;
+  const resolving = resolvingCities > 0 || resolvingBirthplace;
+  const matchingPending = showEditor && (creatingDraft || reviewCreation || unavailablePrompt ||
+    resolving || invalidHeight || (hasEdits && Object.keys(profilePayload).length > 0));
+  const pending = chat.dirty || matchingPending;
+  const autoSaving = uploadingAudio ? 'Saving voice prompt…'
+    : chatBusy || uploadingPhoto || changingPicture ? 'Saving photo changes…' : null;
+  const blocked = photoBusy || matchingMode.busy ||
+    (matchingPending && (reviewCreation || unavailablePrompt || resolving || showAudioRecorder));
+
+  const saveMatchingDetails = async () => {
+    // The caller validates both sections before starting either write.
+    const receipt = await saveMatching(profilePayload, base);
+    const latest = receipt();
+    const updated: UserProfile = { ...latest };
+    for (const [key, value] of Object.entries(profilePayload)) {
+      const clear = value === '' || (key === 'height' && value === 0)
+        || (key === 'birthTimePlace' && Object.keys(value).length === 0);
+      Object.assign(updated, { [key]: clear ? undefined : value });
+    }
+    // Apply only the changed fields to the latest snapshot, including after a conflict retry.
+    const nextFieldStatus = retainedPhotoVerdicts(latest);
+    let anyTextChanged = false;
+    for (const key of Object.keys(textValues)) {
+      if (!(key in profilePayload)) continue;
+      if (textValues[key as keyof typeof textValues]) nextFieldStatus[key] = 'PENDING';
+      else delete nextFieldStatus[key];
+      anyTextChanged = true;
+    }
+    if (profilePayload.prompts) {
+      profilePayload.prompts.forEach((p, idx) => {
+        nextFieldStatus['prompt:' + p.promptId] = 'PENDING';
+        nextFieldStatus['prompt:' + idx] = 'PENDING';
+      });
+      anyTextChanged = true;
+    }
+    if (anyTextChanged) {
+      updated.fieldModerationStatus = nextFieldStatus;
+      updated.moderationStatus = !latest.moderationStatus || latest.moderationStatus === 'APPROVED'
+        ? 'PENDING_TEXT' : 'PENDING_REVIEW';
+    }
+    detailBase.current = updated;
+    previousUser.current = undefined;
+    setCurrentUser(updated);
+    setPromptsList(promptsToSave);
+    setSelectedPrompt(undefined);
+    setNewPromptAnswer('');
+  };
+
+  const saveChanges = async () => {
+    if (!pending || blocked) return;
+    if (chat.dirty && chat.error) {
+      showToast(chat.error, 'error');
+      const input = document.getElementById(chat.name ? 'dob' : 'chat-display-name');
+      const details = input?.closest('details');
+      if (details) details.open = true;
+      input?.focus();
       return;
     }
-    const base = detailBase.current;
-    const baseInterests = [...new Set(base.interests ?? [])];
-    if (finalInterests.length > interestLimit && JSON.stringify(finalInterests) !== JSON.stringify(baseInterests)) {
-      showToast(`Choose up to ${interestLimit} interests before saving your changes.`, 'error');
-      return;
+    if (matchingPending) {
+      if (promptsToSave.some(prompt => !prompt.answer?.trim())) {
+        showToast('Answer the prompt or remove it before saving.', 'error');
+        return;
+      }
+      if (finalInterests.length > interestLimit && JSON.stringify(finalInterests) !== JSON.stringify(baseInterests)) {
+        showToast(`Choose up to ${interestLimit} interests before saving your changes.`, 'error');
+        return;
+      }
+      if (invalidHeight) {
+        showToast('Enter a whole height between 50 and 275 cm or leave it blank.', 'error');
+        return;
+      }
     }
-    const height = numberOrUndefined(basic.height);
-    if (basic.height.trim() && height === undefined) {
-      showToast('Enter a whole height between 50 and 275 cm or leave it blank.', 'error');
-      return;
-    }
-    setSavingProfile(true);
 
-    const trimmedBio = basic.bio.trim();
-    const trimmedWork = basic.work.trim();
-    const trimmedEducation = basic.education.trim();
-    const trimmedHometown = basic.hometown.trim();
-    const trimmedLocation = basic.currentLocation.trim();
-
-    // Sent only when it changed (omitted keeps what is stored); it replaces the stored value whole,
-    // and `{}` clears it.
-    const birthTimePlaceEdit = birthTimePlaceUpdate(birthTimePlace, base.birthTimePlace);
-    const profilePayload: Parameters<typeof ProfileApi.upsertMatching>[0] = { ...birthTimePlaceEdit };
-    // Compare against the original editor snapshot, even after a background profile refresh.
-    // Gallery and voice changes already have their own writes.
-    const textValues = {
-      bio: trimmedBio,
-      work: trimmedWork,
-      education: trimmedEducation,
-      hometown: trimmedHometown,
-      currentLocation: trimmedLocation,
-    };
-    for (const [field, value] of Object.entries(textValues)) {
-      const key = field as keyof typeof textValues;
-      if (value !== (base[key] ?? '').trim()) profilePayload[key] = value;
-    }
-    if (gender && gender !== base.gender) profilePayload.gender = gender;
-    if (height !== base.height) profilePayload.height = height ?? 0;
-    const selectors = {
-      relationshipType: optional.relationshipType,
-      wantsKids: optional.wantsKids,
-      familyPlans: optional.familyPlans,
-      smokingStatus: optional.smoking,
-      drinkingStatus: optional.drinking,
-      religion: optional.religion,
-      starSign: optional.starSign,
-    };
-    for (const [field, value] of Object.entries(selectors)) {
-      const key = field as keyof typeof selectors;
-      if (value !== (base[key] ?? '')) profilePayload[key] = value;
-    }
-    if (JSON.stringify(interestedInGenders) !== JSON.stringify(base.interestedIn ?? [])) {
-      Object.assign(
-        profilePayload,
-        interestedInGenders.length ? matchingSetupFields(interestedInGenders) : { interestedIn: [] }
-      );
-    }
-    const lists = { interests: finalInterests, languages: finalLanguages };
-    for (const [field, value] of Object.entries(lists)) {
-      const key = field as keyof typeof lists;
-      const initial = key === 'interests' ? baseInterests : base[key] ?? [];
-      if (JSON.stringify(value) !== JSON.stringify(initial)) profilePayload[key] = value;
-    }
-    if (JSON.stringify(promptsToSave) !== JSON.stringify(base.prompts ?? [])) profilePayload.prompts = promptsToSave;
-
+    // These endpoints are independent. Commit each successful receipt before
+    // starting the next write so retrying never repeats a successful change.
+    let matchingSaved = false;
     try {
-      // A first save creates a draft even with no details. Later no-op saves need no write.
-      const receipt = !base.matchingStatus || Object.keys(profilePayload).length
-        ? await saveMatching(profilePayload, base) : undefined;
-      const latest = receipt ? receipt() : checkOwner();
-      const updated: UserProfile = { ...latest };
-      for (const [key, value] of Object.entries(profilePayload)) {
-        const clear = value === '' || (key === 'height' && value === 0)
-          || (key === 'birthTimePlace' && Object.keys(value).length === 0);
-        Object.assign(updated, { [key]: clear ? undefined : value });
+      if (matchingPending) {
+        setSaving('matching');
+        await saveMatchingDetails();
+        matchingSaved = true;
       }
-      // Apply only the changed fields to the latest snapshot, including after a conflict retry.
-      const nextFieldStatus = retainedPhotoVerdicts(latest);
-      let anyTextChanged = false;
-      for (const key of Object.keys(textValues)) {
-        if (!(key in profilePayload)) continue;
-        if (textValues[key as keyof typeof textValues]) nextFieldStatus[key] = 'PENDING';
-        else delete nextFieldStatus[key];
-        anyTextChanged = true;
+      if (chat.dirty) {
+        setSaving('chat');
+        await saveChatDetails(user, chat);
+        setChatDraft(undefined);
       }
-      if (profilePayload.prompts) {
-        profilePayload.prompts.forEach((p, idx) => {
-          nextFieldStatus['prompt:' + p.promptId] = 'PENDING';
-          nextFieldStatus['prompt:' + idx] = 'PENDING';
-        });
-        anyTextChanged = true;
+      // Chat returns a status only. Wait for the refresh to pick up its next edit token.
+      try {
+        await onSaved?.();
+      } catch {
+        showToast('Changes saved. Refresh to see the latest profile.', 'info');
+        return;
       }
-      if (anyTextChanged) {
-        updated.fieldModerationStatus = nextFieldStatus;
-        updated.moderationStatus = !latest.moderationStatus || latest.moderationStatus === 'APPROVED'
-          ? 'PENDING_TEXT' : 'PENDING_REVIEW';
-      }
-      detailBase.current = updated;
-      previousUser.current = undefined;
-      setCurrentUser(updated);
-      setPromptsList(promptsToSave);
-      setSelectedPrompt(undefined);
-      setNewPromptAnswer('');
-      showToast('Profile updated successfully!', 'success');
-      void onSaved?.();
+      if (useAppStore.getState().currentUser?.id === user.id) showToast('Profile updated successfully!', 'success');
     } catch (err) {
-      if (err instanceof ExplainedSaveError) return;
+      if (err instanceof ExplainedSaveError || useAppStore.getState().currentUser?.id !== user.id) return;
+      if (matchingSaved) {
+        showToast('Matching profile saved. Your chat changes are still unsaved. Please try again.', 'error');
+        return;
+      }
       const message = errorMessage(err, '');
-      showToast(message.startsWith('birthTimePlace.') ? message : 'Profile save failed — please try again.', 'error');
+      const specific = message.startsWith('birthTimePlace.') || (!matchingPending && Boolean(message));
+      showToast(specific ? message : 'Profile save failed — please try again.', 'error');
     } finally {
-      setSavingProfile(false);
+      setSaving(null);
     }
   };
 
@@ -866,8 +916,8 @@ export function ProfileView({
   ));
   const previewProfileData: DiscoveryProfileData = {
     id: user.id,
-    name: user.displayName || user.name || 'Anonymous',
-    displayName: user.displayName || user.name || 'Anonymous',
+    name: chat.name || user.displayName || user.name || 'Anonymous',
+    displayName: chat.name || user.displayName || user.name || 'Anonymous',
     age: displayAge,
     bio: basic.bio.trim(),
     work: basic.work.trim(),
@@ -903,25 +953,42 @@ export function ProfileView({
     starSign: optional.starSign,
   };
 
-  const saveBar = showEditor && (
-    <div className={`profile-save flex items-center justify-end gap-3 px-1 py-3 ${hasEdits ? 'border-t border-border bg-bg' : ''}`}>
-      {hasEdits && <span role="status" className="mr-auto text-xs font-medium text-text-secondary">Unsaved changes</span>}
-      <button
-        onClick={handleSaveMatchingDetails}
-        disabled={reviewCreation || unavailablePrompt || photoBusy || resolvingCities > 0 || resolvingBirthplace || showAudioRecorder}
-        {...trackProps(UiElement.PROFILE_EDIT_SAVE)}
-        className="shrink-0 px-5 py-3 bg-accent text-bg text-sm font-semibold rounded-xl hover:opacity-90 shadow-sm transition-all disabled:opacity-40 cursor-pointer"
-      >
-        {savingProfile ? 'Saving Changes…' : 'Save Changes'}
-      </button>
+  const savingLabel = saving === 'chat' ? 'Saving chat profile…' : 'Saving matching profile…';
+  const sectionLabel = chat.dirty && matchingPending ? 'Chat and matching profiles'
+    : chat.dirty ? 'Chat profile' : 'Matching profile';
+  const saveBar = (pending || savingProfile || autoSaving) && (
+    <div className="profile-save shrink-0 flex flex-col gap-2 border-t border-border bg-bg px-1 py-2.5">
+      {autoSaving && (
+        <div role="status" className="flex min-h-6 items-center justify-center gap-2 text-sm font-medium">
+          <LoadingSpinner size="sm" /> {autoSaving}
+        </div>
+      )}
+      {(pending || savingProfile) && <>
+        {!savingProfile && !autoSaving && (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
+            <span className="font-semibold">{creatingDraft ? 'New draft' : 'Unsaved changes'}</span>
+            <span className="text-text-secondary">{sectionLabel}</span>
+          </div>
+        )}
+        <button type="button" onClick={() => void saveChanges()} disabled={blocked}
+          aria-busy={savingProfile}
+          {...trackProps(UiElement.PROFILE_EDIT_SAVE)}
+          className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-accent px-3 py-3 text-sm font-semibold text-bg transition-opacity enabled:hover:opacity-90 disabled:opacity-50 disabled:aria-busy:opacity-100">
+          {savingProfile ? <><LoadingSpinner size="sm" surface="inverse" />{savingLabel}</> : 'Save Changes'}
+        </button>
+      </>}
     </div>
   );
 
   return (
     <ProfileWorkspace tierLabel={tierLabel} preview={showEditor ? previewProfileData : undefined}
-      footer={hasEdits && saveBar}>
+      saving={savingProfile} footer={saveBar}>
       {dialog}
       <ChatProfileCard user={user} onSaved={onSaved} busy={photoBusy} onBusy={setChatBusy}
+        edits={chatEdits}
+        onEdit={change => setChatDraft(prev => ({
+          id: user.id, edits: { ...(prev?.id === user.id ? prev.edits : {}), ...change },
+        }))}
         onChoosePhoto={showEditor && hasApproved ? () => {
           photosSection.current?.scrollIntoView?.({ block: 'start' });
           photosSection.current?.querySelector<HTMLButtonElement>('[data-primary-photo]')?.focus({ preventScroll: true });
@@ -999,7 +1066,7 @@ export function ProfileView({
               aria-busy={uploadingPhoto}
               className="py-2 px-3.5 bg-accent text-bg text-xs font-semibold rounded-xl hover:opacity-90 transition-opacity flex items-center gap-1.5 disabled:opacity-40 disabled:aria-busy:opacity-100 cursor-pointer shrink-0 whitespace-nowrap"
             >
-              {uploadingPhoto ? <LoadingSpinner surface="inverse" /> : <Plus className={ICON_SECTION.section.actionIcon} />} {replaceRejected ? 'Replace rejected' : 'Add photo'}
+              {uploadingPhoto ? <LoadingSpinner size="sm" surface="inverse" /> : <Plus className={ICON_SECTION.section.actionIcon} />} {replaceRejected ? 'Replace rejected' : 'Add photo'}
             </button>
           </div>
 
@@ -1727,7 +1794,6 @@ export function ProfileView({
       </div>
       </>
       )}
-      {!hasEdits && saveBar}
     </ProfileWorkspace>
   );
 }

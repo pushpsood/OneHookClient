@@ -61,7 +61,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={{ showToast }}>
       {children}
-      <div className="fixed bottom-20 left-4 right-4 sm:left-auto sm:bottom-8 sm:right-8 space-y-3 pointer-events-none" style={{ zIndex: 100 }}>
+      <div data-toast-stack="" className="fixed bottom-20 left-4 right-4 sm:left-auto sm:bottom-8 sm:right-8 space-y-3 pointer-events-none" style={{ zIndex: 100 }}>
         <AnimatePresence>
           {toasts.map((toast) => (
             <motion.div

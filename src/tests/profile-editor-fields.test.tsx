@@ -47,6 +47,174 @@ afterEach(() => {
   useAppStore.setState({ currentUser: null });
 });
 
+describe('one profile save action', () => {
+  const saveButton = () => screen.queryByRole('button', { name: 'Save Changes' }) as HTMLButtonElement | null;
+  const name = () => screen.getByPlaceholderText('Your first name');
+  const bio = () => screen.getByPlaceholderText(/Share a hobby/);
+  const set = (el: HTMLElement, value: string) => fireEvent.change(el, { target: { value } });
+  function start(changes: Partial<UserProfile> = {}) {
+    const chat = vi.spyOn(ProfileApi, 'upsertChat').mockResolvedValue({ status: 'OK' } as never);
+    const refresh = vi.fn();
+    function Editor() {
+      const owner = useAppStore(store => store.currentUser)!;
+      return <ProfileView user={owner} onSaved={refresh} />;
+    }
+    useAppStore.setState({ currentUser: { ...user, editToken: 'draft@0', chatEditToken: 'chat@2', ...changes } });
+    render(<MemoryRouter><ToastProvider><Editor /></ToastProvider></MemoryRouter>);
+    return { chat, refresh };
+  }
+
+  it('only offers a save for real changes and removes it on undo', () => {
+    start();
+    expect(saveButton()).toBeNull();
+    set(name(), '  Ava ');
+    set(bio(), '  ');
+    expect(saveButton()).toBeNull();
+    set(name(), 'Isha');
+    expect(screen.getByText('Chat profile')).toBeTruthy();
+    set(bio(), 'Hiking');
+    expect(screen.getByText('Chat and matching profiles')).toBeTruthy();
+    set(name(), 'Ava');
+    expect(saveButton()).toBeTruthy();
+    set(bio(), '');
+    expect(saveButton()).toBeNull();
+  });
+
+  it.each([undefined, 'ACTIVE'] as const)('saves chat alone with matching %s', async matchingStatus => {
+    const { chat, refresh } = start({ matchingStatus });
+    set(name(), '  Ava M  ');
+    save();
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(chat).toHaveBeenCalledWith({ editToken: 'chat@2', displayName: 'Ava M' });
+    expect(ProfileApi.upsertMatching).not.toHaveBeenCalled();
+    expect(saveButton()).toBeNull();
+    expect(useAppStore.getState().currentUser?.displayName).toBe('Ava M');
+  });
+
+  it('commits both edits once, uses separate tokens and refreshes only after both', async () => {
+    const { chat, refresh } = start();
+    let finish!: () => void;
+    chat.mockImplementationOnce(() => new Promise(done => { finish = () => done({ status: 'OK' } as never); }));
+    set(name(), 'Ava M');
+    set(bio(), 'Hiking');
+    save();
+    const loading = await screen.findByRole('button', { name: /Saving chat profile/ });
+    expect((loading as HTMLButtonElement).disabled).toBe(true);
+    expect(loading.getAttribute('aria-busy')).toBe('true');
+    fireEvent.click(loading);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(chat).toHaveBeenCalledTimes(1);
+    expect(chat).toHaveBeenCalledWith({ editToken: 'chat@2', displayName: 'Ava M' });
+    expect(write()).toEqual({ editToken: 'draft@0', bio: 'Hiking' });
+    await act(async () => finish());
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(useAppStore.getState().currentUser).toMatchObject({
+      displayName: 'Ava M', bio: 'Hiking', editToken: 'draft@1',
+      fieldModerationStatus: { bio: 'PENDING', displayName: 'PENDING' },
+    });
+    expect(saveButton()).toBeNull();
+  });
+
+  it('keeps only failed chat edits pending after the matching write succeeded', async () => {
+    const { chat, refresh } = start();
+    chat.mockRejectedValueOnce(new Error('offline'));
+    set(name(), 'Ava M');
+    set(bio(), 'Hiking');
+    save();
+    await screen.findByText(/Matching profile saved.*chat changes/);
+    expect(screen.getByText('Chat profile')).toBeTruthy();
+    expect(screen.getByDisplayValue('Ava M')).toBeTruthy();
+    expect(useAppStore.getState().currentUser).toMatchObject({ displayName: 'Ava', bio: 'Hiking' });
+    save();
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(chat).toHaveBeenCalledTimes(2);
+    expect(ProfileApi.upsertMatching).toHaveBeenCalledTimes(1);
+    expect(saveButton()).toBeNull();
+  });
+
+  it('preserves both drafts on a matching failure and delays the chat write until retry', async () => {
+    const { chat, refresh } = start();
+    vi.mocked(ProfileApi.upsertMatching).mockRejectedValueOnce(new Error('offline'));
+    set(name(), 'Ava M');
+    set(bio(), 'Hiking');
+    save();
+    await screen.findByText(/Profile save failed/);
+    expect(screen.getByText('Chat and matching profiles')).toBeTruthy();
+    expect(chat).not.toHaveBeenCalled();
+    save();
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(chat).toHaveBeenCalledTimes(1);
+    expect(saveButton()).toBeNull();
+  });
+
+  it('validates both sections before writing and only sends a confirmed birth date to chat', async () => {
+    const { chat, refresh } = start({ birthDetails: { date: '1995-01-01', provisional: true }, height: 170 });
+    set(bio(), 'Hiking');
+    set(screen.getByLabelText(/Date of birth \*/), '1994-05-15');
+    save();
+    expect(chat).not.toHaveBeenCalled();
+    expect(ProfileApi.upsertMatching).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /checked my date of birth/ }));
+    set(screen.getByDisplayValue('170'), '700');
+    save();
+    expect(chat).not.toHaveBeenCalled();
+    expect(ProfileApi.upsertMatching).not.toHaveBeenCalled();
+    set(screen.getByDisplayValue('700'), '170');
+    save();
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(chat).toHaveBeenCalledWith({ editToken: 'chat@2', birthDetails: { date: '1994-05-15' } });
+    expect(write()).toEqual({ editToken: 'draft@0', bio: 'Hiking' });
+    expect(saveButton()).toBeNull();
+  });
+
+  it('does not apply a late chat result to another member', async () => {
+    const { chat, refresh } = start();
+    let finish!: () => void;
+    chat.mockImplementationOnce(() => new Promise(done => { finish = () => done({ status: 'OK' } as never); }));
+    set(name(), 'Ava M');
+    save();
+    const other = { ...user, id: 'other', userId: 'other', name: 'Sam', displayName: 'Sam' };
+    act(() => useAppStore.setState({ currentUser: other }));
+    await act(async () => finish());
+    expect(useAppStore.getState().currentUser).toBe(other);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(screen.queryByDisplayValue('Ava M')).toBeNull();
+    expect(saveButton()).toBeNull();
+  });
+
+  it('reports an automatic voice save without prompting to save it twice', async () => {
+    const { chat } = start({ audioPrompt: 'voice.m4a' });
+    let finish!: () => void;
+    vi.mocked(ProfileApi.upsertMatching).mockImplementationOnce(() => new Promise(done => {
+      finish = () => done({ status: 'ACTIVE', lastEditedAt: 1, editToken: 'draft@1' });
+    }));
+    fireEvent.click(screen.getByTitle('Remove Voice Note'));
+    expect(screen.getAllByText('Saving voice prompt…').length).toBeGreaterThan(0);
+    expect(saveButton()).toBeNull();
+    expect(write()).toEqual({ editToken: 'draft@0', audioPrompt: '' });
+    await act(async () => finish());
+    expect(screen.queryByText('Saving voice prompt…')).toBeNull();
+    expect(saveButton()).toBeNull();
+    expect(chat).not.toHaveBeenCalled();
+  });
+
+  it('shows progress for an automatic photo save and keeps typed details for the manual save', async () => {
+    const { chat } = start({ matchingStatus: undefined, avatarKey: 'media/me/chat/avatar.jpg' });
+    let finish!: () => void;
+    chat.mockImplementationOnce(() => new Promise(done => { finish = () => done({ status: 'OK' } as never); }));
+    set(name(), 'Ava M');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove photo' }));
+    expect(screen.getByText('Saving photo changes…')).toBeTruthy();
+    expect(saveButton()?.disabled).toBe(true);
+    expect(chat).toHaveBeenCalledWith({ editToken: 'chat@2', clearAvatar: true });
+    await act(async () => finish());
+    expect(screen.queryByText('Saving photo changes…')).toBeNull();
+    expect(screen.getByDisplayValue('Ava M')).toBeTruthy();
+    expect(saveButton()?.disabled).toBe(false);
+    expect(chat).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('editing across concurrent owner changes', () => {
   const initialState = useAppStore.getState().userState;
   afterEach(() => useAppStore.setState({ userState: initialState }));
@@ -86,7 +254,7 @@ describe('editing across concurrent owner changes', () => {
     fireEvent.click(await screen.findByRole('option', { name: pune.label }));
     refresh({ editToken: 'second@1', currentLocation: 'Remote', birthTimePlace: { ...birth, placeName: 'Remote' } });
     await act(async () => resolve({ ...pune, latitude: 18.5, longitude: 73.8, timeZone: 'Asia/Kolkata', $metadata: {} }));
-    save();
+    expect(screen.queryByRole('button', { name: 'Save Changes' })).toBeNull();
     expect(ProfileApi.upsertMatching).not.toHaveBeenCalled();
     expect(city(label).value).toBe('Remote');
   });
