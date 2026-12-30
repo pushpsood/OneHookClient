@@ -629,11 +629,14 @@ assets, S3 serves them, CloudFront caches them. There is no server-side renderin
 Lambda@Edge. The only edge compute is CloudFront Functions on viewer request (see "Infrastructure").
 
 After the client build, the `prerender-pages` plugin in `vite.config.ts` writes
-`dist/<route>/index.html` for every route in `src/config/seo-routes.ts`, plus `dist/404.html` and
-`sitemap.xml`. Each file carries the route's own title, description, robots, canonical, Open Graph /
+`dist/<route>/index.html` for every route in `src/config/seo-routes.ts`, plus `dist/404.html`.
+Each HTML file carries the route's own title, description, robots, canonical, Open Graph /
 Twitter tags and JSON-LD. Public pages (`src/prerender-entry.tsx`) also get their body rendered with
 React at build time. `/app`, `/onboarding` and `/auth/setup` are `noindex` and left out of the
 sitemap. In the browser, `createRoot` replaces the pre-rendered markup.
+
+Use `https://onehook.club/sitemap-pages.xml` in Search Console and `robots.txt`. The build also
+writes the same contents to `/sitemap.xml` for crawlers that still use the original address.
 
 ### How the subscription tier is resolved (implemented)
 

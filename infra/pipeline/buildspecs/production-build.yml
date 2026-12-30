@@ -18,6 +18,9 @@ phases:
         npm --ignore-scripts run build:prod
         npm --ignore-scripts run build:mr
         test -s dist/index.html
+        test -s dist/sitemap-pages.xml
+        cmp dist/sitemap-pages.xml dist/sitemap.xml
+        grep -Fxq 'Sitemap: https://onehook.club/sitemap-pages.xml' dist/robots.txt
         test -s dist-infra/mr-onehook/index.html
         test -s dist-infra/mr-onehook/pricing/index.html
         test -s dist-infra/mr-onehook/favicon.png

@@ -1,7 +1,7 @@
 User-agent: *
 Allow: /
 
-# /login and /redeem are indexable entry pages (listed in sitemap.xml). /app is a
+# /login and /redeem are indexable entry pages (listed in the sitemap). /app is a
 # signed-in shell kept out of search with a `noindex` meta tag in its own pre-built
 # HTML (see src/config/seo-routes.ts). It stays crawlable on purpose: Google can only
 # honor `noindex` on a page it is allowed to fetch, and a blocked URL can still be
@@ -10,4 +10,4 @@ Allow: /
 Disallow: /onboarding
 Disallow: /auth/
 
-Sitemap: https://onehook.club/sitemap.xml
+Sitemap: https://onehook.club/sitemap-pages.xml

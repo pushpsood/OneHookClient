@@ -66,7 +66,7 @@ function resolveApiClient() {
  *  - the page's content, rendered with React at build time (src/prerender-entry.tsx), inside
  *    <div id="root">, so crawlers that don't run JavaScript (AI search, link previews) read it.
  *
- * It also writes sitemap.xml from the indexable routes. The scripts are untouched: the browser mounts
+ * It also writes the sitemap from the indexable routes. The scripts are untouched: the browser mounts
  * the app with createRoot, which replaces the pre-rendered markup. CloudFront maps /<route> to
  * /<route>/index.html and serves 404.html with a real 404 status (infra/stacks/frontend-stack.ts).
  */
@@ -180,7 +180,10 @@ const prerenderPagesPlugin = (mode: string): Plugin => ({
         writeFileSync(resolve(dir, 'index.html'), html);
       }
       writeFileSync(resolve(distDir, '404.html'), renderPage('/404', NOT_FOUND_SEO, null));
-      writeFileSync(resolve(distDir, 'sitemap.xml'), buildSitemap());
+      // Search Console reads sitemap-pages.xml. Keep the original URL for other crawlers.
+      const sitemap = buildSitemap();
+      writeFileSync(resolve(distDir, 'sitemap-pages.xml'), sitemap);
+      writeFileSync(resolve(distDir, 'sitemap.xml'), sitemap);
     } finally {
       await rm(ssrOutDir, { recursive: true, force: true });
     }
@@ -253,7 +256,7 @@ export default defineConfig(({ mode }) => {
       tailwindcss(),
       ensureOutDirPlugin(),
       leanMediaPrunePlugin(),
-      // Writes per-route HTML (head + rendered body), 404.html and sitemap.xml. robots.txt is
+      // Writes per-route HTML (head + rendered body), 404.html and the sitemap files. robots.txt is
       // public/robots.txt, copied as-is.
       prerenderPagesPlugin(mode),
     ],
