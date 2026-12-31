@@ -44,7 +44,7 @@ interface AttachmentBubbleProps {
   canSaveMedia?: boolean;
 }
 
-type LoadStatus = 'idle' | 'loading' | 'ready' | 'error';
+type LoadStatus = 'idle' | 'cleared' | 'loading' | 'ready' | 'error';
 
 interface ResolvedState {
   status: LoadStatus;
@@ -74,18 +74,24 @@ function useAttachmentUrl(
   envelopeRef.current = envelope;
 
   const objectKey = envelope.objectKey;
+  const request = useRef(0);
+  useEffect(() => cache.onClear?.(() => {
+    ++request.current;
+    setState(old => old.status === 'idle' ? old : { status: 'cleared', progress: 0 });
+  }), [cache]);
   const load = useCallback(() => {
     setState((prev) => {
       if (prev.status === 'loading' || prev.status === 'ready') return prev;
       const cached = cache.peek(objectKey);
       if (cached) return { status: 'ready', url: cached, progress: 1 };
+      const current = ++request.current;
       cache
         .resolve(envelopeRef.current, matchId, (fraction) =>
-          setState((s) => (s.status === 'loading' ? { ...s, progress: fraction } : s))
+          current === request.current && setState((s) => (s.status === 'loading' ? { ...s, progress: fraction } : s))
         )
-        .then((url) => setState({ status: 'ready', url, progress: 1 }))
+        .then((url) => current === request.current && setState({ status: 'ready', url, progress: 1 }))
         .catch((err: unknown) =>
-          setState({
+          current === request.current && setState({
             status: 'error',
             progress: 0,
             error: errorMessage(err, 'This attachment could not be opened.'),
@@ -154,6 +160,15 @@ export function AttachmentBubble({
 
   if (transfer) {
     return <OutgoingOverlay envelope={envelope} transfer={transfer} onRetry={onRetry} />;
+  }
+
+  if (status === 'cleared' && envelope.kind !== 'file') {
+    return (
+      <button type="button" onClick={load} {...trackProps(UiElement.CHAT_MEDIA_OPEN)}
+        className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold">
+        <Download className="size-4" aria-hidden /> Reload media
+      </button>
+    );
   }
 
   const reveal = () => {

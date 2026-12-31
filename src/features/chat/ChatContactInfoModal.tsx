@@ -48,6 +48,19 @@ import type { PartnerChatRestrictions } from '../../api/rest';
 import { FALLBACK_PROFILE_IMAGE } from '../../utils/profile-image';
 import { errorMessage } from '../../lib/api-errors';
 
+export function downloadChatTranscript(messages: readonly ChatMessageView[], peerName: string) {
+  const transcript = buildChatTranscript(messages, peerName);
+  const blob = new Blob([transcript], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${peerName.replace(/[^a-z0-9_-]/gi, '_') || 'onehook'}-chat.txt`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
 type InfoTab = 'media' | 'links' | 'docs' | 'starred';
 
 interface ExtractedMedia {
@@ -183,16 +196,7 @@ export function ChatContactInfoModal({
       showToast(PartnerRestrictionGate.exportNotice(peerName), 'error');
       return;
     }
-    const transcript = buildChatTranscript(messages, peerName);
-    const blob = new Blob([transcript], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${peerName.replace(/[^a-z0-9_-]/gi, '_') || 'onehook'}-chat.txt`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    downloadChatTranscript(messages, peerName);
     showToast('Chat transcript exported.', 'success');
   };
 

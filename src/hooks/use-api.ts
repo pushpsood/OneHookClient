@@ -19,7 +19,7 @@ import { StateApi } from '../api/state';
 import type { IncomingRequestPage } from '../lib/view-pass';
 import { ProfileApi } from '../api/profile';
 import { MatchingApi, type DiscoveryCategory } from '../api/matching';
-import { ChatSettingsApi, type ReceivedLike } from '../api/rest';
+import { ChatSettingsApi, type ChatSettings, type ReceivedLike } from '../api/rest';
 import type { ReceivedLikesSort } from 'onehook-api-client';
 import { ChatMessagingApi, type PresenceUpdate, type SendMessageOptions } from '../api/chat';
 import { chatReceipts } from '../api/chat-receipts';
@@ -664,8 +664,8 @@ export function useChatMessages(matchId: string, recipientId?: string) {
   }>({
     readReceipts:
       lastChatPrivacy && lastChatPrivacy.userId === currentUser?.id ? lastChatPrivacy.readReceipts : true,
-    typingIndicators: true,
-    lastSeenVisibility: 'EVERYONE',
+    typingIndicators: false,
+    lastSeenVisibility: 'NOBODY',
     defaultDisappearingSeconds: 0,
   });
   /** True once this member's readReceipts setting is known (from a read now, or earlier in the session). */
@@ -794,23 +794,30 @@ export function useChatMessages(matchId: string, recipientId?: string) {
     [decryptInbound]
   );
 
-  const refreshChatSettings = useCallback(async () => {
-    try {
-      const s = await ChatSettingsApi.get();
-      setChatPrivacy({
-        readReceipts: Boolean(s.readReceipts),
-        typingIndicators: Boolean(s.typingIndicators),
-        lastSeenVisibility: s.lastSeenVisibility ?? 'EVERYONE',
-        defaultDisappearingSeconds: Number(s.defaultDisappearingSeconds ?? 0),
-      });
-      if (myId) {
-        lastChatPrivacy = { userId: myId, readReceipts: Boolean(s.readReceipts) };
-        setPrivacyKnown(true);
-      }
-    } catch {
-      /* keep defaults when unavailable */
+  const privacyRevision = useRef(0);
+  const applyChatSettings = useCallback((s: ChatSettings) => {
+    ++privacyRevision.current;
+    setChatPrivacy({
+      readReceipts: Boolean(s.readReceipts),
+      typingIndicators: Boolean(s.typingIndicators),
+      lastSeenVisibility: s.lastSeenVisibility ?? 'EVERYONE',
+      defaultDisappearingSeconds: Number(s.defaultDisappearingSeconds ?? 0),
+    });
+    if (myId) {
+      lastChatPrivacy = { userId: myId, readReceipts: Boolean(s.readReceipts) };
+      setPrivacyKnown(true);
     }
   }, [myId]);
+
+  const refreshChatSettings = useCallback(async () => {
+    const revision = ++privacyRevision.current;
+    try {
+      const settings = await ChatSettingsApi.get();
+      if (revision === privacyRevision.current) applyChatSettings(settings);
+    } catch {
+      /* keep the last known settings when unavailable */
+    }
+  }, [applyChatSettings]);
 
   const fetchMessages = useCallback(async () => {
     if (!matchId) return;
@@ -1395,6 +1402,7 @@ export function useChatMessages(matchId: string, recipientId?: string) {
     toggleStarred,
     sendTyping,
     refreshChatSettings,
+    applyChatSettings,
     /** Per-message upload/send state for attachment bubbles (progress + retry affordance). */
     attachmentTransfers,
     /** Per-conversation cache resolving attachment envelopes to decrypted object URLs. */

@@ -419,9 +419,10 @@ describe('Icon size and thickness consistency per UI section', () => {
 
     const controls = container.querySelector('[role="group"][aria-label="Discovery controls"]')!;
     const svgs = Array.from(controls.querySelectorAll('svg'));
-    // Pending requests, Boost and Preferences
+    // Pending requests now share the Likes badge. Only Roses, Boosts and Preferences remain.
+    expect(controls.querySelector('[aria-label*="pending requests"]')).toBeNull();
     expect(svgs.length).toBe(3);
-    expectUniformSectionIcons(svgs, { size: 'w-3.5/h-3.5', stroke: '1.75' });
+    expectUniformSectionIcons(svgs, { size: 'w-5/h-5', stroke: '1.75' });
   });
 
   it('keeps modal header, quick actions, and footer buttons uniform inside ChatContactInfoModal', () => {

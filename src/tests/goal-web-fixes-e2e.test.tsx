@@ -413,6 +413,39 @@ describe('E2E Verification of all 4 user goals', () => {
     expect(await screen.findByText(/Kabir/i)).toBeTruthy();
   });
 
+  it('combines likes and pending requests on both hearts and clears the badge on refresh', async () => {
+    const state = makeState({
+      subscriptionTier: SubscriptionTier.INFINITY,
+      pending: { hookRequestsIn: 2, hookRequestsOut: 7, archiveRequestsIn: 1, archiveRequestsOut: 1 },
+    });
+    vi.spyOn(StateApi, 'getUserState').mockResolvedValue(state);
+    useAppStore.setState({ userState: state, currentUser: makeUser() });
+    render(wrap(<AppContent />));
+    await screen.findByText(/Kabir/i);
+    const hearts = screen.getAllByRole('button', { name: 'Likes' });
+    expect(hearts).toHaveLength(2);
+    await waitFor(() => {
+      for (const heart of hearts) {
+        expect(heart.getAttribute('aria-description')).toBe('1 pending like, 4 pending requests');
+        expect(within(heart).getByText('5')).toBeTruthy();
+      }
+    });
+    expect(screen.queryByRole('button', { name: /pending requests/i })).toBeNull();
+    fireEvent.click(hearts[0]);
+    const refresh = await screen.findByRole('button', { name: 'Refresh likes and requests' });
+    expect(refresh.closest('header')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Resume requests, 1 received, 1 sent/ })).toBeTruthy();
+    vi.mocked(StateApi.getUserState).mockResolvedValue({ ...state, pending: undefined });
+    vi.mocked(MatchingApi.pendingLikeCount).mockResolvedValue({ received: 0, sent: 4 });
+    fireEvent.click(refresh);
+    await waitFor(() => {
+      for (const heart of screen.getAllByRole('button', { name: 'Likes' })) {
+        expect(heart.getAttribute('aria-description')).toBeNull();
+        expect(heart.textContent).toBe('Likes');
+      }
+    });
+  });
+
   it('keeps the deck closed across delayed hydration and a failed refresh until a same-generation retry', async () => {
     const state = makeState({ subscriptionTier: SubscriptionTier.INFINITY });
     vi.spyOn(StateApi, 'getUserState').mockResolvedValue(state);
@@ -650,7 +683,7 @@ describe('E2E Verification of all 4 user goals', () => {
     fireEvent.click(passButton);
     await screen.findByText(/couldn't send that just now/i);
     expect(screen.getByText('Kabir')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Undo last pass' })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Undo last pass' }) as HTMLButtonElement).disabled).toBe(true);
 
     fireEvent.click(passButton);
     await screen.findByText(/caught up/i);

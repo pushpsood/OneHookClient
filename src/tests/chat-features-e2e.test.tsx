@@ -12,7 +12,7 @@ import {
 } from '../components/chat/ChatOverlays';
 import { ChatSettingsSheet } from '../components/chat/ChatSettingsSheet';
 import { ChatContactInfoModal } from '../features/chat/ChatContactInfoModal';
-import { ChatSettingsApi } from '../api/rest';
+import { ChatSettingsApi, type ChatSettings } from '../api/rest';
 import { AttachmentObjectUrlCache } from '../lib/attachment-transport';
 import { CHAT_WALLPAPERS } from '../lib/chat-appearance';
 import { readStoredChatFontSize } from '../lib/chat-appearance';
@@ -197,40 +197,74 @@ describe('Chat overlays, contact info, settings & restrictions end-to-end flows'
     expect(screen.getByText(/Export chat \(restricted by Riya\)/i)).toBeTruthy();
   });
 
-  it('updates ChatSettingsSheet restrictions, disappearing timer, text size, and local cache clear', async () => {
-    vi.spyOn(ChatSettingsApi, 'get').mockResolvedValue({
-      messageNotifications: true,
-      showPreviews: true,
-      reactionNotifications: true,
-      readReceipts: true,
-      typingIndicators: true,
-      screenshotProtection: false,
-      helpTranslateCaptions: false,
-      connectionNotifications: true,
-      likeNotifications: true,
-      lastSeenVisibility: 'EVERYONE',
-      defaultDisappearingSeconds: 0,
-      restrictSaveMedia: false,
-      restrictExport: false,
-      restrictMrOneHook: false,
+  const defaults: ChatSettings = {
+    messageNotifications: true,
+    showPreviews: true,
+    reactionNotifications: true,
+    readReceipts: true,
+    typingIndicators: true,
+    screenshotProtection: false,
+    helpTranslateCaptions: false,
+    connectionNotifications: true,
+    likeNotifications: true,
+    lastSeenVisibility: 'EVERYONE',
+    defaultDisappearingSeconds: 0,
+    restrictSaveMedia: false,
+    restrictExport: false,
+    restrictMrOneHook: false,
+  };
+
+  it('applies rapid settings changes in order and rolls back only the failed edit', async () => {
+    vi.spyOn(ChatSettingsApi, 'get').mockResolvedValue(defaults);
+    let finish!: (settings: ChatSettings) => void;
+    const first = new Promise<ChatSettings>(resolve => { finish = resolve; });
+    const save = vi.spyOn(ChatSettingsApi, 'update')
+      .mockReturnValueOnce(first)
+      .mockRejectedValueOnce(new Error('offline'));
+    const apply = vi.fn();
+    render(wrap(<ChatSettingsSheet open onClose={vi.fn()} wallpaper={CHAT_WALLPAPERS[0]}
+      onChooseWallpaper={vi.fn()} onSettingsChanged={apply} />));
+
+    const receipts = await screen.findByRole<HTMLInputElement>('checkbox', { name: 'Read receipts' });
+    const typing = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Typing indicators' });
+    await act(async () => {
+      fireEvent.click(receipts);
+      fireEvent.click(typing);
     });
-    const updateSpy = vi.spyOn(ChatSettingsApi, 'update').mockImplementation(async (patch) => ({
-      messageNotifications: true,
-      showPreviews: true,
-      reactionNotifications: true,
-      readReceipts: true,
-      typingIndicators: true,
-      screenshotProtection: false,
-      helpTranslateCaptions: false,
-      connectionNotifications: true,
-      likeNotifications: true,
-      lastSeenVisibility: 'EVERYONE',
-      defaultDisappearingSeconds: 0,
-      restrictSaveMedia: false,
-      restrictExport: false,
-      restrictMrOneHook: false,
-      ...patch,
-    }));
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledWith({ readReceipts: false });
+    expect(typing.checked).toBe(false);
+    const saved = { ...defaults, readReceipts: false };
+    await act(async () => finish(saved));
+    expect(save).toHaveBeenLastCalledWith({ typingIndicators: false });
+    expect(apply).toHaveBeenCalledExactlyOnceWith(saved);
+    expect(receipts.checked).toBe(false);
+    expect(typing.checked).toBe(true);
+    expect(screen.queryByText('Saving…')).toBeNull();
+  });
+
+  it('clears cached media and stops notifying a disconnected bubble', () => {
+    const cache = new AttachmentObjectUrlCache();
+    const onClear = vi.fn();
+    const unsubscribe = cache.onClear(onClear);
+    const revoke = vi.fn();
+    vi.stubGlobal('URL', { createObjectURL: () => 'blob:photo', revokeObjectURL: revoke });
+    try {
+      cache.seedLocal('photo', new Blob(['photo']));
+      cache.revokeAll();
+      expect(cache.peek('photo')).toBeUndefined();
+      expect(revoke).toHaveBeenCalledWith('blob:photo');
+      unsubscribe();
+      cache.revokeAll();
+      expect(onClear).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('updates ChatSettingsSheet restrictions, disappearing timer, text size, and local cache clear', async () => {
+    vi.spyOn(ChatSettingsApi, 'get').mockResolvedValue(defaults);
+    const updateSpy = vi.spyOn(ChatSettingsApi, 'update').mockImplementation(async patch => ({ ...defaults, ...patch }));
     const onClearCache = vi.fn();
 
     render(

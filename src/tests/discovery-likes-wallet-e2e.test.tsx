@@ -1,14 +1,17 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { ReactNode } from 'react';
+import { TopBar } from '../app/TopBar';
+import { LikesYouView } from '../features/discovery/LikesYouView';
 import { ToastProvider } from '../components/common/Toast';
 import { CommentComposer } from '../features/discovery/CommentComposer';
 import { useDiscoveryDeck } from '../features/discovery/use-discovery-deck';
 import { DiscoveryView } from '../features/discovery/DiscoveryView';
 import { LikesCompareDialog } from '../features/discovery/LikesCompareDialog';
-import { BoostHeaderPill, PendingNoticeDialog, WalletSheet } from '../features/discovery/WalletDialogs';
+import { BoostHeaderPill } from '../features/discovery/DiscoveryHeader';
+import { WalletSheet } from '../features/discovery/WalletDialogs';
 import { MatchingApi } from '../api/matching';
 import { StateApi } from '../api/state';
 import { useAppStore } from '../store/app-store';
@@ -161,6 +164,63 @@ describe('Discovery, Likes & Wallet end-to-end flows', () => {
     expect(pending).not.toHaveBeenCalled();
   });
 
+  it('shows both balances in the header, uses purchased roses after the daily quota, and preserves zero', async () => {
+    const wallet = { boosts: 0, roses: 2, archives: 0, roseDailyLimit: 3, products: [] };
+    vi.spyOn(StateApi, 'getWallet').mockResolvedValue(wallet);
+    vi.spyOn(MatchingApi, 'rosesRemaining').mockResolvedValue({ remaining: 1, limit: 3 });
+    const like = vi.fn().mockResolvedValue(undefined);
+    render(wrap(<>
+      <TopBar activeTab="DISCOVERY" onNavigateToDiscovery={vi.fn()} />
+      <DiscoveryView candidate={sampleCandidate} loading={false} onRetry={vi.fn()} onPass={vi.fn()} onLike={like} />
+    </>));
+    const header = within(screen.getByRole('banner'));
+    expect(await header.findByRole('button', { name: 'Roses (3)' })).toBeTruthy();
+    expect(header.getByRole('button', { name: 'Boost (0)' })).toBeTruthy();
+    expect(header.getByRole('button', { name: 'Discovery preferences' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Discover' }).classList.contains('sr-only')).toBe(true);
+    const send = async (remaining: number) => {
+      fireEvent.click(screen.getByRole('button', { name: `Send a rose, ${remaining} available` }));
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Where do you go kayaking?' } });
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send Rose' })); });
+    };
+    await send(3);
+    expect(await header.findByRole('button', { name: 'Roses (2)' })).toBeTruthy();
+    vi.mocked(StateApi.getWallet).mockResolvedValue({ ...wallet, roses: 1 });
+    await send(2);
+    expect(await header.findByRole('button', { name: 'Roses (1)' })).toBeTruthy();
+    expect(like).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps both request inboxes reachable when empty and distinguishes a sent resume request', async () => {
+    vi.spyOn(MatchingApi, 'getReceivedLikes').mockResolvedValue({ likes: [], count: 0 });
+    const requests = vi.fn();
+    const archives = vi.fn();
+    render(wrap(<LikesYouView onOpenRequests={requests} onOpenArchives={archives} />));
+    await screen.findByLabelText('Sort likes');
+    fireEvent.click(screen.getByRole('button', { name: 'Hook requests, 0 received' }));
+    fireEvent.click(screen.getByRole('button', { name: /Resume requests, 0 received, 0 sent/ }));
+    expect(requests).toHaveBeenCalledTimes(1);
+    expect(archives).toHaveBeenCalledTimes(1);
+    act(() => useAppStore.setState({ userState: makeState({ pending: {
+      hookRequestsIn: 3, hookRequestsOut: 0, archiveRequestsIn: 1, archiveRequestsOut: 2,
+    } }) }));
+    expect(screen.getByRole('button', { name: 'Hook requests, 3 received' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Resume requests, 1 received, 2 sent/ })).toBeTruthy();
+  });
+
+  it('lets a subscriber move one comparison column without changing the other selections', () => {
+    const reorder = vi.fn();
+    const entries = ['Ada', 'Ria', 'Mira'].map(fromUserId => ({
+      like: { fromUserId, likeTargetType: 'BIO', likeTargetRef: null, comment: null, createdAt: new Date(0).toISOString() },
+    }));
+    render(wrap(<LikesCompareDialog open entries={entries} tier={SubscriptionTier.SUPER}
+      onClose={vi.fn()} onReorder={reorder} onRemove={vi.fn()} onInspect={vi.fn()} onUpgrade={vi.fn()} />));
+    fireEvent.click(screen.getByRole('button', { name: 'Move Ada left' }));
+    expect(reorder).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Move Ria right' }));
+    expect(reorder).toHaveBeenCalledWith(['Ada', 'Mira', 'Ria']);
+  });
+
   it('enforces comment word rules by tier and compares likers by tier', async () => {
     const mustSubmit = vi.fn().mockResolvedValue(undefined);
     render(
@@ -254,7 +314,7 @@ describe('Discovery, Likes & Wallet end-to-end flows', () => {
     expect(screen.getByText(/Coffee roaster/i)).toBeTruthy();
   });
 
-  it('displays wallet credits, boost countdown pill, and pending notice navigation', async () => {
+  it('shows the combined rose balance and supports keyboard switching between wallet sections', async () => {
     vi.spyOn(StateApi, 'getWallet').mockResolvedValue({
       boosts: 3,
       roses: 2,
@@ -282,34 +342,47 @@ describe('Discovery, Likes & Wallet end-to-end flows', () => {
     });
 
     render(wrap(<BoostHeaderPill onOpen={() => {}} />));
-    expect(screen.getByText(/Boost \(3\)/i)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Boost (3)' })).toBeTruthy();
 
     cleanup();
     render(wrap(<WalletSheet open onClose={() => {}} initialSection="boosts" />));
     await waitFor(() => expect(StateApi.getWallet).toHaveBeenCalled());
+    vi.spyOn(StateApi, 'listArchives').mockResolvedValue({
+      archives: [],
+      allowance: { planUsed: 3, planIncluded: 10, purchased: 1, includedLeft: 7, includedPerRefill: 10 },
+    });
     const rosesTab = screen.getByRole('tab', { name: /roses/i });
     fireEvent.click(rosesTab);
     expect(rosesTab.getAttribute('aria-selected')).toBe('true');
 
-    cleanup();
-    useAppStore.setState({
-      userState: makeState({
-        pending: { hookRequestsIn: 2, hookRequestsOut: 0, archiveRequestsIn: 1, archiveRequestsOut: 0 },
-      }),
+    const panel = within(screen.getByRole('tabpanel', { name: 'Roses' }));
+    expect(panel.getByText('Available roses')).toBeTruthy();
+    expect(panel.getByText('4')).toBeTruthy();
+    expect(panel.getByText('of 3')).toBeTruthy();
+    expect(panel.getByText('Never expire')).toBeTruthy();
+    fireEvent.keyDown(rosesTab, { key: 'ArrowLeft' });
+    const boosts = screen.getByRole('tab', { name: 'Boosts', selected: true });
+    expect(document.activeElement).toBe(boosts);
+    expect(screen.getByRole('button', { name: 'Activate boost' })).toBeTruthy();
+    expect(screen.getByText('₹199')).toBeTruthy();
+    fireEvent.keyDown(boosts, { key: 'End' });
+    expect(screen.getByRole('tab', { name: 'Archives', selected: true })).toBe(document.activeElement);
+    expect(await screen.findByText('8')).toBeTruthy();
+  });
+
+  it('keeps an unknown daily allowance out of the rose total and retries without leaving Roses', async () => {
+    vi.spyOn(StateApi, 'getWallet').mockResolvedValue({
+      boosts: 1, roses: 5, archives: 0, roseDailyLimit: 3, products: [],
     });
-    const onOpenRequests = vi.fn();
-    render(
-      wrap(
-        <PendingNoticeDialog
-          open
-          onClose={() => {}}
-          onOpenRequests={onOpenRequests}
-          onOpenArchives={() => {}}
-        />
-      )
-    );
-    expect(screen.getByText(/Incoming hook requests/i)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /View requests/i }));
-    expect(onOpenRequests).toHaveBeenCalledTimes(1);
+    vi.spyOn(MatchingApi, 'rosesRemaining')
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({ remaining: 2, limit: 3 });
+    render(wrap(<WalletSheet open initialSection="roses" onClose={vi.fn()} />));
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.getByText('—')).toBeTruthy();
+    expect(screen.getByText('5')).toBeTruthy();
+    fireEvent.click(retry);
+    expect(await screen.findByText('7')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Roses', selected: true })).toBeTruthy();
   });
 });

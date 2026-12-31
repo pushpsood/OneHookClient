@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import {
   BadgeCheck, BadgeInfo, BookOpen, Briefcase, Building2, Cigarette, Diamond, Dumbbell,
   Globe, GraduationCap, Hand, Heart, Home, Landmark, Leaf, MapPin, Moon, Pause, Pill,
-  Play, Ruler, Search, Sparkles, Star, User, Users, Baby, Volume2, Wine, type LucideIcon,
+  Play, RotateCcw, Ruler, Search, Sparkles, Star, User, Users, Baby, Volume2, Wine, type LucideIcon,
 } from 'lucide-react';
 import { MatchHighlightCards } from './MatchHighlightCards';
 import { ProfilePhoto } from '../../components/common/ProfileMedia';
@@ -89,9 +89,11 @@ export interface DiscoveryCardProps {
   /** Open the comment composer for a specific element (Hinge-style comment-to-like). */
   onComment?: (target: LikeTarget) => void;
   onPreviewComment?: (target: LikeTarget) => void;
+  /** The Discover deck passes null to show Back disabled. Other card surfaces omit it. */
+  onUndo?: (() => void) | null;
   /** Send a rose — a daily-limited super-like on the whole profile (mirrors iOS RoseButton). */
   onRose?: () => void;
-  /** Remaining daily roses for the badge / desaturated "spent" state; null = not yet known. */
+  /** Available roses for the badge / desaturated "spent" state; null = not yet known. */
   rosesRemaining?: number | null;
   /** Full deck appearance, without matching writes or candidate impressions. */
   isPreview?: PreviewMode;
@@ -319,6 +321,7 @@ export function DiscoveryCard({
   onComment: onLiveComment,
   onPreviewComment,
   onRose,
+  onUndo,
   rosesRemaining,
   isPreview = false,
   allowPhotoZoom = !isPreview,
@@ -331,6 +334,8 @@ export function DiscoveryCard({
 
   const onComment = isPreview ? onPreviewComment : onLiveComment;
   const readOnly = isPreview === 'read-only';
+  const roseLabel = rosesRemaining == null ? 'Send a rose'
+    : `Send a rose, ${rosesRemaining} ${onUndo === undefined ? 'left today' : 'available'}`;
   const canComment = !readOnly && (isPreview || typeof onComment === 'function');
   const pictures =
     candidate.photos && candidate.photos.length > 0
@@ -642,6 +647,19 @@ export function DiscoveryCard({
             {location && <span className="truncate border-l border-border pl-2">{location}</span>}
           </div>
         </div>
+        {!readOnly && onUndo !== undefined && (
+          <button
+            type="button"
+            disabled={!!isPreview || !onUndo}
+            onClick={onUndo ?? undefined}
+            aria-label="Undo last pass"
+            title={onUndo ? 'Back to the last profile you passed' : isPreview ? 'Back requires a subscription and a previous pass' : 'No previous pass'}
+            data-track-exempt="disabled: pending telemetry web parity enablement for discover.undo_button"
+            className="pointer-events-auto ml-auto flex size-11 shrink-0 items-center justify-center rounded-full border border-border bg-surface text-text enabled:hover:bg-surface-hover enabled:cursor-pointer disabled:opacity-40"
+          >
+            <RotateCcw className="pointer-events-none size-5" aria-hidden />
+          </button>
+        )}
         {!readOnly && (isPreview || onRose) && (
           <button
             type="button"
@@ -651,13 +669,13 @@ export function DiscoveryCard({
             }}
             disabled={!!isPreview || rosesRemaining === 0}
             data-spent={rosesRemaining === 0}
-            aria-label={rosesRemaining == null ? 'Send a rose' : `Send a rose, ${rosesRemaining} left today`}
-            title={rosesRemaining == null ? 'Send a rose' : `Send a rose · ${rosesRemaining} left today`}
+            aria-label={roseLabel}
+            title={roseLabel}
             {...trackProps(UiElement.DISCOVER_ROSE_BUTTON)}
             className="relative shrink-0 w-10 h-10 rounded-full flex items-center justify-center shadow hover:opacity-90 transition-all cursor-pointer disabled:cursor-default data-[spent=true]:opacity-50 ring-2 ring-rose-400/50 bg-gradient-to-br from-rose-100/80 via-amber-100/70 to-rose-200/80 dark:from-rose-950/60 dark:via-amber-900/40 dark:to-rose-900/60"
           >
             <RoseIcon spent={rosesRemaining === 0} size={40} />
-            {rosesRemaining != null && rosesRemaining > 0 && (
+            {onUndo === undefined && rosesRemaining != null && rosesRemaining > 0 && (
               <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-black/75 text-[9px] font-bold text-white flex items-center justify-center">
                 {rosesRemaining}
               </span>

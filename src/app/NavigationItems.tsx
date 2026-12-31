@@ -9,6 +9,7 @@ export interface NavigationProps {
   tabs: readonly AppTab[];
   onTabChange: (tab: AppTab) => void;
   likesCount?: number;
+  requestCount?: number;
   unreadCount?: number;
   userPhoto?: string;
 }
@@ -29,21 +30,21 @@ export function NavigationItems({
   onTabChange,
   userPhoto,
   likesCount = 0,
+  requestCount = 0,
   unreadCount = 0,
 }: NavigationProps) {
+  const likesDescription = [
+    likesCount && `${likesCount} pending ${likesCount === 1 ? 'like' : 'likes'}`,
+    requestCount && `${requestCount} pending ${requestCount === 1 ? 'request' : 'requests'}`,
+  ].filter(Boolean).join(', ');
   return tabs.map((tab) => {
     const { label, Icon } = destinations[tab];
     const active = tab === activeTab;
     const solid = active && (tab === 'MATCHES' || tab === 'LIKES');
-    const count = tab === 'MATCHES' ? unreadCount : tab === 'LIKES' ? likesCount : 0;
-    const description =
-      tab === 'MATCHES'
-        ? count === 1
-          ? 'unread conversation'
-          : 'unread conversations'
-        : count === 1
-          ? 'pending like'
-          : 'pending likes';
+    const count = tab === 'MATCHES' ? unreadCount : tab === 'LIKES' ? likesCount + requestCount : 0;
+    const description = tab === 'MATCHES'
+      ? `${count} unread ${count === 1 ? 'conversation' : 'conversations'}`
+      : likesDescription;
     return (
       <button
         key={tab}
@@ -53,7 +54,7 @@ export function NavigationItems({
           ? trackProps(UiElement.PROFILE_SETTINGS_OPEN)
           : trackProps(UiElement.NAV_TAB_SELECT, { value: APP_TAB_SCREEN[tab] }))}
         aria-label={label}
-        aria-description={count > 0 ? `${count} ${description}` : undefined}
+        aria-description={count > 0 ? description : undefined}
         aria-current={active ? 'page' : undefined}
         title={label}
         className={`group flex flex-1 md:flex-none flex-col items-center justify-center min-w-0 px-1 py-1.5 md:py-2 short-rail:h-[clamp(2.25rem,calc((100dvh-7rem)/6),2.75rem)] short-rail:py-0 gap-0.5 md:gap-1 rounded-xl cursor-pointer transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Crown, Lock, SlidersHorizontal, Zap } from 'lucide-react';
+import { Crown, Lock } from 'lucide-react';
 import { subscriptionTierDisplayName } from 'onehook-api-client/membership';
 import { SubscriptionTier } from '../../types';
 import { UpgradeDialog } from '../../components/common/LockedFeature';
@@ -7,7 +7,7 @@ import { MembershipCompareModal } from '../profile/MembershipCompareModal';
 import { CategoryChips } from './DiscoveryEmptyState';
 import { DiscoveryCard, type DiscoveryProfileData } from './DiscoveryCard';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
-import { ICON_SECTION } from '../../lib/icon-tokens';
+import { DiscoveryHeader } from './DiscoveryHeader';
 
 const SNEAK_PEEK_CANDIDATE: DiscoveryProfileData = {
   id: 'sneak-peek-preview',
@@ -52,6 +52,7 @@ export function DiscoverySneakPeek() {
 
   return (
     <div className="h-full bg-bg text-text overflow-y-auto" data-testid="discovery-sneak-peek">
+      <DiscoveryHeader onUpgrade={openUpgrade} />
       {/* Sneak-peek banner & clickable preview surface: any click inside opens the upgrade dialog. */}
       <div
         role="presentation"
@@ -87,38 +88,6 @@ export function DiscoverySneakPeek() {
           </div>
         </div>
 
-        {/* Discovery header bar replica */}
-        <div className="w-full max-w-[500px] mx-auto px-4 pt-2 pb-2 flex items-center justify-between gap-2 flex-wrap">
-          <h1 className="text-2xl font-semibold tracking-tight">Discover</h1>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                openUpgrade();
-              }}
-              aria-label="Boost profile"
-              {...trackProps(UiElement.DISCOVER_UPGRADE_OPEN)}
-              className={`${ICON_SECTION.toolbar.pillButton} min-w-10 min-h-10`}
-            >
-              <Zap className={ICON_SECTION.toolbar.pillIcon} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                openUpgrade();
-              }}
-              aria-label="Discovery preferences"
-              title="Discovery preferences"
-              {...trackProps(UiElement.DISCOVER_UPGRADE_OPEN)}
-              className={`${ICON_SECTION.toolbar.pillButton} min-w-10 min-h-10`}
-            >
-              <SlidersHorizontal className={ICON_SECTION.toolbar.pillIcon} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-
         {/* Category chips + Sneak-peek Discovery card */}
         <div className="w-full max-w-[500px] mx-auto px-0 sm:px-4 pb-8">
           <div className="px-4 sm:px-0 pb-3">
@@ -150,7 +119,7 @@ export function DiscoverySneakPeek() {
           >
             {/* Preview card stays visibly scrollable while blocking underlying match/telemetry handlers. */}
             <div aria-hidden="true" className="pointer-events-none select-none">
-              <DiscoveryCard candidate={SNEAK_PEEK_CANDIDATE} isPreview={true} rosesRemaining={2} />
+              <DiscoveryCard candidate={SNEAK_PEEK_CANDIDATE} isPreview onUndo={null} />
             </div>
           </div>
         </div>

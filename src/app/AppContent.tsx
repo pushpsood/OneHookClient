@@ -7,6 +7,7 @@ import { DiscoveryChatButton, HookedActions, HookedState, HookedTitle } from './
 import { UserState } from '../types';
 import { isPaidSubscriptionTier, subscriptionTierDisplayName } from 'onehook-api-client/membership';
 import { isPaidTier, useAppStore } from '../store/app-store';
+import { useLikesRequestCounts } from '../features/discovery/use-likes-request-counts';
 import { clearChatActivity, useChatActivityStore } from '../store/archive-store';
 import { confirmIntroduction } from '../lib/confirm-introduction';
 import {
@@ -157,6 +158,7 @@ export function AppContent() {
   const [openRequestsTrigger, setOpenRequestsTrigger] = useState(0);
   const [openArchivesTrigger, setOpenArchivesTrigger] = useState(0);
   const [openMrOneHookTrigger, setOpenMrOneHookTrigger] = useState(0);
+  const requests = useLikesRequestCounts();
   const [pendingLikesCount, setPendingLikesCount] = useState(0);
   const [notifBanner, setNotifBanner] = useState<{
     message: string;
@@ -505,6 +507,7 @@ export function AppContent() {
     onTabChange: visitTab,
     userPhoto: ownAvatar(currentUser),
     likesCount: blocked ? 0 : pendingLikesCount,
+    requestCount: blocked ? 0 : requests.total,
     unreadCount: appState === 'MATCHES' ? 0 : unreadChatCount,
   };
   const capacity = userState?.effectiveCapacity ?? 1;
@@ -661,8 +664,6 @@ export function AppContent() {
                       onPass={handlePass}
                       onLike={handleLike}
                       onRetry={refreshCandidates}
-                      onOpenRequests={openRequests}
-                      onOpenArchives={openArchives}
                     />
                   </motion.div>
                 )}

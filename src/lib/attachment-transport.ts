@@ -109,6 +109,13 @@ export class AttachmentObjectUrlCache {
   private readonly blobs = new Map<string, Blob>();
   private readonly inflight = new Map<string, Promise<string>>();
   private readonly maxEntries: number;
+  private generation = 0;
+  private readonly clearListeners = new Set<() => void>();
+
+  onClear(listener: () => void): () => void {
+    this.clearListeners.add(listener);
+    return () => { this.clearListeners.delete(listener); };
+  }
 
   constructor(maxEntries = 16) {
     this.maxEntries = maxEntries;
@@ -149,18 +156,23 @@ export class AttachmentObjectUrlCache {
     const pending = this.inflight.get(envelope.objectKey);
     if (pending) return pending;
 
+    const generation = this.generation;
     const promise = (async () => {
       const { downloadUrl } = await ChatApi.getMediaDownloadUrl(matchId, envelope.objectKey);
       const ciphertext = await getCiphertext(downloadUrl, onProgress, async () =>
         (await ChatApi.getMediaDownloadUrl(matchId, envelope.objectKey)).downloadUrl);
       const plaintext = await decryptAttachmentFromEnvelope(ciphertext, envelope);
+      // An in-flight download must not restore cleared media after logout or a manual clear.
+      if (generation !== this.generation) throw new Error('Media cache cleared.');
       // Copy into a standalone ArrayBuffer: the decrypted view may sit at a non-zero offset inside a
       // larger buffer, and a Blob built from that would capture the whole backing store.
       const blob = new Blob([plaintext.slice() as unknown as ArrayBuffer], { type: envelope.mime });
       const url = URL.createObjectURL(blob);
       this.store(envelope.objectKey, url, blob);
       return url;
-    })().finally(() => this.inflight.delete(envelope.objectKey));
+    })().finally(() => {
+      if (generation === this.generation) this.inflight.delete(envelope.objectKey);
+    });
 
     this.inflight.set(envelope.objectKey, promise);
     return promise;
@@ -184,10 +196,12 @@ export class AttachmentObjectUrlCache {
 
   /** Revokes every object URL and empties the cache. Called on conversation unmount/teardown. */
   revokeAll(): void {
+    this.generation++;
     for (const url of this.urls.values()) URL.revokeObjectURL(url);
     this.urls.clear();
     this.blobs.clear();
     this.inflight.clear();
+    for (const notify of this.clearListeners) notify();
   }
 
   private store(objectKey: string, url: string, blob: Blob): void {

@@ -170,7 +170,7 @@ describe('Responsive & cross-viewport layout invariants', () => {
     expect(status.parentElement?.className).toContain('sm:left-auto');
   });
 
-  it('MembershipCompareModal preserves dialog side gutters and horizontally scrolls its comparison table', () => {
+  it('MembershipCompareModal preserves dialog gutters and places narrow feature labels above all three plans', () => {
     useAppStore.setState((s) => ({
       ...s,
       userState: { ...(s.userState ?? {}), subscriptionTier: SubscriptionTier.MUST } as typeof s.userState,
@@ -189,8 +189,9 @@ describe('Responsive & cross-viewport layout invariants', () => {
 
     const table = container.querySelector('table');
     expect(table).not.toBeNull();
-    expect(table?.className).toContain('min-w-[440px]');
-    expect(table?.parentElement?.className).toContain('overflow-x-auto');
+    expect(table?.className).toContain('grid-cols-3');
+    expect(table?.querySelectorAll('th[scope="col"]')).toHaveLength(4);
+    expect(table?.querySelector('th[scope="row"]')?.className).toContain('col-span-3');
   });
 
   it('ChatbotWidget and ChatbotWidget.css adapt drawer width and height to small & short screens', () => {

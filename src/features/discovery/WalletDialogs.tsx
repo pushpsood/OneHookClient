@@ -1,9 +1,8 @@
 /**
- * Boost, Wallet & Pending Notice modals for Discovery & Profile (mirrors iOS `BoostSheet.swift`,
- * `WalletViewController.swift`, and `PendingNoticeSheet.swift`).
+ * Boost and wallet dialogs shared by Discover and Profile.
  */
 import { useEffect, useState } from 'react';
-import { Archive, BellRing, Flame, Sparkles, X, Zap } from 'lucide-react';
+import { Archive, Flame, X, Zap } from 'lucide-react';
 import { RoseIcon } from '../../components/ui/RoseIcon';
 import { ModalDialog } from '../../components/common/ModalDialog';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
@@ -12,62 +11,24 @@ import { MatchingApi } from '../../api/matching';
 import type { RoseQuota } from '../../api/rest';
 import {
   isWalletBoosting,
+  refreshArchives,
   refreshWallet,
   startBoostFromWallet,
-  totalRemainingArchives,
   useArchiveStore,
   useWalletStore,
 } from '../../store/archive-store';
 import { useAppStore } from '../../store/app-store';
 import { isMatchingOn } from '../../lib/app-mode';
-import { totalPendingCount } from '../../lib/hook-forming-guard';
 import { WalletProductKind } from '../../types';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
 import { errorMessage } from '../../lib/api-errors';
 
-function formatCountdown(endsAtSec: number, nowMs: number): string {
+export function formatCountdown(endsAtSec: number, nowMs: number): string {
   const remainingSec = Math.max(0, Math.floor((endsAtSec * 1000 - nowMs) / 1000));
   const mins = Math.floor(remainingSec / 60);
   const secs = remainingSec % 60;
   return `${mins}:${secs.toString().padStart(2, '0')}`;
-}
-
-export function BoostHeaderPill({ onOpen }: { onOpen: () => void }) {
-  const wallet = useWalletStore((s) => s.wallet);
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  const boosting = isWalletBoosting(wallet, nowMs);
-
-  useEffect(() => {
-    if (!boosting) return;
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, [boosting]);
-
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      // TODO(telemetry-parity): switch to UiElement.DISCOVER_BOOST_OPEN once enabled on web.
-      data-track-exempt="disabled: pending telemetry web parity enablement for discover.boost_open"
-      className={`h-10 inline-flex items-center gap-1.5 px-3 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
-        boosting
-          ? 'bg-accent text-bg border-accent shadow-sm'
-          : 'bg-surface border-border text-text hover:bg-surface-hover'
-      }`}
-    >
-      <Zap className={ICON_SECTION.toolbar.pillIcon} aria-hidden="true" />
-      {boosting && wallet?.boost ? (
-        <span className="tabular-nums">
-          {wallet.boost.multiplier.toFixed(1)}x · {formatCountdown(wallet.boost.endsAt, nowMs)}
-        </span>
-      ) : (
-        <span>
-          Boost{wallet && wallet.boosts > 0 ? ` (${wallet.boosts})` : ''}
-        </span>
-      )}
-    </button>
-  );
 }
 
 export function BoostDialog({
@@ -229,261 +190,257 @@ export function BoostDialog({
   );
 }
 
+const walletSections = [
+  { id: 'boosts', label: 'Boosts', kind: WalletProductKind.BOOST, Icon: Zap },
+  { id: 'roses', label: 'Roses', kind: WalletProductKind.ROSE, Icon: RoseIcon },
+  { id: 'archives', label: 'Archives', kind: WalletProductKind.ARCHIVE, Icon: Archive },
+] as const;
+type WalletSection = typeof walletSections[number]['id'];
+
+const balanceTones = {
+  roses: 'from-[#321822] via-[#572735] to-[#9c5157] text-[#ffd8c8]',
+  boosts: 'from-[#261a13] via-[#52331a] to-[#92541d] text-[#ffda85]',
+  archives: 'from-[#141e33] via-[#253854] to-[#495f83] text-[#c1d9ff]',
+};
+
+function WalletBalance({ section, label, total }: {
+  section: WalletSection;
+  label: string;
+  total: number | undefined;
+}) {
+  return (
+    <div className={`relative isolate flex items-center justify-between gap-3 overflow-hidden rounded-2xl bg-linear-to-br px-5 py-4 @max-[19rem]/wallet:px-4 ${balanceTones[section]}`}>
+      <div className="min-w-0 text-white">
+        <h3 className="text-sm font-medium">{label}</h3>
+        <p className="mt-1 text-[2.625rem] font-semibold leading-[1.1] tracking-tight tabular-nums [overflow-wrap:anywhere]">
+          {total?.toLocaleString() ?? '—'}
+        </p>
+      </div>
+      <div aria-hidden="true" className="relative mr-1 grid size-16 shrink-0 place-items-center @max-[19rem]/wallet:size-12">
+        <svg viewBox="-116 -90 232 180" fill="none" className="absolute -z-10 w-[232px] max-w-none [mask-image:linear-gradient(to_right,transparent,black_40%)]">
+          {Array.from({ length: 9 }, (_, i) => (
+            <ellipse key={i} rx={46 + i * 8} ry={39 + i * 2} transform={`rotate(${i * 6 - 58})`}
+              stroke="currentColor" strokeWidth=".75" opacity=".25" />
+          ))}
+        </svg>
+        {section === 'roses' ? <RoseIcon className="size-full drop-shadow-lg" /> : section === 'boosts'
+          ? <Zap className="size-4/5 fill-current stroke-[1.5]" />
+          : <Archive className="size-3/4 stroke-[1.5]" />}
+      </div>
+    </div>
+  );
+}
+
+function BalanceRow({ label, detail, value, limit }: {
+  label: string;
+  detail?: string;
+  value: number;
+  limit?: number;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-3.5 last:pb-0">
+      <dt className="text-sm font-semibold">
+        {label}
+        {detail && <span className="mt-0.5 block text-[13px] font-normal text-text-secondary">{detail}</span>}
+      </dt>
+      <dd className="text-lg font-semibold tabular-nums [overflow-wrap:anywhere]">
+        {value.toLocaleString()}
+        {limit != null && <span className="text-sm font-normal text-text-secondary"> of {limit.toLocaleString()}</span>}
+      </dd>
+    </div>
+  );
+}
+
 export function WalletSheet({
   open,
   onClose,
   initialSection = 'boosts',
+  onRoseQuota,
 }: {
   open: boolean;
   onClose: () => void;
-  initialSection?: 'archives' | 'boosts' | 'roses';
+  initialSection?: WalletSection;
+  onRoseQuota?: (quota: RoseQuota) => void;
 }) {
-  const [section, setSection] = useState<'archives' | 'boosts' | 'roses'>(initialSection);
+  const [section, setSection] = useState<WalletSection>(initialSection);
   const wallet = useWalletStore((s) => s.wallet);
   const loading = useWalletStore((s) => s.loading);
   const archiveAllowance = useArchiveStore((s) => s.list?.allowance);
+  const matching = useAppStore(s => isMatchingOn(s.userState));
   const [roseQuota, setRoseQuota] = useState<RoseQuota | null>(null);
   const [boostOpen, setBoostOpen] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [quotaFailed, setQuotaFailed] = useState(false);
+
+  useEffect(() => {
+    if (open) setSection(initialSection);
+    else setBoostOpen(false);
+  }, [open, initialSection]);
 
   useEffect(() => {
     if (!open) return;
-    setSection(initialSection);
+    let active = true;
     void refreshWallet();
-    const state = useAppStore.getState().userState;
-    if (isMatchingOn(state)) {
+    setRoseQuota(null);
+    setQuotaFailed(false);
+    if (matching) {
       void MatchingApi.rosesRemaining()
-        .then(setRoseQuota)
-        .catch(() => undefined);
+        .then((quota) => {
+          if (!active) return;
+          setRoseQuota(quota);
+          onRoseQuota?.(quota);
+        })
+        .catch(() => { if (active) setQuotaFailed(true); });
     }
-  }, [open, initialSection]);
+    return () => { active = false; };
+  }, [open, matching, onRoseQuota, retry]);
 
-  const kindMap = {
-    boosts: WalletProductKind.BOOST,
-    roses: WalletProductKind.ROSE,
-    archives: WalletProductKind.ARCHIVE,
-  } as const;
-  const products = (wallet?.products ?? []).filter((p) => p.kind === kindMap[section]);
+  useEffect(() => {
+    if (open && matching && section === 'archives' && !archiveAllowance) void refreshArchives();
+  }, [open, matching, section, archiveAllowance]);
+
+  const current = walletSections.find(tab => tab.id === section)!;
+  const products = (wallet?.products ?? []).filter(p => p.kind === current.kind);
+  const archives = matching ? archiveAllowance : undefined;
+  const roseTotal = wallet && (!matching || roseQuota) ? wallet.roses + (roseQuota?.remaining ?? 0) : undefined;
+  const archiveTotal = archives ? archives.includedLeft + archives.purchased : matching ? undefined : wallet?.archives;
 
   return (
     <>
-      <ModalDialog open={open} onClose={onClose} labelledBy="wallet-dialog-title" className="max-w-md">
-        <div className="px-5 py-4 border-b border-border flex items-center justify-between shrink-0">
-          <h2 id="wallet-dialog-title" className="text-base font-serif italic font-bold text-text">
-            Wallet &amp; Credits
-          </h2>
+      <ModalDialog open={open} onClose={onClose} labelledBy="wallet-dialog-title" className="max-w-md @container/wallet">
+        <div className="flex shrink-0 items-center justify-between gap-2 pl-5 pr-3 pt-3 pb-1">
+          <h2 id="wallet-dialog-title" className="text-xl font-semibold tracking-tight">Wallet &amp; Credits</h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close wallet"
             {...trackProps(UiElement.SHARED_ALERT_DISMISS, { action: 'dismiss' })}
-            className={ICON_SECTION.modalHeader.button}
+            className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-text-secondary hover:text-text focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-text-secondary"
           >
-            <X className={ICON_SECTION.modalHeader.icon} />
+            <span className="grid size-8 place-items-center rounded-full bg-surface-hover">
+              <X className={ICON_SECTION.modalHeader.icon} aria-hidden />
+            </span>
           </button>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4">
-          <div role="tablist" aria-label="Wallet credits" className="flex overflow-x-auto no-scrollbar xs:grid xs:grid-cols-3 gap-1.5 p-1 rounded-xl bg-surface border border-border">
+        <div role="tablist" aria-label="Wallet credits" className="mx-4 grid shrink-0 grid-cols-3 border-b border-border @min-[21rem]/wallet:mx-5">
+          {walletSections.map(({ id, label, Icon }, index) => (
             <button
+              key={id}
+              id={`wallet-tab-${id}`}
               type="button"
               role="tab"
-              aria-selected={section === 'boosts'}
-              onClick={() => setSection('boosts')}
-              // TODO(telemetry-parity): switch to UiElement.PAYWALL_WALLET_OPEN once enabled on web.
+              aria-controls="wallet-panel"
+              aria-selected={section === id}
+              tabIndex={section === id ? 0 : -1}
+              onClick={() => setSection(id)}
+              onKeyDown={event => {
+                const n = walletSections.length;
+                const to = { ArrowLeft: (index + n - 1) % n, ArrowRight: (index + 1) % n, Home: 0, End: n - 1 }[event.key];
+                if (to == null) return;
+                event.preventDefault();
+                setSection(walletSections[to].id);
+                event.currentTarget.parentElement?.querySelectorAll('button')[to]?.focus();
+              }}
               data-track-exempt="disabled: pending telemetry web parity enablement for paywall.wallet_open"
-              className={`py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer ${
-                section === 'boosts' ? 'bg-accent text-bg' : 'text-text-secondary'
-              }`}
+              className="flex min-h-11 min-w-0 cursor-pointer items-center justify-center gap-1.5 border-b-2 border-transparent text-[13px] font-semibold text-text-secondary hover:text-text aria-selected:border-text aria-selected:text-text @min-[22rem]/wallet:text-sm"
             >
-              <Zap className={ICON_SECTION.toolbar.pillIcon} /> Boosts
+              <Icon className={`${ICON_SECTION.toolbar.pillIcon} @max-[20rem]/wallet:hidden`} aria-hidden />
+              {label}
             </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={section === 'roses'}
-              onClick={() => setSection('roses')}
-              data-track-exempt="disabled: pending telemetry web parity enablement for paywall.wallet_open"
-              className={`py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer ${
-                section === 'roses' ? 'bg-accent text-bg' : 'text-text-secondary'
-              }`}
-            >
-              <RoseIcon className={ICON_SECTION.toolbar.pillIcon} /> Roses
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={section === 'archives'}
-              onClick={() => setSection('archives')}
-              data-track-exempt="disabled: pending telemetry web parity enablement for paywall.wallet_open"
-              className={`py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer ${
-                section === 'archives' ? 'bg-accent text-bg' : 'text-text-secondary'
-              }`}
-            >
-              <Archive className={ICON_SECTION.toolbar.pillIcon} /> Archives
-            </button>
-          </div>
+          ))}
+        </div>
 
-          {loading && !wallet ? (
-            <div className="py-8 flex justify-center">
-              <LoadingSpinner size="md" />
+        <div role="tabpanel" id="wallet-panel" aria-labelledby={`wallet-tab-${section}`} tabIndex={0} key={section}
+          className="min-h-0 overflow-y-auto overscroll-contain p-4 @min-[21rem]/wallet:p-5">
+          {!wallet ? (
+            <div className="flex min-h-36 flex-col items-center justify-center gap-2 text-sm">
+              {loading ? <LoadingSpinner size="md" /> : (
+                <>
+                  <p role="alert">Couldn’t load your wallet.</p>
+                  <button type="button" onClick={() => setRetry(r => r + 1)}
+                    data-track-exempt="disabled: pending telemetry web parity enablement for paywall.wallet_open"
+                    className="min-h-11 cursor-pointer font-semibold underline">Try again</button>
+                </>
+              )}
             </div>
           ) : (
-            <div className="space-y-4">
+            <>
+              {section === 'roses' && (
+                <>
+                  <WalletBalance section={section} label={matching ? 'Available roses' : 'Purchased roses'}
+                    total={roseTotal} />
+                  {matching ? (
+                    <dl className="mt-1 divide-y divide-border px-1">
+                      {roseQuota ? (
+                        <BalanceRow label="Daily roses" detail="Used first" value={roseQuota.remaining} limit={roseQuota.limit} />
+                      ) : (
+                        <div className="flex items-center justify-between gap-2 py-3 text-sm">
+                          <dt>Daily roses</dt>
+                          <dd>{quotaFailed ? (
+                            <button type="button" onClick={() => setRetry(r => r + 1)}
+                              data-track-exempt="disabled: pending telemetry web parity enablement for paywall.wallet_open"
+                              className="min-h-11 cursor-pointer font-semibold underline">Try again</button>
+                          ) : 'Loading…'}</dd>
+                        </div>
+                      )}
+                      <BalanceRow label="Purchased roses" detail="Never expire" value={wallet.roses} />
+                    </dl>
+                  ) : <p className="mt-4 text-sm text-text-secondary">Purchased roses never expire.</p>}
+                </>
+              )}
+
               {section === 'boosts' && (
-                <div className="p-4 rounded-2xl border border-border bg-surface space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-text-secondary">Available boosts</span>
-                    <span className="text-lg font-bold text-text">{wallet?.boosts ?? 0}</span>
-                  </div>
-                  {(wallet?.boosts ?? 0) > 0 && (
+                <>
+                  <WalletBalance section={section} label="Available boosts" total={wallet.boosts} />
+                  <p className="my-4 text-sm leading-relaxed text-text-secondary">Each boost moves your profile higher in Discover for 30 minutes.</p>
+                  {wallet.boosts > 0 && (
                     <button
                       type="button"
                       onClick={() => setBoostOpen(true)}
                       data-track-exempt="disabled: pending telemetry web parity enablement for discover.boost_open"
-                      className="w-full py-2.5 rounded-xl bg-accent text-bg text-xs font-semibold cursor-pointer"
+                      className="w-full min-h-11 rounded-xl bg-accent text-bg text-sm font-semibold cursor-pointer"
                     >
                       Activate boost
                     </button>
                   )}
-                </div>
-              )}
-
-              {section === 'roses' && (
-                <div className="p-4 rounded-2xl border border-border bg-surface space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-text-secondary">Purchased roses (never expire)</span>
-                    <span className="text-lg font-bold text-text">{wallet?.roses ?? 0}</span>
-                  </div>
-                  {roseQuota && (
-                    <div className="flex items-center justify-between text-xs text-text-secondary">
-                      <span>Daily plan roses remaining</span>
-                      <span className="font-semibold text-text">
-                        {roseQuota.remaining} / {roseQuota.limit}
-                      </span>
-                    </div>
-                  )}
-                </div>
+                </>
               )}
 
               {section === 'archives' && (
-                <div className="p-4 rounded-2xl border border-border bg-surface space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-text-secondary">Total available archive slots</span>
-                    <span className="text-lg font-bold text-text">
-                      {totalRemainingArchives(archiveAllowance ?? { planIncluded: 0, planUsed: 0, purchased: wallet?.archives ?? 0, includedLeft: 0, includedPerRefill: 0 })}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between text-xs text-text-secondary">
-                    <span>Purchased archive credits</span>
-                    <span className="font-semibold text-text">{wallet?.archives ?? 0}</span>
-                  </div>
-                </div>
+                <>
+                  <WalletBalance section={section} label={matching ? 'Available archive slots' : 'Purchased credits'}
+                    total={archiveTotal} />
+                  {matching && (
+                    <dl className="mt-1 divide-y divide-border px-1">
+                      {archives && <BalanceRow label="Included with your plan" value={archives.includedLeft} limit={archives.includedPerRefill || undefined} />}
+                      <BalanceRow label="Purchased credits" value={archives?.purchased ?? wallet.archives} />
+                    </dl>
+                  )}
+                </>
               )}
 
               {products.length > 0 && (
-                <div className="space-y-2">
-                  <p className="text-[11px] uppercase tracking-widest font-bold text-text-muted">Available packs</p>
-                  <div className="grid grid-cols-1 min-[360px]:grid-cols-3 gap-2">
-                    {products.map((p) => (
-                      <div key={p.productId} className="p-3 rounded-xl border border-border bg-surface text-center">
-                        <p className="text-base font-bold text-text">{p.quantity}</p>
-                        <p className="text-[11px] text-accent font-semibold mt-0.5">{p.displayPrice}</p>
+                <div className="mt-5 space-y-2.5 border-t border-border pt-4">
+                  <h3 className="text-sm font-semibold">Available packs</h3>
+                  <div className="grid grid-cols-[repeat(auto-fit,minmax(min(5.5rem,100%),1fr))] gap-2">
+                    {products.map(p => (
+                      <div key={p.productId} className="rounded-xl bg-surface-hover px-2 py-3 text-center [overflow-wrap:anywhere]">
+                        <p className="text-base font-semibold tabular-nums">{p.quantity}</p>
+                        <p className="mt-0.5 text-xs text-text-secondary">{p.displayPrice}</p>
                       </div>
                     ))}
                   </div>
-                  <p className="text-[11px] text-text-muted leading-relaxed">
-                    Purchases via OneHook iOS/Android immediately credit your account balance on web too.
+                  <p className="text-[13px] leading-relaxed text-text-secondary">
+                    Buy packs in the OneHook mobile app and use them here too.
                   </p>
                 </div>
               )}
-            </div>
+            </>
           )}
         </div>
       </ModalDialog>
       <BoostDialog open={boostOpen} onClose={() => setBoostOpen(false)} />
     </>
-  );
-}
-
-export function PendingNoticeDialog({
-  open,
-  onClose,
-  onOpenRequests,
-  onOpenArchives,
-}: {
-  open: boolean;
-  onClose: () => void;
-  onOpenRequests: () => void;
-  onOpenArchives: () => void;
-}) {
-  const pending = useAppStore((s) => s.userState?.pending);
-  const count = totalPendingCount(pending);
-
-  return (
-    <ModalDialog open={open} onClose={onClose} labelledBy="pending-notice-title" className="max-w-md">
-      <div className="px-5 py-4 border-b border-border flex items-center justify-between shrink-0">
-        <h2 id="pending-notice-title" className="text-base font-serif italic font-bold text-text flex items-center gap-2 min-w-0">
-          <BellRing className={`${ICON_SECTION.modalHeader.icon} text-accent shrink-0`} aria-hidden="true" />{' '}
-          <span className="truncate">Pending activity ({count})</span>
-        </h2>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close"
-          {...trackProps(UiElement.SHARED_ALERT_DISMISS, { action: 'dismiss' })}
-          className={ICON_SECTION.modalHeader.button}
-        >
-          <X className={ICON_SECTION.modalHeader.icon} />
-        </button>
-      </div>
-
-      <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4 text-xs">
-        <p className="text-text-secondary leading-relaxed">
-          You have requests waiting while you review your next connection. Resolving held requests keeps your inbox clear.
-        </p>
-
-        {pending && (
-          <ul className="space-y-2 rounded-xl border border-border bg-surface p-3.5">
-            <li className="flex justify-between">
-              <span className="text-text-secondary">Incoming hook requests</span>
-              <span className="font-bold text-text">{pending.hookRequestsIn}</span>
-            </li>
-            <li className="flex justify-between">
-              <span className="text-text-secondary">Incoming unarchive requests</span>
-              <span className="font-bold text-text">{pending.archiveRequestsIn}</span>
-            </li>
-            <li className="flex justify-between">
-              <span className="text-text-secondary">Sent unarchive request</span>
-              <span className="font-bold text-text">{pending.archiveRequestsOut}</span>
-            </li>
-          </ul>
-        )}
-
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onOpenRequests();
-            }}
-            {...trackProps(UiElement.CHAT_REQUESTS_OPEN)}
-            className="flex-1 py-2.5 rounded-xl bg-accent text-bg font-semibold cursor-pointer"
-          >
-            View requests
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onOpenArchives();
-            }}
-            data-track-exempt="disabled: pending telemetry web parity enablement for chat.archived_open"
-            className="flex-1 py-2.5 rounded-xl border border-border text-text font-semibold hover:bg-surface-hover cursor-pointer flex items-center justify-center gap-1.5"
-          >
-            <Sparkles className={ICON_SECTION.toolbar.pillIcon} /> Archived chats
-          </button>
-        </div>
-      </div>
-    </ModalDialog>
   );
 }

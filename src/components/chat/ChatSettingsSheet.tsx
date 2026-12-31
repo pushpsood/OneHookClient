@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Download, ExternalLink, Trash2, X } from 'lucide-react';
 import {
@@ -109,6 +109,7 @@ export function ChatSettingsSheet({
   onExportChat,
   exportBlockedReason,
   onClearCache,
+  onSettingsChanged,
 }: {
   open: boolean;
   onClose: () => void;
@@ -118,6 +119,7 @@ export function ChatSettingsSheet({
   onExportChat?: () => void;
   exportBlockedReason?: string | null;
   onClearCache?: () => void;
+  onSettingsChanged?: (settings: ChatSettings) => void;
 }) {
   const { showToast } = useToast();
   const matchingOn = useAppStore((s) => isMatchingOn(s.userState));
@@ -126,14 +128,21 @@ export function ChatSettingsSheet({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [revision, setRevision] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const writes = useRef(Promise.resolve());
+  const confirmed = useRef<ChatSettings | null>(null);
+
   useEffect(() => {
     if (!open) return;
     let active = true;
     setLoading(true);
     setError(null);
-    ChatSettingsApi.get()
+    writes.current.then(() => ChatSettingsApi.get())
       .then((s) => {
-        if (active) setSettings(s);
+        if (!active) return;
+        confirmed.current = s;
+        setSettings(s);
       })
       .catch((err) => {
         if (!active) return;
@@ -145,25 +154,29 @@ export function ChatSettingsSheet({
     return () => {
       active = false;
     };
-  }, [open]);
+  }, [open, revision]);
 
-  // Optimistic partial update: apply locally, PUT only the changed field, revert on failure.
-  const patch = async (change: Partial<ChatSettings>) => {
+  // Partial writes return a complete settings snapshot. Serialize them and keep the
+  // latest edit visible so a slow response cannot undo a more recent switch.
+  const patch = (change: Partial<ChatSettings>) => {
     if (!settings) return;
-    const previous = settings;
-    setSettings({ ...settings, ...change });
-    try {
-      const updated = await ChatSettingsApi.update(change);
-      setSettings(updated);
-    } catch (err) {
-      setSettings(previous);
-      showToast(
-        err instanceof ApiError
-          ? errorMessage(err, 'Could not save that setting. Please try again.')
-          : 'Could not save that setting. Please try again.',
-        'error'
-      );
-    }
+    setSettings(previous => previous && { ...previous, ...change });
+    setSaving(true);
+    const write = writes.current.then(async () => {
+      try {
+        const updated = await ChatSettingsApi.update(change);
+        confirmed.current = updated;
+        onSettingsChanged?.(updated);
+      } catch (err) {
+        showToast(errorMessage(err, 'Could not save that setting. Please try again.'), 'error');
+      } finally {
+        if (writes.current === write) {
+          setSettings(confirmed.current);
+          setSaving(false);
+        }
+      }
+    });
+    writes.current = write;
   };
 
   const toggles: { key: ChatToggleKey; label: string; kind: 'notification' | 'privacy'; hint?: string }[] = [
@@ -172,7 +185,7 @@ export function ChatSettingsSheet({
     { key: 'reactionNotifications', label: 'Reaction notifications', kind: 'notification' },
     { key: 'readReceipts', label: 'Read receipts', kind: 'privacy' },
     { key: 'typingIndicators', label: 'Typing indicators', kind: 'privacy' },
-    { key: 'screenshotProtection', label: 'Screenshot protection', kind: 'privacy' },
+    { key: 'screenshotProtection', label: 'Screenshot protection', kind: 'privacy', hint: 'Applies on supported devices. Browsers cannot block screenshots.' },
   ];
 
   return (
@@ -198,6 +211,7 @@ export function ChatSettingsSheet({
           >
             <div className="px-5 py-4 border-b border-border flex items-center justify-between shrink-0">
               <h2 className="text-lg font-serif italic font-bold text-text">Chat settings</h2>
+              {saving && <span role="status" className="ml-auto text-xs text-text-secondary">Saving…</span>}
               <button
                 onClick={onClose}
                 {...trackProps(UiElement.CHAT_SETTINGS_OPEN, { action: 'dismiss' })}
@@ -214,7 +228,12 @@ export function ChatSettingsSheet({
                   <LoadingSpinner size="md" />
                 </div>
               ) : error ? (
-                <p className="text-xs text-red-500 italic py-6 text-center">{error}</p>
+                <div className="text-center text-sm">
+                  <p role="alert">{error}</p>
+                  <button type="button" onClick={() => setRevision(r => r + 1)}
+                    data-track-exempt="disabled: no web telemetry event for chat settings retry"
+                    className="min-h-11 font-semibold underline">Try again</button>
+                </div>
               ) : settings ? (
                 <>
                   <div className="space-y-3">
@@ -229,7 +248,9 @@ export function ChatSettingsSheet({
                         )}
                         className="flex items-center justify-between gap-4 cursor-pointer"
                       >
-                        <span className="text-sm">{t.label}</span>
+                        <span className="flex flex-col text-sm">{t.label}
+                          {t.hint && <span className="text-[11px] leading-tight text-text-secondary">{t.hint}</span>}
+                        </span>
                         <input
                           type="checkbox"
                           checked={Boolean(settings[t.key])}
@@ -247,10 +268,11 @@ export function ChatSettingsSheet({
                   />
 
                   <div className="space-y-2">
-                    <label className="text-[10px] uppercase tracking-widest font-bold opacity-60 block">
+                    <label htmlFor="chat-last-seen" className="text-[10px] uppercase tracking-widest font-bold opacity-60 block">
                       Last seen visibility
                     </label>
                     <select
+                      id="chat-last-seen"
                       value={settings.lastSeenVisibility}
                       onChange={(e) => {
                         trackUi(UiElement.CHAT_SETTINGS_LAST_SEEN_SELECT);
@@ -468,7 +490,7 @@ export function ChatSettingsSheet({
               </div>
 
               {/* Export & Local Cache */}
-              <div className="space-y-2.5 border-t border-border pt-5">
+              {(onExportChat || onClearCache) && <div className="space-y-2.5 border-t border-border pt-5">
                 <h3 className="text-[10px] uppercase tracking-widest font-bold opacity-60 block">
                   Data &amp; storage
                 </h3>
@@ -485,10 +507,10 @@ export function ChatSettingsSheet({
                     <Download className={`${ICON_SECTION.section.rowIcon} text-text-secondary`} />
                   </button>
                 )}
-                <button
+                {onClearCache && <button
                   type="button"
                   onClick={() => {
-                    onClearCache?.();
+                    onClearCache();
                     showToast('Cleared temporary media cache.', 'success');
                   }}
                   // TODO(telemetry-parity): switch to UiElement.CHAT_SETTINGS_CLEAR_CACHE once enabled on web.
@@ -497,8 +519,8 @@ export function ChatSettingsSheet({
                 >
                   <span>Clear decrypted media cache</span>
                   <Trash2 className={`${ICON_SECTION.section.rowIcon} text-text-secondary`} />
-                </button>
-              </div>
+                </button>}
+              </div>}
 
               {/* Help & Legal */}
               <div className="border-t border-border pt-4 flex flex-wrap gap-3 text-xs text-text-secondary">

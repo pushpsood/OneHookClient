@@ -7,7 +7,7 @@ import { SuggestedProfiles } from './SuggestedProfiles';
 
 import { trackConversationOpened, trackProfileRevisit, trackSafetyUiOpen, Screen, UiElement, trackProps, trackUi } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type DragEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { MessageStatus } from 'onehook-api-client/graphql';
@@ -91,13 +91,12 @@ import {
   getChatFontSizeOption,
   useChatFontSize,
   useChatWallpaper,
-  WALLPAPER_SCRIM_CLASS,
   type ChatWallpaper,
 } from '../../lib/chat-appearance';
 import { HeaderSlot } from '../../app/HeaderSlot';
 import { ChatToolsGuide } from './ChatToolsGuide';
 import { DisappearingTimer } from './DisappearingTimer';
-import { ChatContactInfoModal } from './ChatContactInfoModal';
+import { ChatContactInfoModal, downloadChatTranscript } from './ChatContactInfoModal';
 import { DecisionWindowBar, useDecisionWindowGate } from '../../components/chat/DecisionWindowBar';
 import { LetHookGoDialog } from './LetHookGoDialog';
 import { ArchivedChatsDialog } from './ArchivedChatsDialog';
@@ -851,6 +850,14 @@ export function ChatView({
     );
   };
 
+  const settingsSheet = {
+    open: settingsOpen,
+    onClose: () => setSettingsOpen(false),
+    wallpaper,
+    onChooseWallpaper: setWallpaper,
+    onOpenWallpaper: () => setWallpaperOpen(true),
+  };
+
   return (
     <motion.div
       initial={{ opacity: 0 }}
@@ -926,6 +933,7 @@ export function ChatView({
           onOpenContactInfo={() => setContactInfoOpen(true)}
           onCloseContactInfo={() => setContactInfoOpen(false)}
           onViewProfile={() => setProfileOpen(true)}
+          settingsSheet={settingsSheet}
           onOpenChatSettings={() => setSettingsOpen(true)}
           onOpenLetGo={() => setLetGoTarget({ matchId: activeMatch.matchId, peerName })}
           onOpenIntro={() => setIntroOpen(true)}
@@ -1009,17 +1017,11 @@ export function ChatView({
         open={wallpaperOpen}
         onClose={() => setWallpaperOpen(false)}
         current={wallpaper}
-        onChoose={setWallpaper}
+        onChoose={(id) => { setWallpaper(id); setWallpaperOpen(false); }}
       />
 
       {/* ── CHAT SETTINGS (also exposes the same wallpaper store) ──────────── */}
-      <ChatSettingsSheet
-        open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        wallpaper={wallpaper}
-        onChooseWallpaper={setWallpaper}
-        onOpenWallpaper={() => setWallpaperOpen(true)}
-      />
+      {!activeMatch && <ChatSettingsSheet {...settingsSheet} />}
 
       {/* ── PROFILE / ABOUT ───────────────────────────────────────────────── */}
       <ProfileInspectorModal
@@ -1116,14 +1118,11 @@ export function ChatView({
 // Shared presentational pieces
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Wallpaper + legibility scrim painted behind the message list. */
+/** Paint the selected wallpaper behind the message list using the picker colours. */
 function ChatBackdrop({ wallpaper }: { wallpaper: ChatWallpaper }) {
   return (
-    <>
-      <div className={`absolute inset-0 ${wallpaper.gradientClass}`} aria-hidden="true" />
-      {/* Translucent scrim keeps dark-on-light text ≥ 4.5:1 (WCAG 1.4.3). */}
-      <div className={`absolute inset-0 ${WALLPAPER_SCRIM_CLASS}`} aria-hidden="true" />
-    </>
+    <div className={`pointer-events-none absolute inset-0 ${wallpaper.gradientClass}`}
+      data-wallpaper={wallpaper.id} aria-hidden="true" />
   );
 }
 
@@ -1438,6 +1437,7 @@ export function MatchConversation({
   onCloseContactInfo,
   onViewProfile,
   onOpenChatSettings,
+  settingsSheet,
   onOpenLetGo,
   onOpenIntro,
   onArchived,
@@ -1469,6 +1469,7 @@ export function MatchConversation({
   onCloseContactInfo?: () => void;
   onViewProfile?: () => void;
   onOpenChatSettings?: () => void;
+  settingsSheet?: ComponentProps<typeof ChatSettingsSheet>;
   onOpenLetGo?: () => void;
   onOpenIntro?: () => void;
   onArchived?: () => Promise<void> | void;
@@ -1525,6 +1526,7 @@ export function MatchConversation({
     markAsDelivered,
     markAsRead,
     readReceiptsEnabled,
+    applyChatSettings,
     refetch,
     loadEvidenceWindow,
     hasUndecryptable,
@@ -2028,9 +2030,10 @@ export function MatchConversation({
   const sendOptions = useMemo(
     () => ({
       ...(replyTo ? { replyToMessageId: replyTo.messageId, replyToTimestamp: replyTo.timestamp } : {}),
-      ...(disappearSeconds > 0 ? { expireSeconds: disappearSeconds } : {}),
+      // An explicit Off must override a nonzero account default for this conversation.
+      ...(disappearSeconds > 0 || defaultDisappearingSeconds > 0 ? { expireSeconds: disappearSeconds } : {}),
     }),
-    [replyTo, disappearSeconds]
+    [replyTo, disappearSeconds, defaultDisappearingSeconds]
   );
 
   const handleSend = () => {
@@ -3149,6 +3152,30 @@ export function MatchConversation({
         onRecovered={() => void refetch()}
       />
 
+      {settingsSheet && (
+        <ChatSettingsSheet
+          {...settingsSheet}
+          onSettingsChanged={applyChatSettings}
+          onClearCache={() => attachmentCache.revokeAll()}
+          exportBlockedReason={!peerId ? 'Export is available once the chat loads.'
+            : restrictions.export ? PartnerRestrictionGate.exportNotice(peerName) : null}
+          onExportChat={async () => {
+            if (!peerId) return;
+            try {
+              const latest = await PartnerRestrictionsApi.get(peerId, matchId);
+              setRestrictions(latest);
+              if (!PartnerRestrictionGate.canExportChat(latest)) {
+                showToast(PartnerRestrictionGate.exportNotice(peerName), 'error');
+                return;
+              }
+              downloadChatTranscript(messages, peerName);
+              showToast('Chat transcript exported.', 'success');
+            } catch {
+              showToast('Could not export this conversation. Please try again.', 'error');
+            }
+          }}
+        />
+      )}
       <ChatContactInfoModal
         open={isContactOpen}
         onClose={closeContact}
@@ -3489,6 +3516,7 @@ export function MrOneHookChatBody({
   handoff?: AskHandoff;
   onHandoffTaken?: () => void;
 }) {
+  const [fontSize] = useChatFontSize();
   const { showToast } = useToast();
   const [confirm, setConfirm] = useState<null | { kind: 'replace'; oldest: string; title: string } | { kind: 'delete'; id: string; title: string }>(null);
   const [leavingId, setLeavingId] = useState<string | undefined>(undefined);
@@ -3754,7 +3782,7 @@ export function MrOneHookChatBody({
                   {m.role === 'user' ? 'You' : 'Mr.OneHook'}
                 </div>
                 <div
-                  className={`w-fit max-w-full px-3.5 py-2 rounded-2xl text-base leading-relaxed [overflow-wrap:anywhere] ${
+                  className={`w-fit max-w-full px-3.5 py-2 rounded-2xl ${getChatFontSizeOption(fontSize).textClass} [overflow-wrap:anywhere] ${
                     m.role === 'user'
                       ? 'ml-auto bg-[#305dcc] text-white rounded-br-sm'
                       : m.isError

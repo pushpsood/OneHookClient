@@ -2,20 +2,19 @@ import { useMatching } from '../matching/controls';
 import type { DeckTiming } from './deck-timing';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { BellRing, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import type { DiscoveryCandidate, UserProfile } from '../../types';
 import { hasDiscoveryAccess } from '../../lib/app-mode';
 import type { ApiError } from '../../lib/api-client';
 import { errorMessage } from '../../lib/api-errors';
 import { DISCOVER_LOAD_FAILED_COPY } from '../../hooks/use-api';
-import type { LikeTargetType } from '../../api/rest';
+import type { LikeTargetType, RoseQuota } from '../../api/rest';
 import { MatchingApi, type DiscoveryCategory } from '../../api/matching';
-import { useAppStore } from '../../store/app-store';
-import { useArchiveStore } from '../../store/archive-store';
+import { isPaidTier, useAppStore } from '../../store/app-store';
+import { refreshWallet, useArchiveStore, useWalletStore } from '../../store/archive-store';
 import {
   buildHookFormingPrompt,
   markFirstLikeConfirmedToday,
-  totalPendingCount,
   type HookFormingPromptSpec,
 } from '../../lib/hook-forming-guard';
 import { HookFormingGuardDialog } from '../chat/LetHookGoDialog';
@@ -26,7 +25,8 @@ import { DiscoveryCard, discoveryCardColumn } from './DiscoveryCard';
 import { CommentComposer } from './CommentComposer';
 import { MatchPreferencesDialog } from './MatchPreferencesDialog';
 import { DiscoverySneakPeek } from './DiscoverySneakPeek';
-import { BoostDialog, BoostHeaderPill, PendingNoticeDialog } from './WalletDialogs';
+import { DiscoveryHeader } from './DiscoveryHeader';
+import { BoostDialog, WalletSheet } from './WalletDialogs';
 import type { LikeTarget } from './like-target';
 import {
   trackCardImpression,
@@ -34,7 +34,6 @@ import {
   UiElement,
   trackProps,
 } from '../../lib/analytics/analytics';
-import { ICON_SECTION } from '../../lib/icon-tokens';
 
 /**
  * DiscoveryView — ONE profile at a time, matched to the iOS discovery experience.
@@ -57,8 +56,6 @@ export function DiscoveryView({
   onRetry,
   onPass,
   onLike,
-  onOpenRequests,
-  onOpenArchives,
   category = 'ALL',
   availableCategories = ['ALL'],
   onCategoryChange,
@@ -84,8 +81,6 @@ export function DiscoveryView({
     likeTargetRef?: string,
     likeKind?: 'LIKE' | 'ROSE'
   ) => Promise<void>;
-  onOpenRequests?: () => void;
-  onOpenArchives?: () => void;
   /** Applied discovery category and the ones this member may pick (from the backend). */
   category?: DiscoveryCategory;
   availableCategories?: DiscoveryCategory[];
@@ -105,7 +100,6 @@ export function DiscoveryView({
 
   const scroller = useRef<HTMLDivElement>(null);
   const [boostOpen, setBoostOpen] = useState(false);
-  const [pendingNoticeOpen, setPendingNoticeOpen] = useState(false);
   const [prefsOpen, setPrefsOpen] = useState(false);
   const [guardPrompt, setGuardPrompt] = useState<HookFormingPromptSpec | null>(null);
   const [guardBusy, setGuardBusy] = useState(false);
@@ -119,21 +113,40 @@ export function DiscoveryView({
     kind: 'like' | 'rose';
   } | null>(null);
 
-  const [rosesRemaining, setRosesRemaining] = useState<number | null>(null);
+  const [walletOpen, setWalletOpen] = useState(false);
+  const [quota, setQuota] = useState<RoseQuota | null>(null);
+  const purchased = useWalletStore((s) => s.wallet?.roses);
+  const rosesRemaining = quota && purchased != null ? quota.remaining + purchased : null;
+  const paid = useAppStore(isPaidTier);
+  const undo = paid && !swipePending ? onUndo : undefined;
 
-  const pendingTotal = totalPendingCount(userState?.pending);
-
-  // Likes and their count belong to the app navigation.
+  // The matching service reports daily credits only. Purchased credits live in the wallet.
   useEffect(() => {
     if (!discoveryEligible) return;
     let active = true;
-    MatchingApi.rosesRemaining()
-      .then((r) => active && setRosesRemaining(r.remaining))
-      .catch(() => undefined);
+    let timer: number | undefined;
+    async function refreshBalances() {
+      window.clearTimeout(timer);
+      void refreshWallet();
+      try {
+        const next = await MatchingApi.rosesRemaining();
+        if (!active) return;
+        setQuota(next);
+        const delay = Date.parse(next.resetsAt ?? '') - Date.now();
+        if (delay > 0 && delay < 86_400_000) timer = window.setTimeout(refreshBalances, delay + 1000);
+      } catch {
+        // A missing quota is unknown, not a zero balance.
+      }
+    }
+    const onVisible = () => { if (!document.hidden) void refreshBalances(); };
+    void refreshBalances();
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       active = false;
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [discoveryEligible]);
+  }, [discoveryEligible, userState?.userId]);
 
   // Impression for the currently shown profile, emitted with its dwell (time on screen) when the
   // card is replaced or the view unmounts — this `durationMs` drives GCP's dwell-velocity scoring.
@@ -177,7 +190,12 @@ export function DiscoveryView({
     await onLike(candidateId, comment, target.type, target.ref, kind === 'rose' ? 'ROSE' : 'LIKE');
     trackCardSwipe(kind === 'rose' ? 'up' : 'right', candidateId);
     if (kind === 'rose') {
-      setRosesRemaining((n) => (typeof n === 'number' ? Math.max(0, n - 1) : n));
+      // Only spend a credit after a successful swipe. The service spends plan roses first.
+      if (quota && quota.remaining > 0) {
+        setQuota({ ...quota, remaining: quota.remaining - 1 });
+      } else {
+        void refreshWallet();
+      }
     }
     setActiveComposer(null);
   };
@@ -209,65 +227,18 @@ export function DiscoveryView({
   ) : null;
 
   const headerBar = (
-    <div className="w-full max-w-[500px] mx-auto px-4 pt-3 pb-1 flex items-center justify-between gap-2 flex-wrap">
-      <h1 className="text-2xl font-semibold tracking-tight">Discover</h1>
-      <div
-        role="group"
-        aria-label="Discovery controls"
-        className="flex items-center gap-1.5 flex-wrap ml-auto"
-      >
-        {onUndo && (
-          <button
-            type="button"
-            onClick={onUndo}
-            disabled={swipePending}
-            aria-label="Undo last pass"
-            title="Undo pass"
-            // TODO(telemetry-parity): switch to UiElement.DISCOVER_UNDO_BUTTON once enabled on web.
-            data-track-exempt="disabled: pending telemetry web parity enablement for discover.undo_button"
-            className={`${ICON_SECTION.toolbar.pillButton} min-w-10 min-h-10`}
-          >
-            <RotateCcw className={ICON_SECTION.toolbar.pillIcon} />
-          </button>
-        )}
-        {pendingTotal > 0 && (
-          <button
-            type="button"
-            onClick={() => setPendingNoticeOpen(true)}
-            aria-label={`${pendingTotal} pending requests`}
-            // TODO(telemetry-parity): switch to UiElement.DISCOVER_PENDING_NOTICE_OPEN once enabled on web.
-            data-track-exempt="disabled: pending telemetry web parity enablement for discover.pending_notice_open"
-            className="h-10 inline-flex items-center gap-1 px-2.5 rounded-full border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs font-semibold cursor-pointer"
-          >
-            <BellRing className={ICON_SECTION.toolbar.pillIcon} />
-            <span>{pendingTotal}</span>
-          </button>
-        )}
-        <BoostHeaderPill onOpen={() => setBoostOpen(true)} />
-        <button
-          type="button"
-          onClick={() => setPrefsOpen(true)}
-          aria-label="Discovery preferences"
-          title="Discovery preferences"
-          // TODO(telemetry-parity): switch to UiElement.DISCOVER_PREFERENCES_OPEN once enabled on web.
-          data-track-exempt="disabled: pending telemetry web parity enablement for discover.preferences_open"
-          className={`${ICON_SECTION.toolbar.pillButton} min-w-10 min-h-10`}
-        >
-          <SlidersHorizontal className={ICON_SECTION.toolbar.pillIcon} />
-        </button>
-      </div>
-    </div>
+    <DiscoveryHeader
+      roses={rosesRemaining}
+      onRoses={() => setWalletOpen(true)}
+      onBoost={() => setBoostOpen(true)}
+      onPreferences={() => setPrefsOpen(true)}
+    />
   );
 
   const sharedDialogs = (
     <>
+      {walletOpen && <WalletSheet open initialSection="roses" onRoseQuota={setQuota} onClose={() => setWalletOpen(false)} />}
       <BoostDialog open={boostOpen} onClose={() => setBoostOpen(false)} />
-      <PendingNoticeDialog
-        open={pendingNoticeOpen}
-        onClose={() => setPendingNoticeOpen(false)}
-        onOpenRequests={() => onOpenRequests?.()}
-        onOpenArchives={() => onOpenArchives?.()}
-      />
       <MatchPreferencesDialog
         open={prefsOpen}
         onClose={() => setPrefsOpen(false)}
@@ -335,7 +306,15 @@ export function DiscoveryView({
             chips={selector}
             title={search ? 'No more profiles for this search' : controls ? 'No one fits your current requirements yet' : DISCOVER_EMPTY_COPY.title}
             message={search ? 'Try another interest or return to Discover. Your preferences are unchanged.' : controls ? 'Your preferences stay in place. Check back later or review your choices.' : DISCOVER_EMPTY_COPY.message}
-          />
+          >
+            {undo && (
+              <button type="button" onClick={undo} aria-label="Undo last pass"
+                data-track-exempt="disabled: pending telemetry web parity enablement for discover.undo_button"
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border px-4 text-sm font-semibold hover:bg-surface-hover">
+                <RotateCcw className="size-4" aria-hidden /> Undo last pass
+              </button>
+            )}
+          </DiscoveryEmptyState>
           {controls && !search && <button type="button" className="block mx-auto py-3 text-ig-blue font-semibold text-sm" data-track-exempt="disabled: review preferences" onClick={() => setPrefsOpen(true)}>Review preferences</button>}
         </div>
         {sharedDialogs}
@@ -363,6 +342,7 @@ export function DiscoveryView({
               candidate={currentCandidate}
               onPass={handlePass}
               onComment={handleOpenComposer}
+              onUndo={undo ?? null}
               onRose={handleRose}
               rosesRemaining={rosesRemaining}
             />

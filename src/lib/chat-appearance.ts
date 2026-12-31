@@ -10,54 +10,18 @@ export interface ChatWallpaper {
   label: string;
   /** Tailwind classes that paint the wallpaper in both light and dark mode. */
   gradientClass: string;
-  /** A small swatch class used in the picker preview. */
-  swatchClass: string;
 }
 
+// The picker and the conversation use exactly the same colours. Keep contrast in the
+// wallpaper itself so an overlay cannot wash the chosen colour back to white or black.
 export const CHAT_WALLPAPERS: ChatWallpaper[] = [
-  {
-    id: 'paper',
-    label: 'Paper',
-    gradientClass: 'bg-bg',
-    swatchClass: 'bg-bg border border-border',
-  },
-  {
-    id: 'dawn',
-    label: 'Dawn',
-    gradientClass: 'bg-gradient-to-br from-rose-50 via-white to-white dark:from-rose-950/30 dark:via-bg dark:to-bg',
-    swatchClass: 'bg-gradient-to-br from-rose-100 to-white dark:from-rose-900 dark:to-neutral-900',
-  },
-  {
-    id: 'mist',
-    label: 'Mist',
-    gradientClass: 'bg-gradient-to-br from-slate-100 via-white to-white dark:from-slate-900/40 dark:via-bg dark:to-bg',
-    swatchClass: 'bg-gradient-to-br from-slate-200 to-white dark:from-slate-800 dark:to-neutral-900',
-  },
-  {
-    id: 'sand',
-    label: 'Sand',
-    gradientClass: 'bg-gradient-to-br from-amber-50 via-white to-white dark:from-amber-950/30 dark:via-bg dark:to-bg',
-    swatchClass: 'bg-gradient-to-br from-amber-100 to-white dark:from-amber-900 dark:to-neutral-900',
-  },
-  {
-    id: 'sage',
-    label: 'Sage',
-    gradientClass: 'bg-gradient-to-br from-emerald-50 via-white to-white dark:from-emerald-950/30 dark:via-bg dark:to-bg',
-    swatchClass: 'bg-gradient-to-br from-emerald-100 to-white dark:from-emerald-900 dark:to-neutral-900',
-  },
-  {
-    id: 'dusk',
-    label: 'Dusk',
-    gradientClass: 'bg-gradient-to-br from-indigo-50 via-white to-rose-50 dark:from-indigo-950/30 dark:via-bg dark:to-rose-950/30',
-    swatchClass: 'bg-gradient-to-br from-indigo-100 to-rose-100 dark:from-indigo-900 dark:to-rose-950',
-  },
+  { id: 'paper', label: 'Paper', gradientClass: 'bg-bg' },
+  { id: 'dawn', label: 'Dawn', gradientClass: 'bg-linear-to-br from-[#ffdadf] via-[#fff0eb] to-[#fbe0ed] dark:from-[#482533] dark:via-[#321c29] dark:to-[#261821]' },
+  { id: 'mist', label: 'Mist', gradientClass: 'bg-linear-to-br from-[#cfe3f4] via-[#e7eef7] to-[#c9dce9] dark:from-[#1d364d] dark:via-[#192839] dark:to-[#102233]' },
+  { id: 'sand', label: 'Sand', gradientClass: 'bg-linear-to-br from-[#f8dfb6] via-[#fff1d9] to-[#f3deca] dark:from-[#48351e] dark:via-[#342a1c] dark:to-[#291f18]' },
+  { id: 'sage', label: 'Sage', gradientClass: 'bg-linear-to-br from-[#c8e7d7] via-[#e4f3ea] to-[#d8e6cc] dark:from-[#163e35] dark:via-[#152f28] dark:to-[#1e3023]' },
+  { id: 'dusk', label: 'Dusk', gradientClass: 'bg-linear-to-br from-[#d4d4ff] via-[#ece6fb] to-[#f8d6e6] dark:from-[#302a58] dark:via-[#281f40] dark:to-[#412037]' },
 ];
-
-/**
- * The legibility scrim painted over the wallpaper and BEHIND the bubbles.
- * Light mode uses bg-white/70, Dark mode uses bg-black/60.
- */
-export const WALLPAPER_SCRIM_CLASS = 'bg-white/70 dark:bg-black/60';
 
 const DEFAULT_WALLPAPER_ID = 'paper';
 const STORAGE_KEY = 'onehook.chat.wallpaper';

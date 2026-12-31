@@ -37,6 +37,7 @@ const api = vi.hoisted(() => ({
     subscribeToPresence: vi.fn(() => () => undefined),
     subscribeToScreenshots: vi.fn(() => () => undefined),
     updatePresence: vi.fn(async () => undefined),
+    sendTypingIndicator: vi.fn(async () => undefined),
   },
 }));
 
@@ -150,4 +151,18 @@ describe('sender side', () => {
     act(() => handlers.status.at(-1)!({ matchId: MATCH, messageId: id, status: 'DELIVERED', timestamp: 1 }));
     expect(status()).toBe('READ');
   });
+});
+
+it('applies saved privacy and timer preferences to the open conversation', async () => {
+  api.messaging.getMessages.mockResolvedValue([]);
+  const { result } = await renderChat();
+  await waitFor(() => expect(result.current.readReceiptsEnabled).toBe(true));
+  act(() => result.current.applyChatSettings({
+    readReceipts: false, typingIndicators: false, lastSeenVisibility: 'NOBODY', defaultDisappearingSeconds: 86400,
+  } as import('../api/rest').ChatSettings));
+  expect(result.current.readReceiptsEnabled).toBe(false);
+  expect(result.current.defaultDisappearingSeconds).toBe(86400);
+  result.current.sendTyping(true);
+  expect(api.messaging.sendTypingIndicator).not.toHaveBeenCalled();
+  expect(api.messaging.updatePresence).toHaveBeenCalledWith(MATCH, ME, 'OFFLINE');
 });

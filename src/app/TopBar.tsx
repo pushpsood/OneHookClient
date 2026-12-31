@@ -19,24 +19,32 @@ export function TopBar({ activeTab, onNavigateToDiscovery, paidTierName }: TopBa
   const chat = activeTab === 'MATCHES';
   const settings = activeTab === 'SETTINGS';
   const profile = activeTab === 'PROFILE';
-  const compactBrand = chat ? '@max-[39rem]/shell:hidden short-rail:hidden' : '';
-  const slotLayout = settings
-    ? 'order-last @min-[30rem]:order-first @min-[30rem]:flex-1'
-    : chat
-      ? 'flex min-w-0 flex-1 items-center justify-center @min-[66rem]/shell:flex-none short-rail:flex-none short-rail:max-w-[43%]'
-      : profile
-        ? '@container/preview flex min-w-11 flex-1 items-center justify-end'
-        : 'relative flex-1 min-w-0 flex items-center justify-center lg:flex-none lg:absolute lg:left-[calc(50%+2.75rem)] lg:-translate-x-1/2 lg:max-w-[55%]';
+  const discover = activeTab === 'DISCOVERY';
+  // Reserve the controls' intrinsic width first. The badge gives way before the name.
+  const compactBrand = chat ? '@max-[39rem]/shell:hidden short-rail:hidden'
+    : discover ? '@max-[5.125rem]/brand:hidden' : '';
+  const slotLayout = discover || activeTab === 'LIKES'
+    ? 'flex flex-1 min-w-max items-center justify-end'
+    : settings
+      ? 'order-last @min-[30rem]:order-first @min-[30rem]:flex-1'
+      : chat
+        ? 'flex min-w-0 flex-1 items-center justify-center @min-[66rem]/shell:flex-none short-rail:flex-none short-rail:max-w-[43%]'
+        : profile
+          ? '@container/preview flex min-w-11 flex-1 items-center justify-end'
+          : 'relative flex-1 min-w-0 flex items-center justify-center lg:flex-none lg:absolute lg:left-[calc(50%+2.75rem)] lg:-translate-x-1/2 lg:max-w-[55%]';
   return (
     <header className="@container/shell relative z-40 bg-surface-card border-b border-border shrink-0 select-none">
       <div
         className={`relative flex items-center justify-between sm:px-6 short-rail:px-3 ${
-          chat ? 'flex-wrap gap-x-1 px-2 sm:gap-x-3 short-rail:gap-x-1' : 'gap-x-2 px-3'
+          chat ? 'flex-wrap gap-x-1 px-2 sm:gap-x-3 short-rail:gap-x-1'
+            : discover ? 'gap-x-0 px-2 @min-[26rem]/shell:gap-x-1' : 'gap-x-2 px-3'
         } ${profile ? '@max-[23rem]/shell:gap-x-1 @max-[23rem]/shell:px-2' : ''}`}
       >
         <button
           type="button"
-          className="flex h-14 min-w-[32px] items-center justify-center gap-2 cursor-pointer hover:opacity-80 transition-opacity"
+          className={`flex h-14 min-w-[32px] items-center gap-2 cursor-pointer hover:opacity-80 transition-opacity ${
+            discover ? '@container/brand w-44 sm:w-52 justify-start' : 'justify-center'
+          }`}
           onClick={onNavigateToDiscovery}
           title="OneHook Home"
           aria-label="OneHook Home"
@@ -44,13 +52,13 @@ export function TopBar({ activeTab, onNavigateToDiscovery, paidTierName }: TopBa
         >
           <BrandWordmark
             appearance={resolvedTheme}
-            className="text-lg sm:text-2xl font-bold tracking-tight text-text"
+            className={`text-lg sm:text-2xl font-bold tracking-tight text-text ${discover ? '@max-[6.875rem]/brand:text-sm @max-[6.875rem]/brand:gap-1' : ''}`}
             textClassName={compactBrand}
             text="OneHook"
           />
           {paidTierName && (
             <span
-              className={`${settings ? '@max-[24rem]/shell:hidden' : '@max-[19rem]/shell:hidden'} text-[9px] px-1.5 py-1 bg-accent text-bg rounded-full tracking-widest font-bold leading-none uppercase ${compactBrand}`}
+              className={`${discover ? '@max-[11rem]/brand:hidden' : settings ? '@max-[24rem]/shell:hidden' : '@max-[19rem]/shell:hidden'} text-[9px] px-1.5 py-1 bg-accent text-bg rounded-full tracking-widest font-bold leading-none uppercase ${compactBrand}`}
             >
               {paidTierName}
             </span>

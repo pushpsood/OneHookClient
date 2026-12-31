@@ -16,6 +16,7 @@ import {
   Check,
   CheckCircle2,
   Columns3,
+  ChevronRight,
   Heart,
   Image as ImageIcon,
   Inbox,
@@ -30,7 +31,7 @@ import {
 import { BestFitControls } from './BestFitControls';
 import { ReceivedLikesSort } from 'onehook-api-client';
 import { usePhotoLightbox } from '../../components/common/PhotoLightbox';
-import { useReceivedLikes } from '../../hooks/use-api';
+import { refreshUserStateInStore, useReceivedLikes } from '../../hooks/use-api';
 import { trackLikesYouView, Screen, UiElement, trackProps } from '../../lib/analytics/analytics';
 import { ProfileApi } from '../../api/profile';
 import { FALLBACK_PROFILE_IMAGE } from '../../utils/profile-image';
@@ -39,8 +40,9 @@ import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import type { ReceivedLike } from '../../api/rest';
 import { useAppStore } from '../../store/app-store';
 import { ICON_SECTION } from '../../lib/icon-tokens';
-import { totalPendingCount } from '../../lib/hook-forming-guard';
 import type { MatchingProfile } from '../../types';
+import { useLikesRequestCounts } from './use-likes-request-counts';
+import { refreshArchives } from '../../store/archive-store';
 import { MembershipCompareModal } from '../profile/MembershipCompareModal';
 import { LikesCompareDialog } from './LikesCompareDialog';
 import { LikerProfileDialog } from './LikerProfileDialog';
@@ -306,6 +308,53 @@ function LikeRow({
   );
 }
 
+function LikesSummary({ count, requests, onOpenRequests, onOpenArchives }: {
+  requests: ReturnType<typeof useLikesRequestCounts>;
+  count: number | null;
+  onOpenRequests?: () => void;
+  onOpenArchives?: () => void;
+}) {
+  const { hooks, incoming, outgoing } = requests;
+  const tile = 'flex min-w-0 flex-col items-start rounded-2xl border border-border bg-surface p-2.5 text-left min-[400px]:p-3 sm:p-4';
+  const number = 'mt-2 text-2xl font-bold leading-tight tracking-tight tabular-nums [overflow-wrap:anywhere]';
+  const title = 'mt-0.5 text-xs font-semibold leading-4 sm:text-sm';
+  const detail = 'mt-auto pt-1 text-[11px] text-text-secondary sm:text-xs';
+  return (
+    <div className="grid grid-cols-3 gap-1.5 px-2 min-[360px]:gap-2 min-[360px]:px-3 sm:gap-3 sm:px-4">
+      <div className={tile}>
+        <Heart className="size-4 text-rose-600 dark:text-rose-400" aria-hidden />
+        <span className={number}>{count ?? '—'}</span>
+        <h1 className={title}>Likes</h1>
+        <span className={detail}>{count == null ? 'Unavailable' : count === 0 ? 'None yet' : count === 1 ? '1 person' : `${count} people`}</span>
+      </div>
+      <button type="button" onClick={onOpenRequests} disabled={!onOpenRequests}
+        aria-label={`Hook requests, ${hooks} received`}
+        data-track-exempt="disabled: pending telemetry web parity enablement for likes_you.request_open"
+        className={`${tile} enabled:cursor-pointer enabled:hover:bg-surface-hover`}>
+        <span className="flex w-full items-center justify-between">
+          <Inbox className="size-4" aria-hidden /><ChevronRight className="size-4 text-text-secondary" aria-hidden />
+        </span>
+        <span className={number}>{hooks}</span>
+        <span className={title}>Hook requests</span>
+        <span className={detail}>{hooks ? `${hooks} received` : 'None received'}</span>
+      </button>
+      <button type="button" onClick={onOpenArchives} disabled={!onOpenArchives}
+        aria-label={`Resume requests, ${incoming} received, ${outgoing} sent. Open archived chats`}
+        data-track-exempt="disabled: pending telemetry web parity enablement for likes_you.request_open"
+        className={`${tile} enabled:cursor-pointer enabled:hover:bg-surface-hover`}>
+        <span className="flex w-full items-center justify-between">
+          <Archive className="size-4" aria-hidden /><ChevronRight className="size-4 text-text-secondary" aria-hidden />
+        </span>
+        <span className={number}>{incoming + outgoing}</span>
+        <span className={title}>Resume requests</span>
+        <span className={detail}>
+          {incoming && outgoing ? `${incoming} in · ${outgoing} sent` : outgoing ? `${outgoing} sent` : incoming ? `${incoming} received` : 'None waiting'}
+        </span>
+      </button>
+    </div>
+  );
+}
+
 export function LikesYouView({
   onOpenRequests,
   onOpenArchives,
@@ -345,7 +394,12 @@ export function LikesYouView({
   }, [automatic, focused, readyUntil, sortedLikes, expanded, loading]);
   const userState = useAppStore((s) => s.userState);
   const tier = userState?.subscriptionTier;
-  const pending = userState?.pending;
+  const requests = useLikesRequestCounts();
+  const refreshInbox = () => {
+    window.dispatchEvent(new CustomEvent('onehook:likes-updated'));
+    void refreshUserStateInStore();
+    void refreshArchives();
+  };
   const [compareMode, setCompareMode] = useState(false);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [compareOpen, setCompareOpen] = useState(false);
@@ -452,18 +506,34 @@ export function LikesYouView({
     [compareIds, sortedLikes, profiles]
   );
 
+  // Keep a reordered selection through a refresh, but never retain a departed profile.
+  useEffect(() => {
+    if (loading || error) return;
+    const available = new Set(sortedLikes.map(like => like.fromUserId));
+    setCompareIds(ids => ids.every(id => available.has(id)) ? ids : ids.filter(id => available.has(id)));
+    if (available.size < 2) {
+      setCompareMode(false);
+      setCompareOpen(false);
+    }
+  }, [loading, error, sortedLikes]);
+
+  const summary = <LikesSummary requests={requests} count={loading || error ? null : Math.max(count, sortedLikes.length)}
+    onOpenRequests={onOpenRequests} onOpenArchives={onOpenArchives} />;
+
   if (loading && likes.length === 0) {
     return (
-      <div className="h-full flex items-center justify-center bg-bg text-text">
-        <LoadingSpinner size="lg" />
+      <div className="h-full overflow-y-auto bg-bg text-text">
+        <div className="mx-auto max-w-[600px] py-4">{summary}</div>
+        <div className="flex justify-center p-6"><LoadingSpinner size="lg" /></div>
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="h-full flex items-center justify-center bg-bg text-text p-6">
-        <div className="max-w-sm w-full text-center space-y-4">
+      <div className="h-full overflow-y-auto bg-bg text-text">
+        <div className="mx-auto max-w-[600px] py-4">{summary}</div>
+        <div className="mx-auto max-w-sm w-full text-center space-y-4 p-6">
           <h2 className="text-lg font-semibold text-text">Likes Unavailable</h2>
           <p className="text-sm text-text-secondary">
             {focused && error.status === 400
@@ -481,7 +551,7 @@ export function LikesYouView({
             </button>
           )}
           <button
-            onClick={refresh}
+            onClick={refreshInbox}
             {...trackProps(UiElement.LIKES_YOU_RETRY)}
             className="w-full py-3 bg-accent text-bg text-sm font-semibold rounded-lg hover:opacity-90 transition-opacity cursor-pointer"
           >
@@ -540,63 +610,26 @@ export function LikesYouView({
     );
   };
 
-  const pendingReqCount = pending?.hookRequestsIn ?? 0;
-  const pendingArchiveCount = pending?.archiveRequestsIn ?? 0;
-
   return (
     <div className="h-full bg-bg text-text overflow-y-auto">
       {portalNode &&
         createPortal(
-          <div className="relative group/refresh flex items-center">
-            <button
-              type="button"
-              onClick={refresh}
-              title="Refresh notifications"
-              aria-label="Refresh notifications"
-              {...trackProps(UiElement.LIKES_YOU_REFRESH)}
-              className="h-9 px-2.5 sm:px-3 flex items-center gap-2 rounded-xl text-text hover:bg-surface-hover transition-colors cursor-pointer text-sm font-semibold"
-            >
-              <RefreshCw className={`${ICON_SECTION.header.icon} ${loading ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">Refresh</span>
-            </button>
-            <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-full mt-1.5 px-2 py-0.5 bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 text-[11px] font-medium rounded-md whitespace-nowrap opacity-0 group-hover/refresh:opacity-100 transition-all duration-150 shadow-md z-50">
-              Refresh notifications
-            </div>
-          </div>,
+          <button
+            type="button"
+            onClick={refreshInbox}
+            title="Refresh likes and requests"
+            aria-label="Refresh likes and requests"
+            {...trackProps(UiElement.LIKES_YOU_REFRESH)}
+            className="min-h-11 min-w-11 inline-flex items-center justify-center gap-2 rounded-xl text-text hover:bg-surface-hover transition-colors cursor-pointer text-sm font-semibold sm:px-3"
+          >
+            <RefreshCw className={`${ICON_SECTION.header.icon} ${loading ? 'motion-safe:animate-spin' : ''}`} aria-hidden />
+            <span className="hidden sm:inline">Refresh</span>
+          </button>,
           portalNode
         )}
 
       <div className="max-w-[600px] mx-auto py-4 space-y-4">
-        <h1 className="px-4 text-2xl font-semibold tracking-tight">Likes</h1>
-        {/* Hub cards for held hook & unarchive requests */}
-        {(pendingReqCount > 0 || pendingArchiveCount > 0) && (
-          <div className="px-4 flex flex-wrap gap-2">
-            {pendingReqCount > 0 && onOpenRequests && (
-              <button
-                type="button"
-                onClick={onOpenRequests}
-                // TODO(telemetry-parity): switch to UiElement.LIKES_YOU_REQUEST_OPEN once enabled on web.
-                data-track-exempt="disabled: pending telemetry web parity enablement for likes_you.request_open"
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-surface hover:bg-surface-hover text-xs font-semibold cursor-pointer"
-              >
-                <Inbox className={`${ICON_SECTION.toolbar.pillIcon} text-accent`} />
-                <span>{pendingReqCount} Hook request{pendingReqCount === 1 ? '' : 's'}</span>
-              </button>
-            )}
-            {pendingArchiveCount > 0 && onOpenArchives && (
-              <button
-                type="button"
-                onClick={onOpenArchives}
-                data-track-exempt="disabled: pending telemetry web parity enablement for likes_you.request_open"
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-accent/40 bg-accent/5 hover:bg-accent/10 text-xs font-semibold cursor-pointer"
-              >
-                <Archive className={`${ICON_SECTION.toolbar.pillIcon} text-accent`} />
-                <span>{pendingArchiveCount} Unarchive request{pendingArchiveCount === 1 ? '' : 's'}</span>
-              </button>
-            )}
-          </div>
-        )}
-
+        {summary}
         {/* Controls bar: Sort + Compare + inline refresh without a header */}
         <div className="px-4 flex items-center justify-between gap-2 flex-wrap">
           <label className="inline-flex items-center gap-2 text-xs text-text-secondary">
@@ -632,7 +665,7 @@ export function LikesYouView({
                 }}
                 // TODO(telemetry-parity): switch to UiElement.LIKES_YOU_COMPARE_MODE once enabled on web.
                 data-track-exempt="disabled: pending telemetry web parity enablement for likes_you.compare_mode"
-                className={`h-8 inline-flex items-center gap-1.5 px-3 rounded-lg border text-xs font-semibold cursor-pointer ${
+                className={`min-h-10 inline-flex items-center gap-1.5 px-3 rounded-lg border text-xs font-semibold cursor-pointer ${
                   compareMode ? 'bg-accent text-bg border-accent' : 'bg-surface border-border text-text'
                 }`}
               >
@@ -643,8 +676,8 @@ export function LikesYouView({
             {!portalNode && (
               <button
                 type="button"
-                onClick={refresh}
-                aria-label="Refresh likes"
+                onClick={refreshInbox}
+                aria-label="Refresh likes and requests"
                 {...trackProps(UiElement.LIKES_YOU_REFRESH)}
                 className="w-8 h-8 flex items-center justify-center rounded-lg border border-border bg-surface hover:bg-surface-hover text-text cursor-pointer"
               >
@@ -655,9 +688,9 @@ export function LikesYouView({
         </div>
 
         {compareMode && (
-          <div className="mx-4 p-3 rounded-xl border border-accent/40 bg-accent/5 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="sticky top-0 z-10 mx-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface-card p-2.5 text-xs shadow-sm">
             <span className="text-text-secondary">
-              Select up to 5 likes ({compareIds.length}/5 selected)
+              {compareIds.length} of 5 selected
             </span>
             <button
               type="button"
@@ -665,7 +698,7 @@ export function LikesYouView({
               onClick={() => setCompareOpen(true)}
               // TODO(telemetry-parity): switch to UiElement.LIKES_YOU_COMPARE_OPEN once enabled on web.
               data-track-exempt="disabled: pending telemetry web parity enablement for likes_you.compare_open"
-              className="shrink-0 whitespace-nowrap px-3 py-1.5 rounded-lg bg-accent text-bg font-semibold disabled:opacity-40 cursor-pointer"
+              className="min-h-10 shrink-0 whitespace-nowrap px-3 py-1.5 rounded-lg bg-accent text-bg font-semibold disabled:opacity-40 cursor-pointer"
             >
               Compare ({compareIds.length})
             </button>
@@ -680,7 +713,7 @@ export function LikesYouView({
               <Heart className="w-7 h-7" />
             </div>
             <h3 className="text-sm font-semibold text-text mb-1">
-              {focused ? 'No current introductions yet' : totalPendingCount(pending) > 0 ? 'Pending Requests Waiting Above' : 'Activity On Your Profile'}
+              {focused ? 'No current introductions yet' : requests.total > 0 ? 'Your requests are above' : 'Activity On Your Profile'}
             </h3>
             <p className="text-text-secondary text-xs max-w-xs mx-auto">
               {focused ? 'Check back later or switch to Most recent to see your other likes.' : 'When someone likes or comments on your profile, you’ll see it here.'}
@@ -751,7 +784,13 @@ export function LikesYouView({
         onClose={() => setCompareOpen(false)}
         entries={compareEntries}
         tier={tier}
-        onRemove={(uid) => setCompareIds((prev) => prev.filter((id) => id !== uid))}
+        onRemove={(uid) => {
+          setCompareIds((prev) => prev.filter((id) => id !== uid));
+          if (compareEntries.length <= 2) setCompareOpen(false);
+        }}
+        onReorder={(ids) => setCompareIds(prev =>
+          ids.length === prev.length && prev.every(id => ids.includes(id)) ? ids : prev
+        )}
         onInspect={(uid) => setInspectedUserId(uid)}
         onUpgrade={() => setPlansOpen(true)}
       />
