@@ -8,7 +8,7 @@ import { IdentityApi } from '../../api/identity';
 import { useAppStore } from '../../store/app-store';
 import { useToast } from '../common/Toast';
 import { LoadingSpinner } from '../common/LoadingSpinner';
-import { UserState } from '../../types';
+import { UserState, type UserProfile } from '../../types';
 import { MediaImage } from '../common/MediaImage';
 import { DateOfBirthField } from './DateOfBirthField';
 import { MIN_AGE, ageOn, onboardingGate, onboardingGateMessage, validateDob } from '../../utils/dob';
@@ -52,6 +52,28 @@ import { forgetAccountDeletedByServer, signOutDeletedAccount } from '../../lib/d
 import { setSignedOutNotice } from '../../lib/session-ended';
 
 type Step = OnboardingStep;
+
+/** A missing first profile is the only time we can create without an owner edit token. */
+async function readOwnerProfile(uid: string, allowMissing: boolean): Promise<UserProfile | null> {
+  if (!uid) throw new Error('Missing signed-in account');
+  let response: Awaited<ReturnType<typeof ProfileApi.getMine>>;
+  try {
+    response = await ProfileApi.getMine();
+  } catch (err) {
+    if (allowMissing && errorStatus(err) === 404) return null;
+    throw err;
+  }
+  const chat = response.chat;
+  if (
+    chat?.userId !== uid ||
+    (response.matching && response.matching.userId !== uid) ||
+    !chat.editToken?.trim() ||
+    (chat.editToken === 'new' && chat.displayName?.trim())
+  ) {
+    throw new Error('Invalid owner profile');
+  }
+  return toUserProfile(response);
+}
 
 const STEP_TITLES: Record<Step, string> = {
   basics: 'Create Your Profile',
@@ -158,28 +180,43 @@ export function OnboardingWizard() {
   const age = birthDate ? ageOn(birthDate) ?? 0 : 0;
   const [avatarKey, setAvatarKey] = useState(currentUser?.avatarKey || '');
 
-  // Prefill from a chat profile that already exists (registration stores the display name; a member
-  // who left the wizard keeps what they saved). A 404 just means there is nothing yet.
+  // Identity is a signup suggestion only. Profile owns the current name, including review replacements.
+  const [chatBase, setChatBase] = useState<UserProfile | null | undefined>(undefined);
+  const [chatRead, setChatRead] = useState({ allowMissing: true });
+  const [readFailed, setReadFailed] = useState(false);
+  const reloadChat = (allowMissing = false) => {
+    setChatBase(undefined);
+    setReadFailed(false);
+    setChatRead({ allowMissing });
+  };
   useEffect(() => {
     let active = true;
-    ProfileApi.getMine()
-      .then((res) => {
-        if (!active) return;
-        const me = toUserProfile(res);
-        setDisplayName((prev) => prev || me.displayName || '');
-        setAvatarKey((prev) => prev || me.avatarKey || '');
-        const real = me.birthDetails?.date && !me.birthDetails.provisional ? me.birthDetails.date : '';
-        if (real) {
-          setStoredDob(real);
-          setBirthDate(real);
-          setDobConfirmed(true);
-        }
+    getResolvedUserId()
+      .then(async (uid) => {
+        const profile = await readOwnerProfile(uid, chatRead.allowMissing);
+        const signedIn = useAppStore.getState().currentUser?.id;
+        if (signedIn && signedIn !== 'me' && signedIn !== uid) throw new Error('Account changed');
+        if (active) setAccountId(uid);
+        return profile;
       })
-      .catch(() => undefined);
+      .then((me) => {
+        if (!active) return;
+        setChatBase(me);
+        if (!me) return;
+        if (me.displayName) setDisplayName(me.displayName);
+        setAvatarKey(me.avatarKey || '');
+        const real = me.birthDetails?.date && !me.birthDetails.provisional ? me.birthDetails.date : '';
+        setStoredDob(real);
+        setBirthDate(real);
+        setDobConfirmed(Boolean(real));
+      })
+      .catch(() => {
+        if (active) setReadFailed(true);
+      });
     return () => {
       active = false;
     };
-  }, []);
+  }, [chatRead]);
 
   // Prefill the account steps from GetUser: the username every member gets at sign-up, whether a
   // password was chosen already (then the password step is skipped) and which sign-in providers are linked.
@@ -285,7 +322,11 @@ export function OnboardingWizard() {
     else void finishOnboarding();
   };
 
-  const back = (from: Step) => goTo(stepBefore(steps, from));
+  const back = (from: Step) => {
+    // PUT returns only a status. Moderation or an avatar change may have advanced both the name and token.
+    if (from === 'username') reloadChat();
+    goTo(stepBefore(steps, from));
+  };
 
   /**
    * Saves the chat profile when the photo step is done, so a member who closes the app later in the
@@ -297,14 +338,22 @@ export function OnboardingWizard() {
 
   /** `PUT /profile/chat` with the wizard's values; true when saved. */
   const saveChatProfile = async (): Promise<boolean> => {
+    if (chatBase === undefined || stepBusy) return false;
     setStepBusy(true);
     setStepError(null);
     try {
+      const uid = await getResolvedUserId();
+      if (!uid || uid !== accountId || (chatBase && chatBase.id !== uid)) throw new Error('Account changed');
+      const name = displayName.trim();
+      const nameChanged = !chatBase || name !== chatBase.displayName?.trim();
+      const dateRequired = !chatBase?.birthDetails?.date || chatBase.birthDetails.provisional;
+      const avatarChanged = avatarKey !== (chatBase?.avatarKey || '');
+      if (!nameChanged && !dateRequired && !avatarChanged) return true;
       await ProfileApi.upsertChat({
-        displayName: displayName.trim(),
-        // Age is derived by the server from birthDetails.date.
-        birthDetails: { date: birthDate },
-        ...(avatarKey ? { avatarKey } : {}),
+        ...(chatBase && { editToken: chatBase.chatEditToken }),
+        ...(nameChanged && { displayName: name }),
+        ...(dateRequired && { birthDetails: { date: birthDate } }),
+        ...(avatarChanged && (avatarKey ? { avatarKey } : { clearAvatar: true })),
       });
       // The date of birth is on file now and cannot change.
       setStoredDob(birthDate);
@@ -315,6 +364,11 @@ export function OnboardingWizard() {
       const message = errorMessage(err, '');
       if (isUnderAgeRefusal(err)) {
         await cancelSignUpForAge();
+      } else if (status === 409) {
+        // Never replay the previous edit with a newer token. Let the member review the winning values.
+        reloadChat();
+        setStep('basics');
+        setStepError('Your profile changed. Review the latest details and enter any changes again.');
       } else if (status === 400 && /birthDetails/.test(message)) {
         showToast(message, 'error');
         setStep('basics');
@@ -522,25 +576,18 @@ export function OnboardingWizard() {
     setFinishError(null);
     try {
       const uid = await getResolvedUserId();
-      const birthDetails = { date: birthDate };
+      if (!uid || uid !== accountId) throw new Error('Account changed');
       // Completing onboarding is NOT optional: it transitions the authoritative user state
       // ONBOARDING → AVAILABLE in the State service. Until that happens the member cannot connect with
       // anyone (the hook transaction requires current_state IN (AVAILABLE, HOOKED)). Surface a failure
       // and keep the member in the wizard so they can retry.
       await StateApi.completeOnboarding();
 
-      setCurrentUser({
-        userId: uid,
-        id: uid,
-        name: displayName.trim(),
-        displayName: displayName.trim(),
-        age,
-        avatarKey: avatarKey || undefined,
-        birthDetails,
-        birthDateOnFile: true,
-        photos: [],
-        currentState: UserState.AVAILABLE,
-      });
+      // Review can finish during the account steps. If the read fails, /app retries its own owner read.
+      const owner = await readOwnerProfile(uid, false).catch(() => null);
+      if (owner && useAppStore.getState().currentUser?.id === currentUser?.id) {
+        setCurrentUser({ ...owner, currentState: UserState.AVAILABLE });
+      }
 
       showToast('Welcome to OneHook!', 'success');
       navigate('/app', { replace: true });
@@ -562,10 +609,12 @@ export function OnboardingWizard() {
       setFinishError(shown);
       // Take the member to the step that saves what State is missing; Finish follows from there.
       if (gate === 'BIRTH_DATE_REQUIRED') {
+        reloadChat();
         setStoredDob('');
         setDobConfirmed(false);
         setStep('basics');
       } else if (gate === 'PROFILE_REQUIRED') {
+        reloadChat(true);
         setStep('photo');
       }
     } finally {
@@ -663,9 +712,21 @@ export function OnboardingWizard() {
           </div>
         </div>
 
+        {(step === 'basics' || step === 'photo') && chatBase === undefined && (
+          readFailed ? (
+            <div role="alert">
+              <p>We couldn’t load your profile. Try again before making changes.</p>
+              <button type="button" onClick={() => reloadChat(chatRead.allowMissing)}
+                {...trackProps(UiElement.PROFILE_RETRY)}
+                className="mt-3 font-semibold text-accent">Try again</button>
+            </div>
+          ) : <p role="status">Loading your profile…</p>
+        )}
+
         {/* ── STEP 1: NAME AND DATE OF BIRTH ── */}
-        {step === 'basics' && (
+        {step === 'basics' && chatBase !== undefined && (
           <div className="space-y-6">
+            {stepError && <p className="text-sm text-red-600" role="alert">{stepError}</p>}
             <div className="grid grid-cols-1 sm:grid-cols-[1.5fr_1fr] gap-6">
               <Field label="Display Name *" htmlFor="onboarding-display-name">
                 <input
@@ -677,6 +738,14 @@ export function OnboardingWizard() {
                   placeholder="How you want to be introduced"
                   autoComplete="nickname"
                 />
+                {chatBase && displayName === chatBase.displayName && (
+                  chatBase.fieldModerationStatus?.displayName === 'PENDING' ? (
+                    <p className="text-xs text-muted-foreground">Your display name is under review.</p>
+                  ) : chatBase.fieldModerationStatus?.displayName === 'APPROVED' &&
+                    chatBase.fieldModerationStatus.generatedDisplayName === 'APPROVED' && (
+                    <p className="text-xs text-muted-foreground">We assigned this name after review. You can keep it or choose another.</p>
+                  )
+                )}
               </Field>
               {storedDob ? (
                 <Field label="Date of birth">
@@ -699,6 +768,7 @@ export function OnboardingWizard() {
 
             <button
               onClick={handleNextFromBasics}
+              disabled={stepBusy}
               {...trackProps(UiElement.ONBOARDING_NEXT, { value: 'basics' })}
               className="w-full py-4 bg-accent text-white text-xs font-bold uppercase tracking-[0.3em] hover:bg-accent/90 transition-all shadow-md mt-6"
             >
@@ -708,7 +778,7 @@ export function OnboardingWizard() {
         )}
 
         {/* ── STEP 2: OPTIONAL AVATAR ── */}
-        {step === 'photo' && (
+        {step === 'photo' && chatBase !== undefined && (
           <div className="space-y-6">
             <p className="text-sm text-muted-foreground leading-relaxed">
               Optional. Your photo is checked before anyone else sees it.
@@ -717,7 +787,7 @@ export function OnboardingWizard() {
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                disabled={uploading}
+                disabled={uploading || stepBusy}
                 {...trackProps(UiElement.ONBOARDING_PHOTO_ADD)}
                 aria-label={avatarKey ? 'Change profile photo' : 'Add a profile photo'}
                 className="relative w-32 h-32 rounded-full border-2 border-dashed border-border hover:border-accent overflow-hidden flex items-center justify-center bg-bg/30 transition-all"
@@ -734,6 +804,7 @@ export function OnboardingWizard() {
                 <button
                   type="button"
                   onClick={() => setConfirmRemove(true)}
+                  disabled={stepBusy}
                   {...trackProps(UiElement.ONBOARDING_PHOTO_REMOVE)}
                   className="flex items-center gap-2 px-4 py-2 text-xs font-bold uppercase tracking-widest border border-border hover:border-red-600 hover:text-red-600 transition-all"
                 >
