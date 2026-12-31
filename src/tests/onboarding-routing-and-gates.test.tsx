@@ -204,19 +204,126 @@ describe('complete-onboarding gates', () => {
 });
 
 describe('onboarding wizard', () => {
-  function renderWizard(birthDate = '1990-01-01') {
+  function renderWizard(birthDate = '1990-01-01', read?: typeof ProfileApi.getMine) {
     useAppStore.setState({
       currentUser: { id: 'sub-asha', displayName: 'Asha', birthDetails: { date: birthDate, provisional: false } } as never,
     });
-    vi.spyOn(ProfileApi, 'getMine').mockRejectedValue(sdkError(404, 'NOT_FOUND', 'none'));
+    const getMine = vi.spyOn(ProfileApi, 'getMine');
+    if (read) getMine.mockImplementation(read);
+    else getMine.mockRejectedValue(sdkError(404, 'NOT_FOUND', 'none'));
     vi.spyOn(IdentityApi, 'getUser').mockResolvedValue({ userId: 'sub-asha', hasPassword: true, username: 'asha' } as never);
     return at('/onboarding', (
       <>
         <Route path="/onboarding" element={<OnboardingWizard />} />
         <Route path="/login" element={<div>LOGIN</div>} />
+        <Route path="/app" element={<div>APP</div>} />
       </>
     ));
   }
+
+  const owner = (overrides = {}) => ({
+    chat: {
+      userId: 'sub-asha', displayName: 'Sunny Otter', editToken: 'chat@2',
+      birthDetails: { date: '1990-01-01' }, moderationStatus: 'APPROVED',
+      fieldModerationStatus: { displayName: 'APPROVED', generatedDisplayName: 'APPROVED' },
+      ...overrides,
+    },
+  });
+  const continueStep = async () => {
+    const button = await screen.findByRole('button', { name: /^(Continue|Skip photo & continue)$/ });
+    await act(async () => fireEvent.click(button));
+  };
+  const backStep = async () => {
+    const button = await screen.findByRole('button', { name: 'Back' });
+    await act(async () => fireEvent.click(button));
+  };
+
+  it('uses the reviewed owner name and saves only a deliberate rename with the owner token', async () => {
+    const upsert = vi.spyOn(ProfileApi, 'upsertChat').mockResolvedValue({} as never);
+    renderWizard(undefined, async () => owner());
+    const name = await screen.findByDisplayValue('Sunny Otter');
+    expect(screen.getByText(/assigned this name after review/)).toBeTruthy();
+    fireEvent.change(name, { target: { value: 'Mira' } });
+    expect(screen.queryByText(/assigned this name after review/)).toBeNull();
+    await continueStep();
+    await continueStep();
+    expect(upsert).toHaveBeenCalledExactlyOnceWith({ editToken: 'chat@2', displayName: 'Mira' });
+  });
+
+  it('creates once after a 404, then reads the current CHAT token on Back and skips unchanged writes', async () => {
+    const read = vi.fn<typeof ProfileApi.getMine>()
+      .mockRejectedValueOnce(sdkError(404, 'NOT_FOUND', 'none'))
+      .mockResolvedValueOnce(owner({ moderationStatus: 'PENDING_TEXT', displayName: 'Asha',
+        fieldModerationStatus: { displayName: 'PENDING' }, editToken: 'chat@1' }))
+      .mockResolvedValue(owner());
+    const upsert = vi.spyOn(ProfileApi, 'upsertChat').mockResolvedValue({} as never);
+    renderWizard(undefined, read);
+    await continueStep();
+    await continueStep();
+    expect(upsert).toHaveBeenCalledExactlyOnceWith({ displayName: 'Asha', birthDetails: { date: '1990-01-01' } });
+    await backStep();
+    await backStep();
+    expect(screen.getByText(/under review/)).toBeTruthy();
+    await continueStep();
+    await continueStep();
+    expect(upsert).toHaveBeenCalledTimes(1);
+    await backStep();
+    await backStep();
+    fireEvent.change(await screen.findByDisplayValue('Sunny Otter'), { target: { value: 'Ren' } });
+    await continueStep();
+    await continueStep();
+    expect(upsert).toHaveBeenLastCalledWith({ displayName: 'Ren', editToken: 'chat@2' });
+  });
+
+  it('refreshes conflicts for review without replaying the overwritten name', async () => {
+    const upsert = vi.spyOn(ProfileApi, 'upsertChat')
+      .mockRejectedValueOnce(sdkError(409, 'CONFLICT', 'Stale edit'))
+      .mockResolvedValue({} as never);
+    renderWizard(undefined, vi.fn<typeof ProfileApi.getMine>().mockResolvedValueOnce(owner())
+      .mockResolvedValue(owner({ displayName: 'Mira', fieldModerationStatus: { displayName: 'APPROVED' }, editToken: 'chat@3' })));
+    fireEvent.change(await screen.findByDisplayValue('Sunny Otter'), { target: { value: 'My edit' } });
+    await continueStep();
+    await continueStep();
+    expect((await screen.findByRole('alert')).textContent).toMatch(/profile changed/);
+    expect(upsert).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByDisplayValue('Mira'), { target: { value: 'My second edit' } });
+    await continueStep();
+    await continueStep();
+    expect(upsert).toHaveBeenLastCalledWith({ editToken: 'chat@3', displayName: 'My second edit' });
+  });
+
+  it('requires a valid owner and token before editing and retries failed reads without creating a profile', async () => {
+    const read = vi.fn<typeof ProfileApi.getMine>()
+      .mockResolvedValueOnce(owner({ userId: 'different-owner' }))
+      .mockResolvedValueOnce(owner({ editToken: undefined }))
+      .mockRejectedValueOnce(sdkError(503, 'UNAVAILABLE', 'Try later'))
+      .mockResolvedValue(owner());
+    const upsert = vi.spyOn(ProfileApi, 'upsertChat');
+    renderWizard(undefined, read);
+    for (let i = 0; i < 3; i++) {
+      const retry = await screen.findByRole('button', { name: 'Try again' });
+      expect(screen.queryByDisplayValue('Sunny Otter')).toBeNull();
+      await act(async () => fireEvent.click(retry));
+    }
+    expect(await screen.findByDisplayValue('Sunny Otter')).toBeTruthy();
+    await continueStep();
+    await continueStep();
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
+  it('finishes with Profile’s latest reviewed name and token instead of the original signup suggestion', async () => {
+    const upsert = vi.spyOn(ProfileApi, 'upsertChat').mockResolvedValue({} as never);
+    sdk.completeOnboarding.mockReset().mockResolvedValue({ status: 'ONBOARDING_COMPLETE' });
+    renderWizard(undefined, vi.fn<typeof ProfileApi.getMine>()
+      .mockRejectedValueOnce(sdkError(404, 'NOT_FOUND', 'none')).mockResolvedValue(owner()));
+    for (let i = 0; i < 4; i++) await continueStep();
+    await act(async () => fireEvent.click(screen.getAllByRole('button', { name: 'Skip for now' }).at(-1)!));
+    expect(await screen.findByText('APP')).toBeTruthy();
+    expect(upsert).toHaveBeenCalledTimes(1);
+    expect(useAppStore.getState().currentUser).toMatchObject({
+      id: 'sub-asha', displayName: 'Sunny Otter', chatEditToken: 'chat@2',
+    });
+  });
 
   it('allows cancelling Apple, retrying, then linking without changing Google or advancing', async () => {
     vi.spyOn(ProfileApi, 'upsertChat').mockResolvedValue({} as never);

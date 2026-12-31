@@ -274,6 +274,8 @@ Store), which the web cannot do. `/onboarding` verifies this with `useRegistrati
 409 `REGISTRATION_IN_PROGRESS` (a simultaneous registration of the number won) reads "This number is
 already being registered. Sign in instead." with a "Sign in" action (`src/lib/registration-code.ts`).
 
+**Chat profile edits during onboarding.** The wizard reads the signed-in owner’s `GET /profile` before saving. A missing profile can be created. For a saved profile it sends only changed fields with the current `chat.editToken`. The name shown comes from Profile, including an approved replacement assigned by moderation. Returning to the form or hitting an edit conflict reloads the owner’s details. A conflict requires another explicit save. Moderation fields are read-only.
+
 **Adults only.** Every date-of-birth input's `max` is today in UTC minus 18 years
 (`latestAllowedDob` in `src/utils/dob.ts`; on 29 February that is 28 February 18 years back), as on
 iOS and Android. An under-18 date the member confirms is still sent at once, so the account is

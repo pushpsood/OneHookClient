@@ -95,6 +95,16 @@ describe('one profile save action', () => {
     expect(useAppStore.getState().currentUser?.displayName).toBe('Ava M');
   });
 
+  it('clears the generated-name marker when a replacement is pending and preserves other verdicts', async () => {
+    const { refresh } = start({ fieldModerationStatus: {
+      displayName: 'APPROVED', generatedDisplayName: 'APPROVED', bio: 'APPROVED',
+    } });
+    set(name(), 'Ava M');
+    save();
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(useAppStore.getState().currentUser?.fieldModerationStatus).toEqual({ displayName: 'PENDING', bio: 'APPROVED' });
+  });
+
   it('commits both edits once, uses separate tokens and refreshes only after both', async () => {
     const { chat, refresh } = start();
     let finish!: () => void;

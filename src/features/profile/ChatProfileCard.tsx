@@ -56,11 +56,13 @@ export async function saveChatDetails(user: UserProfile, draft: ReturnType<typeo
   });
   // Merge onto the latest owner so a matching save in the same action is never undone.
   const latest = owner();
+  const fields = { ...latest.fieldModerationStatus };
+  if (draft.nameChanged) delete fields.generatedDisplayName;
   useAppStore.getState().setCurrentUser({
     ...latest,
     ...(draft.nameChanged && {
       name: draft.name, displayName: draft.name, chatModerationStatus: 'PENDING_TEXT',
-      fieldModerationStatus: { ...latest.fieldModerationStatus, displayName: 'PENDING' },
+      fieldModerationStatus: { ...fields, displayName: 'PENDING' },
     }),
     ...(birthDetails && { birthDetails, birthDateOnFile: true, age: draft.age }),
   });

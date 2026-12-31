@@ -540,7 +540,8 @@ describe('E2E Verification of all 4 user goals', () => {
     await waitFor(() => expect(useAppStore.getState().userState?.pending?.hookRequestsOut).toBe(1));
     fireEvent.click(likes());
     expect(await screen.findByText('1/1 sent')).toBeTruthy();
-    expect(within(likes()).getByText('1')).toBeTruthy();
+    // The outgoing State count can render before Matching returns the received-like count.
+    await waitFor(() => expect(within(likes()).getByText('1')).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: 'Hook requests, 0 received, 1 of 1 sent' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Withdraw request to @priya' }));
     await waitFor(() => expect(useAppStore.getState().userState?.pending).toBeUndefined());
