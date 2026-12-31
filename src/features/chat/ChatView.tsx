@@ -386,6 +386,11 @@ export function ChatView({
 
   // Hook requests (State): the badge and the sheet share one read.
   const requests = useHookRequests();
+  // The inbox reads request rows, while the Likes counters come from member state.
+  const refreshRequests = ({ refreshCounts = false } = {}) => {
+    bumpRequests();
+    if (refreshCounts) void onRefetchState?.();
+  };
   const unlockedIncoming = requests.incoming.filter((r) => !r.locked).length;
   const pendingIncoming = requests.incoming.length;
 
@@ -981,7 +986,7 @@ export function ChatView({
       {addOpen && !blocked && <AddByUsernameModal
         key={currentUser.id}
         onClose={() => setAddOpen(false)}
-        onSent={() => bumpRequests()}
+        onSent={() => refreshRequests({ refreshCounts: true })}
         onManageSent={() => {
           setAddOpen(false);
           setRequestsOpen(true);
@@ -1001,7 +1006,7 @@ export function ChatView({
         onLoadMore={requests.hasMore ? requests.loadMore : undefined}
         loadingMore={requests.loadingMore}
         moreFailed={requests.moreFailed}
-        onChanged={() => bumpRequests()}
+        onChanged={refreshRequests}
         onAccepted={async (matchId) => {
           if (onRefetchState) await onRefetchState();
           selectConversation(matchId);

@@ -8,9 +8,11 @@ export function useLikesRequestCounts() {
   const pending = useAppStore(s => s.userState?.pending);
   const archives = useArchiveStore(s => s.list?.archives);
   const hooks = pending?.hookRequestsIn ?? 0;
+  // The sender's receipt occupies one slot. It is not an incoming notification.
+  const sentHooks = (pending?.hookRequestsOut ?? 0) > 0 ? 1 : 0;
   const incoming = pending?.archiveRequestsIn ??
     archives?.filter(a => a.requestState === UnarchiveRequestState.RECEIVED).length ?? 0;
-  const outgoing = pending?.archiveRequestsOut ??
-    archives?.filter(a => a.requestState === UnarchiveRequestState.SENT).length ?? 0;
-  return { hooks, incoming, outgoing, total: hooks + incoming + outgoing };
+  const sentResume = pending?.archiveRequestsOut ?? archives?.some(a => a.requestState === UnarchiveRequestState.SENT);
+  const outgoing = sentResume ? 1 : 0;
+  return { hooks, sentHooks, incoming, outgoing, total: hooks + incoming + outgoing };
 }

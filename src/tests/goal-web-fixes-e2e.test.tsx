@@ -436,7 +436,7 @@ describe('E2E Verification of all 4 user goals', () => {
     fireEvent.click(hearts[0]);
     const refresh = await screen.findByRole('button', { name: 'Refresh likes and requests' });
     expect(refresh.closest('header')).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Resume requests, 1 received, 1 sent/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Resume requests, 1 received, 1 of 1 sent/ })).toBeTruthy();
     vi.mocked(StateApi.getUserState).mockResolvedValue({ ...state, pending: undefined });
     vi.mocked(MatchingApi.pendingLikeCount).mockResolvedValue({ received: 0, sent: 4 });
     fireEvent.click(refresh);
@@ -458,8 +458,8 @@ describe('E2E Verification of all 4 user goals', () => {
     await screen.findByLabelText('Sort likes');
     const button = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Refresh likes and requests' });
     expect(button().closest('header')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Hook requests, 0 received' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Resume requests, 0 received, 0 sent/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Hook requests, 0 received, 0 of 1 sent' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Resume requests, 0 received, 0 of 1 sent/ })).toBeTruthy();
 
     const feed = vi.mocked(MatchingApi.getReceivedLikes).mockClear().mockResolvedValue({
       count: 2,
@@ -485,8 +485,9 @@ describe('E2E Verification of all 4 user goals', () => {
     fireEvent.click(button());
     await screen.findByText(/Kayaking/);
     expect(screen.getByText(/Coffee/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Hook requests, 3 received' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Resume requests, 1 received, 1 sent/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Hook requests, 3 received, 1 of 1 sent' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Resume requests, 1 received, 1 of 1 sent/ })).toBeTruthy();
+    expect(screen.getAllByText('1/1 sent')).toHaveLength(2);
     expect(button().disabled).toBe(true);
     fireEvent.click(button());
     await act(async () => resolveArchives(archive));
@@ -505,11 +506,47 @@ describe('E2E Verification of all 4 user goals', () => {
     list.mockRejectedValueOnce(new Error('offline'));
     fireEvent.click(button());
     await screen.findByText(/Couldn’t refresh archived chats/);
-    expect(screen.getByRole('button', { name: /Resume requests, 0 received, 0 sent/ })).toBeTruthy();
+    expect(screen.getAllByText('0/1 sent')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: /Resume requests, 0 received, 0 of 1 sent/ })).toBeTruthy();
     expect(button().disabled).toBe(false);
     fireEvent.click(button());
     await waitFor(() => expect(button().disabled).toBe(false));
     expect(screen.queryByText(/Couldn’t refresh archived chats/)).toBeNull();
+  });
+
+  it('syncs sent counts after sending and withdrawing without adding to the Likes badge', async () => {
+    const state = makeState({ subscriptionTier: SubscriptionTier.INFINITY });
+    const member = vi.spyOn(StateApi, 'getUserState').mockResolvedValue(state);
+    const list = vi.mocked(StateApi.listOutgoingRequests);
+    const receipt = { requestId: 'sent-1', toUsername: 'priya', createdAt: 1_700_000_000, expiresAt: 0 };
+    vi.spyOn(StateApi, 'sendHookRequest').mockImplementation(async () => {
+      list.mockResolvedValue({ requests: [receipt] });
+      member.mockResolvedValue({ ...state, pending: {
+        hookRequestsIn: 0, hookRequestsOut: 1, archiveRequestsIn: 0, archiveRequestsOut: 0,
+      } });
+    });
+    vi.spyOn(StateApi, 'cancelHookRequest').mockImplementation(async () => {
+      list.mockResolvedValue({ requests: [] });
+      member.mockResolvedValue(state);
+    });
+    useAppStore.setState({ userState: state, currentUser: makeUser() });
+    render(wrap(<AppContent />));
+    await screen.findByText(/Kabir/i);
+    const likes = () => screen.getAllByRole('button', { name: 'Likes' })[0];
+    fireEvent.click(screen.getAllByRole('button', { name: 'Messages' })[0]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add someone by username' }));
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'priya' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+    await waitFor(() => expect(useAppStore.getState().userState?.pending?.hookRequestsOut).toBe(1));
+    fireEvent.click(likes());
+    expect(await screen.findByText('1/1 sent')).toBeTruthy();
+    expect(within(likes()).getByText('1')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Hook requests, 0 received, 1 of 1 sent' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Withdraw request to @priya' }));
+    await waitFor(() => expect(useAppStore.getState().userState?.pending).toBeUndefined());
+    fireEvent.click(screen.getByRole('button', { name: 'Close requests' }));
+    fireEvent.click(likes());
+    expect(await screen.findAllByText('0/1 sent')).toHaveLength(2);
   });
 
   it('invalidates both directions of a mounted Hook inbox on Likes refresh', async () => {

@@ -191,21 +191,55 @@ describe('Discovery, Likes & Wallet end-to-end flows', () => {
     expect(like).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps both request inboxes reachable when empty and distinguishes a sent resume request', async () => {
+  it('keeps both inboxes reachable and shows each outgoing limit independently of received counts', async () => {
     vi.spyOn(MatchingApi, 'getReceivedLikes').mockResolvedValue({ likes: [], count: 0 });
     const requests = vi.fn();
     const archives = vi.fn();
     render(wrap(<LikesYouView onOpenRequests={requests} onOpenArchives={archives} />));
     await screen.findByLabelText('Sort likes');
-    fireEvent.click(screen.getByRole('button', { name: 'Hook requests, 0 received' }));
-    fireEvent.click(screen.getByRole('button', { name: /Resume requests, 0 received, 0 sent/ }));
+    expect(screen.getAllByText('0/1 sent')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Hook requests, 0 received, 0 of 1 sent' }));
+    fireEvent.click(screen.getByRole('button', { name: /Resume requests, 0 received, 0 of 1 sent/ }));
     expect(requests).toHaveBeenCalledTimes(1);
     expect(archives).toHaveBeenCalledTimes(1);
     act(() => useAppStore.setState({ userState: makeState({ pending: {
       hookRequestsIn: 3, hookRequestsOut: 0, archiveRequestsIn: 1, archiveRequestsOut: 2,
     } }) }));
-    expect(screen.getByRole('button', { name: 'Hook requests, 3 received' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Resume requests, 1 received, 2 sent/ })).toBeTruthy();
+    // Old snapshots with multiple outgoing rows still occupy just one slot.
+    expect(screen.getByRole('button', { name: 'Hook requests, 3 received, 0 of 1 sent' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Resume requests, 1 received, 1 of 1 sent/ })).toBeTruthy();
+    expect(screen.getByText('1/1 sent')).toBeTruthy();
+    act(() => useAppStore.setState({ userState: makeState({ pending: {
+      hookRequestsIn: 0, hookRequestsOut: 1, archiveRequestsIn: 2, archiveRequestsOut: 0,
+    } }) }));
+    expect(screen.getByRole('button', { name: 'Hook requests, 0 received, 1 of 1 sent' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Resume requests, 2 received, 0 of 1 sent/ })).toBeTruthy();
+    expect(screen.getByText('1/1 sent')).toBeTruthy();
+    expect(screen.getByText('0/1 sent')).toBeTruthy();
+  });
+
+  it.each([
+    ['hook', 'Hook requests', /OneHook username/, /accept or decline/],
+    ['resume', 'Resume requests', /person who archived/, /withdraw the request/],
+  ] as const)('explains %s requests separately from opening the inbox', async (kind, title, intro, choice) => {
+    vi.spyOn(MatchingApi, 'getReceivedLikes').mockResolvedValue({ likes: [], count: 0 });
+    const requests = vi.fn();
+    const archives = vi.fn();
+    render(wrap(<LikesYouView onOpenRequests={requests} onOpenArchives={archives} />));
+    await screen.findByLabelText('Sort likes');
+    const info = screen.getByRole('button', { name: 'About ' + kind + ' requests' });
+    expect(info.parentElement?.closest('button')).toBeNull();
+    fireEvent.click(info);
+    const dialog = screen.getByRole('dialog', { name: title });
+    expect(within(dialog).getByText(intro)).toBeTruthy();
+    expect(within(dialog).getByText(choice)).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Got it' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(info);
+    expect(requests).not.toHaveBeenCalled();
+    expect(archives).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: new RegExp('^' + title + ',') }));
+    expect(kind === 'hook' ? requests : archives).toHaveBeenCalledTimes(1);
   });
 
   it('lets a subscriber move one comparison column without changing the other selections', () => {

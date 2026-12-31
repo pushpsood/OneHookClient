@@ -20,6 +20,7 @@ import {
   Heart,
   Image as ImageIcon,
   Inbox,
+  Info,
   MapPin,
   MessageSquareQuote,
   RefreshCw,
@@ -36,6 +37,7 @@ import { trackLikesYouView, Screen, UiElement, trackProps } from '../../lib/anal
 import { ProfileApi } from '../../api/profile';
 import { FALLBACK_PROFILE_IMAGE } from '../../utils/profile-image';
 import { MediaImage } from '../../components/common/MediaImage';
+import { ModalDialog } from '../../components/common/ModalDialog';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import type { ReceivedLike } from '../../api/rest';
 import { useAppStore } from '../../store/app-store';
@@ -308,49 +310,107 @@ function LikeRow({
   );
 }
 
+const requestHelp = {
+  hook: {
+    label: 'Hook requests',
+    Icon: Inbox,
+    intro: 'Someone who knows your OneHook username can invite you to a private chat without matching in Discover. You can accept or decline. If you accept, you become each other’s only active connection.',
+    choice: 'You can have one outgoing hook request at a time. When you see “1/1 sent”, you can withdraw that request or replace it with a new one. Delivery stays private.',
+  },
+  resume: {
+    label: 'Resume requests',
+    Icon: Archive,
+    intro: 'Only the person who archived a chat can ask to reopen it. The conversation resumes if the other person accepts.',
+    choice: 'You can send one resume request at a time. OneHook reserves your connection for that person while you wait. You can withdraw the request.',
+  },
+} as const;
+
 function LikesSummary({ count, requests, onOpenRequests, onOpenArchives }: {
   requests: ReturnType<typeof useLikesRequestCounts>;
   count: number | null;
   onOpenRequests?: () => void;
   onOpenArchives?: () => void;
 }) {
-  const { hooks, incoming, outgoing } = requests;
-  const tile = 'flex min-w-0 flex-col items-start rounded-2xl border border-border bg-surface p-2.5 text-left min-[400px]:p-3 sm:p-4';
+  const { hooks, sentHooks, incoming, outgoing } = requests;
+  const [help, setHelp] = useState<keyof typeof requestHelp | null>(null);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const closeHelp = () => setHelp(null);
+  useEffect(() => {
+    if (!help) trigger.current?.focus({ preventScroll: true });
+  }, [help]);
+
+  const tile = 'flex min-w-0 flex-col items-start rounded-2xl border border-border bg-surface p-2.5 text-left max-[352px]:p-2 min-[400px]:p-3 sm:p-4';
   const number = 'mt-2 text-2xl font-bold leading-tight tracking-tight tabular-nums [overflow-wrap:anywhere]';
-  const title = 'mt-0.5 text-xs font-semibold leading-4 sm:text-sm';
-  const detail = 'mt-auto pt-1 text-[11px] text-text-secondary sm:text-xs';
+  const title = 'mt-0.5 text-xs font-semibold leading-4 max-[352px]:text-[11px] sm:text-sm';
+  const detail = 'text-[11px] leading-4 text-text-secondary sm:text-xs';
+  const tiles = [
+    {
+      kind: 'hook', total: hooks, open: onOpenRequests,
+      received: hooks, sent: sentHooks,
+    },
+    {
+      kind: 'resume', total: incoming + outgoing, open: onOpenArchives,
+      received: incoming, sent: outgoing,
+    },
+  ] as const;
+
   return (
     <div className="grid grid-cols-3 gap-1.5 px-2 min-[360px]:gap-2 min-[360px]:px-3 sm:gap-3 sm:px-4">
       <div className={tile}>
         <Heart className="size-4 text-rose-600 dark:text-rose-400" aria-hidden />
         <span className={number}>{count ?? '—'}</span>
         <h1 className={title}>Likes</h1>
-        <span className={detail}>{count == null ? 'Unavailable' : count === 0 ? 'None yet' : count === 1 ? '1 person' : `${count} people`}</span>
+        <span className={`mt-auto pt-2 ${detail}`}>{count == null ? 'Unavailable' : count === 0 ? 'None yet' : count === 1 ? '1 person' : `${count} people`}</span>
       </div>
-      <button type="button" onClick={onOpenRequests} disabled={!onOpenRequests}
-        aria-label={`Hook requests, ${hooks} received`}
-        data-track-exempt="disabled: pending telemetry web parity enablement for likes_you.request_open"
-        className={`${tile} enabled:cursor-pointer enabled:hover:bg-surface-hover`}>
-        <span className="flex w-full items-center justify-between">
-          <Inbox className="size-4" aria-hidden /><ChevronRight className="size-4 text-text-secondary" aria-hidden />
-        </span>
-        <span className={number}>{hooks}</span>
-        <span className={title}>Hook requests</span>
-        <span className={detail}>{hooks ? `${hooks} received` : 'None received'}</span>
-      </button>
-      <button type="button" onClick={onOpenArchives} disabled={!onOpenArchives}
-        aria-label={`Resume requests, ${incoming} received, ${outgoing} sent. Open archived chats`}
-        data-track-exempt="disabled: pending telemetry web parity enablement for likes_you.request_open"
-        className={`${tile} enabled:cursor-pointer enabled:hover:bg-surface-hover`}>
-        <span className="flex w-full items-center justify-between">
-          <Archive className="size-4" aria-hidden /><ChevronRight className="size-4 text-text-secondary" aria-hidden />
-        </span>
-        <span className={number}>{incoming + outgoing}</span>
-        <span className={title}>Resume requests</span>
-        <span className={detail}>
-          {incoming && outgoing ? `${incoming} in · ${outgoing} sent` : outgoing ? `${outgoing} sent` : incoming ? `${incoming} received` : 'None waiting'}
-        </span>
-      </button>
+      {tiles.map(({ kind, total, open, received, sent }) => {
+        const { label, Icon } = requestHelp[kind];
+        const description = `${label}, ${received} received, ${sent} of 1 sent${kind === 'resume' ? '. Open archived chats' : ''}`;
+        return (
+          <div key={kind} className={`${tile} relative isolate`}>
+            <div className="flex w-full items-center justify-between">
+              <Icon className="size-4" aria-hidden />
+              <ChevronRight className="size-4 text-text-secondary" aria-hidden />
+            </div>
+            <span className={number} aria-hidden>{total}</span>
+            {/* The inbox target covers the tile except for the raised help button. */}
+            <button type="button" onClick={open} disabled={!open} aria-label={description}
+              data-track-exempt="disabled: pending telemetry web parity enablement for likes_you.request_open"
+              className={`${title} w-full text-left text-balance after:absolute after:inset-0 after:rounded-2xl enabled:cursor-pointer enabled:hover:after:bg-text/5 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-accent`}>
+              {label}
+            </button>
+            <div className={`mt-auto flex w-full items-end pt-2 ${detail}`}>
+              <span className="min-w-0 flex-1 max-[320px]:tracking-tight" aria-hidden>
+                <span className="block truncate">{received} received</span>
+                <span className="block truncate tabular-nums">{sent}/1 sent</span>
+              </span>
+              <button type="button" aria-label={`About ${label.toLowerCase()}`} aria-haspopup="dialog"
+                onClick={event => { trigger.current = event.currentTarget; setHelp(kind); }}
+                data-track-exempt="disabled: no web telemetry event for request explanations"
+                className="relative z-10 -my-2 -mr-2 grid size-8 shrink-0 cursor-pointer place-items-center rounded-full text-text-secondary hover:bg-surface-hover hover:text-text focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-accent">
+                <Info className="size-4 stroke-[1.75]" aria-hidden />
+              </button>
+            </div>
+          </div>
+        );
+      })}
+      {help && (
+        <ModalDialog open onClose={closeHelp} labelledBy="request-help-title" className="max-w-sm">
+          <div className="overflow-y-auto overscroll-contain p-5 sm:p-6">
+            <h2 id="request-help-title" className="flex items-center gap-3 text-xl font-semibold tracking-tight">
+              <span className="grid size-10 shrink-0 place-items-center rounded-full bg-surface-hover">
+                {help === 'hook' ? <Inbox className="size-5" aria-hidden /> : <Archive className="size-5" aria-hidden />}
+              </span>
+              {requestHelp[help].label}
+            </h2>
+            <p className="mt-4 text-[15px] leading-relaxed">{requestHelp[help].intro}</p>
+            <p className="mt-3 text-sm leading-relaxed text-text-secondary">{requestHelp[help].choice}</p>
+            <button type="button" onClick={closeHelp} {...trackProps(UiElement.SHARED_ALERT_DISMISS, { action: 'dismiss' })}
+              className="mt-5 min-h-11 w-full cursor-pointer rounded-xl bg-accent text-sm font-semibold text-bg hover:opacity-90">
+              Got it
+            </button>
+          </div>
+        </ModalDialog>
+      )}
     </div>
   );
 }

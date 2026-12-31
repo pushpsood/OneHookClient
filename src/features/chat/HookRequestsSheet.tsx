@@ -66,8 +66,8 @@ export function HookRequestsSheet({
   onLoadMore?: () => void;
   loadingMore?: boolean;
   moreFailed?: boolean;
-  /** Re-read the requests (and the state, when a hook formed). */
-  onChanged: () => void;
+  /** Refresh counts for actions that don't already sync state through acceptance or archives. */
+  onChanged: (options?: { refreshCounts: boolean }) => void;
   onAccepted: (matchId: string) => Promise<void> | void;
   /** Opens the block confirmation for this sender. */
   onBlock: (userId: string, name: string) => void;
@@ -214,7 +214,7 @@ export function HookRequestsSheet({
       } catch {
         showToast("We couldn't decline that request. Please try again.", 'error');
       }
-      onChanged();
+      onChanged({ refreshCounts: true });
     });
 
   const cancel = (r: HookRequestItem) =>
@@ -225,7 +225,7 @@ export function HookRequestsSheet({
       } catch {
         showToast("We couldn't withdraw that request. Please try again.", 'error');
       }
-      onChanged();
+      onChanged({ refreshCounts: true });
     });
 
   const handleGuardConfirm = async (choice?: CurrentHookAction) => {
