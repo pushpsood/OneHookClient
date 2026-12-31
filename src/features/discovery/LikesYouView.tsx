@@ -395,10 +395,26 @@ export function LikesYouView({
   const userState = useAppStore((s) => s.userState);
   const tier = userState?.subscriptionTier;
   const requests = useLikesRequestCounts();
-  const refreshInbox = () => {
+  const [refreshingRequests, setRefreshingRequests] = useState(false);
+  const [refreshWarning, setRefreshWarning] = useState('');
+  const refreshing = loading || refreshingRequests;
+  const refreshInbox = async () => {
+    if (refreshing) return;
+    setRefreshingRequests(true);
+    setRefreshWarning('');
+    // Reload the sorted Likes feed and badge. Invalidate both directions of the
+    // Hook inbox too. Its rows load when open, while State supplies the full counts.
     window.dispatchEvent(new CustomEvent('onehook:likes-updated'));
-    void refreshUserStateInStore();
-    void refreshArchives();
+    useAppStore.getState().bumpRequests();
+    try {
+      const [state, archives] = await Promise.all([refreshUserStateInStore(), refreshArchives()]);
+      if (!state || !archives) {
+        setRefreshWarning(!state ? 'Request counts may be out of date. Refresh again.'
+          : 'Couldn’t refresh archived chats. Refresh again.');
+      }
+    } finally {
+      setRefreshingRequests(false);
+    }
   };
   const [compareMode, setCompareMode] = useState(false);
   const [compareIds, setCompareIds] = useState<string[]>([]);
@@ -517,8 +533,30 @@ export function LikesYouView({
     }
   }, [loading, error, sortedLikes]);
 
-  const summary = <LikesSummary requests={requests} count={loading || error ? null : Math.max(count, sortedLikes.length)}
-    onOpenRequests={onOpenRequests} onOpenArchives={onOpenArchives} />;
+  const summary = (
+    <>
+      {portalNode &&
+        createPortal(
+          <button
+            type="button"
+            onClick={refreshInbox}
+            disabled={refreshing}
+            aria-busy={refreshing}
+            title="Refresh likes and requests"
+            aria-label="Refresh likes and requests"
+            {...trackProps(UiElement.LIKES_YOU_REFRESH)}
+            className="min-h-11 min-w-11 inline-flex items-center justify-center gap-2 rounded-xl text-text hover:bg-surface-hover transition-colors cursor-pointer text-sm font-semibold sm:px-3"
+          >
+            <RefreshCw className={`${ICON_SECTION.header.icon} ${refreshing ? 'motion-safe:animate-spin' : ''}`} aria-hidden />
+            <span className="hidden sm:inline">Refresh</span>
+          </button>,
+          portalNode
+        )}
+      <LikesSummary requests={requests} count={loading || error ? null : Math.max(count, sortedLikes.length)}
+        onOpenRequests={onOpenRequests} onOpenArchives={onOpenArchives} />
+      {refreshWarning && <p role="status" className="px-4 pt-2 text-sm text-text-secondary">{refreshWarning}</p>}
+    </>
+  );
 
   if (loading && likes.length === 0) {
     return (
@@ -552,6 +590,7 @@ export function LikesYouView({
           )}
           <button
             onClick={refreshInbox}
+            disabled={refreshing}
             {...trackProps(UiElement.LIKES_YOU_RETRY)}
             className="w-full py-3 bg-accent text-bg text-sm font-semibold rounded-lg hover:opacity-90 transition-opacity cursor-pointer"
           >
@@ -612,22 +651,6 @@ export function LikesYouView({
 
   return (
     <div className="h-full bg-bg text-text overflow-y-auto">
-      {portalNode &&
-        createPortal(
-          <button
-            type="button"
-            onClick={refreshInbox}
-            title="Refresh likes and requests"
-            aria-label="Refresh likes and requests"
-            {...trackProps(UiElement.LIKES_YOU_REFRESH)}
-            className="min-h-11 min-w-11 inline-flex items-center justify-center gap-2 rounded-xl text-text hover:bg-surface-hover transition-colors cursor-pointer text-sm font-semibold sm:px-3"
-          >
-            <RefreshCw className={`${ICON_SECTION.header.icon} ${loading ? 'motion-safe:animate-spin' : ''}`} aria-hidden />
-            <span className="hidden sm:inline">Refresh</span>
-          </button>,
-          portalNode
-        )}
-
       <div className="max-w-[600px] mx-auto py-4 space-y-4">
         {summary}
         {/* Controls bar: Sort + Compare + inline refresh without a header */}
@@ -677,11 +700,13 @@ export function LikesYouView({
               <button
                 type="button"
                 onClick={refreshInbox}
+                disabled={refreshing}
+                aria-busy={refreshing}
                 aria-label="Refresh likes and requests"
                 {...trackProps(UiElement.LIKES_YOU_REFRESH)}
                 className="w-8 h-8 flex items-center justify-center rounded-lg border border-border bg-surface hover:bg-surface-hover text-text cursor-pointer"
               >
-                <RefreshCw className={`${ICON_SECTION.toolbar.pillIcon} ${loading ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`${ICON_SECTION.toolbar.pillIcon} ${refreshing ? 'motion-safe:animate-spin' : ''}`} />
               </button>
             )}
           </div>

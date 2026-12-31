@@ -10,6 +10,7 @@ import type { ReactNode } from 'react';
 import { MrOneHookPlan } from 'onehook-mr-onehook-client';
 import { ToastProvider } from '../components/common/Toast';
 import { AppContent } from '../app/AppContent';
+import { useHookRequests } from '../hooks/use-api';
 import { ChatView } from '../features/chat/ChatView';
 import { HookRequestsSheet } from '../features/chat/HookRequestsSheet';
 import { DiscoveryView } from '../features/discovery/DiscoveryView';
@@ -38,6 +39,7 @@ import {
   MatchingProfileStatus,
   SubscriptionTier,
   UserState,
+  UnarchiveRequestState,
   type ChatProfile,
   type DiscoveryCandidate,
   type MatchingProfile,
@@ -444,6 +446,91 @@ describe('E2E Verification of all 4 user goals', () => {
         expect(heart.textContent).toBe('Likes');
       }
     });
+  });
+
+  it('refreshes Likes, Hook requests, resume requests and both badges from one header click', async () => {
+    const state = makeState({ subscriptionTier: SubscriptionTier.INFINITY });
+    vi.spyOn(StateApi, 'getUserState').mockResolvedValue(state);
+    useAppStore.setState({ userState: state, currentUser: makeUser() });
+    render(wrap(<AppContent />));
+    await screen.findByText(/Kabir/i);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Likes' })[0]);
+    await screen.findByLabelText('Sort likes');
+    const button = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Refresh likes and requests' });
+    expect(button().closest('header')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Hook requests, 0 received' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Resume requests, 0 received, 0 sent/ })).toBeTruthy();
+
+    const feed = vi.mocked(MatchingApi.getReceivedLikes).mockClear().mockResolvedValue({
+      count: 2,
+      likes: ['Kayaking', 'Coffee'].map((comment, id) => ({
+        fromUserId: 'new-' + id, comment, likeTargetType: 'BIO', likeTargetRef: null, createdAt: new Date().toISOString(),
+      })),
+    });
+    const badge = vi.mocked(MatchingApi.pendingLikeCount).mockClear().mockResolvedValue({ received: 2, sent: 0 });
+    const member = vi.mocked(StateApi.getUserState).mockClear().mockResolvedValue({
+      ...state, pending: { hookRequestsIn: 3, hookRequestsOut: 1, archiveRequestsIn: 1, archiveRequestsOut: 1 },
+    });
+    const archive = {
+      archives: [UnarchiveRequestState.RECEIVED, UnarchiveRequestState.SENT].map((requestState, i) => ({
+        matchId: 'arch-' + i, peerId: 'p' + i, archivedAt: 100, expiresAt: 1_900_000_000, requestState,
+        isArchiver: i === 1, canRequest: false, extensionCount: 0, myPlanHolds: 0, canExtend: false,
+      })),
+      allowance: { planIncluded: 1, planUsed: 0, purchased: 0, includedLeft: 1, includedPerRefill: 1 },
+    };
+    let resolveArchives!: (value: typeof archive) => void;
+    const delayed = new Promise<typeof archive>(resolve => { resolveArchives = resolve; });
+    const list = vi.mocked(StateApi.listArchives).mockClear().mockReturnValueOnce(delayed);
+    const version = useAppStore.getState().requestsVersion;
+    fireEvent.click(button());
+    await screen.findByText(/Kayaking/);
+    expect(screen.getByText(/Coffee/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Hook requests, 3 received' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Resume requests, 1 received, 1 sent/ })).toBeTruthy();
+    expect(button().disabled).toBe(true);
+    fireEvent.click(button());
+    await act(async () => resolveArchives(archive));
+    expect(button().disabled).toBe(false);
+    for (const read of [feed, badge, member, list]) expect(read).toHaveBeenCalledTimes(1);
+    expect(useAppStore.getState().requestsVersion).toBe(version + 1);
+    expect(useArchiveStore.getState().list?.archives).toHaveLength(2);
+    for (const heart of screen.getAllByRole('button', { name: 'Likes' })) {
+      expect(within(heart).getByText('7')).toBeTruthy();
+    }
+
+    // If refreshing the archive list fails, its last rows cannot undo a fresh zero from State.
+    member.mockResolvedValue({ ...state, pending: {
+      hookRequestsIn: 0, hookRequestsOut: 0, archiveRequestsIn: 0, archiveRequestsOut: 0,
+    } });
+    list.mockRejectedValueOnce(new Error('offline'));
+    fireEvent.click(button());
+    await screen.findByText(/Couldn’t refresh archived chats/);
+    expect(screen.getByRole('button', { name: /Resume requests, 0 received, 0 sent/ })).toBeTruthy();
+    expect(button().disabled).toBe(false);
+    fireEvent.click(button());
+    await waitFor(() => expect(button().disabled).toBe(false));
+    expect(screen.queryByText(/Couldn’t refresh archived chats/)).toBeNull();
+  });
+
+  it('invalidates both directions of a mounted Hook inbox on Likes refresh', async () => {
+    const state = makeState({ subscriptionTier: SubscriptionTier.INFINITY });
+    vi.spyOn(StateApi, 'getUserState').mockResolvedValue(state);
+    useAppStore.setState({ userState: state, currentUser: makeUser() });
+    function RequestReader() {
+      const { incoming, outgoing } = useHookRequests();
+      return <output>{incoming.length} incoming, {outgoing.length} outgoing</output>;
+    }
+    render(wrap(<><AppContent /><RequestReader /></>));
+    await screen.findByText('1 incoming, 0 outgoing');
+    await screen.findByText(/Kabir/i);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Likes' })[0]);
+    await screen.findByLabelText('Sort likes');
+    const received = vi.mocked(StateApi.listIncomingRequests).mockClear().mockResolvedValue({ requests: [] });
+    const sent = vi.mocked(StateApi.listOutgoingRequests).mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh likes and requests' }));
+    await screen.findByText('0 incoming, 0 outgoing');
+    expect(received).toHaveBeenCalledTimes(1);
+    expect(sent).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the deck closed across delayed hydration and a failed refresh until a same-generation retry', async () => {

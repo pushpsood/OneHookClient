@@ -186,10 +186,12 @@ export function AppContent() {
       return;
     }
     let active = true;
+    let revision = 0;
     const loadLikesCount = () => {
+      const request = ++revision;
       MatchingApi.pendingLikeCount()
         .then((res) => {
-          if (active) setPendingLikesCount(res.received ?? 0);
+          if (active && request === revision) setPendingLikesCount(res.received ?? 0);
         })
         .catch(() => undefined);
     };

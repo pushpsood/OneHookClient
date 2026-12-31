@@ -163,15 +163,17 @@ export function useUserState() {
 
 /**
  * Refetches the state outside React (view-pass refresh, notifications) and publishes it. Resolves
- * even when the read fails: callers only want the freshest state they can get.
+ * with false on failure so manual refreshes can flag stale counts without rejecting background work.
  */
-export async function refreshUserStateInStore(): Promise<void> {
+export async function refreshUserStateInStore(): Promise<boolean> {
   const store = useAppStore.getState();
   try {
     const id = await callerId(store.currentUser?.id ?? store.userState?.userId);
     store.setUserState(await StateApi.getUserState(id));
+    return true;
   } catch (err) {
     console.warn('Could not refresh state:', err);
+    return false;
   }
 }
 
