@@ -17,7 +17,7 @@ const SIZE_PX = {
 
 const FULLSCREEN_PX = 124;
 
-/** Only the heart rotates. Full-screen loading matches the original boot splash. */
+/** Only the heart rotates. Every size uses the same pair of compact vectors. */
 export function LoadingSpinner({ size = 'md', fullScreen = false, surface }: LoadingSpinnerProps) {
   const { resolvedTheme, isDark } = useTheme();
   const background = surface === 'inverse' ? (isDark ? 'light' : 'dark') : surface;
@@ -31,12 +31,12 @@ export function LoadingSpinner({ size = 'md', fullScreen = false, surface }: Loa
       aria-label="Loading"
     >
       <img
-        src={fullScreen ? art.heart : art.compactHeart}
+        src={art.compactHeart}
         alt=""
         className="absolute inset-0 w-full h-full object-contain animate-oh-flip motion-reduce:animate-none origin-center"
       />
       <img
-        src={fullScreen ? art.one : art.compactOne}
+        src={art.compactOne}
         alt=""
         className="absolute inset-0 w-full h-full object-contain z-10"
       />

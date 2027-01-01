@@ -4,7 +4,7 @@ import { motion, useReducedMotion } from 'motion/react';
 import type { EngineId } from './science-model';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
 
-/** Brand tones sampled from the OneHook love logo (silver heart, navy "1"). */
+/** Science page palette and shared compact marks. */
 export const BRAND = {
   ink: '#0A0B10',
   paper: '#FFFFFF',

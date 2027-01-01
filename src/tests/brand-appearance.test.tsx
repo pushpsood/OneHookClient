@@ -110,6 +110,10 @@ it('selects the small tab icon and a separate home-screen icon on theme changes'
     expect(svg).toContain('viewBox="0 0 16 16"');
     const tab = new DOMParser().parseFromString(svg, 'image/svg+xml');
     expectLegiblePaths(tab, tab.querySelector('rect')!.getAttribute('fill')!);
+    const compact = readFileSync('public' + brand[mode].compact, 'utf8');
+    for (const path of tab.querySelectorAll('path')) {
+      expect(compact).toContain(path.getAttribute('d')!);
+    }
     expect(svg).not.toMatch(/<image|<filter/);
     for (const index of [0, 2]) {
       const png = readFileSync('public' + files[index]);
@@ -148,16 +152,18 @@ it('keeps the smiling close-up on the same white tile on both Mr.OneHook pages',
   expect([ico[6], ico[22], ico[38]]).toEqual([16, 32, 48]);
 });
 
-it('keeps the original splash layers in sync with the theme', () => {
+it('uses the same compact vectors at boot, full-screen and inline in both themes', () => {
   const splash = readFileSync('index.html', 'utf8');
+  expect(splash).not.toMatch(/media\/brand\/[^'"]+\.png/);
+  expect(splash).toContain("'/media/brand/compact-' + part + (dark ? '-dark' : '') + '.svg'");
   render(<LoadingSpinner fullScreen />);
   const [heart, one] = screen.getByRole('status').querySelectorAll('img');
   for (const mode of ['dark', 'light'] as const) {
     act(() => setAppTheme(mode));
-    expect(splash).toContain(brand[mode].heart);
-    expect(splash).toContain(brand[mode].one);
-    expect(heart.getAttribute('src')).toBe(brand[mode].heart);
-    expect(one.getAttribute('src')).toBe(brand[mode].one);
+    expect(splash).toContain(brand[mode].compactHeart);
+    expect(splash).toContain(brand[mode].compactOne);
+    expect(heart.getAttribute('src')).toBe(brand[mode].compactHeart);
+    expect(one.getAttribute('src')).toBe(brand[mode].compactOne);
     expect(heart.classList.contains('animate-oh-flip')).toBe(true);
     expect(one.classList.contains('animate-oh-flip')).toBe(false);
   }

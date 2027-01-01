@@ -59,7 +59,7 @@
           const preload = document.createElement('link');
           preload.rel = 'preload';
           preload.as = 'image';
-          preload.href = '/media/brand/' + part + (dark ? '-dark' : '') + '.png';
+          preload.href = '/media/brand/compact-' + part + (dark ? '-dark' : '') + '.svg';
           document.head.appendChild(preload);
         }
       })();
@@ -132,13 +132,12 @@
         opacity: 0;
         pointer-events: none;
       }
-      /* OneHook heart loader: the silver heart flips around the Y axis in 3D
-         while the navy "1" stays fixed on top (matches the iOS HeartLoaderView). */
+      /* The compact heart flips around the stationary 1, matching the in-app loader. */
       #app-splash .oh-loader {
         position: relative;
         width: 124px;
         height: 124px;
-        perspective: 600px;
+        perspective: 620px;
       }
       #app-splash .oh-loader span {
         position: absolute;
@@ -150,16 +149,16 @@
         background-repeat: no-repeat;
       }
       #app-splash .oh-heart {
-        background-image: url('/media/brand/heart.png');
+        background-image: url('/media/brand/compact-heart.svg');
         transform-origin: 50% 50%;
         animation: oh-flip 1.8s ease-in-out infinite;
       }
       #app-splash .oh-one {
-        background-image: url('/media/brand/one.png');
+        background-image: url('/media/brand/compact-one.svg');
         z-index: 2;
       }
-      [data-brand-theme="dark"] #app-splash .oh-heart { background-image: url('/media/brand/heart-dark.png'); }
-      [data-brand-theme="dark"] #app-splash .oh-one { background-image: url('/media/brand/one-dark.png'); }
+      [data-brand-theme="dark"] #app-splash .oh-heart { background-image: url('/media/brand/compact-heart-dark.svg'); }
+      [data-brand-theme="dark"] #app-splash .oh-one { background-image: url('/media/brand/compact-one-dark.svg'); }
       @keyframes oh-flip {
         from { transform: rotateY(0deg); }
         to { transform: rotateY(360deg); }

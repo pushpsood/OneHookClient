@@ -43,31 +43,57 @@ try {
     return ico(entries);
   }
 
+  const mr = new URL('../src/mr-onehook/public/', import.meta.url);
   for (const suffix of ['', '-dark']) {
     const source = readFileSync(new URL(`media/brand/compact${suffix}.svg`, assets), 'utf8');
-    const [ring, digit] = [...source.matchAll(/<path fill="(#[\dA-F]+)" d="([^"]+)"\/>/gi)];
-    const tile = suffix ? '#121820' : '#FDFDFD';
-    // Give the tab its own background, even if the browser and app themes differ.
-    // At 16 px the numeral needs a two-pixel stem and a pixel-aligned base.
+    const paths = source.match(/<path [^>]+>/g);
+    if (paths?.length !== 2) throw new Error('Expected compact heart and numeral paths');
+    const [ring, digit] = paths;
+    const tile = suffix ? '#121212' : '#FDFDFD';
     const tab = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
   <rect width="16" height="16" rx="3.25" fill="${tile}"/>
-  <path transform="translate(0.875 1.25) scale(.375)" fill="${ring[1]}" stroke="${ring[1]}" stroke-width=".85" stroke-linejoin="round" d="${ring[2]}"/>
-  <path fill="${digit[1]}" d="M7.5 4H9V10H10V11H6V10H7V6.2Q6.5 6.55 5.75 6.75V5.3Q6.9 4.95 7.5 4Z"/>
+  <g transform="translate(0.875 1.25) scale(.375)">
+    ${ring}
+    ${digit}
+  </g>
 </svg>
 `;
     save(`favicon${suffix}.svg`, tab);
     save(`favicon${suffix}-32.png`, await rasterize(tab, 32));
     if (!suffix) save('favicon.ico', await fallback(tab));
-    // Home-screen shortcuts have room for the full compact mark and a safe inset.
+
+    // Same 48-unit tile as the native app icons. Old links still receive compact artwork.
     const touch = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
       <rect width="48" height="48" fill="${tile}"/>
-      <g transform="translate(5 6)">${ring[0]}${digit[0]}</g>
+      <g transform="translate(5 6)">${ring}${digit}</g>
     </svg>`;
-    save(`apple-touch-icon${suffix}.png`, await rasterize(touch, 180));
+    for (const size of [180, 512]) {
+      const icon = await rasterize(touch, size);
+      save(`media/brand/icon${suffix}-${size}.png`, icon);
+      if (size === 180) save(`apple-touch-icon${suffix}.png`, icon);
+    }
+    for (const [name, layer] of [['heart', ring], ['one', digit], ['mark', ring + digit]]) {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -1 38 38">${layer}</svg>`;
+      save(`media/brand/${name}${suffix}.png`, await rasterize(svg, 512));
+    }
+    if (!suffix) {
+      for (const [name, size] of [['onehook.webp', 120], ['onehook-mark.webp', 512]]) {
+        const url = await page.evaluate(async ({ source, size }) => {
+          const img = new Image();
+          img.src = 'data:image/svg+xml,' + encodeURIComponent(source);
+          await img.decode();
+          const canvas = document.createElement('canvas');
+          canvas.width = canvas.height = size;
+          const height = (size * 36) / 38;
+          canvas.getContext('2d').drawImage(img, 0, (size - height) / 2, size, height);
+          return canvas.toDataURL('image/webp', 1);
+        }, { source, size });
+        writeFileSync(new URL(name, mr), Buffer.from(url.split(',')[1], 'base64'));
+      }
+    }
   }
 
   // Mr.OneHook is a separate site with a fixed white tile in either browser theme.
-  const mr = new URL('../src/mr-onehook/public/', import.meta.url);
   const face = readFileSync(new URL('favicon.svg', mr), 'utf8');
   writeFileSync(new URL('favicon.png', mr), await rasterize(face, 64));
   writeFileSync(new URL('favicon.ico', mr), await fallback(face));

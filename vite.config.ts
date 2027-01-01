@@ -216,10 +216,6 @@ const leanMediaPrunePlugin = (): Plugin => ({
       'media/man-playing-guitar-close-up.jpg',
       'media/man-with-backpack-walking-on-snow-covered-forest-b-JAJ77DS.jpg',
       'media/photodune-33277756-pleased-redhead-woman-student-watches-training-webinar.jpg',
-      'media/onehook.png',
-      'media/onehook-1024.png',
-      'media/onehook_white_inside.png',
-      'media/onehook_white_inside-1024.png',
       'media/young-couple-in-love-on-a-romantic-date-2022-03-31-17-43-11-utc.mp4',
     ];
 
