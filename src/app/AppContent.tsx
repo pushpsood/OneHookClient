@@ -555,8 +555,8 @@ export function AppContent() {
           <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden relative">
             {reviews.notices.length > 0 && (
               <section role="status" className="mx-4 mt-2 p-4 bg-surface-card border border-border rounded-xl text-sm text-text">
-                <h2 className="font-bold">Profile content removed</h2>
-                <p className="mt-1 text-text-secondary">We removed these items because they didn’t meet our community guidelines.</p>
+                <h2 className="font-bold">Profile changes need review</h2>
+                <p className="mt-1 text-text-secondary">These edits were not approved. Open your profile to review them privately.</p>
                 <ul className="mt-1 max-h-28 overflow-auto">
                   {reviews.notices.map(item => <li key={item.id}>{item.body}</li>)}
                 </ul>

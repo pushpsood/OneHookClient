@@ -23,6 +23,7 @@ type MatchingSave = MatchingProfileUpsertResponse & {
   editToken?: string; baseEditToken?: string; operationId?: string;
 };
 type OwnerSaveInfo = {
+  privateSubmissions?: import('../types').PrivateSubmission[];
   matchingSetup?: { promotablePictures?: string[]; galleryApproved?: boolean; gaps?: unknown[] };
   matchingReceipts?: Array<{
     operationId?: string; baseEditToken?: string; editToken?: string;
@@ -43,6 +44,12 @@ type OwnerSaveInfo = {
  * matching is turned off) and moderated asynchronously.
  */
 export const ProfileApi = {
+  discardCorrection: async (scope: 'CHAT' | 'MATCHING', editToken: string, discardSubmissionId: string) => {
+    const request = { editToken, discardSubmissionId };
+    if (scope === 'CHAT') await sdkClient.upsertChatProfile(request);
+    else await sdkClient.upsertMatchingProfile(request);
+  },
+
   searchPlaces: async (q: string) => {
     const response = await sdkClient.searchPlaces({ q, lang: navigator.language });
     return (response.places ?? []).flatMap(({ placeId, label }) =>

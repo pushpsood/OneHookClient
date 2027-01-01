@@ -205,3 +205,48 @@ export function toApiError(err: unknown): ApiError {
     err
   );
 }
+
+// The locked SDK omits the optional private-review fields from its field lists.
+// Keep authentication, error handling and the actual requests in the generated client.
+// Remove this compatibility layer once clients require the new Smithy package.
+const privateReviewReads = new WeakMap<object, Promise<unknown>>();
+sdkClient.middlewareStack.addRelativeTo(
+  (next, context) => async args => {
+    const result = await next(args);
+    if (context.commandName === 'GetMyProfileCommand') {
+      const response = result.response as { statusCode: number; body?: ReadableStream<Uint8Array> };
+      if (response.statusCode === 200 && response.body?.tee) {
+        const [normal, extension] = response.body.tee();
+        response.body = normal;
+        privateReviewReads.set(response, new Response(extension).json()
+          .then(data => data.privateSubmissions).catch(() => undefined));
+      }
+    }
+    return result;
+  },
+  { relation: 'after', toMiddleware: 'deserializerMiddleware', name: 'readOwnerCorrections' }
+);
+sdkClient.middlewareStack.add(
+  (next, context) => async args => {
+    const result = await next(args);
+    if (context.commandName === 'GetMyProfileCommand') {
+      const items = await privateReviewReads.get(result.response as object);
+      if (Array.isArray(items)) Object.assign(result.output, { privateSubmissions: items });
+    }
+    return result;
+  },
+  { step: 'initialize', name: 'ownerCorrections' }
+);
+sdkClient.middlewareStack.add(
+  (next, context) => async args => {
+    if (context.commandName === 'UpsertMatchingProfileCommand' || context.commandName === 'UpsertChatProfileCommand') {
+      const input = args.input as { discardSubmissionId?: string; editToken?: string };
+      if (input.discardSubmissionId) {
+        const request = args.request as { body: string };
+        request.body = JSON.stringify({ editToken: input.editToken, discardSubmissionId: input.discardSubmissionId });
+      }
+    }
+    return next(args);
+  },
+  { step: 'build', priority: 'high', name: 'discardOwnerCorrection' }
+);
