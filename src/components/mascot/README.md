@@ -1,181 +1,105 @@
-# OneHook Mascot
+# OneHook mascot
 
-The official OneHook mascot (Mr.OneHook): a friendly pink, egg‑shaped character with big
-expressive eyes, holding a paint brush and a paint bucket. It adds warmth and personality next to
-product copy without distracting from it.
+Mr.OneHook is the pink, egg-shaped character with a raised hand. The artwork to edit depends on where it appears.
 
-> Note: the source files are still named `AlienScanner.tsx` /
-> `AlienMascot.svg.ts` / `onehook-alien-mascot.svg` for import stability. The
-> current artwork is the pink egg mascot described below (the older
-> "alien scanner" concept has been retired).
+| Surface | Source |
+| --- | --- |
+| Landing page, science page and Messenger | [AlienScanner.tsx](AlienScanner.tsx) draws the character as an inline SVG. |
+| Chat launcher and member chat | [Chatbot/Mascot.tsx](../Chatbot/Mascot.tsx) draws a separate character with five moods. |
+| Mr.OneHook introduction, pricing and public chat | The [standalone site](../../mr-onehook/) loads [hello.webp](../../mr-onehook/public/hello.webp). Its [favicons](../../mr-onehook/public/) also live there. |
+| SVG exports for mobile and marketing | [onehook-alien-mascot.svg](onehook-alien-mascot.svg) is the source for the static files. |
 
-## 🎨 Design Concept
+## React usage
 
-- **Pink egg body** with a soft top‑left gloss highlight.
-- **Big friendly eyes**: white sclera, blue iris, dark pupil and a white
-  catch‑light. On the web the eyes softly track the cursor.
-- **Happy open mouth** that gently animates.
-- **Raised right arm holding a paint brush**, swaying gently on a 4 s loop.
-- **Left arm holding a paint bucket**, which swings only in the excited state.
-- **Little legs** with rounded feet, and a soft ground shadow.
-- **Gentle breathing**: the body subtly scales for life.
-- **Silver sparkle ring** (`AiSparkle`) behind the character, with the labels "AI Inside",
-  "Understanding", "Privacy Intact" and "100% encrypted". It animates in when scrolled into view.
-
-There is **no** floating/teleporting movement, no lasers, and no antennae; the
-mascot is placed statically beside content.
-
----
-
-## 🌐 Web Usage (React)
+[The module entry point](index.ts) exports `AlienScanner`, `ALIEN_MASCOT_SVG`, `MASCOT_COLOR_VARIANTS` and `generateCustomMascotSVG`. Import [MascotReveal](MascotReveal.tsx) and [AiSparkle](AiSparkle.tsx) directly from their files.
 
 ```tsx
 import { AlienScanner } from '@/components/mascot';
 
-// Fixed size
-<AlienScanner size={150} />
-
-// Or fill a container (e.g. match a text block's height)
-<div className="relative">
-  {/* ...text... */}
-  <div className="absolute right-0 top-0 bottom-0 translate-x-full pl-10">
-    <AlienScanner className="h-full aspect-square" />
-  </div>
-</div>
-
-// Interactive (excited on hover / keyboard focus, clickable)
-<AlienScanner size={150} onClick={() => setOpen(true)} />
-
-// Just the character, no brush, bucket, shadow or sparkle ring
-<AlienScanner size={34} hideTooltips bare />
+export function MascotExamples({ openVideo }: { openVideo: () => void }) {
+  return (
+    <>
+      <AlienScanner size={150} onClick={openVideo} />
+      <AlienScanner size={34} bare />
+      <div className="size-24">
+        <AlienScanner bare portrait className="size-full" />
+      </div>
+    </>
+  );
+}
 ```
 
-The landing page uses `<AlienScanner bare portrait />` in `MascotReveal.tsx` for a still portrait
-without paint tools inside the centre ring of the Dating Science hero's `ScienceDisc`. Four paths
-extend out from the portrait once, using the icons and labels from `AiSparkle`. The floating launcher switches to chat while the revealed
-portrait is on screen. `src/components/messenger/Messenger.tsx` uses `hideTooltips` and mostly
-`bare` characters.
+The full version includes a paintbrush, bucket, ground shadow and silver sparkle ring. Allow space around the character for the ring, which measures 320% of the wrapper. The SVG stays horizontally centered and bottom-aligned with `preserveAspectRatio="xMidYMax meet"`.
 
-### Props
+### AlienScanner props
 
-| Prop           | Type                  | Default     | Description                                                        |
-| -------------- | --------------------- | ----------- | ------------------------------------------------------------------ |
-| `size`         | `number`              | `undefined` | Fixed square size in px. Omit to let the container size it (`h-full`). |
-| `primaryColor` | `string`              | `#ff69b4`   | Body / arms / legs colour.                                         |
-| `scanColor`    | `string`              | `#0052CC`   | Eye iris colour.                                                   |
-| `className`    | `string`              | –           | Class applied to the wrapper `div`.                                |
-| `style`        | `React.CSSProperties` | –           | Inline style for the wrapper `div`.                                |
-| `onClick`      | `() => void`          | –           | Makes the mascot interactive: renders a `<button>` and enables the excited state. |
-| `hoverLabel`   | `string`              | `'Click to watch Mr.OneHook explain more about onehook.club'` | Tooltip text and the button's `aria-label`. |
-| `forceExcited` | `boolean`             | `false`     | Holds the excited state regardless of hover/focus (only when `onClick` is set). |
-| `hideTooltips` | `boolean`             | `false`     | Hides the built-in tooltips so they can be rendered elsewhere.     |
-| `bare`         | `boolean`             | `false`     | Renders only the character: no paint brush, paint bucket, ground shadow or sparkle ring. |
-| `portrait`     | `boolean`             | `false`     | Still character. Combine with `bare` to omit the paint tools. The parent supplies the ring. |
-| `settled`      | `boolean`             | `false`     | Shows the sparkle ring already finished (no pop-in), e.g. on a revisited story screen. |
+All props are optional.
 
-The SVG uses `preserveAspectRatio="xMidYMax meet"`, so when the container is
-taller/shorter than it is wide, the mascot stays bottom‑aligned (feet on the
-floor).
+| Prop | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `size` | `number` | Unset | Sets width and height in pixels. Omit it to size the wrapper with CSS. |
+| `className` | `string` | Unset | Adds classes to the wrapper `div`. |
+| `style` | `React.CSSProperties` | Unset | Applies inline styles to the wrapper, overriding `size` where specified. |
+| `primaryColor` | `string` | `#ff69b4` | Colors the body, limbs and paint. |
+| `scanColor` | `string` | `#0052CC` | Colors the irises. |
+| `bare` | `boolean` | `false` | Removes the tools, shadow and silver ring. Both hands remain visible. |
+| `portrait` | `boolean` | `false` | Stops idle animation, pointer tracking and excitement, and hides the silver ring. Use with `bare` to remove the tools and shadow too. |
+| `settled` | `boolean` | `false` | Shows the completed silver ring immediately. Has no effect with `bare` or `portrait`. |
+| `onClick` | `() => void` | Unset | Wraps the character in a button and calls the handler on activation. |
+| `hoverLabel` | `string` | `Click to watch Mr.OneHook explain more about onehook.club` | Supplies the button's accessible name and the tooltip text. |
+| `forceExcited` | `boolean` | `false` | Holds the excited state when `onClick` is set and `portrait` is off. |
+| `hideTooltips` | `boolean` | `false` | Hides both the tooltip and the social links. The button keeps its accessible name. |
 
-### States
+### Motion and interaction
 
-- **Idle**: brush arm sways, body breathes, mouth animates, eyes follow the cursor.
-- **Excited** (interactive only; on mouse hover, keyboard `:focus-visible` focus, or `forceExcited`):
-  the bucket arm swings, the mascot bounces, eyes widen, the smile grows, breathing speeds up, and
-  three gold sparkles pulse. Unless `hideTooltips` is set, a tooltip shows `hoverLabel`.
-- **Hovered** (interactive only, without `hideTooltips`): a "CLICK TO CONNECT" pill with Instagram
-  (`instagram.com/mr.onehook`) and YouTube (`youtube.com/@mr.onehook`) links appears below.
+- **Idle.** The raised arm sways on a four-second loop, the body breathes, the mouth moves and the eyes follow the cursor. A bare character still animates.
+- **Excited.** With `onClick` set and `portrait` off, mouse hover, keyboard focus matching `:focus-visible` or `forceExcited` triggers a bounce, a swinging lower arm, wider eyes, a broader smile, faster breathing and three gold sparkles. The tooltip appears above the button unless hidden.
+- **Social links.** Hovering an interactive wrapper also reveals Instagram and YouTube links below it, even in portrait mode. Keyboard focus and `forceExcited` alone leave them hidden. The button and links use `trackProps` with `LANDING_DEMO_INTERACT` and `LANDING_SOCIAL_LINK`, respectively.
+- **Reduced motion.** [AiSparkle.css](AiSparkle.css) displays the finished ring immediately under `prefers-reduced-motion: reduce`. The character has its own motion settings. Use `portrait` for a still character.
 
-The button and social links report telemetry with `trackProps` (`UiElement.LANDING_DEMO_INTERACT`
-and `UiElement.LANDING_SOCIAL_LINK`), as required by the telemetry contract.
+## Where the React components appear
 
-The sparkle ring's CSS animations stop under `prefers-reduced-motion: reduce`
-(`AiSparkle.css`). The landing page skips the introduction for reduced motion. Other uses of the animated character retain their own behaviour.
+[Landing](../Landing.tsx) passes `focusGalaxy` to [MascotReveal](MascotReveal.tsx) when the “Explore the science” button is hovered or focused. [ScienceOrbitBackdrop](../science/ScienceOrbitBackdrop.tsx) places a `bare portrait` inside the science disc. The reveal draws its own four paths using the icons and labels from `DEFAULT_BRANCHES` in [AiSparkle.tsx](AiSparkle.tsx).
 
----
+The introduction plays once when its marker enters view. Keyboard entry or reduced motion skips it. The portrait and watch button open the same video dialog. While the revealed portrait is in view, `mrOneHookPortraitToggle` tells [ChatbotWidget](../Chatbot/ChatbotWidget.tsx) to show a compact chat launcher. [The reveal tests](../../tests/mascot-reveal.test.tsx) cover these interactions.
 
-## 📱 iOS / 🤖 Android / 🎨 Marketing (static SVG)
+[ScienceProcess](../science/ScienceProcess.tsx) uses a decorative `bare portrait` during the `mr-onehook` chapter. [Messenger](../messenger/Messenger.tsx) uses bare animated characters and a 108 px version with the full ring. On a revisit, `settled` lets the full ring appear immediately.
 
-The static, non‑animated artwork lives in a single source‑of‑truth file:
-`onehook-alien-mascot.svg` (120 × 120). `AlienMascot.svg.ts` re‑exports its contents (via a
-Vite `?raw` import) so the markup is never duplicated. The static artwork is the plain character
-with a raised right hand and a ground shadow; it has no paint brush, paint bucket or sparkle ring.
+[ChatbotWidget](../Chatbot/ChatbotWidget.tsx) and [ChatView](../../features/chat/ChatView.tsx) use the separate [chat mascot](../Chatbot/Mascot.tsx). Its `mood` accepts `Happy`, `Neutral`, `Thinking`, `Sad` or `Excited`.
+
+## Static SVG and color variants
+
+[AlienMascot.svg.ts](AlienMascot.svg.ts) imports the [120 × 120 SVG](onehook-alien-mascot.svg) as text through Vite's `?raw` import. This version has a raised hand and ground shadow, with no paint tools or silver ring. Its default irises are sky blue (`#87ceeb`). The React component uses `#0052CC`.
 
 ```ts
-import { ALIEN_MASCOT_SVG, generateCustomMascotSVG } from '@/components/mascot';
+import { ALIEN_MASCOT_SVG, MASCOT_COLOR_VARIANTS, generateCustomMascotSVG } from '@/components/mascot';
 
-// Base artwork (string of SVG markup)
-const svg = ALIEN_MASCOT_SVG;
-
-// Recolour for a specific context (body colour, eye colour)
-const custom = generateCustomMascotSVG('#ff0088', '#00bfff');
+const original = ALIEN_MASCOT_SVG;
+const { primaryColor, scanColor } = MASCOT_COLOR_VARIANTS.accent;
+const accent = generateCustomMascotSVG(primaryColor, scanColor);
 ```
 
-Batch exports are produced by `export-mascot.js`. It writes SVG files only (base artwork plus the
-four colour variants) into `src/components/mascot/exports/{ios,android,marketing}/`; the marketing
-set also includes a 1024 × 1024 `onehook-alien-highres.svg`. Running it with no flag exports
-everything.
+| Variant | Body and limbs | Irises |
+| --- | --- | --- |
+| `default` | `#ff69b4` | `#87ceeb` |
+| `dark` | `#ff1493` | `#4682b4` |
+| `light` | `#ffb6c1` | `#b0e0e6` |
+| `accent` | `#ff0088` | `#00bfff` |
 
-```bash
-node src/components/mascot/export-mascot.js --ios        # iOS SVGs
-node src/components/mascot/export-mascot.js --android    # Android SVGs (snake_case names)
-node src/components/mascot/export-mascot.js --marketing  # marketing SVGs + high-res
-node src/components/mascot/export-mascot.js --all        # everything
+Both [the TypeScript helper](AlienMascot.svg.ts) and [the Node exporter](export-mascot.js) define these variants and replace the literal colors `#ff69b4` and `#87ceeb`. Keep both implementations in sync when changing the palette or the source SVG.
+
+### Export files
+
+Run the exporter from the OneHookClient root. With no arguments it exports all three sets, just like `--all`.
+
+```sh
+node src/components/mascot/export-mascot.js --all
 ```
 
-### Color Variants
+Each platform flag below writes five SVG files under `src/components/mascot/exports/`. The script creates the directories as needed and overwrites matching filenames.
 
-```ts
-import { MASCOT_COLOR_VARIANTS } from '@/components/mascot';
-
-MASCOT_COLOR_VARIANTS.default; // { primaryColor: '#ff69b4', scanColor: '#87ceeb' }
-MASCOT_COLOR_VARIANTS.dark;    // { primaryColor: '#ff1493', scanColor: '#4682b4' }
-MASCOT_COLOR_VARIANTS.light;   // { primaryColor: '#ffb6c1', scanColor: '#b0e0e6' }
-MASCOT_COLOR_VARIANTS.accent;  // { primaryColor: '#ff0088', scanColor: '#00bfff' }
-```
-
-> In the static artwork the body is `#ff69b4` and the eyes are `#87ceeb`;
-> `generateCustomMascotSVG(primaryColor, scanColor)` swaps exactly those two.
-
----
-
-## 📐 Size Recommendations
-
-| Context        | Size      | Notes                                  |
-| -------------- | --------- | -------------------------------------- |
-| Inline / badge | 32–48 px  | Small accent                           |
-| Beside copy    | 120–160 px | Companion next to a text block        |
-| Marketing hero | 512 px    | High detail                            |
-| App export     | 1024 px   | Full artwork                           |
-
-Keep it ≤ ~200 px on the web so it complements rather than competes with content.
-
----
-
-## 📦 Files
-
-```
-src/components/mascot/
-├── AlienScanner.tsx          # Animated React component (web): eye tracking, idle and excited states
-├── MascotReveal.tsx          # Landing page introduction, video and social links
-├── MascotReveal.css          # One-time portrait and path animations
-├── AiSparkle.tsx             # Silver sparkle ring rendered behind the mascot
-├── AiSparkle.css             # Sparkle ring animations (reduced-motion aware)
-├── AlienMascot.svg.ts        # Static SVG accessor (re-exports the .svg via ?raw) + colour helpers
-├── onehook-alien-mascot.svg  # Single source of truth for the static artwork
-├── export-mascot.js          # Node script: exports platform SVGs from the .svg
-├── index.ts                  # Barrel exports (AlienScanner, ALIEN_MASCOT_SVG, MASCOT_COLOR_VARIANTS, generateCustomMascotSVG)
-├── README.md                 # This file
-└── DESIGN_SPEC.md            # Visual/animation spec
-```
-
-The Mr OneHook chat surfaces use a separate mood-based mascot, `src/components/Chatbot/Mascot.tsx`
-(moods `Happy`, `Neutral`, `Thinking`, `Sad`, `Excited`), in `ChatbotWidget.tsx` and
-`src/features/chat/ChatView.tsx`. It is not exported from this folder.
-
----
-
-## 🛠 Maintenance
-
-**Last Updated**: 2026-08-04
-**Maintainer**: OneHook Design Team
+| Flag | Directory | Files |
+| --- | --- | --- |
+| `--ios` | `ios/` | `onehook-alien-mascot.svg` and four `onehook-alien-mascot-<variant>.svg` files |
+| `--android` | `android/` | `onehook_alien_mascot.svg` and four `onehook_alien_mascot_<variant>.svg` files |
+| `--marketing` | `marketing/` | Four `onehook-alien-<variant>.svg` files and `onehook-alien-highres.svg` with 1024 × 1024 dimensions and the original viewBox |
