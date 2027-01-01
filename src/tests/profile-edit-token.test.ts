@@ -90,3 +90,20 @@ it('binds a restart to the current erasure and only accepts a receipt for that c
   expect(() => requireSaveReceipt(command, receipt)).not.toThrow();
   expect(() => requireSaveReceipt(command, { ...receipt, baseEditToken: 'new' })).toThrow();
 });
+
+it('keeps owner corrections separate and discards by ID without resending any rejected content', async () => {
+  const item = {field:'bio', text:'private answer', id:'reject-1', scope:'MATCHING', reason:'REJECTED', expiresAt:4102444800};
+  const sent: unknown[] = [];
+  vi.spyOn(sdkClient.config.requestHandler, 'handle').mockImplementation(async request => {
+    if (request.method === 'PUT') sent.push(JSON.parse(request.body));
+    const data = request.method === 'GET' ? {
+      chat:{userId:'member'}, matching:{userId:'member',status:'ACTIVE',bio:'Approved'}, privateSubmissions:[item,{...item,expiresAt:1}]
+    } : {status:'ACTIVE',editToken:'draft@1',lastEditedAt:1};
+    return { response: {statusCode:200, headers:{}, body:new Response(JSON.stringify(data)).body} };
+  });
+  const mine = toUserProfile(await ProfileApi.getMine());
+  expect(mine.privateSubmissions).toEqual([item]);
+  expect(mine.bio).toBe('Approved');
+  await ProfileApi.discardCorrection('MATCHING','draft@1','reject-1');
+  expect(sent).toEqual([{editToken:'draft@1',discardSubmissionId:'reject-1'}]);
+});

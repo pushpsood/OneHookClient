@@ -12,7 +12,7 @@ import type { ChatProfile, MatchingProfile, MyProfileResponse, UserProfile } fro
  * The signed-in member: chat fields over matching fields (the chat profile owns name and birth date;
  * the matching profile owns the optional birth time and place).
  */
-export function toUserProfile(res: MyProfileResponse): UserProfile {
+export function toUserProfile(res: MyProfileResponse & Pick<UserProfile, 'privateSubmissions'>): UserProfile {
   const chat: ChatProfile = res.chat ?? ({ userId: '' } as ChatProfile);
   const matching: MatchingProfile | undefined = res.matching ?? undefined;
   const { status: matchingStatus, userId: _matchingUserId, ...matchingFields } = matching ?? ({} as MatchingProfile);
@@ -34,6 +34,7 @@ export function toUserProfile(res: MyProfileResponse): UserProfile {
   }
   return {
     ...matchingFields,
+    privateSubmissions: res.privateSubmissions?.filter(item => item.expiresAt * 1000 > Date.now()),
     userId,
     id: userId,
     displayName,

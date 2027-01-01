@@ -140,7 +140,18 @@ export type UserStateSnapshot = {
  * (`birthTimePlace`, owner only) come from the matching profile; the chat profile carries only the
  * birth date.
  */
+export interface PrivateSubmission {
+  id: string;
+  field: string;
+  scope: 'CHAT' | 'MATCHING';
+  reason: string;
+  text?: string;
+  mediaKey?: string;
+  expiresAt: number;
+}
+
 export type UserProfile = Omit<MatchingProfile, 'userId' | 'status'> & {
+  privateSubmissions?: PrivateSubmission[];
   /** Only a registered CHAT profile receives a copy of the first gallery photo. */
   chatProfileSaved?: boolean;
   userId: string;

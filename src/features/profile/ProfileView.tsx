@@ -66,6 +66,7 @@ import { useAppStore } from '../../store/app-store';
 import { useToast } from '../../components/common/Toast';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { ProfilePhoto } from '../../components/common/ProfileMedia';
+import { PrivateCorrections } from './PrivateCorrections';
 import { ownerModeration } from '../../lib/profile-model';
 import { useVoiceSource } from '../../utils/media-url';
 import { ProfileRemoveButton } from '../../components/profile/ProfileRemoveButton';
@@ -999,6 +1000,7 @@ export function ProfileView({
     <ProfileWorkspace preview={showEditor ? previewProfileData : undefined}
       saving={savingProfile} footer={saveBar}>
       {dialog}
+      <div key={user.id}><PrivateCorrections user={user} disabled={Boolean(blocked || hasEdits || chat.dirty || savingProfile)} /></div>
       <ChatProfileCard user={user} onSaved={onSaved} busy={photoBusy} onBusy={setChatBusy}
         edits={chatEdits}
         onEdit={change => setChatDraft(prev => ({

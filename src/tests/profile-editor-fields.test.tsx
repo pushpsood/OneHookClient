@@ -1090,3 +1090,35 @@ describe('Versioned matching edits', () => {
       interests: ['PODCASTS', 'ANIMALS', 'TRAVEL'] }));
   });
 });
+
+describe('private corrections', () => {
+  const submission = {
+    id: 'failed-bio', field: 'bio', text: 'Private answer', scope: 'MATCHING' as const,
+    reason: 'REJECTED', expiresAt: 4102444800,
+  };
+
+  it('keeps the approved bio in the editor and sends a correction only after an explicit action', async () => {
+    vi.spyOn(ProfileApi, 'getMine').mockResolvedValue({chat:{userId:'me', displayName:'Ava'}});
+    renderEditor({ editToken:'draft@2', bio:'Published', privateSubmissions:[submission] });
+    expect(screen.queryByDisplayValue('Private answer')).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:/Review Bio/}));
+    expect(screen.getByDisplayValue('Published')).toBeTruthy();
+    const correction = screen.getByLabelText('Correct Bio');
+    expect((correction as HTMLTextAreaElement).value).toBe('Private answer');
+    expect(ProfileApi.upsertMatching).not.toHaveBeenCalled();
+    fireEvent.change(correction,{target:{value:'Fixed answer'}});
+    fireEvent.click(screen.getByText('Submit correction'));
+    await waitFor(() => expect(ProfileApi.getMine).toHaveBeenCalled());
+    expect(write()).toEqual({editToken:'draft@2',bio:'Fixed answer'});
+  });
+
+  it('discards a private correction without posting an ordinary profile edit',async () => {
+    vi.spyOn(ProfileApi,'discardCorrection').mockResolvedValue(undefined);
+    vi.spyOn(ProfileApi,'getMine').mockResolvedValue({chat:{userId:'me'}});
+    renderEditor({editToken:'draft@2', privateSubmissions:[submission]});
+    fireEvent.click(screen.getByRole('button',{name:/Review Bio/}));
+    fireEvent.click(screen.getByText('Discard submission'));
+    await waitFor(() => expect(ProfileApi.discardCorrection).toHaveBeenCalledWith('MATCHING','draft@2','failed-bio'));
+    expect(ProfileApi.upsertMatching).not.toHaveBeenCalled();
+  });
+});
