@@ -8,6 +8,7 @@ import { FieldStatus } from '../components/profile/FieldStatus';
 import { DiscoveryPreviewCard } from '../components/profile/DiscoveryPreviewCard';
 import { IdentityApi } from '../api/identity';
 import { ProfileApi } from '../api/profile';
+import { chatDetails, saveChatDetails } from '../features/profile/ChatProfileCard';
 import { sdkClient } from '../api/sdk-client';
 import { ProfileView } from '../features/profile/ProfileView';
 import { ToastProvider } from '../components/common/Toast';
@@ -65,6 +66,18 @@ describe('one profile save action', () => {
     render(<MemoryRouter><ToastProvider><Editor /></ToastProvider></MemoryRouter>);
     return { chat, refresh };
   }
+
+  it('skips chat writes for an unchanged or reverted name while review is pending', async () => {
+    const { chat } = start({ chatModerationStatus: 'PENDING_TEXT' });
+    set(name(), 'Ava M');
+    expect(saveButton()?.disabled).toBe(false);
+    set(name(), '  Ava  ');
+    expect(saveButton()).toBeNull();
+    const owner = useAppStore.getState().currentUser!;
+    await saveChatDetails(owner, chatDetails(owner, { displayName: '  Ava  ' }));
+    expect(chat).not.toHaveBeenCalled();
+    expect(ProfileApi.upsertMatching).not.toHaveBeenCalled();
+  });
 
   it('describes the changed sections inside the save button and removes it on undo', () => {
     start();
