@@ -40,6 +40,7 @@ export function chatDetails(user: UserProfile, edits: ChatEdits) {
 }
 
 export async function saveChatDetails(user: UserProfile, draft: ReturnType<typeof chatDetails>) {
+  if (!draft.nameChanged && !draft.birthDetails) return;
   const owner = () => {
     const latest = useAppStore.getState().currentUser;
     if (!latest || latest.id !== user.id || latest.chatEditToken !== user.chatEditToken) {
