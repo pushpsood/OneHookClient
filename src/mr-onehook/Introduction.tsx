@@ -122,7 +122,7 @@ export function Introduction({ pricing = false }: { pricing?: boolean }) {
       <header>
         <div className="brands">
           <a href="/" aria-label="Mr.OneHook" {...trackProps(UiElement.LANDING_HOME_LINK)}>
-            <img src="/hello.webp" width="36" height="36" alt="" />
+            <img className="header-mascot" src="/hello.webp" width="36" height="36" alt="" />
           </a>
           <X aria-hidden strokeWidth={1.5} />
           <a
@@ -185,14 +185,16 @@ export function Introduction({ pricing = false }: { pricing?: boolean }) {
         <main>
           <section className="hero" aria-labelledby="hello">
             <div className="greeting">
-              <img
-                className="portrait"
-                src="/hello.webp"
-                alt="Mr.OneHook waves hello"
-                width="720"
-                height="720"
-                fetchPriority="high"
-              />
+              <div className="portrait-scene">
+                <img
+                  className="portrait"
+                  src="/hello.webp"
+                  alt="Mr.OneHook waves hello"
+                  width="720"
+                  height="720"
+                  fetchPriority="high"
+                />
+              </div>
               <h1 id="hello">
                 Hi, I’m{' '}
                 <span>

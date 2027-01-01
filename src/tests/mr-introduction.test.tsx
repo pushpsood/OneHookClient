@@ -67,6 +67,7 @@ describe('Mr.OneHook introduction', () => {
     const wordmark = header.getByRole('link', { name: 'OneHook' });
     expect(header.getAllByRole('link').slice(0, 2)).toEqual([mascot, wordmark]);
     expect(mascot.getAttribute('href')).toBe('/');
+    expect(mascot.querySelector('img.header-mascot')?.getAttribute('src')).toBe('/hello.webp');
     expect(wordmark.textContent).toBe('ONEHOOK.');
     expect(wordmark.querySelector('img')?.getAttribute('src')).toBe(brand.light.compact);
     expect(wordmark.getAttribute('href')).toBe('https://onehook.club/');
@@ -78,6 +79,9 @@ describe('Mr.OneHook introduction', () => {
 
   it('pairs the two brands and links to the dedicated pricing page', () => {
     render(<Introduction />);
+    const portrait = screen.getByRole('img', { name: 'Mr.OneHook waves hello' });
+    expect(portrait.getAttribute('src')).toBe('/hello.webp');
+    expect(portrait.classList.contains('header-mascot')).toBe(false);
     const marks = screen.getByRole('img', { name: 'OneHook × Mr.OneHook' }).querySelectorAll('img');
     expect(marks).toHaveLength(2);
     expect(marks[0].getAttribute('src')).toBe(brand.light.compact);

@@ -116,6 +116,23 @@ header {
   width: 1.5em;
   height: 1.5em;
 }
+/* Follow the transparent gaps between the waving mascot and the two corner
+   decorations in hello.webp. Leave the full illustration on the page. */
+.header-mascot {
+  clip-path: polygon(
+    0 26%,
+    23% 26%,
+    28% 16%,
+    28% 0,
+    70% 0,
+    73% 19%,
+    84% 19%,
+    84% 0,
+    100% 0,
+    100% 100%,
+    0 100%
+  );
+}
 /* Match the public header heart while keeping the Mr.OneHook mascot at its own size. */
 .wordmark img {
   width: auto;
@@ -182,6 +199,8 @@ nav {
   color: white;
 }
 .hero {
+  overflow: clip;
+  isolation: isolate;
   min-height: calc(100svh - var(--nav));
   padding: 12px var(--gutter) clamp(22px, 4.25svh, 58px);
   display: flex;
@@ -194,16 +213,45 @@ nav {
   width: 100%;
   padding-block: 8px clamp(38px, 6svh, 72px);
 }
-.portrait {
+.portrait-scene {
   --portrait-size: clamp(164px, 26svh, 282px);
-  display: block;
+  position: relative;
+  width: min(62vw, calc(1.1 * var(--portrait-size)));
   margin: 0 auto clamp(20px, 3.4svh, 36px);
+}
+.portrait-scene::before,
+.portrait-scene::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+.portrait-scene::before {
+  width: max(190%, min(112vw, 1540px));
+  height: 195%;
+  background:
+    radial-gradient(ellipse 36% 48% at 36% 52%, #ffdae6a6, transparent),
+    radial-gradient(ellipse 34% 47% at 66% 49%, #e4dcffad, transparent),
+    radial-gradient(ellipse 22% 38% at 51% 55%, #ffe6c9a6, transparent);
+  mask-image: linear-gradient(to bottom, transparent, black 26%, black 73%, transparent);
+}
+.portrait-scene::after {
+  /* Size the trail against both the mascot and the viewport so the plane
+     clears the navigation on short screens and stays in view on narrow ones. */
+  width: clamp(245%, 96vw, min(540%, 1320px));
+  aspect-ratio: 1200 / 310;
+  background: url('/welcome-trail.svg') center / contain no-repeat;
+}
+.portrait {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 .pricing > img {
   --portrait-size: 106px;
-}
-.portrait,
-.pricing > img {
   width: calc(1.1 * var(--portrait-size));
   height: auto;
 }
@@ -651,7 +699,7 @@ body:has(dialog[open]) {
   .greeting {
     padding-bottom: 34px;
   }
-  .portrait {
+  .portrait-scene {
     --portrait-size: clamp(154px, 24svh, 218px);
   }
   .ideas {
@@ -770,7 +818,7 @@ body:has(dialog[open]) {
   }
 }
 @media (max-height: 680px), (max-height: 730px) and (max-width: 520px) {
-  .portrait {
+  .portrait-scene {
     margin-bottom: 14px;
   }
   .greeting {
@@ -787,7 +835,7 @@ body:has(dialog[open]) {
   :root {
     --nav: 60px;
   }
-  .portrait {
+  .portrait-scene {
     --portrait-size: 135px;
   }
 }

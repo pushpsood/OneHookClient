@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 310" fill="none">
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      .note { animation: drift 6s ease-in-out infinite alternate; }
+      .plane { animation: drift 5s -3s ease-in-out infinite alternate-reverse; }
+      .glint { animation: twinkle 3s ease-in-out infinite alternate; }
+    }
+    @keyframes drift { to { transform: translate(4px, -10px); } }
+    @keyframes twinkle { from { opacity: .45; } to { opacity: 1; } }
+  </style>
+  <defs>
+    <linearGradient id="trail" x1="0" x2="1">
+      <stop stop-color="#e578a4" stop-opacity="0"/>
+      <stop offset=".23" stop-color="#e578a4" stop-opacity=".64"/>
+      <stop offset=".48" stop-color="#ee9cbd" stop-opacity=".4"/>
+      <stop offset=".78" stop-color="#9a87e3" stop-opacity=".7"/>
+      <stop offset="1" stop-color="#9a87e3" stop-opacity="0"/>
+    </linearGradient>
+    <path id="spark" d="M0-12C1.8-3 3-1.8 12 0 3 1.8 1.8 3 0 12-1.8 3-3 1.8-12 0-3-1.8-1.8-3 0-12Z"/>
+  </defs>
+  <path d="M16 177C104 57 273 69 254 149C238 214 148 171 217 132C325 70 408 241 574 216C726 193 735 95 820 108C904 121 860 191 813 167C770 145 868 55 986 69C1106 83 1167 156 1190 189"
+        stroke="url(#trail)" stroke-width="1.8" stroke-dasharray="3 8" stroke-linecap="round"/>
+  <g class="note">
+    <g transform="translate(328 131) rotate(-12)" stroke="#e988aa" stroke-width="2.4" stroke-linejoin="round">
+      <path fill="#fff7fa" d="M-16-24H16Q32-24 32-8V6Q32 22 16 22H-2L-17 33L-16 22Q-32 22-32 6V-8Q-32-24-16-24Z"/>
+      <path fill="#f886ac" stroke="none" d="M0 12C-4 9-14 3-14-5A7.6 7.6 0 0 1 0-9A7.6 7.6 0 0 1 14-5C14 3 4 9 0 12Z"/>
+    </g>
+  </g>
+  <g class="plane">
+    <g transform="translate(895 81) rotate(6)" stroke="#9981d7" stroke-width="2.4" stroke-linejoin="round">
+      <path fill="#faf7ff" d="M-34 3L30-27 12 31-7 13-17 23-16 8Z"/>
+      <path fill="#e0d4ff" d="M-16 8L30-27-7 13-17 23Z"/>
+    </g>
+  </g>
+  <g class="glint">
+    <use href="#spark" transform="translate(423 60) scale(.85)" fill="#e9ae53"/>
+    <use href="#spark" transform="translate(763 222) scale(1.05)" fill="#a88be1"/>
+    <use href="#spark" transform="translate(1030 165) scale(.8)" fill="#e58cab"/>
+    <use href="#spark" transform="translate(170 85) scale(.6)" fill="#d6a0c3"/>
+  </g>
+  <circle cx="366" cy="211" r="4" fill="#e9a3c0"/>
+  <circle cx="438" cy="223" r="2.5" fill="#f3b677"/>
+  <circle cx="755" cy="72" r="3.5" fill="#c5b1ed"/>
+  <circle cx="938" cy="180" r="4.5" fill="#f1ba89"/>
+  <circle cx="1048" cy="144" r="2.5" fill="#efb4ca"/>
+</svg>
