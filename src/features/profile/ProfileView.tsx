@@ -284,7 +284,7 @@ export function ProfileView({
     const previous = previousUser.current;
     previousUser.current = user;
     const continuing = previous?.id === user.id &&
-      (sameDraft(previous, user) || possibleIdentityRepair(previous, user) || !previous.matchingStatus);
+      (sameDraft(previous, user) || possibleIdentityRepair(previous, user) || (!previous.matchingStatus && !!user.matchingStatus));
     // A clean editor adopts the whole snapshot, including its write condition. A dirty editor
     // retains the base it was edited against, even across an apparent ID-only repair.
     if (continuing && (base.editToken === user.editToken || hasEdits)) {
@@ -322,7 +322,7 @@ export function ProfileView({
     }
     setReviewCreation(false);
     // Discard all local edits when the draft is erased or replaced.
-    if (!continuing && previous?.id === user.id && previous.matchingStatus) {
+    if (!continuing && previous?.id === user.id) {
       setBuilding(false);
       setShowAudioRecorder(false);
     }
@@ -387,7 +387,7 @@ export function ProfileView({
   const checkOwner = (expected = user) => {
     const { currentUser, userState } = useAppStore.getState();
     if (!currentUser || currentUser.id !== expected.id || currentUser.editToken !== expected.editToken
-      || currentUser.matchingStatus !== expected.matchingStatus || currentUser.avatarKey !== expected.avatarKey
+      || !sameDraft(currentUser, expected) || currentUser.matchingStatus !== expected.matchingStatus || currentUser.avatarKey !== expected.avatarKey
       || userState?.matching.status === 'ERASING') {
       showToast('Your profile changed while saving. Review the latest version before editing again.', 'error');
       throw new ExplainedSaveError('Profile changed');

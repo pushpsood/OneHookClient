@@ -27,10 +27,14 @@ export function rejectedSlot(user: UserProfile) {
 }
 
 export function matchingCondition(user: UserProfile) {
-  return { editToken: user.matchingStatus ? user.editToken : 'new' };
+  // After erasure the owner CHAT token carries a fresh creation token.
+  return { editToken: user.matchingStatus ? user.editToken : (user.chatEditToken?.split('~')[1] ?? 'new') };
 }
 
 export function sameDraft(before: UserProfile, next: UserProfile) {
+  if (!before.matchingStatus && !next.matchingStatus) {
+    return matchingCondition(before).editToken === matchingCondition(next).editToken;
+  }
   return Boolean(before.matchingStatus) === Boolean(next.matchingStatus)
     && before.editToken?.split('@')[0] === next.editToken?.split('@')[0];
 }

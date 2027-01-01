@@ -7,10 +7,14 @@ function version(value?: string) {
   return revision <= 9223372036854775807n ? { id: parts[1], revision } : undefined;
 }
 
+export function isMatchingCreate(token?: string) {
+  return token === 'new' || token?.startsWith('new:') === true;
+}
+
 export function containsEdit(base?: string, accepted?: string, observed?: string) {
   const to = version(accepted), current = version(observed);
   if (!to || !current || to.id !== current.id || to.revision > current.revision) return false;
-  if (base === 'new') return true;
+  if (isMatchingCreate(base)) return true;
   const from = version(base);
   return !!from && from.id === to.id && from.revision < to.revision;
 }
