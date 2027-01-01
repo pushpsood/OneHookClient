@@ -5,14 +5,14 @@ import { cognitoRegion } from '../../utils/env.config';
 import { useToast } from '../common/Toast';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
 import { ICON_SECTION } from '../../lib/icon-tokens';
-import { errorMessage } from '../../lib/api-errors';
+import { errorCode, errorMessage, errorStatus } from '../../lib/api-errors';
 
 // The Rekognition detector (and the Amplify UI / liveness SDK + CSS it pulls in)
 // live in a separate chunk that is ONLY downloaded when this dynamic import runs
 // — i.e. when a signed-in member actually starts a verification on this screen.
 const FaceLivenessInner = lazy(() => import('./FaceLivenessInner'));
 
-type Phase = 'idle' | 'preparing' | 'streaming' | 'submitting' | 'error';
+type Phase = 'idle' | 'preparing' | 'streaming' | 'submitting' | 'error' | 'blocked';
 
 /**
  * Face Liveness identity verification.
@@ -150,6 +150,14 @@ export function LivenessVerification({
     // The generated SDK surfaces the backend's JSON error under `error` (and a generic `message`),
     // e.g. { error: "Verification is on cooldown; retry in Ns", $metadata: { httpStatusCode: 400 } }.
     const rawMsg = errorMessage(err, '');
+
+    const status = errorStatus(err);
+    const code = errorCode(err);
+    if ((status === 403 && code === 'FORBIDDEN') || (status === 409 && code === 'MATCHING_ERASING')) {
+      setErrorMsg(rawMsg || 'Face verification is unavailable for this profile.');
+      setPhase('blocked');
+      return;
+    }
 
     // A cooldown or scan limit delegates authoritative status back to GET /profile/liveness/status.
     if (/cooldown|scan limit/i.test(rawMsg)) {
@@ -359,6 +367,10 @@ export function LivenessVerification({
             onUserCancel={reset}
           />
         </Suspense>
+      )}
+
+      {phase === 'blocked' && (
+        <p role="status" className="py-4 text-center text-sm">{errorMsg}</p>
       )}
 
       {/* Error (camera / permission / detector) */}

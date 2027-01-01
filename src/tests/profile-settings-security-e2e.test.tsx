@@ -320,6 +320,43 @@ describe('Profile Hub, Settings & Security end-to-end flows', () => {
     expect(screen.queryByRole('button', { name: /Try again/i })).toBeNull();
   });
 
+  it.each([
+    [403, 'FORBIDDEN', 'Account deletion is in progress.', false],
+    [409, 'MATCHING_ERASING', 'Your matching profile is being erased.', false],
+    [409, 'CONFLICT', 'Reload your profile before starting verification.', true],
+    [500, 'INTERNAL_ERROR', 'Profile service unavailable. Please try again.', true],
+  ] as const)('handles face scan refusal %s %s', async (status, code, message, retryable) => {
+    vi.spyOn(LivenessApi, 'getStatus').mockResolvedValue({ status: 'NONE' });
+    const create = vi.spyOn(LivenessApi, 'createSession').mockRejectedValue({
+      $metadata: { httpStatusCode: status }, code, error: message,
+    });
+    const stop = vi.fn();
+    const oldMedia = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [{ stop }] }) },
+    });
+    try {
+      render(wrap(<LivenessVerification verified={false} />));
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Verify with a selfie/i }));
+      });
+      expect((await screen.findAllByText(message)).length).toBeGreaterThan(0);
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('button', { name: /Verify with a selfie/i })).toBeNull();
+      const retry = screen.queryByRole('button', { name: /^Retry$/i });
+      expect(Boolean(retry)).toBe(retryable);
+      if (retry) {
+        await act(async () => { fireEvent.click(retry); });
+        expect(create).toHaveBeenCalledTimes(2);
+      }
+    } finally {
+      if (oldMedia) Object.defineProperty(navigator, 'mediaDevices', oldMedia);
+      else Reflect.deleteProperty(navigator, 'mediaDevices');
+    }
+  });
+
   it('completes liveness session evaluation and supports WebAuthn passkey sign-in', async () => {
     const createSpy = vi.spyOn(LivenessApi, 'createSession').mockResolvedValue({ sessionId: 'sess-123' });
     const completeSpy = vi
