@@ -1,4 +1,4 @@
-import { requireSaveReceipt } from '../lib/profile-receipt';
+import { isMatchingCreate, requireSaveReceipt } from '../lib/profile-receipt';
 import { takePhotoLink } from './photo-link';
 import { transfer } from '../lib/request-recovery';
 import { sdkClient } from './sdk-client';
@@ -92,10 +92,10 @@ export const ProfileApi = {
     ] as const) {
       if (input[name] !== '') continue;
       delete input[name];
-      if (data.editToken !== 'new') cleared.add(name);
+      if (!isMatchingCreate(data.editToken)) cleared.add(name);
     }
     if (cleared.size) input.clearFields = [...cleared];
-    if (data.editToken === 'new') input.operationId ??= crypto.randomUUID();
+    if (isMatchingCreate(data.editToken)) input.operationId ??= crypto.randomUUID();
     const response: MatchingSave = await sdkClient.upsertMatchingProfile(input);
     requireSaveReceipt(input, response);
     return response;

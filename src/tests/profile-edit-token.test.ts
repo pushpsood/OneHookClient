@@ -2,7 +2,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { sdkClient } from '../api/sdk-client';
 import { ProfileApi } from '../api/profile';
 import { toUserProfile } from '../lib/profile-model';
-import { matchingCondition, promotePhoto } from '../features/profile/profile-photos';
+import { requireSaveReceipt } from '../lib/profile-receipt';
+import { matchingCondition, promotePhoto, sameDraft } from '../features/profile/profile-photos';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -70,4 +71,22 @@ it('keeps explicit clears, activation tokens and signed passes on the v3 wire', 
     { method: 'POST', path: '/state/matching/enable', body: { editToken: 'draft@2' } },
     { method: 'POST', path: '/matching/swipe', body: { targetId: 'peer', direction: 'LEFT', viewPass: 'signed-view' } },
   ]);
+});
+
+it('binds a restart to the current erasure and only accepts a receipt for that creation', async () => {
+  const { writes } = captureRequests();
+  const owner = (editToken: string) => toUserProfile({ chat: { userId: 'member', editToken } });
+  const restarted = owner('chat-revision~new:after-erasure');
+  expect(sameDraft(owner('old'), restarted)).toBe(false);
+  expect(sameDraft(restarted, owner('revised~new:after-erasure'))).toBe(true);
+  expect(sameDraft(restarted, owner('revised~new:later-erasure'))).toBe(false);
+  await ProfileApi.upsertMatching({ bio: 'Fresh start', smokingStatus: '', ...matchingCondition(restarted) });
+  expect(writes).toEqual([{
+    method: 'PUT', path: '/profile/matching',
+    body: { bio: 'Fresh start', editToken: 'new:after-erasure', operationId: expect.stringMatching(/^[0-9a-f-]{36}$/) },
+  }]);
+  const command = { ...matchingCondition(restarted), operationId: 'attempt' };
+  const receipt = { editToken: 'draft@1', baseEditToken: command.editToken, operationId: 'attempt' };
+  expect(() => requireSaveReceipt(command, receipt)).not.toThrow();
+  expect(() => requireSaveReceipt(command, { ...receipt, baseEditToken: 'new' })).toThrow();
 });

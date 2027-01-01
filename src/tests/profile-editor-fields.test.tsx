@@ -310,6 +310,31 @@ describe('editing across concurrent owner changes', () => {
     expect(screen.getByDisplayValue('Brunch')).toBeTruthy();
   });
 
+  it('keeps first-draft answers on a chat refresh and discards them after erasure', () => {
+    const refresh = live({ matchingStatus: undefined, chatEditToken: 'chat~new:first' });
+    fireEvent.change(screen.getByPlaceholderText(/Share a hobby/), { target: { value: 'Private answer' } });
+    refresh({ matchingStatus: undefined, chatEditToken: 'updated~new:first' });
+    expect(screen.getByDisplayValue('Private answer')).toBeTruthy();
+    refresh({ matchingStatus: undefined, chatEditToken: 'updated~new:next' });
+    expect(screen.queryByDisplayValue('Private answer')).toBeNull();
+    expect(ProfileApi.upsertMatching).not.toHaveBeenCalled();
+  });
+
+  it('never retries an old create with a fresh token after an opt-out', async () => {
+    live({ matchingStatus: undefined, chatEditToken: 'chat~new:first' });
+    vi.mocked(ProfileApi.upsertMatching).mockRejectedValueOnce({ code: 'CONFLICT' });
+    vi.spyOn(ProfileApi, 'getMine').mockResolvedValueOnce({
+      chat: { userId: 'me', displayName: 'Ava', editToken: 'updated~new:next' },
+    });
+    fireEvent.change(screen.getByPlaceholderText(/Share a hobby/), { target: { value: 'Private answer' } });
+    save();
+    await screen.findByText(/previous matching profile was removed/);
+    expect(vi.mocked(ProfileApi.upsertMatching).mock.calls).toEqual([
+      [{ bio: 'Private answer', editToken: 'new:first' }],
+    ]);
+    expect(useAppStore.getState().currentUser?.chatEditToken).toBe('updated~new:next');
+  });
+
   it('B1 requires review before adopting a draft created elsewhere', () => {
     const refresh = live({ matchingStatus: undefined });
     fireEvent.change(screen.getByPlaceholderText(/Share a hobby/), { target: { value: 'Mine' } });
