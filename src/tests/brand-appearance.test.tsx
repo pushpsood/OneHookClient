@@ -90,6 +90,16 @@ it('keeps inline spinners readable on the actual surface in either appearance', 
   }
 });
 
+it('moves both layers together only in round upload controls', () => {
+  const { rerender } = render(<LoadingSpinner inCircle size="sm" />);
+  const loader = screen.getByRole('status');
+  expect(parseFloat(loader.style.top)).toBeCloseTo(1.076, 2);
+  rerender(<LoadingSpinner inCircle size="md" />);
+  expect(parseFloat(loader.style.top)).toBeCloseTo(2.151, 2);
+  rerender(<LoadingSpinner size="md" />);
+  expect(loader.style.top).toBe('');
+});
+
 it('selects the small tab icon and a separate home-screen icon on theme changes', () => {
   const html = new DOMParser().parseFromString(readFileSync('index.html', 'utf8'), 'text/html');
   document.head.append(...html.querySelectorAll('link[data-brand-icon]'));

@@ -14,6 +14,7 @@ import { ArrowDown, Smartphone } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { hideMrOneHook } from '../Chatbot/ChatbotWidget';
 import { AURORA, Accent, BRAND, ENGINE_META, ENGINE_ORDER, pillClass } from './ScienceUi';
+import { circleMarkBox } from '../../lib/brand';
 import { CX, CY, LOGO, ORBITS } from './ScienceDiagrams';
 import type { EngineId } from './science-model';
 import { UiElement, trackProps, trackUi } from '../../lib/analytics/analytics';
@@ -81,8 +82,8 @@ const TILT_MAX = 0.78;
 /** Pointer parallax strength for the rings; the layout reserves exactly this much room. */
 const PARALLAX = 0.35;
 const PARALLAX_UNITS = (10 + (ORBITS.length - 1) * 12) * PARALLAX;
-/** The logo image inside its hairline ring (ring radius LOGO / 2 + 10), as a % inset. */
-export const LOGO_INSET = (10 / (LOGO + 20)) * 100;
+// Percentages relative to the responsive disc, including its 10-unit margin.
+const discMark = circleMarkBox(50, 50, (LOGO / (LOGO + 20)) * 100);
 /** Outermost ring plus its halo and the parallax reserve, in orbit units. */
 const DISC = ORBITS[ORBITS.length - 1].radius + 24 + PARALLAX_UNITS;
 /** Preferred plane radius for the labels: between the third and fourth rings. */
@@ -583,12 +584,12 @@ export function ScienceDisc({
             src={BRAND.logoOnDark}
             alt=""
             draggable={false}
-            className="oh-disc-logo absolute max-w-none"
+            className="oh-disc-logo absolute max-w-none object-contain"
             style={{
-              left: `${LOGO_INSET}%`,
-              top: `${LOGO_INSET}%`,
-              width: `${100 - LOGO_INSET * 2}%`,
-              height: `${100 - LOGO_INSET * 2}%`,
+              left: `${discMark.x}%`,
+              top: `${discMark.y}%`,
+              width: `${discMark.width}%`,
+              height: `${discMark.height}%`,
             }}
           />
           {children}

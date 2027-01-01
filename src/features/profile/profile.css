@@ -82,7 +82,7 @@ dialog.profile-fullscreen {
   border: 2px solid #ffffffde;
   box-shadow: 0 5px 20px #14143145;
 }
-.profile-avatar img { position: absolute; inset: 3px; width: calc(100% - 6px); height: calc(100% - 6px); }
+.profile-avatar > img { position: absolute; inset: 3px; width: calc(100% - 6px); height: calc(100% - 6px); }
 .profile-camera {
   position: absolute;
   bottom: -2px;

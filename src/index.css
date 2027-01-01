@@ -345,7 +345,8 @@ body {
 }
 .oh-heartbeat {
   animation-name: oh-heartbeat;
-  transform-box: fill-box;
+  /* Pulse around the ring's centre, independent of the heart's optical offset. */
+  transform-box: view-box;
   transform-origin: center;
 }
 .oh-heartglow {

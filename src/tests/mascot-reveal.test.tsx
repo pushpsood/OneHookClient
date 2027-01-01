@@ -53,6 +53,18 @@ describe('Intelligence mascot', () => {
       expect(plane.style.top).toBe(height / 2 + 'px');
       expect(plane.style.transform).toBe(`rotate(${SLANT_DEG}deg) scaleY(${tilt})`);
       expect(hub.style.height).toBe(hub.style.width);
+      // Compare the tip with both radius-12 lobes in the original 38 × 36 drawing.
+      const mark = hub.querySelector<HTMLImageElement>('.oh-disc-logo')!;
+      const size = parseFloat(mark.style.width);
+      const unit = size / 38;
+      const left = parseFloat(mark.style.left);
+      const top = parseFloat(mark.style.top) + unit; // vertical letterbox in the square image
+      const tip = top + 36 * unit - 50;
+      for (const x of [12, 26]) {
+        const lobe = Math.hypot(left + x * unit - 50, top + 12 * unit - 50) + 12 * unit;
+        expect(lobe).toBeCloseTo(tip, 1);
+        expect(lobe).toBeLessThan(50);
+      }
       const rings = plane.querySelectorAll<HTMLElement>('.oh-spin');
       expect(rings).toHaveLength(ORBITS.length);
       rings.forEach((ring, i) => {

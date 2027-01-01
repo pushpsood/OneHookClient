@@ -11,3 +11,17 @@ export const brand = {
     compactOne: '/media/brand/compact-one-dark.svg',
   },
 } as const;
+
+/**
+ * The compact drawing is 38 × 36. Its two outer Bézier lobes and tip are
+ * equidistant from (19, 15.95622), just above the bounding-box centre.
+ * Shift the whole mark down by that difference only inside a circle.
+ */
+export function circleMarkOffset(width: number) {
+  return (width * 2.04378) / 38;
+}
+
+/** Square image viewport in SVG units or CSS percentages, with the drawing fitted inside. */
+export function circleMarkBox(cx: number, cy: number, size: number) {
+  return { x: cx - size / 2, y: cy - size / 2 + circleMarkOffset(size), width: size, height: size };
+}

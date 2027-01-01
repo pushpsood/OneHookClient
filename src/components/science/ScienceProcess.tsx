@@ -20,6 +20,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
+import { circleMarkBox } from '../../lib/brand';
 import { ResearchNote } from './ScienceEvidence';
 import { isha, type Candidate } from './science-example';
 import { AlienScanner } from '../mascot/AlienScanner';
@@ -477,13 +478,7 @@ function ProcessScene({
                 stroke="rgba(10,11,16,0.18)"
               />
               {active !== 'mr-onehook' && (
-                <image
-                  href={BRAND.logo}
-                  x={SCENE_CX - 34}
-                  y={SCENE_CY - 34}
-                  width="68"
-                  height="68"
-                />
+                <image href={BRAND.logo} {...circleMarkBox(SCENE_CX, SCENE_CY, 68)} />
               )}
               {/* What happens on the way in: OneHook sorts the moment for the minds that need it.
                   Centred on the lane between Check and the centre, the word above and its note below. */}

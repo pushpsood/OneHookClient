@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { Activity, CalendarHeart, Eye, Hand, MessageCircle, Sparkles, UserRound } from 'lucide-react';
+import { circleMarkBox } from '../../lib/brand';
 import { BRAND, ENGINE_META, ENGINE_ORDER, pillClass } from './ScienceUi';
 import { ROUTES, type EngineId, type SignalKind } from './science-model';
 import { UiElement, trackProps } from '../../lib/analytics/analytics';
@@ -118,10 +119,7 @@ export function Constellation({ converge, beating = false, className = '' }: { c
         <g className={beating ? 'oh-heartbeat' : undefined}>
           <motion.image
             href={BRAND.logoOnDark}
-            x={CX - LOGO / 2}
-            y={CY - LOGO / 2}
-            width={LOGO}
-            height={LOGO}
+            {...circleMarkBox(CX, CY, LOGO)}
             animate={reduce || beating ? undefined : { opacity: [0.92, 1, 0.92] }}
             transition={{ duration: 3.2, repeat: Infinity, ease: 'easeInOut' }}
           />
@@ -299,7 +297,7 @@ function PipelineDiagramVertical({ kind, pulse, caption }: { kind: DiagramSignal
       ))}
 
       <circle cx={V_X} cy={V_HUB_Y} r={40} fill="#FFFFFF" stroke="rgba(10,11,16,0.32)" />
-      <image href={BRAND.logo} x={V_X - 26} y={V_HUB_Y - 26} width={52} height={52} />
+      <image href={BRAND.logo} {...circleMarkBox(V_X, V_HUB_Y, 52)} />
       <text x={V_X - 52} y={V_HUB_Y + 5} textAnchor="end" fill={BRAND.ink} fontSize={15} fontWeight={600}>
         Event bus
       </text>
@@ -385,7 +383,7 @@ function PipelineDiagramWide({ kind, pulse, caption }: { kind: DiagramSignal; pu
       {/* Hub: the event bus, marked with the logo */}
       <circle cx={HUB_X} cy={LANE_Y} r={56} fill="none" stroke="rgba(10,11,16,0.10)" />
       <circle cx={HUB_X} cy={LANE_Y} r={46} fill="#FFFFFF" stroke="rgba(10,11,16,0.32)" />
-      <image href={BRAND.logo} x={HUB_X - 30} y={LANE_Y - 30} width={60} height={60} />
+      <image href={BRAND.logo} {...circleMarkBox(HUB_X, LANE_Y, 60)} />
       <text x={HUB_X} y={LANE_Y + 86} textAnchor="middle" fill={BRAND.ink} fontSize={14} fontWeight={600}>
         Event bus
       </text>

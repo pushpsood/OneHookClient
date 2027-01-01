@@ -181,7 +181,7 @@ export function ChatProfileCard({ user, edits = {}, onEdit, onSaved, onChoosePho
           {user.avatarKey
             ? <MediaImage src={user.avatarKey} alt="Your profile photo" className="size-full rounded-full object-cover" />
             : <span className="text-3xl font-semibold" aria-hidden>{name?.trim().slice(0, 1).toUpperCase() || <Camera />}</span>}
-          <span className="profile-camera">{uploading ? <LoadingSpinner size="sm" surface="light" /> : <Camera className="size-4" aria-hidden />}</span>
+          <span className="profile-camera">{uploading ? <LoadingSpinner inCircle size="sm" surface="light" /> : <Camera className="size-4" aria-hidden />}</span>
         </button>
         <div className="min-w-0 relative [overflow-wrap:anywhere]">
           <h2 id="chat-profile-title" className="text-[11px] uppercase tracking-[0.15em] font-semibold text-indigo-100 flex items-center gap-2">
