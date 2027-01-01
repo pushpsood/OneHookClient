@@ -1,7 +1,17 @@
 # OneHook Client
 
-React web application for the OneHook platform (`onehook.club`). Built with Vite, React 19 and
-Tailwind CSS 4, and deployed with AWS CDK (S3 + CloudFront) through an AWS CodePipeline.
+This repository builds the [OneHook web app](https://onehook.club) and the separate
+[Mr.OneHook introduction](https://mr.onehook.club). AWS CodePipeline deploys both static sites
+from one approved artifact. **The checked-in production builds target Gamma services.** The member app
+uses the Gamma REST, GraphQL, Cognito, portal and chatbot configuration. The introduction proxies
+anonymous product questions to the Gamma chatbot.
+
+| Entry point | Build output | Infrastructure |
+|---|---|---|
+| [Member app and public pages](src/App.tsx) | `dist/` | [Site, install redirect, certificate and chatbot DNS](infra/stacks/frontend-app.ts) |
+| [Mr.OneHook introduction and pricing](src/mr-onehook/) | `dist-infra/mr-onehook/` | [Separate site and public API behavior](infra/stacks/mr-intro-app.ts) |
+| [Site releases](infra/pipeline/frontend-pipeline-stack.ts) | `cdk.out.prod/` and `cdk.out.mr/` | [CodeBuild instructions](infra/pipeline/buildspecs/) |
+| [Product context](azure-pipelines-crux.yml) | Root `CRUX.md` | [Independent Gamma blob publisher](pipelines/publish_crux.py) |
 
 ## Tech Stack
 
@@ -15,12 +25,12 @@ Versions are the ranges declared in `package.json`.
 - **Motion 12**: animations
 - **Lucide React**: icons
 - **React Router 7** (`react-router-dom`): client-side routing
-- **AWS Amplify 6** (`aws-amplify`, `@aws-amplify/ui-react`, `@aws-amplify/ui-react-liveness`):
+- **AWS Amplify 6** (`aws-amplify`, `@aws-amplify/ui-react`) and `@aws-amplify/ui-react-liveness` 3:
   Cognito auth, AppSync GraphQL client and Face Liveness UI
 - **`onehook-api-client`**: Smithy-generated REST SDK for the OneHook backend, installed from the
-  npm registry (`^2.44.0`, pinned in `package-lock.json`; see "Updating `onehook-api-client`")
+  npm registry (`^3.0.0`, locked to `3.0.0` in `package-lock.json`)
 - **`onehook-mr-onehook-client`**: Smithy-generated SDK for Mr OneHook product & connection chat and AI session persistence (`^3.0.0`)
-- **`saha-equation-admin-portal-client`**: Smithy-generated SDK for admin portal feature gateways (moderation evidence and admissions) (`^2.3.0`)
+- **`saha-equation-admin-portal-client`**: Smithy-generated SDK for report evidence (`^2.3.0`). Admissions is mobile-only.
 - **`heic2any`** (`0.0.4`, exact): HEIC/HEIF to JPEG in the browser for Mr OneHook files, loaded on
   demand. Third-party licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 - **Vitest 4**: testing (`fake-indexeddb` for the E2EE key-store tests; `jsdom` and
@@ -35,7 +45,7 @@ Versions are the ranges declared in `package.json`.
 
 ```bash
 # Install dependencies (also activates the telemetry pre-push hook, see "Telemetry contract")
-npm install
+npm ci
 
 # Start dev server (port 3000)
 npm run dev
@@ -56,6 +66,8 @@ npm run build
 |---|---|
 | `dev` | `vite --port=3000 --mode development`; `predev` prints the telemetry contract banner |
 | `build` / `build:prod` | `vite build --mode production`; the `prebuild*` hooks run the telemetry contract gate |
+| `build:mr` | Pre-render the separate introduction and pricing pages with `scripts/build-mr-onehook.ts` |
+| `test:android-passkeys` | Check the approved Android associations with Node’s test runner |
 | `build:dev` | `vite build --mode development` (same gate) |
 | `preview` | `vite preview` |
 | `test` | `vitest run src/tests` |
@@ -67,10 +79,11 @@ npm run build
 | `telemetry:contract` | `node scripts/telemetry-contract.mjs` |
 | `synth:prod` | `cdk synth --context env=prod` (site stacks) |
 | `synth:pipeline` / `diff:pipeline` / `deploy:pipeline` | pipeline stack (`infra/pipeline/pipeline-app.ts`) |
-| `cdk:deploy` / `deploy:prod` | build, then deploy the site stacks directly (break-glass only) |
+| `cdk:deploy` / `deploy:prod` | Build and directly deploy the main CDK app for recovery. This omits the Mr.OneHook introduction. |
 
-`test:e2e` runs `playwright test`, but Playwright is not a dependency and there is no Playwright
-config in the repository.
+`test:e2e` invokes `playwright test`, but the repository pins only `playwright-core` and supplies
+no Playwright Test configuration. The [Gamma browser journey](#profile-recommendations-in-personal-chat)
+uses `playwright-core` directly and requires an installed Chrome browser.
 
 ## Local Development Setup
 
@@ -81,7 +94,7 @@ The application defaults to the real Gamma backend through the public, checked-i
 npm run dev
 ```
 
-On `localhost` the REST SDK sends requests to the dev-server origin (`src/api/sdk-client.ts`), and
+On `localhost` or `127.0.0.1` the REST SDK sends requests to the dev-server origin (`src/api/sdk-client.ts`), and
 the Vite dev server proxies `/identity`, `/profile`, `/state`, `/matching`, `/chat` and `/signals` to
 `https://api.gamma.onehook.club` (`src/config/dev-proxy.ts`, used by `vite.config.ts`).
 `src/tests/dev-proxy.test.ts` fails when a Cognito or public route in the generated route manifest is
@@ -92,21 +105,20 @@ proxy rules for a LocalStack backend under `/api/localstack/*` (and `/graphql` w
 AppSync API named `OneHook-Chat-local-ChatApi` is found); the default configuration does not use them.
 
 If you need to point your local browser at different real infrastructure, copy `.env.example` to the
-git-ignored `.env` and set only the overrides you need. Local scaffolding remains each developer's
-responsibility: there is no mock server, mock scenario, or fixture data in the runtime tree.
+git-ignored `.env` and set only the overrides you need. Use disposable Gamma accounts for testing.
+The normal development server proxies real requests, including writes.
 
 ## Runtime Configuration
 
 Public browser configuration is source-controlled in `src/config/deployment.config.ts`. The
 production-site artifact and local development both select its `gamma` entry, which contains the
 unified REST URL, AppSync GraphQL URL, Mr OneHook chatbot URL, Cognito public identifiers, Google
-OAuth web client ID, admin-portal moderation base URL, feature defaults, timeout, and log level. Vite
+web client IDs, Apple Services ID and return URL, admin-portal moderation base URL, feature defaults, timeout, and log level. Vite
 bundles these values into browser JavaScript, so this file must never contain a secret.
 
-No GitHub `VITE_*` variables or local `.env` are required. The production CodeBuild project sets
-only non-secret variables: `VITE_APP_ENV=production`, the backend selector `VITE_BACKEND_STAGE=gamma`,
-`CDK_DEFAULT_ACCOUNT`, `CDK_DEFAULT_REGION` and `SOURCE_COMMIT`. An unknown backend selector fails the
-build. Developers may copy `.env.example` to ignored `.env` and override individual values for local
+No GitHub `VITE_*` variables or local `.env` are required. The production build action passes `VITE_APP_ENV=production`, the backend selector `VITE_BACKEND_STAGE=gamma`,
+`CDK_DEFAULT_ACCOUNT`, `CDK_DEFAULT_REGION` and `SOURCE_COMMIT`. An unknown backend selector throws during
+configuration initialization. Developers may copy `.env.example` to ignored `.env` and override individual values for local
 work. Explicit boolean, timeout, and log-level overrides are validated, while blank values use
 source defaults. The unused `VITE_WS_URL` setting has been removed.
 
@@ -121,7 +133,9 @@ Overrides read by `src/utils/env.config.ts`:
 | `VITE_COGNITO_REGION`, `VITE_COGNITO_USER_POOL_ID`, `VITE_COGNITO_CLIENT_ID`, `VITE_COGNITO_IDENTITY_POOL_ID`, `VITE_COGNITO_DOMAIN` | stage values |
 | `VITE_COGNITO_ENDPOINT` | `https://cognito-idp.<region>.amazonaws.com` |
 | `VITE_COGNITO_REDIRECT_SIGN_IN`, `VITE_COGNITO_REDIRECT_SIGN_OUT` | browser origin |
-| `VITE_GOOGLE_CLIENT_ID` | stage value; must match the backend `GOOGLE_CLIENT_ID` |
+| `VITE_GOOGLE_CLIENT_ID` | Production uses `hostedSiteGoogleClientId` when set. Development uses `googleClientId`. Both must be accepted by the backend. |
+| `VITE_APPLE_SERVICES_ID`, `VITE_APPLE_REDIRECT_URI` | Gamma uses `club.onehook.services.gamma` and `https://onehook.club`. The popup requires the browser to be on the registered HTTPS origin. |
+| `VITE_MATCHING_TIMING` | `true` permits voluntary timing samples. The browser must also opt in. |
 | `VITE_ENABLE_ANALYTICS`, `VITE_ENABLE_DEBUG` | `false` |
 | `VITE_API_TIMEOUT_MS` | `30000` |
 | `VITE_LOG_LEVEL` | `error` |
@@ -132,9 +146,8 @@ the browser origin, but Amplify Hosted UI OAuth is enabled only when domain, sig
 sign-out redirect are all non-empty; direct Cognito authentication remains available without it.
 The Gamma entry has an empty `cognitoDomain`, so Hosted UI OAuth is currently off.
 
-When the production backend has been deployed and validated, add a source-controlled `prod` entry,
-then change only the production build's `VITE_BACKEND_STAGE` selector. Do not switch production URLs
-independently in pipeline settings.
+Before changing stages, review the [promotion checks](#deployment). The pipeline validates
+the bundled URLs independently of the stage selector.
 
 ### Discover timing
 
@@ -157,13 +170,39 @@ Defined in `src/App.tsx`.
 | `/app` | the member app (`src/app/AppContent.tsx`) | signed in and past onboarding (`OnboardedRoute`, fails closed) |
 | `*` | not-found page | public |
 
-Inside `/app` the tabs depend on the matching mode (`src/lib/app-mode.ts`). With matching on:
-Discover, Likes, Chat, Profile and Settings. A chat-only member gets the Matching intro (unless hidden
-in Settings), Chat, Profile and Settings, and nothing that calls `/matching/*` is mounted.
+[The app shell](src/lib/app-mode.ts) always offers Chat, Profile and Settings. With matching
+`ON` it adds Discover and Likes. Only Infinity opens on live Discover. MUST and SUPER see a
+locked preview and start on Chat. With matching `OFF` or `ERASING`, the optional tab shows
+the Matching intro for Infinity or the locked Discover preview for other tiers. Hiding it
+leaves just the three core tabs. The same three tabs appear while State is unknown.
+
+The [Likes badge](src/app/NavigationItems.tsx) combines pending likes with
+[hook and resume requests](src/features/discovery/use-likes-request-counts.ts).
+[AppContent](src/app/AppContent.tsx) hides both counts while matching is blocked.
+
+### Profile edits and photos
+
+The [Profile API](src/api/profile.ts) separates the chat profile from the matching draft.
+The editor sends an `editToken` for the version being edited. For a new draft,
+[the editor](src/features/profile/profile-photos.ts) uses the suffix after `~` in the owner's
+chat token when present, or `new` for a first draft. Keep the full token for chat edits.
+Each matching save has an `operationId`. [Save receipt checks](src/lib/profile-receipt.ts)
+validate the operation, base token and advancing revision when the response includes a receipt.
+After a refresh the editor can reapply an edit when another device changed an unrelated field. It preserves conflicting
+edits for review and discards erased drafts.
+
+- A matching update uses `clearFields` for explicit removals. The chat avatar uses `clearAvatar`.
+- [Photo promotion](src/features/profile/profile-photos.ts) submits `promotePicture` and the
+  matching token together. The owner view reconciles the main picture and the chat avatar.
+  A failed confirmation can retry the read without resubmitting the write.
+- The enable command sends the draft token to `POST /state/matching/enable`. A swipe can
+  carry the signed `viewPass`. Run
+  `npx vitest run src/tests/profile-edit-token.test.ts src/tests/profile-photos.test.tsx src/tests/profile-editor-fields.test.tsx`
+  to check serialization, photo confirmation and conflicting edits.
 
 ### Turning on matching
 
-Setup sends the member’s gender choices and omits age and distance. Profile supplies ages 18–99 within 50 km for a new draft and preserves any earlier custom limits. Matching stores these preferences before READY, even if the app closes immediately after activation. Discover and Likes never write setup defaults. The preferences editor loads the saved values and supports ages 18–120 and a distance slider from 1 to 100 km on MUST or 1 to 500 km on paid plans. An incomplete or failed read cannot overwrite saved choices.
+Setup sends the member’s gender choices and omits age and distance. The backend’s `InitialMatchingLimits.DEFAULTS` supplies ages 18–99 within 50 km when limits are missing. Existing custom limits are preserved. The app checks activation before loading the deck. Discover and Likes never write setup defaults. The preferences editor loads the saved values and supports ages 18–120 and a distance slider from 1 to 100 km on MUST or 1 to 500 km on paid plans. An incomplete or failed read cannot overwrite saved choices.
 
 State ON completes setup. No readiness loop runs in the profile builder or Settings. When Discover or Likes becomes visible, the app checks `GET /matching/activation` for that signed-in member and generation. PREPARING shows a setup message before any capacity prompt and permits two sequential retries at about 2 and 5 seconds after opening. After that, **Check again** makes one check without repeating enable. Leaving the screen, hiding the document or switching accounts cancels the wait.
 
@@ -171,7 +210,7 @@ READY permits discovery subject to entitlement and capacity. PAUSED confirms set
 
 ### Username hook requests
 
-The sent receipt shows only the last username and the date. The app reads the current receipt before sending. Replacing it requires confirming both handles and sending the reviewed request ID. A conflict triggers another read and review. There is a limit of 20 sends per UTC day. Incoming pages retain their own chat profile passes and follow the opaque cursor in the same order.
+A member can have one outgoing username request with no deadline. The sent receipt shows the last username and date without revealing whether the recipient declined. The app reads the current receipt before sending. Replacing it requires confirming both handles and sending the reviewed request ID. A conflict triggers another read and review. State limits sends to 20 per UTC day (`SocialConstants.SEND_PER_DAY`). The client handles the `HOOK_REQUEST_DAILY_LIMIT` refusal. Incoming pages retain their own chat profile passes and follow the opaque cursor in the same order.
 
 The v3 `onehook-api-client` handles replacement IDs, incoming pagination, owner edit tokens and matching commands. Run `npx vitest run src/tests/hook-request-wire.test.ts` to check the hook request transport with the locked SDK.
 
@@ -179,11 +218,18 @@ For normal verification use `npm ci`, `npm run lint`, `npm test` and `npm run bu
 
 ### Best fit in Likes and commitment
 
-[Matching controls](src/features/matching/controls.ts) checks the authenticated member’s server state. With the rollout enabled, a deliberate visit to Discover or Likes records activity. A background refresh or initial app load never records a visit. The earlier [BestFitControls](src/features/discovery/BestFitControls.tsx) opt-in stays available for legacy servers.
+[Matching controls](src/features/matching/controls.ts) check the authenticated member’s server state. With the rollout enabled, a deliberate visit to Discover or Likes records activity. A background refresh or initial app load never records a visit. The earlier [BestFitControls](src/features/discovery/BestFitControls.tsx) opt-in stays available for legacy servers.
 
 - Discover on the web requires Infinity. [Best fit](src/features/discovery/LikesYouView.tsx) orders eligible unanswered likes using saved preferences. The editor sends the current preference version and refreshes after a conflict.
 - An active connection, outgoing unarchive reservation or manual pause blocks Discover and Likes. Hook requests remain accessible. An explicit switch sends the expected current connection and the chosen action in one request.
-- A new match from likes has 48 hours to commit. The chat reports OPEN only when visible. A commitment change immediately refreshes controls. Ordinary request acceptance and restored chats have no timer.
+- For a new match from likes, the 48 hours start when the match forms. The
+  [commitment banner](src/features/matching/CommitmentBanner.tsx) reports OPEN only
+  while the chat is visible and asks for confirmation before committing. Both members can
+  commit early. At expiry they continue automatically only if both opened the chat and both
+  allow automatic commitment. Ordinary request acceptance and restored chats have no timer.
+- [The commitment guide](src/features/matching/commitment-guide.ts) explains that commitment
+  clears both members’ other pending likes, roses and ordinary hook requests. Archives and
+  requests to reopen them remain. The private expiry choice applies to current and future timers.
 - Pause preserves matching data and active timers. Turning matching off erases matching data. Neither action ends an existing chat.
 
 In an active Discovery chat under 30 days old, [contact info](src/features/chat/ChatContactInfoModal.tsx) lets either member privately answer “Would you choose to keep talking?” They can update their own answer. Keep the answer out of telemetry. It has no effect on the conversation or rank. See [storage and reporting](https://github.com/pushpsood/OneHookBackend/blob/main/packages/matching/README.md#outcome-measurement).
@@ -194,19 +240,28 @@ The Science FAQ distinguishes a two-way exchange within 72 hours from compatibil
 
 ### Backend interfaces
 
-- **Every OneHook API call goes through the `onehook-api-client` package; nothing builds a URL or a
-  request by hand.** `npm test` fails otherwise (`src/tests/api-route-contract.test.ts`): a raw
-  `fetch`/XHR to a OneHook API fails whatever its path, and each SDK call must be an operation of the
-  service its client serves (checked against each owner's route manifest: the synced backend one, and
-  `onehook-mr-onehook-client/manifest` / `saha-equation-admin-portal-client/manifest`). The only raw requests
-  are to presigned S3 URLs an API returned, each listed with a reason. A missing operation is added to
-  its owner's Smithy model and published, never written in the client.
+[The route contract test](src/tests/api-route-contract.test.ts) checks service ownership against
+the synced backend manifest and the Mr OneHook and portal packages’ manifests. It also lists
+the allowed direct requests. These include presigned S3 transfers, Cognito passkey handle
+lookup, the AppSync stop-on-unload mutation and a temporary authenticated
+`POST /api/member/product-connection-chat/feedback` for reply ratings. The pinned Mr OneHook
+SDK lacks that last operation. Replace the exception when the SDK exposes it.
+
+The three SDK clients set `maxAttempts: 1`. [RecoveryHandler](src/api/recovery-handler.ts) gives
+GET and HEAD requests up to two retries on selected transient failures. Writes have no automatic
+replay from that handler. [Request recovery](src/lib/request-recovery.ts) also covers GraphQL
+queries and media transfers.
+
 - **REST**: the generated `OneHook` client in `src/api/sdk-client.ts` against the single REST domain,
   with the Cognito ID token (falling back to the access token) as a Bearer header. SigV4 signing is
   removed. Service wrappers live in `src/api/`; `callSdk` turns SDK errors into the shared `ApiError`.
 - **AppSync GraphQL**: chat messages, voice/video call signalling and in-app notifications use the
   Amplify GraphQL client with `userPool` auth (`src/api/chat.ts`, `src/api/calls.ts`,
-  `src/api/notifications.ts`).
+  `src/api/notifications.ts`). The new-message subscription carries only `messageId` and
+  `timestamp`. Chat fetches the message from history and checks the match, ID and timestamp.
+  Other subscriptions deliver an opaque `wake`. [Delivery](src/api/delivery.ts) opens each
+  through `openMatchDelivery` or `openAccountDelivery` in subscription order and ignores
+  outstanding responses after unsubscribe.
 - **Mr OneHook chatbot**: `mrOneHookClient` from `onehook-mr-onehook-client` (published by
   OneHookUXEnhancement) at `chatbotUrl` (see [Mr OneHook member chat](#mr-onehook-member-chat)), in
   `src/api/external-sdk-clients.ts`.
@@ -225,10 +280,10 @@ package), then `npm run lint` and `npm test`. `api-route-contract.test.ts` check
 against the synced route manifest, so take a new SDK together with the manifest sync below when it
 adds routes.
 
-GitHub Actions is not running, so the backend's `publish.yml` workflow does not release the SDK at
-the moment. Releases are made by hand in OneHookBackend: a `chore(release): onehook-api-client@<version>`
-commit, then `npm run publish-sdk` in `packages/api-models` (steps in OneHookBackend README
-"Publishing the SDK"). Check `npm view onehook-api-client version` before bumping here.
+The backend’s `.github/workflows/publish.yml` defines manual dispatch and path-filtered
+`main` pushes. Confirm that the version is published with `npm view onehook-api-client version`
+before updating this repository. Use `npm ci` after switching branches so the installed SDK
+matches the lockfile.
 
 ### Synced generated files
 
@@ -251,8 +306,8 @@ in OneHookBackend report a stale copy. Commit the synced files with the SDK bump
 
 - **Phone or email one-time code**: Cognito custom auth (`CUSTOM_WITHOUT_SRP`) with
   `clientMetadata.authStrategy` set to `email` or `phone`. The first challenge (`CHOOSE_DELIVERY`)
-  is answered with `{"send":"email"|"phone"}`, which sends the code; the code is then answered with
-  `confirmSignIn`.
+  is answered with `{"send":"email"|"phone"}` when requested. If the challenge already asks
+  for a code, proceed directly to `confirmSignIn`.
 - **Password**: `USER_PASSWORD_AUTH`. Phone, email or username (`preferred_username`
   alias) can sign in with a password; a username has no code flow. No USER_AUTH first-factor probe
   of a typed identifier (it showed whether an account exists); passkeys only for "Use a Passkey" or
@@ -261,29 +316,26 @@ in OneHookBackend report a stale copy. Commit the synced files with the SDK bump
 - **Google**: Google Identity Services returns an ID token in-page, `POST /identity/auth/social`
   returns the linked account's Cognito username (`signInUsername`), then the first Cognito
   custom-auth challenge is answered with `{"provider":"google","token":…}`. No Hosted UI is involved.
-- **Apple**: the same, with Sign in with Apple JS in a popup (`src/lib/apple-identity.ts`). Needs a
-  registered Services ID (`appleServicesId`); see docs/LOGIN_SETUP.md.
+- **Apple** uses a Sign in with Apple JS popup ([implementation](src/lib/apple-identity.ts)).
+  The social lookup passes the ID token and authorization code, then the Cognito challenge
+  uses the ID token. The checked-in return URL keeps this popup disabled on localhost.
 - **Passkeys**: registered with `associateWebAuthnCredential` from `/auth/setup` or the profile
   account settings (`AccountSettingsCard`).
 
 **Sign-up is app-only.** `WEB_SIGNUP_ENABLED` is `false` in `src/config/signup.config.ts`: the first
 device must put the account history key into platform escrow (iCloud Keychain or Android Block
 Store), which the web cannot do. `/onboarding` verifies this with `useRegistrationPrerequisites`
-(an `ESCROW` wrap is required; a passkey PRF wrap is recommended) and otherwise shows
+(the active epoch must have an `ESCROW` wrap, and `PASSKEY_BLOB` is recommended) and otherwise shows
 `FinishSetupInAppNotice`. `RedeemInvite.tsx` keeps the native invite flow behind the flag; there a
 409 `REGISTRATION_IN_PROGRESS` (a simultaneous registration of the number won) reads "This number is
 already being registered. Sign in instead." with a "Sign in" action (`src/lib/registration-code.ts`).
 
 **Chat profile edits during onboarding.** The wizard reads the signed-in owner’s `GET /profile` before saving. A missing profile can be created. For a saved profile it sends only changed fields with the current `chat.editToken`. The name shown comes from Profile, including an approved replacement assigned by moderation. Returning to the form or hitting an edit conflict reloads the owner’s details. A conflict requires another explicit save. Moderation fields are read-only.
 
-**Adults only.** Every date-of-birth input's `max` is today in UTC minus 18 years
-(`latestAllowedDob` in `src/utils/dob.ts`; on 29 February that is 28 February 18 years back), as on
-iOS and Android. An under-18 date the member confirms is still sent at once, so the account is
-cancelled on the server too: `PUT /profile/chat` answers 400 `AGE_REQUIREMENT_NOT_MET` and the
-backend deletes the account. The wizard then forgets the account
-like Delete account does, signs out and shows "OneHook is for adults (18+) only. Your sign-up was
-cancelled and nothing was kept." on `/login` (`src/lib/under-age.ts`). Nothing is kept on the
-browser; older lock keys (`onehook.onboarding.ageBlocked.<sub>`) are removed.
+**Adults only.** [Date validation](src/utils/dob.ts) sets the latest allowed birth date to
+18 years ago in UTC. If `PUT /profile/chat` returns 400 `AGE_REQUIREMENT_NOT_MET` during
+onboarding, the wizard clears the account locally, signs out and explains the cancellation
+on `/login`. [Under-age handling](src/lib/under-age.ts) also removes legacy age-lock keys.
 
 **Suspended or banned.** `src/components/auth/AccountRestricted.tsx`, shown on `/login`, explains a
 suspension (with its end date) or a ban and offers an appeal (10 to 1000 characters) and "Delete my
@@ -322,15 +374,20 @@ been removed; a v1 envelope fails with an "old encryption format" error.
   store `identity-keys`) and registered with `POST /chat/devices`. A message is encrypted once with
   AES-256-GCM (AAD bound to the `matchId`) and its content key is wrapped for every registered device
   of both members plus each member's account-history key.
-- **One device per login.** All `ChatEncryptionManager` instances for a user share one identity load
-  per page, and identity creation runs under a Web Lock (`onehook-e2ee-identity:<userId>`), so
-  concurrent components and tabs no longer each register a device.
-- **History unlock ladder** (`src/hooks/use-history-unlock.ts`): a device wrap sealed to this device
-  (silent), then a passkey PRF wrap (biometric prompt, only when one exists and PRF is supported).
-  QR transfer between devices (`KeyRecoveryResponder`, `HistoryRecoveryModal`, `QrCameraScanner`)
-  is the manual fallback. Platform escrow is written only by the native apps.
+- The browser keeps the history private key as a non-extractable CryptoKey. A separate
+  non-extractable AES-GCM key in the `browser-keys` store protects the PKCS#8 copy used
+  for recovery transfers. See [history storage tests](src/tests/history-key-storage.test.ts).
+- **One browser identity per member.** All `ChatEncryptionManager` instances for a user share one identity load
+  per page, and identity creation uses a Web Lock when available
+  (`onehook-e2ee-identity:<userId>`). IndexedDB also serializes competing creation attempts.
+- **History recovery** first tries this device’s wrap, then a key stored in the sign-in
+  passkey via WebAuthn `largeBlob`. [The unlock hook](src/hooks/use-history-unlock.ts)
+  prompts for a restore passkey only when requested. QR transfer between devices
+  (`KeyRecoveryResponder`, `HistoryRecoveryModal`, `QrCameraScanner`) is the manual fallback.
+  Only native apps write platform escrow.
+
 - **Sign-out key hygiene** (`secureHistoryKeyForSignOut`): confirms or publishes a device wrap for
-  this browser, then deletes the history private key (CryptoKey and PKCS#8 bytes) from IndexedDB.
+  this browser, then deletes the history private key and its sealed PKCS#8 copy from IndexedDB.
   If the wrap cannot be confirmed the key is kept, because it may be the only copy. When the server
   cannot be asked at all (offline, or the sign-in already ended, as after `SIGNED_OUT`), the key is
   dropped only if `deviceWrapConfirmedEpoch` on the stored identity equals the held key's epoch, that
@@ -353,12 +410,13 @@ been removed; a v1 envelope fails with an "old encryption format" error.
   structured frames (`src/lib/chat-structured.ts`, rendered by `StructuredMessageBubble.tsx`):
   - **Location sharing**: Send current location once, or broadcast live location for 15 minutes, 1 hour,
     or 8 hours (`src/components/chat/LocationShareSheet.tsx`, `src/lib/live-location-sharing.ts`,
-    `src/lib/browser-location.ts`). Includes interactive leaflet/tile map previews, real-time beacon
-    updates to AppSync GraphQL, unload keepalive beacon (`fetch` keepalive on tab close), and external
-    links to Apple Maps or Google Maps with turn-by-turn directions.
+    `src/lib/browser-location.ts`). The preview shows coordinates and accuracy.
+    AppSync carries encrypted live updates. On tab close, a best-effort `fetch` with
+    `keepalive` asks AppSync to stop the share. Apple Maps and Google Maps links open
+    the chosen location or directions externally.
   - **Contact card sharing**: Send and receive contact cards (`src/components/chat/ContactShareSheet.tsx`,
-    `src/lib/contact-share.ts`) containing display names, phone numbers, email addresses, and postal
-    addresses. Receivers can inspect contacts, download generated `.vcf` vCard files locally, or initiate
+    `src/lib/contact-share.ts`) containing a name, optional organization and selected phone numbers
+    and email addresses. Receivers can inspect contacts, download generated `.vcf` vCard files locally, or initiate
     direct calls/emails.
 - **Voice/video calls**:
   - WebRTC SDP and ICE signaling payloads are sealed with the same v2 envelope, to the peer's devices
@@ -373,8 +431,8 @@ been removed; a v1 envelope fails with an "old encryption format" error.
   info = "onehook/franking/v1")` and `commitment = HMAC-SHA256(frankingKey, label 0x00 matchId 0x00
   senderId 0x00 plaintext)` over the exact UTF-8 bytes that were sealed, frame byte included.
   `ChatEncryptionManager.sealMessage` seals with `sealV2` (which returns the per-message content key)
-  and computes it; `ChatMessagingApi.sendMessage` requires it, and every `Message` selection
-  (`getMessages`, `sendMessage`, `onNewMessage`) includes `commitment`. New attachment envelopes carry
+  and computes it; `ChatMessagingApi.sendMessage` requires it, and the `getMessages` and `sendMessage`
+  selections include `commitment`. A subscription hint triggers a read through `getMessages`. New attachment envelopes carry
   `sha256` (unpadded base64url SHA-256 of the plaintext file bytes). On receipt,
   `openInboundMessage` (`src/lib/chat-inbound.ts`, used by the history load, the subscription and the
   report evidence loader) opens the envelope with `openV2` to its exact bytes and content key,
@@ -388,15 +446,16 @@ been removed; a v1 envelope fails with an "old encryption format" error.
   `src/lib/message-certify.ts`: proofs `{messageId, timestamp, plaintext (base64), frankingKey
   (base64url)}`, chunks of 50, a `PROOF_INVALID` drops that message and retries once,
   `RESTRICTED_BY_PARTNER` and `NOT_A_PARTICIPANT` stop). The shared vectors
-  (`onehook-api-client/fixtures/message-franking-vectors.json`: 16 `commitments` cases and
+  (`onehook-api-client/fixtures/message-franking-vectors.json`, including `commitments` and
   `liveRenderings`) and a storage round trip of every case through the real seal, open, store, reload
   and proof path are in `src/tests/message-franking.test.ts`.
 - **Live-location updates are franked too** (§6a; `src/lib/live-location-franking.ts`). Each update is
   sealed with its own content key by `sealPayload` (`ChatEncryptionManager.sealMessage`), which also
   computes its `commitment` over the exact `0x03` bytes with this member as the publisher;
-  `publishLiveLocation(matchId, sessionId, ciphertext, commitment, expiresAt)` sends it, and every
-  `LiveLocationUpdate` selection (publish, stop, `getLiveLocations`, `onLiveLocation`) has all eight
-  fields, `commitment` included (`src/api/live-location.ts`). Receivers open each row with
+  `publishLiveLocation(matchId, sessionId, ciphertext, commitment, expiresAt)` sends it.
+  Publish, stop and `getLiveLocations` select all eight update fields. The
+  [live subscription](src/api/live-location.ts) selects only `wake` and resolves it with
+  `openMatchDelivery`. Receivers open each row with
   `openLiveUpdate` (the row's `userId` and `commitment`, `openInboundMessage`), and the share's state
   (`src/lib/live-location.ts`, `LiveSessionState.certified`) keeps the latest VERIFIED update's exact
   bytes and franking key; a newer row that does not verify moves the pin but keeps that one, and the end
@@ -424,11 +483,12 @@ Mr OneHook" setting: a 403 `RESTRICTED_BY_PARTNER` offers to go on with only the
 after 15 minutes) is certified again once, then the chat shows an error. Nothing of the messages is
 persisted in the local Mr OneHook transcript.
 
-**Plans.** Mr OneHook has two plans, separate from the membership tiers: Free (Must and Super: 10
-messages per UTC day, 1 saved chat, no files) and Pro (a Mr OneHook Pro subscription, or a membership
-tier that includes it, the top tier: unlimited messages, 3 saved chats, files). The client reads the
-plan from `GET .../api/member/mr-onehook-pro` (`src/store/mr-onehook-pro-store.ts`) and from `plan` in
-every reply; a 404 `ENDPOINT_NOT_FOUND` there means Pro is off and every Pro entry point hides.
+**Plans.** The [Pro store](src/store/mr-onehook-pro-store.ts) reads
+`GET /api/member/mr-onehook-pro`. Its status and limits determine access. The client defaults
+to Free (10 messages per UTC day, one saved chat, no files) and hides Pro controls until
+status loads. A 404 `ENDPOINT_NOT_FOUND` leaves them hidden. The Pro screen describes
+unlimited messages, three saved chats and file access through a subscription or qualifying
+membership.
 
 **Saved chats.** Every member keeps the transcript in `localStorage` per user and scope and requests
 server-side persistence (`GET`/`DELETE .../sessions[/:id]`), while the server remains authoritative. At
@@ -445,8 +505,8 @@ paused for the membership, refunds), "Keep Mr OneHook Pro after <date>" while St
 State's `pendingSubscriptionTier` is set (State is polled briefly), notices and the file allowance. The
 screen copy is derived purely in `src/lib/mr-onehook-pro.ts`.
 
-**Files (Pro).** The signed-in chat's paperclip takes up to 3 files of at most 5 MB each (checked before
-upload). Each file is uploaded with `UploadChatAttachment`, polled with `GetChatAttachment` (every 1.5 s,
+**Files (Pro).** The composer checks `maxAttachmentsPerMessage` and `maxAttachmentBytes`
+before upload. Client fallback values are three files and 5 MiB per file. Each file is uploaded with `UploadChatAttachment`, polled with `GetChatAttachment` (every 1.5 s,
 all files sharing one gate that keeps within its 60-per-minute budget) until `READY`/`FAILED`, then sent
 as `attachmentIds` (`src/lib/mr-onehook-attachments.ts`). Free members can select files, but the send
 button reads "Get Mr OneHook Pro". 429 `ATTACHMENT_PROCESSING_UNAVAILABLE` reads "Files can't be
@@ -455,7 +515,7 @@ chips; uploaded ones open through `GetChatAttachmentContent`, match-chat ones ar
 chat". Once every file is `READY`, Send works without text: the turn is sent as `message: ""` with
 `attachmentIds`, and the server saves it as "Please look at the attached files." (shown the same way
 right away). A HEIC/HEIF photo (by type or `.heic`/`.heif` name) picked in the composer is converted to
-JPEG in the browser with `heic2any` before the 5 MB check and the upload (`src/lib/heic-to-jpeg.ts`;
+JPEG in the browser with `heic2any` before the size check and the upload (`src/lib/heic-to-jpeg.ts`;
 a file from a match chat is never converted, see below);
 the library is loaded only on demand with `import('heic2any')`, so it is a separate chunk outside the
 main bundle, and if it fails to load or convert the original file is uploaded unchanged. heic2any (MIT)
@@ -486,7 +546,7 @@ when the turn is sent and goes in `attachmentCertificates` (at most 3; `useMrOne
 `certifyContext`). Mr OneHook checks the bytes against the certified `attachment.sha256`; a 403
 `MESSAGE_CERTIFICATE_INVALID` certifies again once, and 400 `ATTACHMENT_HASH_MISMATCH` or a second
 refusal reads "This file couldn't be uploaded." With files selected on the Free plan the button
-reads "Get Mr OneHook Pro". The browser cannot read a match's `messageHistoryAllowed` ahead of a request,
+reads "Get Mr OneHook Pro". The browser cannot read a match’s `messageHistoryAllowed` ahead of a request,
 so an archived match, or a match for which the server answered 403 `MESSAGE_CONTEXT_NOT_ALLOWED` (remembered
 for the page), offers no message selection and says why; files can still be selected. Rules:
 `src/lib/mr-onehook-ask.ts`.
@@ -507,8 +567,8 @@ code, including any 403) is handled on its own path and never gates the feature.
 ### Profile recommendations in personal chat
 
 Ask “Find me someone who likes music” with no match selected. The web client sends a normal
-personal text turn. The MACRS 2.0 planner decides whether to ask a question, continue the
-conversation or request profiles from Matching. Only the backend searches for candidates.
+personal text turn. The service can ask a question, continue the conversation or return
+profile suggestions. The browser does not query the Matching deck for this journey.
 
 - [SuggestedProfiles](src/features/chat/SuggestedProfiles.tsx) renders up to five live
   `nextStep.kind = "matches"` cards with a reason and an optional preference difference.
@@ -524,11 +584,20 @@ conversation or request profiles from Matching. Only the backend searches for ca
   after ten minutes and the server checks receipt age independently. A copy on the next
   personal text turn cannot double count the reaction. Reply ratings are separate.
 
-**Gamma check.** Use a disposable member with matching enabled and an eligible candidate.
-Open a card, scroll, close it, skip a card and ask “Show just one”. Verify that the browser
-never navigates to Discover, calls the deck or internal search routes, or writes preferences.
-Profile and thumbnail reads are expected. After the five-minute step expires, request fresh
-suggestions. Reloading a saved chat must never restore actionable cards.
+[SDK middleware](src/api/external-sdk-clients.ts) preserves recommendation events on outgoing
+member turns and restores fields omitted by the 3.0 deserializer, including card details, rating
+and feedback token. A card expires at the server deadline or after five minutes, whichever comes first.
+
+**Optional Gamma browser check.** [The Chrome journey](scripts/gamma-conversations.mjs) uses
+real Gamma services and deletes its current saved session during cleanup. Use a disposable
+test member and an owner-only JSON file outside the checkout that meets
+[the fixture checks](scripts/gamma-pair.mjs). Set `ONEHOOK_GAMMA_TEST_FILE` to its path and run
+`node scripts/gamma-conversations.mjs`. For a recommendation test, supply a fresh Gamma ID
+token in `token`, a candidate `target` and a `query`. Set `expectPhoto` to `true` for a seeded
+photo. The test checks the thumbnail against the first profile picture, opens and scrolls
+one read-only profile, then verifies exactly one each of `open`, `dwell` and `skip` in that
+order, with no browser calls to `/matching/`. Separate modes use `feedbackOnly` or a verified
+connected pair’s `match` ID.
 
 ## Report evidence
 
@@ -555,7 +624,7 @@ is the Chat service's message certificates, not text the app wrote (OneHookBacke
 
 ## Telemetry Contract
 
-`TELEMETRY_CONTRACT.txt` (synced from OneHookBackend, catalog version `1.49.0`) is a hard rule: every
+`TELEMETRY_CONTRACT.txt` (synced from OneHookBackend, catalog version `1.51.0`) is a hard rule: every
 user interaction emits one `ui_interaction` with a backend-generated `UiElement` id via `trackProps` /
 `trackUi` (`src/lib/analytics/`). The generated catalog `src/lib/analytics/generated/telemetryCatalog.ts`
 must not be edited by hand; re-sync it as described in "Synced generated files". It covers chat
@@ -566,41 +635,20 @@ duration options), contact cards, device actions and the `ACCOUNT_RESTRICTED` sc
 and runs the `telemetry-coverage`, `telemetry-guard`, `telemetry-sdk` and `telemetry-standard`
 tests. Local builds (`prebuild*`), GitHub pull requests and `.githooks/pre-push` use the
 standalone telemetry check. AWS `Verify` uses `--full-suite` to include those four files in
-the main test run. The hook installer in `scripts/install-git-hooks.mjs` configures
-`core.hooksPath=.githooks` on install and local builds.
+the main test run. The [hook installer](scripts/install-git-hooks.mjs) sets
+`core.hooksPath=.githooks` on install and local builds in Git checkouts without a custom path.
 
-Events are batched to `POST /signals` with the caller's Cognito JWT. Emission is gated by
-`enableAnalytics` and the user's stored consent; the Gamma entry sets `enableAnalytics: false`, so the
-current artifact sends nothing until that flag is turned on.
+General analytics batches go to `POST /signals` when enabled and the member has not opted out.
+Gamma disables this queue by default. The [Discover timing](#discover-timing) opt-in has its
+own queue and can send `deck_performance` even when general analytics is disabled.
+[Consent tests](src/tests/analytics-integration.test.ts) cover both paths.
 
-## Engineering Policy: No Test Code in Production (strict)
+## Testing and release checks
 
-**Test, mock, and local-development code must never reach a production artifact, and must not be
-committed to this repository.** This is a hard requirement, not a preference.
-
-What this forbids:
-
-| Forbidden | Why |
-|---|---|
-| Mock servers, mock scenarios, fixture data in the shipped tree | They become an alternate, untested code path that can activate in prod via a stray env var |
-| `if (useMockApi) { ... }` style branches inside `src/` | The fake path ships in the bundle; one misconfigured variable silently serves fake data |
-| Stub/fallback modules substituted at build time | A failed SDK/codegen step then produces a build that *looks* healthy but isn't |
-| `import.meta.env.DEV` short-circuits that fake success | Especially dangerous in auth: swallowing a Cognito error and returning "signed in" hides real failures |
-| Committing personal `.env` wiring | Local setup is per-developer; committed copies drift and leak environment details |
-
-What this requires instead:
-
-- **Fail loudly.** Missing prerequisites (e.g. the generated SDK) must break the build with an
-  actionable message, never degrade to a stub.
-- **Real backends for real behaviour.** Develop against a deployed environment; keep that wiring in untracked files.
-- **Tests stay, mocks go.** Unit/integration tests under `src/tests` are *not* shipped (Vitest files
-  are never bundled) and remain first-class. What is banned is test-support code living in the
-  application's runtime path.
-- **Tests must be hermetic.** A committed test must not depend on a developer's local `.env`; stub
-  every variable it reads. (A previously committed env test silently passed only on machines with no
-  local `.env`, which is exactly the failure mode this rule prevents.)
-
-Anything test-related that must exist locally belongs in your own untracked working files.
+Keep test fixtures and mocks out of the runtime dependency graph. Use `src/tests/` for Vitest,
+stub test environment values and keep local overrides in ignored files. The application uses
+real services during development. Missing generated SDK dependencies must fail the build.
+The [Gamma journey](scripts/gamma-conversations.mjs) runs separately from the offline suite.
 
 ### Deployments are gated on tests
 
@@ -612,7 +660,7 @@ On every push to `main`, AWS CodePipeline checks the merged revision once before
 1. `Verify` runs `npm run lint` and `npm run telemetry:contract -- --full-suite`. The latter
    checks the generated catalog's integrity and runs `npm test` once, including the telemetry tests.
 2. `BuildProduction` runs `build:prod` and `build:mr` from the same source artifact. Both use
-   `npm --ignore-scripts run` to avoid repeating the telemetry check. The build verifies the
+   `npm --ignore-scripts run`, skipping the telemetry prehooks and the Android postbuild check. The build verifies the
    bundled Gamma REST and GraphQL URLs, rejects `https://api.onehook.club`, and packages both
    CDK assemblies in one artifact.
 3. After manual approval, `DeployProduction` deploys `cdk.out.prod` followed by `cdk.out.mr`.
@@ -624,18 +672,15 @@ A failure in Verify or BuildProduction stops the pipeline before approval.
 > failing pull request cannot merge. CodePipeline then independently verifies the merged commit
 > before deployment.
 
-## Rendering Model & Tier Personalization (SSR tradeoffs)
+## Rendering and membership
 
-Today this app is a **client-rendered SPA** with **build-time pre-rendering**: Vite builds static
-assets, S3 serves them, CloudFront caches them. There is no server-side rendering tier and no
-Lambda@Edge. The only edge compute is CloudFront Functions on viewer request (see "Infrastructure").
-
-After the client build, the `prerender-pages` plugin in `vite.config.ts` writes
-`dist/<route>/index.html` for every route in `src/config/seo-routes.ts`, plus `dist/404.html`.
-Each HTML file carries the route's own title, description, robots, canonical, Open Graph /
-Twitter tags and JSON-LD. Public pages (`src/prerender-entry.tsx`) also get their body rendered with
-React at build time. `/app`, `/onboarding` and `/auth/setup` are `noindex` and left out of the
-sitemap. In the browser, `createRoot` replaces the pre-rendered markup.
+The member app is a client-rendered SPA with pre-rendered public pages. At build time
+[the Vite plugin](vite.config.ts) writes HTML for the [configured routes](src/config/seo-routes.ts),
+`404.html` and both sitemap files. [The React renderer](src/prerender-entry.tsx) generates the
+public page bodies, including login, redemption and the error page. The homepage and Messenger
+have route-specific JSON-LD. Signed-in routes `/app`, `/onboarding` and `/auth/setup` have
+empty app shells, use `noindex` and stay out of the sitemap. The browser replaces the static
+markup with `createRoot`. CloudFront serves shared HTML with no per-member rendering.
 
 Use `https://onehook.club/sitemap-pages.xml` in Search Console and `robots.txt`. The build also
 writes the same contents to `/sitemap.xml` for crawlers that still use the original address.
@@ -643,60 +688,12 @@ Mr.OneHook publishes its own [sitemap](https://mr.onehook.club/sitemap-pages.xml
 same Search Console domain property. The introduction and pricing page share a route list with
 the sitemap generator in `scripts/build-mr-onehook.ts`. Its `robots.txt` keeps `/api/` excluded.
 
-### How the subscription tier is resolved (implemented)
-
-The tier is **server-authoritative**. It is read from the State service (`GET /state/{userId}`),
-which owns the connection state machine and the entitlement, and published to the Zustand store as
-`userState`; the UI derives paid status with the `isPaidTier` selector (`src/store/app-store.ts`),
-which uses `isPaidSubscriptionTier` from the backend-owned membership catalogue in
-`onehook-api-client/membership` (tiers `MUST`, `SUPER`, `INFINITY`).
-
-It is deliberately **not** read from the profile: the Profile service intentionally omits
-`subscriptionTier` from its read model, so reading it off a profile silently yields `undefined`,
-which previously made *every* user render as a paid tier and hid the upgrade CTA from free users.
-
-`isPaidTier` **fails closed**: until the snapshot loads it returns `false`, so the UI shows the free
-`MUST` tier and never briefly promises a paid one.
-
-> **The UI is not a security boundary.** A user can edit their own browser and reveal a premium
-> control; clicking it still fails, because entitlement is enforced independently server-side (State
-> enforces capacity in a DynamoDB condition expression, Chat rejects premium mutations for `MUST`
-> callers, Profile derives the tier from the verified JWT claim and ignores any tier in a request
-> body). Tier in the client is a **rendering input only**.
-
-### Options considered for server-side personalization
-
-| | What it does | Cost | First paint |
-|---|---|---|---|
-| **A — Edge tier-routing** | Lambda@Edge verifies the JWT and serves one of ~3 pre-rendered per-tier HTML variants; CDN cache key includes a coarse tier cookie | ~3–5 days | Already correct |
-| **B — SSR/BFF on Lambda** | Real per-user server rendering behind CloudFront; httpOnly session cookie; OAuth code exchange | ~1.5–3 weeks | Already correct, per-user |
-| **C — Server-authoritative bootstrap** ✅ | Keep the SPA; render from the tier the server reports | ~1 day | Generic, then corrects |
-
-**We chose C.** Rationale: the goal was correctness of the rendered value, and enforcement was
-already server-side, so A and B would have added infrastructure without adding security. A/B only
-become worthwhile for first-paint/SEO reasons (no flicker, correct HTML for crawlers).
-
-### Prerequisites if A or B is ever adopted
-
-Real blockers found while scoping; they apply regardless of which option:
-
-1. **No Cognito hosted-UI domain exists**, and the backend app client defines no OAuth settings, so
-   its callback URL is the CDK default placeholder (`https://example.com`). The OAuth *code* flow
-   this client configures when a domain is set cannot work in deployed environments until a
-   `UserPoolDomain` and real callback/logout URLs are added. Google and Apple sign-in use in-page
-   provider SDKs plus Cognito custom auth and are not affected.
-2. **Tokens are invisible to the server.** Amplify keeps them in browser storage, so an origin never
-   receives them. Server-side tier reading needs an httpOnly session cookie (a BFF), not
-   JS-readable cookie storage.
-3. **CloudFront would leak personalized HTML.** The cache policy ignores cookies with a 1-day TTL, so
-   personalized HTML would be served across users. Any per-tier rendering must add the tier to the
-   cache key (coarse buckets) or mark authenticated HTML `private, no-store`.
-4. **Drop the `implicit` OAuth flow** (currently enabled by CDK default) and keep `code` only.
-5. **Staleness**: the JWT claim is only as fresh as the token (ID and access tokens are valid for 60
-   minutes). After a purchase, force a token refresh and re-read `GET /state/{userId}`.
-   `POST /state/upgrade` already returns the freshly reconciled state for this purpose; the current
-   upgrade handler in `src/app/AppContent.tsx` calls it, refreshes the session and refetches state
-   and profile.
+[The store](src/store/app-store.ts) derives `isPaidTier` from the State snapshot
+(`GET /state/{userId}`) and the `onehook-api-client/membership` catalog. Until the snapshot
+arrives it returns false. SUPER and INFINITY are paid tiers. Live Discover requires INFINITY.
+[The upgrade handler](src/app/AppContent.tsx) calls `POST /state/upgrade` to reconcile
+entitlements, refreshes the session and reloads State and Profile. The UI uses membership
+to choose controls. Authorization remains a server responsibility.
 
 ## Android credential association
 
@@ -712,26 +709,25 @@ npm run build:prod
 node scripts/android-passkeys.mjs check
 ```
 
-The production build checks the generated file in `dist/.well-known`. The live check requires a direct HTTP 200 response, JSON and the exact approved associations. Each website deployment synchronizes that directory with pruning enabled, so an older release can remove a file introduced later.
+A direct `npm run build:prod` runs `postbuild:prod` to validate the file in `dist/.well-known`.
+The plain `build` command and CodeBuild’s `--ignore-scripts` invocation skip this hook. The live check requires a direct HTTP 200 response, JSON and the exact approved associations. Each website deployment synchronizes that directory with pruning enabled, so an older release can remove a file introduced later.
 
 ## Deployment
 
-A push to protected `main` is delivered directly to AWS through the CDK-managed GitHub
-CodeConnection. A CodePipeline V2 execution then deploys the production site into frontend account
-`851725215059`; GitHub Actions and GitHub OIDC are not in the deployment path. The pipeline uses
-`SUPERSEDED` execution mode: a newer push replaces an older execution still waiting (for example at
-manual approval), so only the latest tested assembly is deployed. The frontend lives in Mumbai
-(`ap-south-1`). The backend accounts own **only** the API zones (`api.gamma.onehook.club` in gamma
-account `627367419734`, `api.onehook.club` in prod account `934140897625`); this pipeline never deploys
-backend resources.
+The [pipeline stack](infra/pipeline/frontend-pipeline-stack.ts) listens for pushes to
+`pushpsood/OneHookClient` on `main` through a CDK-managed GitHub CodeConnection.
+CodePipeline V2 uses `SUPERSEDED` execution mode in frontend account `851725215059`
+(`ap-south-1`). GitHub Actions runs pull request checks. The pipeline deploys no backend
+resources. The member site has one stage, `prod`, with no separate Gamma website.
 
-The member app has one deployed site, production `onehook.club`. Both it and local development point
-their browser traffic at the Gamma backend for now (see "Runtime Configuration"). There is no
-separate `gamma.onehook.club` frontend website.
-
-| Stage | AWS account | Site | Runtime backend used by current artifact | Hosted zone | CloudFront certificate |
-|---|---|---|---|---|---|
-| **production** | `851725215059` (owns the `onehook.club` zone) | `onehook.club` (+ `www`, which redirects to the apex) | **temporarily the Gamma REST/GraphQL backend** (`api.gamma.onehook.club` / `graphql.api.gamma.onehook.club`); switch to `api.onehook.club` / `graphql.api.onehook.club` only after backend production promotion | existing `onehook.club` zone | dedicated `OneHook-Certificate-prod` stack in `us-east-1` (ownership preserved) |
+The adjacent backend’s `infra/config/stages.ts` enables Gamma custom domains in account
+`627367419734` and leaves production custom domains disabled in `934140897625`.
+Before moving the web app to production APIs, verify those endpoints, add a `prod`
+entry in [deployment configuration](src/config/deployment.config.ts), then update the
+pipeline’s `VITE_BACKEND_STAGE`, [build assertions](infra/pipeline/buildspecs/production-build.yml)
+and [pipeline tests](src/tests/deployment-pipeline.test.ts) together. The introduction’s
+[public chat origin](infra/stacks/mr-intro-app.ts) references `BACKEND_DEPLOYMENTS.gamma`
+directly and needs a separate decision.
 
 The pipeline is strictly sequential (`Source`, `Verify`, `BuildProduction`, `ApproveProduction`,
 `DeployProduction`, `SmokeProduction`):
@@ -758,11 +754,8 @@ deploy and file-publishing bootstrap roles in `ap-south-1` and `us-east-1`. No p
 lookup or image-publishing roles, wildcard `cdk-*` roles, or roles in backend account
 `627367419734`.
 
-For now, the production artifact deliberately selects the checked-in Gamma backend entry. Production
-backend promotion is a separate backend-repository operation; once it has been tested and deployed,
-add a `prod` entry to `src/config/deployment.config.ts` and change only the production build's
-`VITE_BACKEND_STAGE` selector. The frontend stack creates **A and AAAA** aliases in account
-`851725215059`, and the app rejects a deploy attempted with credentials from any other account.
+The main CDK app pins the frontend account and refuses a conflicting `CDK_DEFAULT_ACCOUNT`.
+The certificate is the only stack targeting `us-east-1`.
 
 ### AWS pipeline infrastructure
 
@@ -771,8 +764,8 @@ buildspecs in `infra/pipeline/buildspecs/` (`verify.yml`, `production-build.yml`
 `production-deploy.yml`, `smoke.yml`). It provisions:
 
 - A GitHub `AWS::CodeConnections::Connection`; IAM permits `UseConnection` only on its exact ARN,
-  the source action fixes `pushpsood/OneHookClient` branch `main`, and the GitHub App installation
-  is granted access only to that repository.
+  the source action fixes `pushpsood/OneHookClient` branch `main`, and the operator grants GitHub App
+  access to that repository during setup.
 - A CodePipeline V2 pipeline named `OneHook-Frontend` in `SUPERSEDED` execution mode.
 - Separate CodeBuild projects and service roles for verification, smoke tests, production
   build/synth and production deployment.
@@ -828,37 +821,13 @@ designated AWS approver identity. It grants `codepipeline:PutApprovalResult` onl
 notification destination to the output `ApprovalTopicArn`; an email subscription requires explicit
 recipient confirmation.
 
-### Safe cutover from GitHub Actions
-
-There is no GitHub deployment workflow, deployment environment, `AWS_ROLE_ARN` secret or GitHub
-`VITE_*` configuration in the new path. `.github/workflows/ci.yml` remains PR-only.
-
-Do not delete the existing live GitHub OIDC roles until this migration succeeds end to end. Cut over
-in this order:
-
-1. Deploy the pipeline stack manually and authorize its PENDING connection.
-2. Attach the generated production-approval policy to the designated AWS approver.
-3. Push the frontend cutover commit and observe CodePipeline build the production assembly.
-4. Approve and verify the exact production assembly and production smoke test.
-5. Only then remove GitHub environment secrets and the old
-   `GitHubActionsDeployRole-gamma`, `GitHubActionsDeployRole-production`, and broad
-   `GitHubActionsDeployRole` in a separately reviewed cleanup.
-
-`setup-aws-oidc.sh` is retained temporarily as a guarded rollback utility and refuses to run unless
-`ALLOW_LEGACY_GITHUB_OIDC=1` is explicitly set.
-
-### Domain and DNS Setup
-
-The frontend account `851725215059` hosts the Route53 zone for the site domain: the existing
-`onehook.club` zone. The backend account keeps only the `api.gamma.onehook.club` /
-`api.onehook.club` API zones. If you are migrating a domain, point the registrar's nameservers at
-the corresponding Route53 hosted zone. During deployment CDK provisions the CloudFront certificate
-in `us-east-1` for production (dedicated `OneHook-Certificate-prod` stack, covering `onehook.club`
-and `*.onehook.club`, DNS-validated in the `onehook.club` zone).
+The legacy `setup-aws-oidc.sh` utility requires `ALLOW_LEGACY_GITHUB_OIDC=1`. The current
+release pipeline uses CodeConnections and does not invoke that script.
 
 ## Infrastructure
 
-The production site is deployed as a static site via:
+The two sites and the install redirect use three CloudFront distributions.
+
 - **S3 (ap-south-1)**: hosts the built assets; private, encrypted, versioned and retained on stack
   deletion; read by CloudFront through an Origin Access Identity
 - **CloudFront (Global)**: CDN with HTTPS (TLS 1.2 minimum), caching, security headers (HSTS,
@@ -866,23 +835,35 @@ The production site is deployed as a static site via:
   viewer-request CloudFront Function redirects `www` to the apex with a 301 and maps
   `/<route>` to `/<route>/index.html`. Missing objects (S3 404 or 403) return `/404.html` with a
   real 404 status.
-- **[Mr.OneHook introduction](docs/MR_ONEHOOK_INTRO.md)** at `mr.onehook.club` has its own production stack. The main site's CloudFront function redirects `/onehook` and `/onehook/` there.
-- **`app.onehook.club` smart link**: a second CloudFront distribution whose viewer-request function
+- **[Mr.OneHook introduction](infra/stacks/mr-intro-app.ts)** at `mr.onehook.club` uses a separate
+  distribution and private versioned bucket with Origin Access Control. The main site redirects
+  `/onehook` and `/onehook/` there. The introduction maps `/pricing` to its own HTML and forwards
+  only JSON POSTs on `/api/public/product-chat` to the Gamma chatbot over HTTPS, without caching.
+  A viewer-request function rejects any supplied Origin other than `https://mr.onehook.club`.
+- **`app.onehook.club` smart link** uses a dedicated CloudFront distribution whose viewer-request function
   302-redirects to the App Store or Play Store by User-Agent. Both store links are `null` today
   (`src/config/app-store-links.ts`), so every device goes to `https://onehook.club/login`.
 - **Route53**: A + AAAA alias records for CloudFront, in the frontend account's `onehook.club`
-  zone (apex, `www` and `app`)
+  zone (apex, `www`, `app` and `mr`)
 - **AWS Certificate Manager (us-east-1)**: CloudFront TLS cert; a dedicated `OneHook-Certificate-prod`
-  stack (ownership preserved)
+  stack covers `onehook.club` and `*.onehook.club` using DNS validation
 - **Mr OneHook chatbot DNS** (`OneHook-ChatbotDns-prod`, `infra/stacks/chatbot-dns-stack.ts`): CNAME
   and `asuid` TXT records for `chatbot.gamma.onehook.club` and `chatbot.onehook.club`, pointing at
-  the stage-specific Azure endpoints
+  Azure Container Apps for Gamma and an Azure App Service hostname for production
 
 Stage infrastructure is defined in `infra/stacks/frontend-app.ts`, `infra/stacks/frontend-stack.ts`,
 `infra/stacks/chatbot-dns-stack.ts` and `infra/stacks/constants.ts`; delivery infrastructure is
 defined separately in `infra/pipeline/pipeline-app.ts` and `infra/pipeline/frontend-pipeline-stack.ts`.
-Synthesize the production stage with `npm run synth:prod` and the pipeline with
-`AWS_PROFILE=pushp-sde-aws npm run synth:pipeline`. The direct `npm run deploy:prod` script remains
+Build both sites before synthesizing their CDK apps. CDK reads the assets from the build folders.
+
+```sh
+npm run build:prod
+npm run build:mr
+npm run synth:prod
+npx cdk synth --strict --app 'npx tsx infra/stacks/mr-intro-app.ts' --output cdk.out.mr --quiet
+```
+
+The pipeline stack has its own `npm run synth:pipeline` command. The direct `npm run deploy:prod` script remains
 available for break-glass recovery, not the normal release path.
 
 ## Related Repositories
@@ -899,17 +880,16 @@ available for break-glass recovery, not the normal release path.
 [`azure-pipelines-crux.yml`](azure-pipelines-crux.yml) for changes to the root `CRUX.md` on
 GitHub `main`. The repository sends signed push events to the Azure DevOps incoming webhook
 `OneHookClientGammaContext`. Azure filters by repository and branch, then checks all commits in
-the push for the file before starting an agent. Forced pushes also recheck the file. The job
+the push for the file before starting an agent. Forced pushes, branch creation and pushes listing
+at least 2,048 commits also trigger a check. The job
 runs independently of website and chatbot releases and has no production target.
 
-The `onehook-client-crux-gamma` service connection uses workload identity federation.
-Azure DevOps enforces `refs/heads/main` and grants the connection only to the context pipeline.
-Its storage role is conditional on reading or writing the single blob
-`onehookstorageag8rob/codecontext/CRUX.md`. This is the account and container configured on
-`onehook-chatbot-api` in `onehook-chatbot-rg`. Keep the destination, role condition and tests
-in sync if gamma storage changes.
+The Azure CLI task uses the `onehook-client-crux-gamma` service connection.
+[The publisher](pipelines/publish_crux.py) checks the repository, branch and source commit
+before reading or writing `onehookstorageag8rob/codecontext/CRUX.md`. Keep the service
+connection scoped to this job and the blob permissions limited to this destination.
 
-The webhook queues the latest commit on main. The publisher checks the file again against
+The publisher checks the file again against
 GitHub main immediately before writing, skips superseded versions
 and uses conditional writes to prevent older runs from overwriting a newer upload. It downloads
 the blob and compares the exact bytes, including line endings. A matching blob needs no write.
