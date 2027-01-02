@@ -199,6 +199,26 @@ it('keeps the latest reply in view on resize unless the reader has scrolled up',
   }
 });
 
+it('keeps the floating controls outside the scrolling transcript and leaves the bubbles intact', async () => {
+  renderComposer();
+  const input = screen.getByRole('textbox', { name: 'Message' });
+  fireEvent.change(input, { target: { value: 'What is this?' } });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  const reply = await screen.findByText('It is a boarding pass for Delhi.');
+  const log = screen.getByRole('log', { name: 'Mr OneHook conversation' });
+  const header = screen.getByRole('tablist').closest('.mr-chat-header');
+  expect(header).toBeTruthy();
+  expect(header?.parentElement).toBe(log.parentElement);
+  expect(log.classList.contains('mr-chat-log')).toBe(true);
+  expect(log.contains(reply)).toBe(true);
+
+  const lines = vi.spyOn(reply, 'getClientRects');
+  fireEvent.scroll(log, { target: { scrollTop: 153 } });
+  expect(log.scrollTop).toBe(153);
+  expect(lines).not.toHaveBeenCalled();
+  expect(reply.parentElement!.style.clipPath).toBe('');
+});
+
 describe('Pro: attach, remove and send files', () => {
   it('the paperclip opens the picker and reports chat.mr_onehook_attach_open', () => {
     renderComposer();

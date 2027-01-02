@@ -1,12 +1,13 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 
 /**
  * Keep a reader at the end through a rotation, keyboard resize or composer height change.
- * Compare with the previous bottom since the browser has already reflowed the new viewport.
+ * On shrink the old bottom matters. On expansion the browser may have already
+ * clamped the scroll position to the new bottom.
  */
 export function useChatLog(messages: readonly unknown[], loading: boolean, hasNotice: boolean) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const log = ref.current;
     if (!log) return;
     log.scrollTop = log.scrollHeight;
@@ -14,7 +15,7 @@ export function useChatLog(messages: readonly unknown[], loading: boolean, hasNo
     const bottom = () => log.scrollHeight - log.clientHeight;
     let lastBottom = bottom();
     const observer = new ResizeObserver(() => {
-      if (log.scrollTop >= lastBottom - 2) log.scrollTop = bottom();
+      if (log.scrollTop >= Math.min(lastBottom, bottom()) - 2) log.scrollTop = bottom();
       lastBottom = bottom();
     });
     observer.observe(log);

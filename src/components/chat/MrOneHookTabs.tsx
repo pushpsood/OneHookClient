@@ -71,16 +71,13 @@ export function MrOneHookTabs({
     return () => observer.disconnect();
   }, [activeId, tabs.length, newTabKey]);
 
-  const track =
-    'rounded-full bg-surface/90 backdrop-blur-sm border border-border shadow-[0_2px_8px_rgba(0,0,0,0.08)]';
-
   return (
-    <div className="flex min-w-0 flex-1 items-center gap-2" data-testid="mr-onehook-tabs">
+    <div className="flex min-w-0 items-center gap-1" data-testid="mr-onehook-tabs">
       <div
         ref={strip}
         role="tablist"
         aria-label="Mr. OneHook chats"
-        className={`relative flex-1 flex items-center p-1 h-11 min-w-0 overflow-x-auto no-scrollbar ${track}`}
+        className="relative flex h-11 min-w-0 items-center overflow-x-auto no-scrollbar"
       >
         {tabs.map((tab) => {
           const active = tab.sessionId === activeId || (!tab.sessionId && !activeId);
@@ -90,10 +87,10 @@ export function MrOneHookTabs({
             <div
               key={tab.sessionId ?? 'new'}
               ref={active ? selected : undefined}
-              className={`h-full flex items-center justify-center rounded-full
-                ${active && !isNew ? 'flex-[1_0_2rem] min-w-16' : isNew ? 'flex-1 min-w-12' : 'flex-1 min-w-8'}
+              className={`h-9 flex items-center justify-center rounded-full
+                ${active && !isNew ? 'w-26 min-w-21' : isNew ? 'w-24 min-w-12' : 'w-18 min-w-10'}
                 transition-[opacity,transform,background-color] duration-300 ease-out motion-reduce:transition-none
-                ${active ? 'bg-white dark:bg-[#343436] shadow-[0_2px_6px_rgba(0,0,0,0.10)]' : ''}
+                ${active ? 'bg-text/10' : ''}
                 ${leaving ? 'scale-90 opacity-0' : ''}
                 ${isNew && !newShown ? 'scale-90 opacity-0' : ''}`}
             >
@@ -105,7 +102,7 @@ export function MrOneHookTabs({
                   if (tab.sessionId && !active) onSelect(tab.sessionId);
                 }}
                 {...trackProps(UiElement.CHAT_MR_ONEHOOK_SESSION_RESUME)}
-                className={`@container/tab min-w-0 flex-1 h-full flex items-center justify-center text-sm cursor-pointer rounded-full
+                className={`@container/tab min-w-0 flex-1 h-full flex items-center justify-center text-sm cursor-pointer focus-visible:outline-offset-[-3px]
                   ${active ? 'font-semibold text-text' : 'text-text-secondary hover:text-text'}`}
                 title={tab.title}
                 aria-label={tab.title}
@@ -129,7 +126,7 @@ export function MrOneHookTabs({
                   onClick={() => onDelete(tab.sessionId!)}
                   {...trackProps(UiElement.CHAT_MR_ONEHOOK_SESSION_DELETE, { action: 'tap' })}
                   aria-label={`Delete ${tab.title}`}
-                  className="shrink-0 size-8 rounded-full flex items-center justify-center text-text-secondary hover:text-text hover:bg-black/5 cursor-pointer"
+                  className="shrink-0 size-8 rounded-full flex items-center justify-center text-text-secondary hover:text-text hover:bg-surface-hover cursor-pointer"
                 >
                   <X className={ICON_SECTION.section.badgeIcon} />
                 </button>
@@ -143,7 +140,7 @@ export function MrOneHookTabs({
         onClick={onAdd}
         {...trackProps(UiElement.CHAT_MR_ONEHOOK_SESSION_NEW)}
         aria-label="New chat with Mr. OneHook"
-        className={`shrink-0 w-11 h-11 flex items-center justify-center text-text cursor-pointer hover:bg-surface ${track}`}
+        className="shrink-0 size-11 rounded-full flex items-center justify-center text-text cursor-pointer hover:bg-surface-hover"
       >
         <Plus className={ICON_SECTION.header.icon} />
       </button>

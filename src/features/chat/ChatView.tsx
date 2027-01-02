@@ -135,6 +135,7 @@ import {
   type SortableConversation,
 } from '../../lib/chat-sort';
 import { MrOneHookConfirm, MrOneHookTabs } from '../../components/chat/MrOneHookTabs';
+import './MrOneHookChat.css';
 import {
   leastRecentSession,
   mrOneHookTabs,
@@ -3661,9 +3662,8 @@ export function MrOneHookChatBody({
     <>
       <div className="relative flex flex-1 flex-col min-h-0 min-w-0">
         <ChatBackdrop wallpaper={wallpaper} />
-        {/* Reserve the actual height of the controls, including a replacement notice. */}
-        <div className="relative shrink-0 px-[max(0.75rem,calc((100%-60rem)/2))] py-1.5 space-y-2">
-          <div className="@container flex min-w-0 items-center gap-2">
+        <div className="mr-chat-header relative z-[2] my-1.5 w-[calc(100%-1.5rem)] max-w-[60rem] shrink-0 self-center rounded-[1.75rem] px-1">
+          <div className="@container flex min-w-0 items-center justify-between gap-2">
             <MrOneHookTabs
               tabs={tabs}
               activeId={chat.currentSessionId}
@@ -3681,7 +3681,7 @@ export function MrOneHookChatBody({
                 title={planLabel}
                 onClick={openMrOneHookPro}
                 {...trackProps(UiElement.CHAT_MR_ONEHOOK_GET_PRO, { value: 'header' })}
-                className="flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-full border border-accent/30 bg-surface/90 px-2 @min-[19rem]:px-3 text-xs font-semibold text-accent hover:bg-surface cursor-pointer"
+                className="flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-full px-2 @min-[19rem]:px-3 text-xs font-semibold text-accent hover:bg-surface-hover cursor-pointer"
               >
                 <Sparkles className={ICON_SECTION.toolbar.pillIcon} aria-hidden="true" />
                 <span className="hidden @min-[36rem]:inline">{planLabel}</span>
@@ -3692,7 +3692,7 @@ export function MrOneHookChatBody({
           {evictionNotice && (
             <div
               role="status"
-              className="mx-auto max-w-full w-fit flex items-center gap-2 rounded-full bg-surface/95 border border-border px-3 py-1 text-xs text-text shadow-sm"
+              className="mx-auto mb-2 max-w-full w-fit flex items-center gap-2 rounded-full bg-surface border border-border px-3 py-1 text-xs text-text"
               data-testid="mr-onehook-eviction-notice"
             >
               <span className="min-w-0 [overflow-wrap:anywhere]">{evictionNotice}</span>
@@ -3762,7 +3762,7 @@ export function MrOneHookChatBody({
           ref={conversationLog}
           role="log"
           aria-label="Mr OneHook conversation"
-          className="relative flex-1 min-h-0 overflow-y-auto overscroll-contain px-[max(0.75rem,calc((100%-60rem)/2))] py-3 space-y-4 [overflow-wrap:anywhere]"
+          className="mr-chat-log relative flex-1 min-h-0 overflow-y-auto overscroll-contain px-[max(0.75rem,calc((100%-60rem)/2))] pb-3 space-y-4 [overflow-wrap:anywhere]"
         >
           {messages.length === 0 && !loading ? (
             <div className="flex flex-col items-center justify-center min-h-full py-4 text-center space-y-4">
